@@ -3,7 +3,7 @@
 use gpui::{App, Hsla, IntoElement, RenderOnce, Window, div, prelude::*, relative, rems};
 
 use super::surface_radius;
-use crate::{ActiveTheme, Color, Icon, IconName, IconSize, Radius, Spacing, TextSize};
+use crate::{ActiveTheme, Color, Icon, IconName, IconSize, Radius, Spacing, StyledExt, TextSize};
 
 /// Thickness of the level track.
 const TRACK: Spacing = Spacing::Small;
@@ -103,6 +103,7 @@ impl RenderOnce for OsdIndicator {
             .flex()
             .justify_center()
             .items_center()
+            .ui_font()
             .gap(Spacing::Large.pixels())
             .bg(background)
             .border_1()

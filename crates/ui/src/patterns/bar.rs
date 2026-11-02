@@ -4,7 +4,7 @@ use gpui::{
     AnyElement, App, FontWeight, Hsla, IntoElement, Pixels, RenderOnce, Window, div, prelude::*, px,
 };
 
-use crate::{ActiveTheme, Radius, Spacing, TextSize};
+use crate::{ActiveTheme, Radius, Spacing, StyledExt, TextSize};
 
 /// Which screen edge the bar is anchored to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -140,6 +140,7 @@ impl RenderOnce for BarSurface {
         let root = div()
             .size_full()
             .flex()
+            .ui_font()
             .text_size(TextSize::Small.rems())
             .font_weight(FontWeight::MEDIUM)
             .text_color(colors.text)

@@ -6,7 +6,9 @@ use gpui::{
 };
 
 use super::surface_radius;
-use crate::{ActiveTheme, Color, Icon, IconName, IconSize, Radius, Spacing, Spinner, TextSize};
+use crate::{
+    ActiveTheme, Color, Icon, IconName, IconSize, Radius, Spacing, Spinner, StyledExt, TextSize,
+};
 
 /// The launcher surface: query row, body, footer hint bar.
 #[derive(IntoElement)]
@@ -95,6 +97,7 @@ impl RenderOnce for LauncherFrame {
             .size_full()
             .flex()
             .flex_col()
+            .ui_font()
             .overflow_hidden()
             .bg(background)
             .border_1()

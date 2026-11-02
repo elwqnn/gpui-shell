@@ -70,7 +70,7 @@ impl RenderOnce for Indicator {
 
         match self.kind {
             IndicatorKind::Dot => container
-                .size(px(6.0))
+                .size(px(8.0))
                 .rounded(Radius::Full.pixels())
                 .bg(fg)
                 .into_any_element(),

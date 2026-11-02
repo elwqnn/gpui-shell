@@ -11,14 +11,17 @@ mod refineable;
 mod refinement;
 mod schemes;
 mod tokens;
+mod typography;
 
 pub use base16::{Base16Palette, WallpaperPalettes};
 pub use colors::{Color, StatusColors, ThemeColors};
 pub use refinement::{StatusColorsRefinement, ThemeColorsRefinement};
-pub use schemes::{ThemeScheme, builtin_schemes};
+pub use schemes::{DEFAULT_SCHEME, ThemeScheme, builtin_schemes};
 pub use tokens::{
-    Fade, IconSize, Opacity, Radius, Spacing, TextSize, inset_radius, nested_radius, radius_scale,
+    Fade, IconSize, Opacity, Radius, Spacing, TextSize, inset_radius, nested_radius, radius_px,
+    radius_scale,
 };
+pub use typography::{FontFamily, TextRole};
 
 /// Whether a theme is a light or a dark variant.
 ///
@@ -170,7 +173,7 @@ impl Theme {
 
 impl Default for Theme {
     fn default() -> Self {
-        Self::from_palette("Default Dark", Base16Palette::default())
+        Self::from_palette(schemes::DEFAULT_SCHEME, Base16Palette::default())
     }
 }
 
@@ -224,7 +227,11 @@ impl StoredTheme {
     }
 
     pub fn into_theme(self) -> Theme {
-        let mut theme = Theme::from_palette(self.name, self.base16);
+        let mut theme = if schemes::RETIRED_SCHEMES.contains(&self.name.as_str()) {
+            Theme::default()
+        } else {
+            Theme::from_palette(self.name, self.base16)
+        };
         theme.font_size = px(self.font_size);
         theme.set_radius_scale(self.radius_scale);
         theme.set_opacity(self.opacity);
@@ -328,6 +335,19 @@ mod tests {
         let restored = restored.into_theme();
         assert_eq!(restored.radius_scale, 0.0);
         assert_eq!(restored.opacity, 0.8);
+    }
+
+    #[test]
+    fn a_retired_scheme_name_loads_the_default_scheme() {
+        let stored = StoredTheme {
+            name: "Default Dark".into(),
+            opacity: 0.8,
+            ..StoredTheme::default()
+        };
+        let theme = stored.into_theme();
+        assert_eq!(theme.name, DEFAULT_SCHEME);
+        assert_eq!(theme.palette, Base16Palette::default());
+        assert_eq!(theme.opacity, 0.8);
     }
 
     /// A `theme.toml` written before these keys existed keeps today's look.

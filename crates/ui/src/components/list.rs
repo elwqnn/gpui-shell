@@ -2,16 +2,19 @@
 
 use std::rc::Rc;
 
-use crate::theme::{ActiveTheme, Color, Radius, Spacing};
+use crate::theme::{ActiveTheme, Color, Radius, Spacing, TextRole};
 use gpui::{
     AnyElement, AnyView, App, ClickEvent, CursorStyle, ElementId, IntoElement, MouseButton,
     MouseDownEvent, ParentElement, Pixels, RenderOnce, SharedString, Window, div, prelude::*, px,
+    relative,
 };
 use smallvec::SmallVec;
 
+use crate::components::empty_state::EmptyState;
+use crate::components::icon::{Icon, IconName, IconSize};
 use crate::components::label::{Label, LabelCommon};
+use crate::components::section_label::SectionLabel;
 use crate::components::stack::{h_flex, v_flex};
-use crate::theme::TextSize;
 use crate::traits::{
     ClickHandler, Clickable, Disableable, HoverHandler, MouseDownHandler, ToggleState, Toggleable,
     TooltipBuilder,
@@ -20,7 +23,7 @@ use crate::traits::{
 /// Vertical density of a [`ListItem`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum ListItemSpacing {
-    /// 4px vertical padding.
+    /// The panel row: 36px minimum, 6px vertical padding.
     #[default]
     Sparse,
     /// 2px vertical padding.
@@ -43,11 +46,16 @@ pub enum EndSlotVisibility {
 /// target it via `group_hover`.
 const HOVER_GROUP: &str = "ui_list_item";
 
-/// A single row inside a [`List`].
+/// A single row inside a [`List`]: an optional 16px icon, a label with an
+/// optional sublabel, children, and a trailing slot. Hovered and selected
+/// rows take a base02 fill; a selected row also shows a 2 × 16 accent bar.
 #[derive(IntoElement)]
 #[must_use = "ListItem does nothing unless rendered"]
 pub struct ListItem {
     id: ElementId,
+    icon: Option<IconName>,
+    label: Option<SharedString>,
+    sublabel: Option<SharedString>,
     disabled: bool,
     selected: bool,
     spacing: ListItemSpacing,
@@ -71,6 +79,9 @@ impl ListItem {
     pub fn new(id: impl Into<ElementId>) -> Self {
         Self {
             id: id.into(),
+            icon: None,
+            label: None,
+            sublabel: None,
             disabled: false,
             selected: false,
             spacing: ListItemSpacing::default(),
@@ -90,6 +101,24 @@ impl ListItem {
             on_secondary_mouse_down: None,
             tooltip: None,
         }
+    }
+
+    /// A 16px leading icon, dimmed with the row when disabled.
+    pub fn icon(mut self, icon: IconName) -> Self {
+        self.icon = Some(icon);
+        self
+    }
+
+    /// The row's text, in the body style.
+    pub fn label(mut self, label: impl Into<SharedString>) -> Self {
+        self.label = Some(label.into());
+        self
+    }
+
+    /// A second line under the label, in the tag style.
+    pub fn sublabel(mut self, sublabel: impl Into<SharedString>) -> Self {
+        self.sublabel = Some(sublabel.into());
+        self
     }
 
     pub fn start_slot(mut self, slot: impl IntoElement) -> Self {
@@ -206,17 +235,52 @@ impl RenderOnce for ListItem {
         let indent = self.indent_level as f32 * self.indent_step_size;
         let group_name: SharedString = HOVER_GROUP.into();
 
+        let sparse = self.spacing == ListItemSpacing::Sparse;
         let py = match self.spacing {
             ListItemSpacing::ExtraDense => Spacing::None.pixels(),
             ListItemSpacing::Dense => Spacing::XXSmall.pixels(),
-            ListItemSpacing::Sparse => Spacing::XSmall.pixels(),
+            ListItemSpacing::Sparse => Spacing::Small.pixels(),
         };
 
-        let background = if self.selected {
-            Some(colors.element_selected)
+        let background = self.selected.then_some(colors.element_hover);
+        let (label_color, sublabel_color) = if self.disabled {
+            (Color::Disabled, Color::Disabled)
         } else {
-            None
+            (Color::Default, Color::Muted)
         };
+        let has_text = self.label.is_some() || self.sublabel.is_some();
+        let text = has_text.then(|| {
+            v_flex()
+                .flex_1()
+                .min_w_0()
+                .when_some(self.label, |this, label| {
+                    this.child(
+                        Label::new(label)
+                            .role(TextRole::Body)
+                            .color(label_color)
+                            .truncate(),
+                    )
+                })
+                .when_some(self.sublabel, |this, sublabel| {
+                    this.child(
+                        Label::new(sublabel)
+                            .role(TextRole::Tag)
+                            .color(sublabel_color)
+                            .truncate(),
+                    )
+                })
+        });
+        let accent_bar = self.selected.then(|| {
+            div()
+                .absolute()
+                .left_0()
+                .top(relative(0.5))
+                .mt(px(-8.))
+                .w(px(2.))
+                .h(px(16.))
+                .rounded(Radius::XSmall.pixels() / 2.)
+                .bg(colors.accent)
+        });
 
         let end_slot_visibility = self.end_slot_visibility;
         let end_slot_group = group_name.clone();
@@ -228,12 +292,14 @@ impl RenderOnce for ListItem {
         let inner = h_flex()
             .id(self.id)
             .group(group_name)
+            .relative()
             .w_full()
-            .gap(Spacing::Small.pixels())
-            .px(Spacing::Medium.pixels())
+            .when(sparse, |this| this.min_h(px(36.)))
+            .gap(px(10.))
+            .px(px(10.))
             .py(py)
             .when(!self.inset && self.indent_level > 0, |this| this.ml(indent))
-            .when(self.rounded, |this| this.rounded(Radius::XSmall.pixels()))
+            .when(self.rounded, |this| this.rounded(Radius::Large.pixels()))
             .when(self.outlined, |this| {
                 this.border_1()
                     .border_color(colors.border)
@@ -242,16 +308,26 @@ impl RenderOnce for ListItem {
             .when_some(background, |this, bg| this.bg(bg))
             .when(interactive, |this| {
                 this.cursor(self.cursor_style)
-                    .hover(|s| s.bg(colors.ghost_element_hover))
-                    .active(|s| s.bg(colors.ghost_element_active))
+                    .hover(|s| s.bg(colors.element_hover))
+            })
+            .children(accent_bar)
+            .when_some(self.icon, |this, icon| {
+                this.child(
+                    Icon::new(icon)
+                        .size(IconSize::design(16.))
+                        .color(label_color),
+                )
             })
             .when_some(self.start_slot, |this, slot| this.child(slot))
-            .child(
-                h_flex()
-                    .flex_grow(1.)
-                    .gap(Spacing::Small.pixels())
-                    .children(self.children),
-            )
+            .children(text)
+            .when(!has_text || !self.children.is_empty(), |this| {
+                this.child(
+                    h_flex()
+                        .flex_grow(1.)
+                        .gap(Spacing::Small.pixels())
+                        .children(self.children),
+                )
+            })
             .when_some(self.end_slot, |this, slot| {
                 let wrapped = h_flex().flex_shrink_0().child(slot);
                 this.child(match end_slot_visibility {
@@ -334,27 +410,12 @@ impl RenderOnce for List {
 
         v_flex()
             .w_full()
-            .gap(Spacing::XXSmall.pixels())
             .when_some(self.header, |this, header| {
-                this.child(
-                    div()
-                        .px(Spacing::Medium.pixels())
-                        .py(Spacing::XSmall.pixels())
-                        .child(Label::new(header).size(TextSize::Small).color(Color::Muted)),
-                )
+                this.child(SectionLabel::new(header))
             })
             .map(|this| {
                 if is_empty {
-                    this.child(
-                        div()
-                            .px(Spacing::Medium.pixels())
-                            .py(Spacing::Small.pixels())
-                            .child(
-                                Label::new(self.empty_message)
-                                    .size(TextSize::Small)
-                                    .color(Color::Muted),
-                            ),
-                    )
+                    this.child(EmptyState::new(self.empty_message))
                 } else {
                     this.children(self.children)
                 }

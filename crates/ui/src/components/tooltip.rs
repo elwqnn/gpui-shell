@@ -1,18 +1,17 @@
-//! Tooltip - a small elevated card shown when hovering an interactive element.
+//! Tooltip - a small chip shown when hovering an interactive element.
 
-use crate::theme::{ActiveTheme, Color, Radius, Spacing};
+use crate::theme::{ActiveTheme, Color, Radius, Spacing, TextRole};
 use gpui::{
-    AnyView, App, Context, IntoElement, ParentElement, Render, SharedString, Styled, Window, div,
-    prelude::*,
+    AnyView, App, BoxShadow, Context, IntoElement, ParentElement, Render, SharedString, Styled,
+    Window, div, point, prelude::*, px,
 };
-
-use crate::styles::ElevationIndex;
 
 use crate::components::label::{Label, LabelCommon};
 use crate::components::stack::v_flex;
-use crate::theme::TextSize;
+use crate::traits::StyledExt;
 
-/// An elevated hover card with a title and optional metadata line.
+/// A base02 chip with a title and optional metadata line. The only part of
+/// the shell with a shadow.
 pub struct Tooltip {
     title: SharedString,
     meta: Option<SharedString>,
@@ -64,17 +63,21 @@ impl Render for Tooltip {
             .pt(Spacing::Small.pixels())
             .child(
                 v_flex()
-                    .gap(Spacing::XXSmall.pixels())
-                    .px(Spacing::Small.pixels())
+                    .ui_font()
+                    .px(Spacing::Medium.pixels())
                     .py(Spacing::XSmall.pixels())
-                    .rounded(Radius::XSmall.pixels())
+                    .rounded(Radius::Medium.pixels())
                     .bg(colors.elevated_surface_background)
-                    .border_1()
-                    .border_color(colors.border)
-                    .shadow(ElevationIndex::ElevatedSurface.shadow(cx))
-                    .child(Label::new(self.title.clone()).size(TextSize::Small))
+                    .shadow(vec![BoxShadow {
+                        color: colors.background,
+                        offset: point(px(0.), px(2.)),
+                        blur_radius: px(8.),
+                        spread_radius: px(0.),
+                        inset: false,
+                    }])
+                    .child(Label::new(self.title.clone()).role(TextRole::Tag))
                     .when_some(self.meta.clone(), |this, meta| {
-                        this.child(Label::new(meta).size(TextSize::XSmall).color(Color::Muted))
+                        this.child(Label::new(meta).role(TextRole::Tag).color(Color::Muted))
                     }),
             )
     }

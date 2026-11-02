@@ -1360,7 +1360,7 @@ impl Render for Showcase {
         v_flex()
             .id("showcase-root")
             .size_full()
-            .font_family("Funnel Sans")
+            .ui_font()
             .bg(colors.background)
             .overflow_y_scroll()
             .child(header)
@@ -1535,6 +1535,9 @@ fn main() {
     application()
         .with_assets(assets::Assets)
         .run(|cx: &mut App| {
+            assets::Assets
+                .load_fonts(cx)
+                .expect("the embedded fonts load");
             Theme::init(cx);
             ui::init(cx);
 

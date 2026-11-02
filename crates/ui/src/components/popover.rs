@@ -1,6 +1,5 @@
 //! Popover - a floating, anchored overlay used for menus and rich tooltips.
 
-use crate::theme::{ActiveTheme, Radius, Spacing};
 use gpui::{
     Anchor, AnyElement, App, Bounds, FocusHandle, IntoElement, ParentElement, Pixels, Point,
     RenderOnce, Window, point, prelude::*, px,
@@ -11,15 +10,12 @@ use crate::components::overlay::{
     OVERLAY_PRIORITY_POPOVER, OverlayConfig, OverlayPlacement, overlay_shell,
 };
 use crate::components::stack::v_flex;
-use crate::styles::ElevationIndex;
-
-/// Default vertical padding inside a popover container.
-pub const POPOVER_PADDING: Pixels = px(4.0);
+use crate::patterns::{PanelSurface, surface_padding};
 
 /// Default offset between a popover and the trigger element it's anchored to.
 pub const POPOVER_OFFSET: Pixels = px(4.0);
 
-/// A styled, surface-elevated container for floating UI.
+/// A floating panel: the shell panel chrome around its children.
 #[derive(IntoElement)]
 #[must_use = "Popover does nothing unless rendered"]
 pub struct Popover {
@@ -56,17 +52,10 @@ impl ParentElement for Popover {
 
 impl RenderOnce for Popover {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let colors = cx.theme().colors();
         v_flex()
             .when_some(self.min_width, |this, w| this.min_w(w))
-            .py(POPOVER_PADDING)
-            .px(px(0.0))
-            .rounded(Radius::Small.pixels())
-            .border_1()
-            .border_color(colors.border)
-            .bg(colors.elevated_surface_background)
-            .shadow(ElevationIndex::ElevatedSurface.shadow(cx))
-            .gap(Spacing::None.pixels())
+            .p(surface_padding())
+            .panel_surface(cx)
             .children(self.children)
     }
 }

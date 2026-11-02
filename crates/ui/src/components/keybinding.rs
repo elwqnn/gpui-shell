@@ -1,11 +1,10 @@
-//! KeyBinding - display-only chip strip for keyboard shortcuts.
+//! KeyBinding - display-only keycap strip for keyboard shortcuts.
 
-use crate::theme::{ActiveTheme, Color, Radius, Spacing};
-use gpui::{IntoElement, RenderOnce, SharedString, div, prelude::*, px};
+use crate::theme::{ActiveTheme, Color, Spacing, TextRole, radius_px};
+use gpui::{IntoElement, RenderOnce, SharedString, prelude::*, px};
 
 use crate::components::label::{Label, LabelCommon};
 use crate::components::stack::h_flex;
-use crate::theme::TextSize;
 
 #[derive(IntoElement)]
 #[must_use = "KeyBinding does nothing unless rendered"]
@@ -14,7 +13,8 @@ pub struct KeyBinding {
 }
 
 impl KeyBinding {
-    /// Build a binding from any iterable of key names.
+    /// Build a binding from any iterable of key names. Use words, not
+    /// symbols: `enter`, `shift enter`, `tab`, `esc`.
     pub fn new<I, S>(keys: I) -> Self
     where
         I: IntoIterator<Item = S>,
@@ -32,14 +32,15 @@ impl RenderOnce for KeyBinding {
         h_flex()
             .gap(Spacing::XXSmall.pixels())
             .children(self.keys.into_iter().map(|key| {
-                div()
-                    .px(Spacing::XSmall.pixels())
-                    .py(px(1.0))
-                    .rounded(Radius::XSmall.pixels())
+                h_flex()
+                    .h(px(20.))
+                    .min_w(px(20.))
+                    .justify_center()
+                    .px(Spacing::Small.pixels())
+                    .rounded(radius_px(5.))
                     .border_1()
                     .border_color(colors.border)
-                    .bg(colors.element_background)
-                    .child(Label::new(key).size(TextSize::XSmall).color(Color::Muted))
+                    .child(Label::new(key).role(TextRole::DataSm).color(Color::Muted))
             }))
     }
 }

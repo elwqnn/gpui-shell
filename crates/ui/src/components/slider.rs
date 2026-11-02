@@ -9,17 +9,19 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use crate::theme::{ActiveTheme, Color, Fade, Opacity, Radius, Spacing};
+use crate::theme::{ActiveTheme, Color, Radius, Spacing, TextRole};
 use gpui::{
-    App, Bounds, BoxShadow, DragMoveEvent, ElementId, EntityId, IntoElement, MouseButton, Pixels,
-    Render, RenderOnce, SharedString, Styled, Window, canvas, div, point, prelude::*, px, relative,
-    size,
+    App, Bounds, DragMoveEvent, ElementId, EntityId, IntoElement, MouseButton, Pixels, Render,
+    RenderOnce, SharedString, Styled, Window, canvas, div, point, prelude::*, px, relative, size,
 };
 
 use crate::components::label::{Label, LabelCommon};
 use crate::components::stack::h_flex;
 use crate::theme::TextSize;
-use crate::traits::Disableable;
+use crate::traits::{Disableable, StyledExt};
+
+/// Group name of a slider, so the thumb and the value react to its hover.
+const SLIDER_GROUP: &str = "ui_slider";
 use crate::traits::handlers::F32Handler;
 
 /// Drag payload identifying which slider is being dragged, so a drag started
@@ -34,7 +36,8 @@ pub struct SliderDrag(EntityId);
 #[derive(Default)]
 struct DragValue(Option<f32>);
 
-/// A horizontal slider for selecting a numeric value within a range.
+/// A horizontal slider: a 4px track in the accent, a 12px thumb on hover,
+/// and the value in mono. Muted, the fill turns base04.
 #[derive(IntoElement)]
 #[must_use = "Slider does nothing unless rendered"]
 pub struct Slider {
@@ -46,6 +49,8 @@ pub struct Slider {
     disabled: bool,
     label: Option<SharedString>,
     show_value: bool,
+    unit: SharedString,
+    muted: bool,
     on_change: Option<F32Handler>,
 }
 
@@ -60,6 +65,8 @@ impl Slider {
             disabled: false,
             label: None,
             show_value: false,
+            unit: SharedString::default(),
+            muted: false,
             on_change: None,
         }
     }
@@ -87,6 +94,18 @@ impl Slider {
     /// Show the current numeric value next to the slider.
     pub fn show_value(mut self, show: bool) -> Self {
         self.show_value = show;
+        self
+    }
+
+    /// A suffix for the shown value, such as `%`.
+    pub fn unit(mut self, unit: impl Into<SharedString>) -> Self {
+        self.unit = unit.into();
+        self
+    }
+
+    /// The level is muted: the fill turns base04 and the value base03.
+    pub fn muted(mut self, muted: bool) -> Self {
+        self.muted = muted;
         self
     }
 
@@ -121,35 +140,25 @@ impl RenderOnce for Slider {
             0.0
         };
 
-        let track_bg = if self.disabled {
-            colors.element_disabled
-        } else {
-            colors.element_background
-        };
-        let fill_bg = if self.disabled {
-            colors.text_disabled
+        let track_bg = colors.text_disabled;
+        let fill_bg = if self.disabled || self.muted {
+            colors.text_muted
         } else {
             colors.accent
-        };
-        let thumb_bg = if self.disabled {
-            colors.text_disabled
-        } else {
-            colors.background
-        };
-        let thumb_border = if self.disabled {
-            colors.border_variant
-        } else {
-            colors.border_focused
         };
         let label_color = if self.disabled {
             Color::Disabled
         } else {
             Color::Default
         };
+        let value_color = if self.disabled || self.muted {
+            colors.text_disabled
+        } else {
+            colors.text_muted
+        };
 
         let track_height = px(4.0);
         let thumb_size = px(12.0);
-        let ring_color = colors.border_focused.fade(Opacity::Subtle);
 
         // Capture the track bounds during paint so the click handler can
         // compute a value from the pointer's X position.
@@ -166,14 +175,14 @@ impl RenderOnce for Slider {
         let track = div()
             .id(self.id.clone())
             .w_full()
-            .h(px(40.0))
+            .h(px(16.0))
             .flex()
             .items_center()
             .child(
                 div()
                     .w_full()
                     .h(track_height)
-                    .rounded(Radius::Full.pixels())
+                    .rounded(track_height / 2.)
                     .bg(track_bg)
                     .relative()
                     // Invisible canvas that captures its own bounds during paint.
@@ -195,34 +204,25 @@ impl RenderOnce for Slider {
                             .top_0()
                             .h_full()
                             .w(relative(fraction))
-                            .rounded(Radius::Full.pixels())
+                            .rounded_l(track_height / 2.)
                             .bg(fill_bg),
                     )
-                    // Thumb - shadcn-style: small white circle with a ring
-                    // halo on hover/active for affordance.
-                    .child(
-                        div()
-                            .absolute()
-                            .top(-(thumb_size - track_height) / 2.0)
-                            .left(relative(fraction))
-                            .ml(-thumb_size / 2.0)
-                            .size(thumb_size)
-                            .rounded(Radius::Full.pixels())
-                            .bg(thumb_bg)
-                            .border_1()
-                            .border_color(thumb_border)
-                            .when(!self.disabled, |this| {
-                                this.cursor_pointer().hover(|s| {
-                                    s.border_color(colors.accent).shadow(vec![BoxShadow {
-                                        color: ring_color,
-                                        offset: point(px(0.), px(0.)),
-                                        blur_radius: px(0.),
-                                        spread_radius: px(3.),
-                                        inset: false,
-                                    }])
-                                })
-                            }),
-                    ),
+                    // Thumb, shown while the slider is hovered.
+                    .when(!self.disabled, |this| {
+                        this.child(
+                            div()
+                                .absolute()
+                                .top(-(thumb_size - track_height) / 2.0)
+                                .left(relative(fraction))
+                                .ml(-thumb_size / 2.0)
+                                .size(thumb_size)
+                                .rounded(Radius::Full.pixels())
+                                .bg(colors.text)
+                                .cursor_pointer()
+                                .invisible()
+                                .group_hover(SLIDER_GROUP, |s| s.visible()),
+                        )
+                    }),
             )
             .when_some(
                 (!self.disabled).then_some(self.on_change).flatten(),
@@ -293,15 +293,26 @@ impl RenderOnce for Slider {
 
         let value_label = self.show_value.then(|| {
             let text = if self.step.is_some_and(|s| s == s.round()) {
-                format!("{}", displayed as i64)
+                format!("{}{}", displayed as i64, self.unit)
             } else {
-                format!("{:.1}", displayed)
+                format!("{:.1}{}", displayed, self.unit)
             };
-            Label::new(text).size(TextSize::Small).color(label_color)
+            let hover_color = colors.text;
+            div()
+                .flex_none()
+                .min_w(px(32.))
+                .text_right()
+                .text_role(TextRole::DataSm)
+                .text_color(value_color)
+                .when(!self.disabled && !self.muted, |this| {
+                    this.group_hover(SLIDER_GROUP, move |s| s.text_color(hover_color))
+                })
+                .child(text)
         });
 
         h_flex()
-            .gap(Spacing::Small.pixels())
+            .group(SLIDER_GROUP)
+            .gap(Spacing::Medium.pixels())
             .w_full()
             .when_some(self.label, |this, label| {
                 this.child(Label::new(label).size(TextSize::Small).color(label_color))

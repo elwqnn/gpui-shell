@@ -3,17 +3,16 @@
 
 use std::rc::Rc;
 
-use crate::theme::{ActiveTheme, Color, Radius, Spacing, StatusColors};
+use crate::theme::{ActiveTheme, Color, Radius, Spacing, TextRole};
 use gpui::{
-    AnyElement, App, ClickEvent, Hsla, IntoElement, ParentElement, RenderOnce, SharedString,
-    Window, div, prelude::*, px,
+    AnyElement, App, ClickEvent, IntoElement, ParentElement, RenderOnce, SharedString, Window, div,
+    prelude::*, px,
 };
 use smallvec::SmallVec;
 
 use crate::components::icon::{Icon, IconName, IconSize};
 use crate::components::label::{Label, LabelCommon};
 use crate::components::stack::{h_flex, v_flex};
-use crate::styles::ElevationIndex;
 use crate::theme::TextSize;
 use crate::traits::ClickHandler;
 
@@ -32,7 +31,7 @@ impl Severity {
             Self::Info => IconName::Info,
             Self::Success => IconName::Check,
             Self::Warning => IconName::Warning,
-            Self::Error => IconName::XCircle,
+            Self::Error => IconName::CircleAlert,
         }
     }
 
@@ -44,34 +43,16 @@ impl Severity {
             Self::Error => Color::Error,
         }
     }
-
-    /// The status-tinted surface background for this severity.
-    fn background(self, status: &StatusColors) -> Hsla {
-        match self {
-            Self::Info => status.info_background,
-            Self::Success => status.success_background,
-            Self::Warning => status.warning_background,
-            Self::Error => status.error_background,
-        }
-    }
-
-    /// The status-tinted border for this severity.
-    fn border(self, status: &StatusColors) -> Hsla {
-        match self {
-            Self::Info => status.info_border,
-            Self::Success => status.success_border,
-            Self::Warning => status.warning_border,
-            Self::Error => status.error_border,
-        }
-    }
 }
 
-/// An inline message strip with an icon, title, optional description, and
-/// optional action area on the right (e.g. a Button).
+/// An inline message: a base00 well with a 1px border in the severity
+/// colour, an icon, the title, an optional description and actions on the
+/// right. [`Banner::line`] drops the well, for a line under a row or field.
 #[derive(IntoElement)]
 #[must_use = "Banner does nothing unless rendered"]
 pub struct Banner {
     severity: Severity,
+    line: bool,
     title: SharedString,
     description: Option<SharedString>,
     actions: SmallVec<[AnyElement; 2]>,
@@ -82,11 +63,18 @@ impl Banner {
     pub fn new(severity: Severity, title: impl Into<SharedString>) -> Self {
         Self {
             severity,
+            line: false,
             title: title.into(),
             description: None,
             actions: SmallVec::new(),
             on_dismiss: None,
         }
+    }
+
+    /// Only the icon and the title, both in the severity colour.
+    pub fn line(mut self) -> Self {
+        self.line = true;
+        self
     }
 
     pub fn description(mut self, description: impl Into<SharedString>) -> Self {
@@ -112,19 +100,32 @@ impl RenderOnce for Banner {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let colors = cx.theme().colors();
         let severity_color = self.severity.color();
-        let bg = self.severity.background(&colors.status);
-        let border = self.severity.border(&colors.status);
+        if self.line {
+            return h_flex()
+                .gap(Spacing::Small.pixels())
+                .child(
+                    Icon::new(self.severity.icon())
+                        .size(IconSize::design(14.))
+                        .color(severity_color),
+                )
+                .child(
+                    Label::new(self.title)
+                        .role(TextRole::Body)
+                        .color(severity_color),
+                )
+                .into_any_element();
+        }
         // Indent the description so it lines up under the title text
         // (skipping past where the icon sits in the row above).
-        let description_indent = IconSize::Small.pixels() + Spacing::Medium.pixels();
+        let description_indent = px(16.) + Spacing::Medium.pixels();
         div()
             .w_full()
-            .px(Spacing::Medium.pixels())
-            .py(Spacing::Small.pixels())
-            .rounded(Radius::Small.pixels())
+            .px(px(10.))
+            .py(Spacing::Medium.pixels())
+            .rounded(Radius::Large.pixels())
             .border_1()
-            .border_color(border)
-            .bg(bg)
+            .border_color(severity_color.hsla(colors))
+            .bg(colors.background)
             .child(
                 v_flex()
                     .gap(px(2.0))
@@ -136,11 +137,14 @@ impl RenderOnce for Banner {
                             .gap(Spacing::Medium.pixels())
                             .child(
                                 Icon::new(self.severity.icon())
-                                    .size(IconSize::Small)
+                                    .size(IconSize::design(16.))
                                     .color(severity_color),
                             )
-                            .child(Label::new(self.title))
-                            .child(div().flex_1())
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .child(Label::new(self.title).role(TextRole::Body)),
+                            )
                             .children(self.actions)
                             .when_some(self.on_dismiss, |this, dismiss| {
                                 this.child(
@@ -163,10 +167,11 @@ impl RenderOnce for Banner {
                         this.child(
                             div()
                                 .pl(description_indent)
-                                .child(Label::new(desc).size(TextSize::Small).color(Color::Muted)),
+                                .child(Label::new(desc).role(TextRole::Tag).color(Color::Muted)),
                         )
                     }),
             )
+            .into_any_element()
     }
 }
 
@@ -220,7 +225,6 @@ impl RenderOnce for Notification {
             .border_1()
             .border_color(colors.border)
             .bg(colors.elevated_surface_background)
-            .shadow(ElevationIndex::ElevatedSurface.shadow(cx))
             .child(
                 v_flex()
                     .flex_grow(1.)

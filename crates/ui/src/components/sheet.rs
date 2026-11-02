@@ -12,7 +12,6 @@ use crate::components::overlay::{
     OVERLAY_PRIORITY_MODAL, OverlayConfig, OverlayPlacement, overlay_shell,
 };
 use crate::components::stack::v_flex;
-use crate::styles::ElevationIndex;
 use crate::theme::TextSize;
 
 /// Which window edge the sheet attaches to.
@@ -92,7 +91,6 @@ impl RenderOnce for Sheet {
             .bg(colors.elevated_surface_background)
             .border_1()
             .border_color(colors.border)
-            .shadow(ElevationIndex::ModalSurface.shadow(cx))
             .when_some(self.title, |this, title| {
                 this.child(Label::new(title).size(TextSize::Large))
             })

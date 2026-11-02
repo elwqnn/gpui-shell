@@ -1,6 +1,7 @@
 //! [`LabelLike`] - the shared chrome behind every label.
 
-use crate::theme::{ActiveTheme, Color, Fade, Opacity, TextSize};
+use crate::theme::{ActiveTheme, Color, Fade, Opacity, TextRole, TextSize};
+use crate::traits::StyledExt;
 use gpui::{
     AnyElement, App, Div, FontWeight, IntoElement, ParentElement, Rems, RenderOnce, UnderlineStyle,
     Window, div, prelude::*, px, relative,
@@ -61,6 +62,7 @@ pub struct LabelLike {
     pub(super) base: Div,
     size: TextSize,
     custom_size: Option<Rems>,
+    role: Option<TextRole>,
     weight: Option<FontWeight>,
     line_height_style: LineHeightStyle,
     pub(crate) color: Color,
@@ -85,6 +87,7 @@ impl LabelLike {
             base: div(),
             size: TextSize::Small,
             custom_size: None,
+            role: None,
             weight: None,
             line_height_style: LineHeightStyle::default(),
             color: Color::Default,
@@ -103,6 +106,13 @@ impl LabelLike {
     /// Set an arbitrary size in rems, overriding the [`TextSize`] token.
     pub fn size_rems(mut self, size: Rems) -> Self {
         self.custom_size = Some(size);
+        self
+    }
+
+    /// Take family, size, weight and line height from a design text style,
+    /// overriding the [`TextSize`] token.
+    pub fn role(mut self, role: TextRole) -> Self {
+        self.role = Some(role);
         self
     }
 }
@@ -178,7 +188,10 @@ impl RenderOnce for LabelLike {
         let underline_color = colors.text_muted.fade(Opacity::Muted);
 
         self.base
-            .map(|this| this.text_size(self.custom_size.unwrap_or_else(|| self.size.rems())))
+            .map(|this| match self.role {
+                Some(role) => this.text_role(role),
+                None => this.text_size(self.custom_size.unwrap_or_else(|| self.size.rems())),
+            })
             .when(self.line_height_style == LineHeightStyle::UiLabel, |this| {
                 this.line_height(relative(1.0))
             })

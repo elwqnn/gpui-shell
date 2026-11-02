@@ -10,8 +10,8 @@ use gpui::{
 
 use crate::components::label::{Label, LabelCommon};
 use crate::components::stack::v_flex;
-use crate::styles::ElevationIndex;
 use crate::theme::TextSize;
+use crate::traits::StyledExt;
 
 type HoverCardBody = Rc<dyn Fn(&mut Window, &mut App) -> AnyElement + 'static>;
 
@@ -53,7 +53,6 @@ impl HoverCard {
 impl Render for HoverCard {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = *cx.theme().colors();
-        let shadow = ElevationIndex::ElevatedSurface.shadow(cx);
         let body = (self.body)(window, cx);
 
         div()
@@ -61,6 +60,7 @@ impl Render for HoverCard {
             .pt(Spacing::Small.pixels())
             .child(
                 v_flex()
+                    .ui_font()
                     .when_some(self.min_width, |this, w| this.min_w(w))
                     .gap(Spacing::Small.pixels())
                     .px(Spacing::Medium.pixels())
@@ -69,7 +69,6 @@ impl Render for HoverCard {
                     .bg(colors.elevated_surface_background)
                     .border_1()
                     .border_color(colors.border)
-                    .shadow(shadow)
                     .when_some(self.title.clone(), |this, title| {
                         this.child(
                             Label::new(title)

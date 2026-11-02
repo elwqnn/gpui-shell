@@ -17,7 +17,10 @@ use gpui::{
 };
 use std::collections::HashMap;
 use ui::patterns::surface_radius;
-use ui::{ActiveTheme, Color, Icon, IconName, IconSize, Radius, Spacing, TextSize, nested_radius};
+use ui::{
+    ActiveTheme, Color, Icon, IconName, IconSize, Radius, Spacing, StyledExt, TextSize,
+    nested_radius,
+};
 
 use crate::config::{ActiveConfig, ConfigSignals, State};
 use crate::state::{AppState, display_id_for_window, watch};
@@ -634,6 +637,7 @@ impl Render for Dock {
         div()
             .id("dock")
             .flex()
+            .ui_font()
             .when(is_vertical, |element| element.flex_col())
             .when(stretch && is_vertical, |element| element.h_full())
             .when(stretch && !is_vertical, |element| element.w_full())

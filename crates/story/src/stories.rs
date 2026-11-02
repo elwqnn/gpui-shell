@@ -35,6 +35,7 @@ pub mod popover;
 pub mod progress;
 pub mod radio;
 pub mod sheet;
+pub mod shell_parts;
 pub mod skeleton;
 pub mod slider;
 pub mod spinner;

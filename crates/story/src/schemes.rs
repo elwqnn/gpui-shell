@@ -34,29 +34,11 @@ pub fn schemes() -> &'static [ThemeScheme] {
 
 type SchemeSpec = (&'static str, &'static str, &'static [&'static str; 16]);
 
-static EXTRA_SCHEMES: &[SchemeSpec] = &[
-    (
-        "Gruvbox Dark",
-        "Warm, medium contrast",
-        &[
-            "#282828", "#3c3836", "#504945", "#665c54", "#bdae93", "#d5c4a1", "#ebdbb2", "#fbf1c7",
-            "#fb4934", "#fe8019", "#fabd2f", "#b8bb26", "#8ec07c", "#83a598", "#d3869b", "#d65d0e",
-        ],
-    ),
-    (
-        "Solarized Light",
-        "Light scheme - checks the derived tints invert correctly",
-        &[
-            "#fdf6e3", "#eee8d5", "#93a1a1", "#839496", "#657b83", "#586e75", "#073642", "#002b36",
-            "#dc322f", "#cb4b16", "#b58900", "#859900", "#2aa198", "#268bd2", "#6c71c4", "#d33682",
-        ],
-    ),
-    (
-        "Nord",
-        "Low contrast - stresses the subtle border steps",
-        &[
-            "#2e3440", "#3b4252", "#434c5e", "#4c566a", "#d8dee9", "#e5e9f0", "#eceff4", "#8fbcbb",
-            "#bf616a", "#d08770", "#ebcb8b", "#a3be8c", "#88c0d0", "#81a1c1", "#b48ead", "#5e81ac",
-        ],
-    ),
-];
+static EXTRA_SCHEMES: &[SchemeSpec] = &[(
+    "Solarized Light",
+    "Light scheme - checks the derived tints invert correctly",
+    &[
+        "#fdf6e3", "#eee8d5", "#93a1a1", "#839496", "#657b83", "#586e75", "#073642", "#002b36",
+        "#dc322f", "#cb4b16", "#b58900", "#859900", "#2aa198", "#268bd2", "#6c71c4", "#d33682",
+    ],
+)];

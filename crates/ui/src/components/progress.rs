@@ -1,8 +1,8 @@
-//! Progress indicators - [`ProgressBar`] and [`CircularProgress`].
+//! Progress indicators - [`ProgressBar`] (track and meter) and [`CircularProgress`].
 
 use std::f32::consts::PI;
 
-use crate::theme::{ActiveTheme, Fade, Opacity, Radius};
+use crate::theme::ActiveTheme;
 use gpui::{
     App, Hsla, IntoElement, PathBuilder, PathStyle, Pixels, RenderOnce, StrokeOptions, Styled,
     Window, canvas, div, point, prelude::*, px, relative,
@@ -11,15 +11,35 @@ use lyon::tessellation::LineCap;
 
 // -------------------- ProgressBar --------------------
 
-/// A horizontal bar that communicates the status of a process.
+/// Fill colour of a [`ProgressBar`].
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum ProgressTone {
+    /// Volume, brightness, media progress, popup expiry.
+    #[default]
+    Accent,
+    /// Over 100 %.
+    Warning,
+    /// Muted in the OSD.
+    Error,
+    /// A muted slider.
+    Muted,
+    /// A low level on a meter.
+    Success,
+}
+
+/// A 4px level track on base03, horizontal or vertical (filled from the
+/// bottom). A value over the max fills in [`ProgressTone::Warning`].
 #[derive(IntoElement)]
 #[must_use = "ProgressBar does nothing unless rendered"]
 pub struct ProgressBar {
     value: f32,
     max_value: f32,
+    tone: ProgressTone,
+    vertical: bool,
+    thickness: Pixels,
+    length: Option<Pixels>,
     bg_color: Option<Hsla>,
     fg_color: Option<Hsla>,
-    over_color: Option<Hsla>,
 }
 
 impl ProgressBar {
@@ -27,10 +47,27 @@ impl ProgressBar {
         Self {
             value,
             max_value,
+            tone: ProgressTone::default(),
+            vertical: false,
+            thickness: px(4.),
+            length: None,
             bg_color: None,
             fg_color: None,
-            over_color: None,
         }
+    }
+
+    /// A 40 × 4 micro meter that takes its tone from the level: success
+    /// under 50 %, accent to 80 %, error above.
+    pub fn meter(value: f32, max_value: f32) -> Self {
+        let level = value / max_value;
+        let tone = if level > 0.8 {
+            ProgressTone::Error
+        } else if level >= 0.5 {
+            ProgressTone::Accent
+        } else {
+            ProgressTone::Success
+        };
+        Self::new(value, max_value).tone(tone).length(px(40.))
     }
 
     pub fn value(mut self, value: f32) -> Self {
@@ -43,6 +80,28 @@ impl ProgressBar {
         self
     }
 
+    pub fn tone(mut self, tone: ProgressTone) -> Self {
+        self.tone = tone;
+        self
+    }
+
+    pub fn vertical(mut self) -> Self {
+        self.vertical = true;
+        self
+    }
+
+    /// The track's cross size: 4px, or 2px for a popup expiry.
+    pub fn thickness(mut self, thickness: Pixels) -> Self {
+        self.thickness = thickness;
+        self
+    }
+
+    /// A fixed length along the track, instead of filling the parent.
+    pub fn length(mut self, length: Pixels) -> Self {
+        self.length = Some(length);
+        self
+    }
+
     pub fn bg_color(mut self, color: Hsla) -> Self {
         self.bg_color = Some(color);
         self
@@ -52,42 +111,62 @@ impl ProgressBar {
         self.fg_color = Some(color);
         self
     }
-
-    pub fn over_color(mut self, color: Hsla) -> Self {
-        self.over_color = Some(color);
-        self
-    }
 }
 
 impl RenderOnce for ProgressBar {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let colors = cx.theme().colors();
-        let bg = self.bg_color.unwrap_or(colors.element_background);
-        let fg = self.fg_color.unwrap_or(colors.status.info);
-        let over = self.over_color.unwrap_or(colors.status.error);
-        let fill_width = (self.value / self.max_value).clamp(0.02, 1.0);
+        let tone = if self.value > self.max_value {
+            ProgressTone::Warning
+        } else {
+            self.tone
+        };
+        let fg = self.fg_color.unwrap_or(match tone {
+            ProgressTone::Accent => colors.accent,
+            ProgressTone::Warning => colors.status.warning,
+            ProgressTone::Error => colors.status.error,
+            ProgressTone::Muted => colors.text_muted,
+            ProgressTone::Success => colors.status.success,
+        });
+        let level = relative((self.value / self.max_value).clamp(0.0, 1.0));
+        let fill = div().flex_none().bg(fg);
 
         div()
-            .w_full()
-            .h(px(8.0))
-            .p(px(2.0))
-            .rounded(Radius::Full.pixels())
-            .bg(bg)
-            .shadow(vec![gpui::BoxShadow {
-                color: gpui::black().fade(Opacity::Shadow),
-                offset: point(px(0.), px(1.)),
-                blur_radius: px(0.),
-                spread_radius: px(0.),
-                inset: false,
-            }])
-            .child(
-                div()
-                    .h_full()
-                    .rounded(Radius::Full.pixels())
-                    .when(self.value > self.max_value, |this| this.bg(over))
-                    .when(self.value <= self.max_value, |this| this.bg(fg))
-                    .w(relative(fill_width)),
-            )
+            .flex()
+            .overflow_hidden()
+            .rounded(self.thickness / 2.)
+            .bg(self.bg_color.unwrap_or(colors.text_disabled))
+            .map(|this| {
+                if self.vertical {
+                    this.flex_col()
+                        .justify_end()
+                        .w(self.thickness)
+                        .map(|this| match self.length {
+                            Some(length) => this.h(length),
+                            None => this.h_full(),
+                        })
+                        .child(fill.w_full().h(level))
+                } else {
+                    this.h(self.thickness)
+                        .map(|this| match self.length {
+                            Some(length) => this.w(length),
+                            None => this.w_full(),
+                        })
+                        .child(fill.h_full().w(level))
+                }
+            })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn meter_tone_follows_the_level() {
+        assert_eq!(ProgressBar::meter(30., 100.).tone, ProgressTone::Success);
+        assert_eq!(ProgressBar::meter(60., 100.).tone, ProgressTone::Accent);
+        assert_eq!(ProgressBar::meter(90., 100.).tone, ProgressTone::Error);
     }
 }
 

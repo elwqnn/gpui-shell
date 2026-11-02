@@ -21,7 +21,9 @@ use std::collections::VecDeque;
 use std::ops::Range;
 use std::rc::Rc;
 
-use crate::theme::{ActiveTheme, Radius, Spacing};
+use crate::components::icon::{Icon, IconName, IconSize};
+use crate::components::input::field_chrome;
+use crate::theme::{ActiveTheme, Color, Spacing};
 use gpui::{
     App, Bounds, ClipboardItem, Context, Element, ElementId, ElementInputHandler, Entity,
     EntityInputHandler, EventEmitter, FocusHandle, Focusable, GlobalElementId, InspectorElementId,
@@ -129,6 +131,7 @@ pub struct TextField {
     multi_line: bool,
     min_lines: usize,
     width: Pixels,
+    icon: Option<IconName>,
     /// Preserved column for up/down navigation, in pixels from line start.
     goal_x: Option<Pixels>,
     on_change: Option<StringHandler>,
@@ -157,6 +160,7 @@ impl TextField {
             multi_line: false,
             min_lines: 3,
             width: px(220.0),
+            icon: None,
             goal_x: None,
             on_change: None,
             on_submit: None,
@@ -178,6 +182,12 @@ impl TextField {
 
     pub fn placeholder(mut self, placeholder: impl Into<SharedString>) -> Self {
         self.placeholder = placeholder.into();
+        self
+    }
+
+    /// A 14px leading icon.
+    pub fn icon(mut self, icon: IconName) -> Self {
+        self.icon = Some(icon);
         self
     }
 
@@ -1045,7 +1055,7 @@ impl Element for TextElement {
         let colors = cx.theme().colors();
         let text_color = colors.text;
         let placeholder_color = colors.text_placeholder;
-        let caret_color = colors.text;
+        let caret_color = colors.accent;
         let selection_color = colors.element_selected;
 
         let input = self.input.read(cx);
@@ -1153,15 +1163,20 @@ impl Element for TextElement {
                 (li, cursor - rows[li].byte_start)
             };
             let cursor_x = rows[line_idx].line.x_for_index(local);
-            let caret_y = bounds.top() + line_height * line_idx as f32;
+            let caret_height = px(16.).min(line_height);
+            let caret_y =
+                bounds.top() + line_height * line_idx as f32 + (line_height - caret_height) / 2.;
             (
-                Some(fill(
-                    Bounds::new(
-                        point(bounds.left() + cursor_x, caret_y),
-                        size(px(1.5), line_height),
-                    ),
-                    caret_color,
-                )),
+                Some(
+                    fill(
+                        Bounds::new(
+                            point(bounds.left() + cursor_x, caret_y),
+                            size(px(2.), caret_height),
+                        ),
+                        caret_color,
+                    )
+                    .corner_radii(px(1.)),
+                ),
                 Vec::new(),
             )
         } else {
@@ -1271,13 +1286,7 @@ fn offset_line_index(content: &str, offset: usize) -> usize {
 
 impl Render for TextField {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let colors = cx.theme().colors();
         let is_focused = self.focus_handle.is_focused(window);
-        let border = if is_focused {
-            colors.border_focused
-        } else {
-            colors.border
-        };
 
         h_flex()
             .id("ui-text-field")
@@ -1327,18 +1336,20 @@ impl Render for TextField {
                 if self.multi_line {
                     // Auto-grow: the inner TextElement reports a height of
                     // (lines * line_height), and the outer box follows.
-                    el.py(Spacing::XSmall.pixels())
+                    el.py(Spacing::Small.pixels()).items_start()
                 } else {
-                    el.h(px(24.0)).items_center()
+                    el.h(px(32.0)).items_center()
                 }
             })
-            .px(Spacing::Small.pixels())
-            .rounded(Radius::XSmall.pixels())
-            .border_1()
-            .border_color(border)
-            .bg(colors.element_background)
+            .map(|el| field_chrome(el, is_focused, false, cx))
             .cursor_text()
-            .line_height(px(20.0))
+            .when_some(self.icon, |el, icon| {
+                el.child(
+                    Icon::new(icon)
+                        .size(IconSize::design(14.))
+                        .color(Color::Muted),
+                )
+            })
             .child(
                 div()
                     .flex_1()

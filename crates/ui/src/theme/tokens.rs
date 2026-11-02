@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 use gpui::{Hsla, Pixels, Rems, px, rems};
 
-use super::Appearance;
+use super::{Appearance, Theme};
 
 /// gpui's default rem size.
 const NOMINAL_REM_PX: f32 = 16.0;
@@ -123,6 +123,12 @@ pub enum IconSize {
 }
 
 impl IconSize {
+    /// A design size: `px` at the default font size, scaling with the font
+    /// like text. The presets assume a 16px rem, so they render smaller.
+    pub fn design(px: f32) -> Self {
+        Self::Custom(rems(px / f32::from(Theme::DEFAULT_FONT_SIZE)))
+    }
+
     pub fn pixels(self) -> Pixels {
         match self {
             // `Custom` is authored in rems; converting back assumes the
@@ -237,6 +243,11 @@ impl Radius {
     pub fn inset(self, padding: Pixels) -> Pixels {
         inset_radius(self.pixels(), padding)
     }
+}
+
+/// A design radius with no [`Radius`] token, scaled like one.
+pub fn radius_px(value: f32) -> Pixels {
+    px(value * radius_scale())
 }
 
 /// `outer` minus `padding`, floored at zero: the inner radius that keeps a

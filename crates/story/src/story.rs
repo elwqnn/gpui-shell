@@ -61,6 +61,9 @@ pub enum StoryCategory {
     Feedback,
     Navigation,
     Layout,
+    /// The shared parts of the shell surfaces, drawn on a panel.
+    #[strum(serialize = "Shell Parts")]
+    ShellParts,
     /// Composite shell surfaces from `ui::patterns` - bespoke, not
     /// primitives. Last in the sidebar, and kept in its own group, so the
     /// component set above it stays readable as a component set.
@@ -318,6 +321,107 @@ pub static STORIES: &[StoryEntry] = &[
         category: StoryCategory::Layout,
         build: stories::squircle::build,
     },
+    // Shell Parts
+    StoryEntry {
+        name: "shell/list-row",
+        category: StoryCategory::ShellParts,
+        build: stories::shell_parts::list_row,
+    },
+    StoryEntry {
+        name: "shell/menu-row",
+        category: StoryCategory::ShellParts,
+        build: stories::shell_parts::menu_row,
+    },
+    StoryEntry {
+        name: "shell/section-label",
+        category: StoryCategory::ShellParts,
+        build: stories::shell_parts::section_label,
+    },
+    StoryEntry {
+        name: "shell/icon-button",
+        category: StoryCategory::ShellParts,
+        build: stories::shell_parts::icon_button,
+    },
+    StoryEntry {
+        name: "shell/button",
+        category: StoryCategory::ShellParts,
+        build: stories::shell_parts::button,
+    },
+    StoryEntry {
+        name: "inspector/primary-button",
+        category: StoryCategory::ShellParts,
+        build: stories::shell_parts::primary_button,
+    },
+    StoryEntry {
+        name: "shell/toggle-tile",
+        category: StoryCategory::ShellParts,
+        build: stories::shell_parts::toggle_tile,
+    },
+    StoryEntry {
+        name: "shell/slider",
+        category: StoryCategory::ShellParts,
+        build: stories::shell_parts::slider,
+    },
+    StoryEntry {
+        name: "shell/track",
+        category: StoryCategory::ShellParts,
+        build: stories::shell_parts::track,
+    },
+    StoryEntry {
+        name: "inspector/meter",
+        category: StoryCategory::ShellParts,
+        build: stories::shell_parts::meter,
+    },
+    StoryEntry {
+        name: "shell/text-field",
+        category: StoryCategory::ShellParts,
+        build: stories::shell_parts::text_field,
+    },
+    StoryEntry {
+        name: "shell/banner",
+        category: StoryCategory::ShellParts,
+        build: stories::shell_parts::banner,
+    },
+    StoryEntry {
+        name: "shell/empty-state",
+        category: StoryCategory::ShellParts,
+        build: stories::shell_parts::empty_state,
+    },
+    StoryEntry {
+        name: "shell/tooltip",
+        category: StoryCategory::ShellParts,
+        build: stories::shell_parts::tooltip,
+    },
+    StoryEntry {
+        name: "shell/divider",
+        category: StoryCategory::ShellParts,
+        build: stories::shell_parts::divider,
+    },
+    StoryEntry {
+        name: "shell/avatar",
+        category: StoryCategory::ShellParts,
+        build: stories::shell_parts::avatar,
+    },
+    StoryEntry {
+        name: "inspector/keycap",
+        category: StoryCategory::ShellParts,
+        build: stories::shell_parts::keycap,
+    },
+    StoryEntry {
+        name: "inspector/tag",
+        category: StoryCategory::ShellParts,
+        build: stories::shell_parts::tag,
+    },
+    StoryEntry {
+        name: "inspector/dot",
+        category: StoryCategory::ShellParts,
+        build: stories::shell_parts::dot,
+    },
+    StoryEntry {
+        name: "glyph-curved",
+        category: StoryCategory::ShellParts,
+        build: stories::shell_parts::glyphs,
+    },
     // Shell Patterns
     StoryEntry {
         name: "Launcher",
@@ -394,6 +498,7 @@ impl Render for Gallery {
 
         h_flex()
             .size_full()
+            .ui_font()
             .bg(colors.background)
             // ---- Sidebar ----
             .child(
@@ -706,6 +811,9 @@ fn main() {
     application()
         .with_assets(ComposedAssets)
         .run(|cx: &mut App| {
+            ::assets::Assets
+                .load_fonts(cx)
+                .expect("the embedded fonts load");
             Theme::init(cx);
             ui::init(cx);
             apply_env(cx);

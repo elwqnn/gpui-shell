@@ -17,4 +17,6 @@ pub use bar::{BarChip, BarEdge, BarRhythm, BarSegment, BarShape, BarSurface, Chi
 pub use frame::ScreenFrame;
 pub use launcher::{LauncherFrame, footer_hints};
 pub use osd::OsdIndicator;
-pub use surface::{PanelSurface, card_radius, surface_padding, surface_radius};
+pub use surface::{
+    PanelSurface, card_radius, panel_fill, surface_gap, surface_padding, surface_radius,
+};

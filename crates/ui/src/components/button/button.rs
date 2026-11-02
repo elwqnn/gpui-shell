@@ -1,9 +1,9 @@
-//! [`Button`] - text button with an optional leading icon.
+//! [`Button`] - text button with an optional leading icon and trailing mark.
 
-use crate::theme::{Color, Spacing};
+use crate::theme::{Color, Spacing, TextRole, radius_px};
 use gpui::{
     AnyView, App, ClickEvent, CursorStyle, ElementId, FocusHandle, IntoElement, ParentElement,
-    RenderOnce, SharedString, Styled, Window, prelude::FluentBuilder,
+    Pixels, RenderOnce, SharedString, Styled, Window, prelude::FluentBuilder, px,
 };
 
 use crate::components::button::button_like::{
@@ -12,16 +12,17 @@ use crate::components::button::button_like::{
 use crate::components::icon::{Icon, IconName, IconSize};
 use crate::components::label::{Label, LabelCommon};
 use crate::components::stack::h_flex;
-use crate::theme::TextSize;
 use crate::traits::{Clickable, Disableable, ToggleState, Toggleable};
 
-/// A text button with an optional leading icon.
+/// A text button. [`ButtonStyle::Outlined`] is the secondary action,
+/// [`ButtonStyle::Filled`] the primary one.
 #[derive(IntoElement)]
 #[must_use = "Button does nothing unless rendered"]
 pub struct Button {
     base: ButtonLike,
     label: SharedString,
     icon: Option<IconName>,
+    end_icon: Option<IconName>,
 }
 
 impl Button {
@@ -30,11 +31,18 @@ impl Button {
             base: ButtonLike::new(id),
             label: label.into(),
             icon: None,
+            end_icon: None,
         }
     }
 
     pub fn icon(mut self, icon: IconName) -> Self {
         self.icon = Some(icon);
+        self
+    }
+
+    /// A mark after the label, such as the enter key of a primary action.
+    pub fn end_icon(mut self, icon: IconName) -> Self {
+        self.end_icon = Some(icon);
         self
     }
 }
@@ -109,9 +117,7 @@ impl RenderOnce for Button {
         let is_selected = self.base.selected;
         let size = self.base.size;
         let style = self.base.style;
-        let (pad_x, pad_y) = padding_for(size);
-        let text_size = text_size_for(size);
-        let icon_size = icon_size_for(size);
+        let metrics = metrics_for(size);
 
         let label_color = if is_disabled {
             Color::Disabled
@@ -121,37 +127,63 @@ impl RenderOnce for Button {
             style.label_color_override(cx).unwrap_or(Color::Default)
         };
 
-        self.base.padding(pad_x.pixels(), pad_y.pixels()).child(
-            h_flex()
-                .gap(Spacing::XSmall.pixels())
-                .when_some(self.icon, |this, icon| {
-                    this.child(Icon::new(icon).size(icon_size).color(label_color))
-                })
-                .child(Label::new(self.label).size(text_size).color(label_color)),
-        )
+        let has_end_icon = self.end_icon.is_some();
+        let icon = |name| Icon::new(name).size(metrics.icon).color(label_color);
+
+        self.base
+            .height(metrics.height)
+            .radius(metrics.radius)
+            .padding(metrics.padding_x, px(0.))
+            .child(
+                h_flex()
+                    .when(has_end_icon, |this| this.mr(px(-2.)))
+                    .gap(if has_end_icon {
+                        Spacing::Medium.pixels()
+                    } else {
+                        Spacing::Small.pixels()
+                    })
+                    .when_some(self.icon, |this, name| this.child(icon(name)))
+                    .child(
+                        Label::new(self.label)
+                            .role(metrics.role)
+                            .color(label_color)
+                            .single_line(),
+                    )
+                    .when_some(self.end_icon, |this, name| this.child(icon(name))),
+            )
     }
 }
 
-fn padding_for(size: ButtonSize) -> (Spacing, Spacing) {
-    match size {
-        ButtonSize::Compact => (Spacing::XSmall, Spacing::XXSmall),
-        ButtonSize::Default => (Spacing::Small, Spacing::XXSmall),
-        ButtonSize::Large => (Spacing::Large, Spacing::Small),
-    }
+struct Metrics {
+    height: Pixels,
+    padding_x: Pixels,
+    radius: Pixels,
+    role: TextRole,
+    icon: IconSize,
 }
 
-fn text_size_for(size: ButtonSize) -> TextSize {
+fn metrics_for(size: ButtonSize) -> Metrics {
     match size {
-        ButtonSize::Compact => TextSize::XSmall,
-        ButtonSize::Default => TextSize::Small,
-        ButtonSize::Large => TextSize::Default,
-    }
-}
-
-fn icon_size_for(size: ButtonSize) -> IconSize {
-    match size {
-        ButtonSize::Compact => IconSize::XSmall,
-        ButtonSize::Default => IconSize::Small,
-        ButtonSize::Large => IconSize::Medium,
+        ButtonSize::Compact => Metrics {
+            height: px(22.),
+            padding_x: Spacing::Medium.pixels(),
+            radius: radius_px(6.),
+            role: TextRole::Tag,
+            icon: IconSize::design(12.),
+        },
+        ButtonSize::Default => Metrics {
+            height: px(28.),
+            padding_x: Spacing::Large.pixels(),
+            radius: radius_px(7.),
+            role: TextRole::Action,
+            icon: IconSize::design(14.),
+        },
+        ButtonSize::Large => Metrics {
+            height: px(36.),
+            padding_x: Spacing::XLarge.pixels(),
+            radius: radius_px(10.),
+            role: TextRole::Action,
+            icon: IconSize::design(16.),
+        },
     }
 }

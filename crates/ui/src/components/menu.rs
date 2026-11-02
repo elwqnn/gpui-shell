@@ -10,21 +10,21 @@
 //! by [`crate::init`] under the `Menu` key context. No submenus, no filter.
 use std::rc::Rc;
 
-use crate::theme::{ActiveTheme, Color, Spacing};
+use crate::theme::{ActiveTheme, Color, Radius, Spacing, TextRole};
 use gpui::{
     AnyElement, App, ClickEvent, Context, DismissEvent, ElementId, Entity, EventEmitter,
-    FocusHandle, Focusable, IntoElement, ParentElement, Pixels, Render, SharedString, Window,
-    actions, div, prelude::*, px,
+    FocusHandle, Focusable, IntoElement, ParentElement, Pixels, Render, RenderOnce, SharedString,
+    Window, actions, div, prelude::*, px,
 };
 use smallvec::SmallVec;
 
+use crate::components::divider::Divider;
 use crate::components::icon::{Icon, IconName, IconSize};
-use crate::components::keybinding::KeyBinding;
 use crate::components::label::{Label, LabelCommon};
 use crate::components::popover::Popover;
+use crate::components::section_label::SectionLabel;
 use crate::components::stack::{h_flex, v_flex};
-use crate::theme::TextSize;
-use crate::traits::DismissHandler;
+use crate::traits::{ClickHandler, DismissHandler};
 
 // -----------------------------------------------------------------------
 // Actions
@@ -306,7 +306,6 @@ impl Focusable for Menu {
 
 impl Render for Menu {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let colors = cx.theme().colors();
         let mut popover = Popover::new();
         if let Some(w) = self.min_width {
             popover = popover.min_width(w);
@@ -319,20 +318,10 @@ impl Render for Menu {
             .enumerate()
             .map(|(ix, item)| match item {
                 MenuItem::Separator => div()
-                    .my(px(2.0))
-                    .h(px(1.0))
-                    .bg(colors.border_variant)
+                    .py(Spacing::XSmall.pixels())
+                    .child(Divider::horizontal())
                     .into_any_element(),
-                MenuItem::Header(text) => div()
-                    .px(Spacing::Medium.pixels())
-                    .pt(px(6.0))
-                    .pb(px(2.0))
-                    .child(
-                        Label::new(text.clone())
-                            .size(TextSize::XSmall)
-                            .color(Color::Muted),
-                    )
-                    .into_any_element(),
+                MenuItem::Header(text) => SectionLabel::new(text.clone()).into_any_element(),
                 MenuItem::Entry {
                     id,
                     label,
@@ -341,55 +330,25 @@ impl Render for Menu {
                     disabled,
                     on_click,
                 } => {
-                    let disabled = *disabled;
-                    let label_color = if disabled {
-                        Color::Disabled
-                    } else {
-                        Color::Default
-                    };
-                    let is_selected = selected == Some(ix);
-                    let row_id = id.clone();
-                    let label = label.clone();
-                    let icon = *icon;
-                    let keybinding = keybinding.clone();
-                    let row_handler = on_click.clone();
-
-                    h_flex()
-                        .id(row_id)
-                        .w_full()
-                        .gap(Spacing::Small.pixels())
-                        .px(Spacing::Medium.pixels())
-                        .py(px(4.0))
-                        .items_center()
-                        .when(is_selected, |this| this.bg(colors.ghost_element_selected))
-                        .when(!disabled, |this| {
-                            this.cursor_pointer()
-                                .hover(|s| s.bg(colors.ghost_element_hover))
-                        })
-                        .when_some(icon, |this, icon| {
-                            this.child(Icon::new(icon).size(IconSize::Small).color(if disabled {
-                                Color::Disabled
-                            } else {
-                                Color::Muted
-                            }))
-                        })
-                        .child(
-                            div()
-                                .flex_grow(1.)
-                                .child(Label::new(label).color(label_color)),
-                        )
-                        .when_some(keybinding, |this, keys| this.child(KeyBinding::new(keys)))
-                        .when(!disabled && row_handler.is_some(), |this| {
-                            let handler = row_handler.clone().expect("guarded above");
-                            this.on_click(cx.listener(
-                                move |menu, _event: &ClickEvent, window, cx| {
-                                    menu.selected_index = Some(ix);
-                                    handler(window, cx);
-                                    cx.emit(DismissEvent);
-                                },
-                            ))
-                        })
-                        .into_any_element()
+                    let mut row = MenuRow::new(id.clone(), label.clone())
+                        .disabled(*disabled)
+                        .selected(selected == Some(ix));
+                    if let Some(icon) = icon {
+                        row = row.icon(*icon);
+                    }
+                    if let Some(keys) = keybinding {
+                        row = row.shortcut(keys.join(" "));
+                    }
+                    if let Some(handler) = on_click.clone().filter(|_| !*disabled) {
+                        let menu = cx.entity().downgrade();
+                        row = row.on_click(move |_, window, cx| {
+                            menu.update(cx, |menu, _| menu.selected_index = Some(ix))
+                                .ok();
+                            handler(window, cx);
+                            menu.update(cx, |_, cx| cx.emit(DismissEvent)).ok();
+                        });
+                    }
+                    row.into_any_element()
                 }
             })
             .collect();
@@ -407,6 +366,172 @@ impl Render for Menu {
             .on_action(cx.listener(Self::confirm))
             .on_action(cx.listener(Self::cancel))
             .child(popover.child(v_flex().gap(Spacing::None.pixels()).children(rows)))
+    }
+}
+
+// -----------------------------------------------------------------------
+// MenuRow
+// -----------------------------------------------------------------------
+
+/// The check slot of a [`MenuRow`].
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum MenuCheck {
+    /// No slot.
+    #[default]
+    None,
+    /// A checked item.
+    Check,
+    /// The chosen item of a radio group.
+    Radio,
+    /// An item of a radio group that is not chosen.
+    RadioOff,
+    /// An unchecked item.
+    Off,
+}
+
+/// One item of a menu, 32px high: a check slot, an icon, the label, then a
+/// shortcut or a submenu chevron.
+#[derive(IntoElement)]
+#[must_use = "MenuRow does nothing unless rendered"]
+pub struct MenuRow {
+    id: ElementId,
+    label: SharedString,
+    check: MenuCheck,
+    icon: Option<IconName>,
+    shortcut: Option<SharedString>,
+    submenu: Option<bool>,
+    disabled: bool,
+    selected: bool,
+    on_click: Option<ClickHandler>,
+}
+
+impl MenuRow {
+    pub fn new(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Self {
+        Self {
+            id: id.into(),
+            label: label.into(),
+            check: MenuCheck::None,
+            icon: None,
+            shortcut: None,
+            submenu: None,
+            disabled: false,
+            selected: false,
+            on_click: None,
+        }
+    }
+
+    pub fn check(mut self, check: MenuCheck) -> Self {
+        self.check = check;
+        self
+    }
+
+    pub fn icon(mut self, icon: IconName) -> Self {
+        self.icon = Some(icon);
+        self
+    }
+
+    /// Key names after the label, such as `ctrl N`.
+    pub fn shortcut(mut self, shortcut: impl Into<SharedString>) -> Self {
+        self.shortcut = Some(shortcut.into());
+        self
+    }
+
+    /// A chevron for a submenu: down when it is open.
+    pub fn submenu(mut self, open: bool) -> Self {
+        self.submenu = Some(open);
+        self
+    }
+
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
+    }
+
+    /// The keyboard cursor is on this row.
+    pub fn selected(mut self, selected: bool) -> Self {
+        self.selected = selected;
+        self
+    }
+
+    pub fn on_click(
+        mut self,
+        handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.on_click = Some(Rc::new(handler));
+        self
+    }
+}
+
+impl RenderOnce for MenuRow {
+    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let colors = cx.theme().colors();
+        let disabled = self.disabled;
+        let tone = |color: Color| if disabled { Color::Disabled } else { color };
+        let mark = match self.check {
+            MenuCheck::None => None,
+            MenuCheck::Check => Some((IconName::Check, Color::Accent)),
+            MenuCheck::Radio => Some((IconName::CheckCircle, Color::Accent)),
+            MenuCheck::RadioOff => Some((IconName::Circle, Color::Muted)),
+            MenuCheck::Off => Some((IconName::Square, Color::Disabled)),
+        };
+
+        h_flex()
+            .id(self.id)
+            .w_full()
+            .h(px(32.))
+            .gap(Spacing::Medium.pixels())
+            .px(px(10.))
+            .rounded(Radius::Large.pixels())
+            .when(self.selected, |this| this.bg(colors.element_hover))
+            .when(!disabled, |this| {
+                this.cursor_pointer().hover(|s| s.bg(colors.element_hover))
+            })
+            .when_some(mark, |this, (icon, color)| {
+                this.child(
+                    h_flex().size(px(16.)).flex_none().justify_center().child(
+                        Icon::new(icon)
+                            .size(IconSize::design(14.))
+                            .color(tone(color)),
+                    ),
+                )
+            })
+            .when_some(self.icon, |this, icon| {
+                this.child(
+                    Icon::new(icon)
+                        .size(IconSize::design(16.))
+                        .color(tone(Color::Default)),
+                )
+            })
+            .child(
+                div().flex_1().min_w_0().child(
+                    Label::new(self.label)
+                        .role(TextRole::Body)
+                        .color(tone(Color::Default))
+                        .truncate(),
+                ),
+            )
+            .when_some(self.shortcut, |this, shortcut| {
+                this.child(
+                    Label::new(shortcut)
+                        .role(TextRole::DataSm)
+                        .color(tone(Color::Muted)),
+                )
+            })
+            .when_some(self.submenu, |this, open| {
+                let icon = if open {
+                    IconName::ChevronDown
+                } else {
+                    IconName::ChevronRight
+                };
+                this.child(
+                    Icon::new(icon)
+                        .size(IconSize::design(14.))
+                        .color(tone(Color::Default)),
+                )
+            })
+            .when_some(self.on_click.filter(|_| !disabled), |this, handler| {
+                this.on_click(move |event, window, cx| handler(event, window, cx))
+            })
     }
 }
 

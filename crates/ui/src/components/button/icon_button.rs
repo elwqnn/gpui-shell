@@ -1,18 +1,20 @@
-//! [`IconButton`] - square icon-only button.
+//! [`IconButton`] - icon-only button, square or round.
 
-use crate::theme::Color;
+use crate::theme::{Color, Radius, radius_px};
 use gpui::{
     AnyView, App, ClickEvent, CursorStyle, ElementId, FocusHandle, IntoElement, ParentElement,
     Pixels, RenderOnce, Window, px,
 };
 
 use crate::components::button::button_like::{
-    ButtonCommon, ButtonLike, ButtonSize, ButtonStyle, SelectableButton,
+    BUTTON_GROUP, ButtonCommon, ButtonLike, ButtonSize, ButtonStyle, SelectableButton,
 };
 use crate::components::icon::{Icon, IconSize, IconSource};
 use crate::traits::{Clickable, Disableable, ToggleState, Toggleable};
 
-/// A square icon-only button.
+/// An icon-only button: sm 22, md 28 and lg 36 for the three
+/// [`ButtonSize`]s. At rest it has no fill and a base04 icon; hovered, a
+/// base02 chip; selected (the option is on), the accent fill.
 #[derive(IntoElement)]
 #[must_use = "IconButton does nothing unless rendered"]
 pub struct IconButton {
@@ -20,6 +22,7 @@ pub struct IconButton {
     icon: IconSource,
     icon_color: Option<Color>,
     icon_size: Option<IconSize>,
+    round: bool,
 }
 
 impl IconButton {
@@ -28,11 +31,20 @@ impl IconButton {
     /// rather than a hand-rolled clickable div.
     pub fn new(id: impl Into<ElementId>, icon: impl Into<IconSource>) -> Self {
         Self {
-            base: ButtonLike::new(id),
+            base: ButtonLike::new(id)
+                .style(ButtonStyle::Ghost)
+                .selected_style(ButtonStyle::Filled),
             icon: icon.into(),
             icon_color: None,
             icon_size: None,
+            round: false,
         }
+    }
+
+    /// A full circle instead of a rounded square.
+    pub fn round(mut self) -> Self {
+        self.round = true;
+        self
     }
 
     /// See [`ButtonLike::on_aux_click`].
@@ -129,41 +141,54 @@ impl RenderOnce for IconButton {
         let is_disabled = self.base.disabled;
         let is_selected = self.base.selected;
         let size = self.base.size;
-        let style = self.base.style;
-        let pad = padding_for(size);
-        let icon_size = self.icon_size.unwrap_or_else(|| icon_size_for(size));
+        let style = self
+            .base
+            .selected_style
+            .filter(|_| is_selected)
+            .unwrap_or(self.base.style);
+        let (side, radius, glyph) = metrics_for(size);
+        let icon_size = self.icon_size.unwrap_or(glyph);
 
         // Disabled always wins; otherwise a caller-supplied `icon_color`
         // overrides the state-derived default.
+        let ghost = matches!(style, ButtonStyle::Ghost | ButtonStyle::Transparent);
         let icon_color = if is_disabled {
             Color::Disabled
         } else if let Some(color) = self.icon_color {
             color
+        } else if let Some(color) = style.label_color_override(cx) {
+            color
         } else if is_selected {
             Color::Selected
+        } else if ghost {
+            Color::Muted
         } else {
-            style.label_color_override(cx).unwrap_or(Color::Default)
+            Color::Default
+        };
+        let icon = Icon::new(self.icon).size(icon_size).color(icon_color);
+        let icon = if ghost && !is_disabled && self.icon_color.is_none() {
+            icon.group_hover_color(BUTTON_GROUP, Color::Default)
+        } else {
+            icon
         };
 
         self.base
-            .padding(pad, pad)
-            .child(Icon::new(self.icon).size(icon_size).color(icon_color))
+            .width(side)
+            .height(side)
+            .radius(if self.round {
+                Radius::Full.pixels()
+            } else {
+                radius
+            })
+            .child(icon)
     }
 }
 
-/// Square padding step.
-fn padding_for(size: ButtonSize) -> Pixels {
+/// Side, corner and glyph of each size.
+fn metrics_for(size: ButtonSize) -> (Pixels, Pixels, IconSize) {
     match size {
-        ButtonSize::Compact => px(2.0),
-        ButtonSize::Default => px(4.0),
-        ButtonSize::Large => px(6.0),
-    }
-}
-
-fn icon_size_for(size: ButtonSize) -> IconSize {
-    match size {
-        ButtonSize::Compact => IconSize::XSmall,
-        ButtonSize::Default => IconSize::Small,
-        ButtonSize::Large => IconSize::Medium,
+        ButtonSize::Compact => (px(22.), radius_px(6.), IconSize::design(14.)),
+        ButtonSize::Default => (px(28.), radius_px(8.), IconSize::design(16.)),
+        ButtonSize::Large => (px(36.), radius_px(10.), IconSize::design(18.)),
     }
 }

@@ -1,18 +1,7 @@
-//! [`StyledExt`] - layout and elevation shorthands on top of [`gpui::Styled`].
+//! [`StyledExt`] - layout, border and font shorthands on top of [`gpui::Styled`].
 
-use crate::theme::{ActiveTheme, Radius};
-use gpui::{App, Styled};
-
-use crate::styles::ElevationIndex;
-
-fn elevated<E: Styled>(this: E, cx: &App, index: ElevationIndex) -> E {
-    let colors = cx.theme().colors();
-    this.bg(colors.elevated_surface_background)
-        .rounded(Radius::Large.pixels())
-        .border_1()
-        .border_color(colors.border_variant)
-        .shadow(index.shadow(cx))
-}
+use crate::theme::{ActiveTheme, FontFamily, TextRole};
+use gpui::{App, FontWeight, Styled};
 
 /// Shorthand methods on top of [`gpui::Styled`].
 pub trait StyledExt: Styled + Sized {
@@ -24,21 +13,6 @@ pub trait StyledExt: Styled + Sized {
     /// Vertical flex column.
     fn v_flex(self) -> Self {
         self.flex().flex_col()
-    }
-
-    /// In-page card: background, rounded corners, border, no shadow.
-    fn elevation_1(self, cx: &App) -> Self {
-        elevated(self, cx, ElevationIndex::Surface)
-    }
-
-    /// Popover / dropdown / toast surface: soft drop shadow.
-    fn elevation_2(self, cx: &App) -> Self {
-        elevated(self, cx, ElevationIndex::ElevatedSurface)
-    }
-
-    /// Modal / dialog surface: deepest shadow stack.
-    fn elevation_3(self, cx: &App) -> Self {
-        elevated(self, cx, ElevationIndex::ModalSurface)
     }
 
     /// Theme border color.
@@ -54,6 +28,23 @@ pub trait StyledExt: Styled + Sized {
     /// Theme keyboard-focus border color.
     fn border_focused(self, cx: &App) -> Self {
         self.border_color(cx.theme().colors().border_focused)
+    }
+
+    /// The UI font, for the root of a window: text below inherits it.
+    fn ui_font(self) -> Self {
+        self.font_family(FontFamily::Sans.name())
+            .font_features(FontFamily::Sans.features())
+            .font_weight(FontWeight::MEDIUM)
+    }
+
+    /// Family, size, weight and line height of a design text style.
+    fn text_role(self, role: TextRole) -> Self {
+        let family = role.family();
+        self.font_family(family.name())
+            .font_features(family.features())
+            .text_size(role.size())
+            .line_height(role.line_height())
+            .font_weight(role.weight())
     }
 }
 

@@ -9,7 +9,7 @@ pub enum DividerOrientation {
     Vertical,
 }
 
-/// A 1px line rendered in the theme's `border_variant` color.
+/// A 1px hairline in the theme's `border` color (base02).
 #[derive(IntoElement)]
 #[must_use = "Divider does nothing unless rendered"]
 pub struct Divider {
@@ -50,9 +50,7 @@ impl Divider {
 
 impl RenderOnce for Divider {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let color = self
-            .color
-            .unwrap_or_else(|| cx.theme().colors().border_variant);
+        let color = self.color.unwrap_or_else(|| cx.theme().colors().border);
         match self.orientation {
             DividerOrientation::Horizontal => div()
                 .h(px(1.0))

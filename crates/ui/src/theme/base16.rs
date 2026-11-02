@@ -122,7 +122,7 @@ impl Base16Palette {
     /// Expand this palette into the full semantic token set.
     pub fn into_colors(self) -> ThemeColors {
         let fg = self.base05;
-        let accent = self.base0d;
+        let accent = self.base0a;
 
         ThemeColors {
             // Surfaces climb base00 → base01 → base02.
@@ -305,14 +305,10 @@ fn status_triplet(fg: Hsla) -> (Hsla, Hsla, Hsla) {
 }
 
 impl Default for Base16Palette {
-    /// The canonical `base16-default-dark` scheme, used when no theme file
-    /// exists yet and as the fallback when one fails to parse.
+    /// Earthy, the shell's own scheme, used when no theme file exists yet
+    /// and as the fallback when one fails to parse.
     fn default() -> Self {
-        Self::from_hex(&[
-            "#181818", "#282828", "#383838", "#585858", "#b8b8b8", "#d8d8d8", "#e8e8e8", "#f8f8f8",
-            "#ab4642", "#dc9656", "#f7ca88", "#a1b56c", "#86c1b9", "#7cafc2", "#ba8baf", "#a16946",
-        ])
-        .expect("the built-in default palette must parse")
+        Self::from_hex(&super::schemes::EARTHY).expect("the built-in default palette must parse")
     }
 }
 

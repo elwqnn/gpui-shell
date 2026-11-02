@@ -13,7 +13,7 @@ use gpui::{
     layer_shell::*, point, prelude::*, px, relative, size,
 };
 use services::{Notification, NotificationCommand, NotificationSubscriber};
-use ui::patterns::{PanelSurface, surface_radius};
+use ui::patterns::{PanelSurface, panel_fill, surface_radius};
 use ui::{ActiveTheme, Spacing};
 
 use crate::config::ActiveConfig;
@@ -140,7 +140,7 @@ impl NotificationPopupStack {
         div()
             .h(px(PEEK_HEIGHT))
             .mx(px(inset))
-            .bg(theme.surface(config.opacity))
+            .bg(panel_fill(config.opacity, cx))
             .border_1()
             .border_t_0()
             .border_color(theme.colors.border)

@@ -1,63 +1,95 @@
-//! Panel - the two surface levels every floating shell popup paints with.
+//! Panel - the chrome of every panel and popup, and the card inside one.
 //!
 //! A `Styled` extension, not an element, so a panel keeps its own id, focus
 //! handle and scroll handle: `div().id("x").panel_surface(cx)`.
 
 use gpui::{AnyElement, div};
-use ui::patterns::PanelSurface;
+use ui::patterns::{PanelSurface, surface_gap, surface_padding};
 
 use crate::prelude::*;
 
-fn control_center(cx: &App) -> AnyElement {
-    div()
-        .w(px(300.))
-        .p(Spacing::Large.pixels())
+const DEVICES: [(IconName, &str); 8] = [
+    (IconName::Headphones, "WH-1000XM4"),
+    (IconName::Mouse, "MX Master 3"),
+    (IconName::Keyboard, "Keychron K2"),
+    (IconName::Phone, "Pixel 7"),
+    (IconName::Clock, "Galaxy Watch"),
+    (IconName::Gamepad, "Xbox Controller"),
+    (IconName::Volume, "SoundCore 2"),
+    (IconName::Mouse, "ThinkPad Mouse"),
+];
+
+fn header(id: &str) -> impl IntoElement {
+    h_flex()
+        .min_h(px(32.))
+        .pl(px(10.))
+        .gap(Spacing::Medium.pixels())
+        .child(
+            div()
+                .flex_1()
+                .child(Label::new("Bluetooth").role(TextRole::Title)),
+        )
+        .child(IconButton::new(
+            SharedString::from(format!("{id}-refresh")),
+            IconName::Refresh,
+        ))
+}
+
+fn panel(id: &str, rows: usize, error: bool, cx: &App) -> AnyElement {
+    let colors = cx.theme().colors();
+    v_flex()
+        .id(SharedString::from(id.to_string()))
+        .w(px(340.))
+        .p(surface_padding())
+        .gap(surface_gap())
         .panel_surface(cx)
-        .flex()
-        .flex_col()
-        .gap(Spacing::Large.pixels())
+        .when(error, |this| this.border_color(colors.status.error))
+        .when(rows > 3, |this| this.h(px(320.)).overflow_y_scroll())
+        .child(header(id))
+        .child(SectionLabel::new("Paired").count(rows.to_string()))
         .child(
-            h_flex()
-                .justify_between()
-                .items_center()
-                .p(Spacing::Medium.pixels())
-                .panel_card(cx)
-                .child(
-                    v_flex().child(Label::new("84%")).child(
-                        Label::new("2h14 remaining")
-                            .size(TextSize::XSmall)
-                            .color(Color::Muted),
-                    ),
-                )
-                .child(Icon::new(IconName::Battery)),
-        )
-        .child(
-            h_flex()
-                .gap(Spacing::Medium.pixels())
-                .items_center()
-                .p(Spacing::Medium.pixels())
-                .panel_card(cx)
-                .child(Icon::new(IconName::Volume))
-                .child(div().flex_1().child(ProgressBar::new(62., 100.))),
-        )
-        .child(
-            h_flex()
-                .gap(Spacing::Medium.pixels())
-                .items_center()
-                .p(Spacing::Medium.pixels())
-                .panel_card(cx)
-                .child(Icon::new(IconName::Wifi))
-                .child(Label::new("Home").size(TextSize::Small)),
+            v_flex().children(
+                DEVICES
+                    .iter()
+                    .take(rows)
+                    .enumerate()
+                    .map(|(ix, (icon, name))| {
+                        let row = ListItem::new(SharedString::from(format!("{id}-{ix}")))
+                            .icon(*icon)
+                            .label(*name);
+                        if ix == 0 {
+                            row.sublabel("Connected").end_slot(
+                                Label::new("80%").role(TextRole::DataSm).color(Color::Muted),
+                            )
+                        } else {
+                            row
+                        }
+                    }),
+            ),
         )
         .into_any_element()
 }
 
-fn bare_panel(cx: &App) -> AnyElement {
-    div()
-        .w(px(220.))
-        .p(Spacing::Large.pixels())
-        .panel_surface(cx)
-        .child(Label::new("A panel with nothing in it.").color(Color::Muted))
+fn card(error: bool, cx: &App) -> AnyElement {
+    let colors = cx.theme().colors();
+    h_flex()
+        .w(px(316.))
+        .p(surface_padding())
+        .gap(surface_gap())
+        .panel_card(cx)
+        .when(error, |this| {
+            this.border_1().border_color(colors.status.error)
+        })
+        .child(IconButton::new(
+            SharedString::from(format!("card-{error}")),
+            IconName::Volume,
+        ))
+        .child(
+            Slider::new(SharedString::from(format!("card-slider-{error}")), 60.)
+                .step(1.)
+                .show_value(true)
+                .unit("%"),
+        )
         .into_any_element()
 }
 
@@ -65,15 +97,54 @@ pub struct PanelStory;
 
 impl Render for PanelStory {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        v_flex().gap(Spacing::XLarge.pixels()).child(example_group(
-            "Panel",
-            vec![
-                example("panel_surface", bare_panel(cx))
-                    .description("Opaque background, hairline border, large radius."),
-                example("panel_surface + panel_card", control_center(cx))
-                    .description("Cards lift off the panel: quieter border, tighter radius."),
-            ],
-        ))
+        v_flex()
+            .gap(Spacing::XLarge.pixels())
+            .child(example_group(
+                "shell/panel",
+                vec![
+                    example(
+                        "fit",
+                        h_flex()
+                            .gap(Spacing::XXXLarge.pixels())
+                            .items_start()
+                            .child(panel("fit", 3, false, cx))
+                            .child(panel("fit-error", 3, true, cx))
+                            .into_any_element(),
+                    )
+                    .description("base01, 1 px base02 border, radius 20, padding 12, gap 8."),
+                    example(
+                        "scroll",
+                        h_flex()
+                            .gap(Spacing::XXXLarge.pixels())
+                            .child(panel("scroll", 8, false, cx))
+                            .child(panel("scroll-error", 8, true, cx))
+                            .into_any_element(),
+                    )
+                    .description("A fixed height that scrolls."),
+                ],
+            ))
+            .child(example_group(
+                "shell/card",
+                vec![
+                    example(
+                        "default",
+                        div()
+                            .p(surface_padding())
+                            .panel_surface(cx)
+                            .child(card(false, cx))
+                            .into_any_element(),
+                    )
+                    .description("A base00 well, radius 8 (20 - 12), no border."),
+                    example(
+                        "error",
+                        div()
+                            .p(surface_padding())
+                            .panel_surface(cx)
+                            .child(card(true, cx))
+                            .into_any_element(),
+                    ),
+                ],
+            ))
     }
 }
 

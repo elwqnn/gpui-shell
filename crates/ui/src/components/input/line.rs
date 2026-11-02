@@ -1,11 +1,22 @@
 use gpui::{AnyElement, App, div, prelude::*, px};
 
 use super::buffer::{CursorPlacement, InputBuffer};
-use crate::{ActiveTheme, Radius};
+use crate::{ActiveTheme, Radius, StyledExt, TextRole};
+
+/// The 2 × 16 accent caret.
+fn caret(cx: &App) -> gpui::Div {
+    div()
+        .flex_none()
+        .w(px(2.))
+        .h(px(16.))
+        .rounded(px(1.))
+        .bg(cx.theme().colors().accent)
+        .ml(px(1.))
+}
 
 pub fn render_input_line(buffer: &InputBuffer, placeholder: &str, cx: &App) -> AnyElement {
     let colors = cx.theme().colors();
-    let cursor_el = || div().w(px(1.)).h(px(14.)).bg(colors.text).ml(px(1.));
+    let cursor_el = || caret(cx);
 
     if buffer.is_empty() {
         return div()
@@ -61,7 +72,7 @@ pub fn render_masked_input_line(
     cx: &App,
 ) -> AnyElement {
     let colors = cx.theme().colors();
-    let cursor_el = || div().w(px(1.)).h(px(14.)).bg(colors.text).ml(px(1.));
+    let cursor_el = || caret(cx);
 
     if buffer.is_empty() {
         return div()
@@ -78,7 +89,7 @@ pub fn render_masked_input_line(
     }
 
     let parts = buffer.masked_render_parts(mask);
-    let mut line = div().flex().items_center();
+    let mut line = div().flex().items_center().text_role(TextRole::DataMd);
 
     if !parts.before.is_empty() {
         line = line.child(parts.before);

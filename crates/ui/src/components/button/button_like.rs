@@ -79,12 +79,16 @@ pub(super) struct ButtonLikeStyles {
     pub border: Hsla,
 }
 
+/// Group name of every button, so a child can restyle on the button hover.
+pub(super) const BUTTON_GROUP: &str = "ui_button";
+
 impl TintColor {
     /// The foreground status color for this tint flavor.
     fn foreground(self, cx: &App) -> Hsla {
-        let status = &cx.theme().colors().status;
+        let colors = cx.theme().colors();
+        let status = &colors.status;
         match self {
-            TintColor::Accent => status.info,
+            TintColor::Accent => colors.accent,
             TintColor::Error => status.error,
             TintColor::Warning => status.warning,
             TintColor::Success => status.success,
@@ -112,17 +116,16 @@ impl ButtonStyle {
     pub(super) fn enabled(self, cx: &App) -> ButtonLikeStyles {
         let colors = cx.theme().colors();
         match self {
-            // Inverted "primary" - fg as background, bg as label.
+            // The primary action: accent fill, base00 label.
             ButtonStyle::Filled => ButtonLikeStyles {
-                background: colors.text,
+                background: colors.accent,
                 border: transparent_black(),
             },
             ButtonStyle::Tinted(tint) => tint.enabled_styles(cx),
-            // Transparent fill with a strong border - clearly distinct from
-            // `Subtle` (which has a filled surface).
+            // The secondary action: a base02 outline, no fill.
             ButtonStyle::Outlined => ButtonLikeStyles {
                 background: transparent_black(),
-                border: colors.border_selected,
+                border: colors.border,
             },
             ButtonStyle::OutlinedGhost => ButtonLikeStyles {
                 background: transparent_black(),
@@ -144,7 +147,7 @@ impl ButtonStyle {
         let colors = cx.theme().colors();
         match self {
             ButtonStyle::Filled => ButtonLikeStyles {
-                background: colors.text_muted,
+                background: colors.accent.opacity(0.9),
                 border: transparent_black(),
             },
             // Tinted backgrounds are alpha-blended from the status foreground
@@ -152,8 +155,8 @@ impl ButtonStyle {
             // darken pass.
             ButtonStyle::Tinted(tint) => tint.hovered_styles(cx),
             ButtonStyle::Outlined => ButtonLikeStyles {
-                background: colors.ghost_element_hover,
-                border: colors.border_selected,
+                background: colors.element_hover,
+                border: colors.border,
             },
             ButtonStyle::OutlinedGhost => ButtonLikeStyles {
                 background: colors.ghost_element_hover,
@@ -163,8 +166,9 @@ impl ButtonStyle {
                 background: colors.element_hover,
                 border: colors.border,
             },
+            // Hover and chips are base02.
             ButtonStyle::Ghost => ButtonLikeStyles {
-                background: colors.ghost_element_hover,
+                background: colors.element_hover,
                 border: transparent_black(),
             },
             ButtonStyle::Transparent => ButtonLikeStyles {
@@ -178,7 +182,7 @@ impl ButtonStyle {
         let colors = cx.theme().colors();
         match self {
             ButtonStyle::Filled => ButtonLikeStyles {
-                background: colors.text_placeholder,
+                background: colors.accent.fade(Opacity::Soft),
                 border: transparent_black(),
             },
             ButtonStyle::Tinted(tint) => {
@@ -189,8 +193,8 @@ impl ButtonStyle {
                 }
             }
             ButtonStyle::Outlined => ButtonLikeStyles {
-                background: colors.ghost_element_active,
-                border: colors.border_selected,
+                background: colors.element_active,
+                border: colors.border,
             },
             ButtonStyle::OutlinedGhost => ButtonLikeStyles {
                 background: transparent_black(),
@@ -201,7 +205,7 @@ impl ButtonStyle {
                 border: colors.border,
             },
             ButtonStyle::Ghost => ButtonLikeStyles {
-                background: colors.ghost_element_active,
+                background: colors.element_hover,
                 border: transparent_black(),
             },
             ButtonStyle::Transparent => ButtonLikeStyles {
@@ -218,12 +222,14 @@ impl ButtonStyle {
                 background: colors.element_disabled,
                 border: transparent_black(),
             },
-            ButtonStyle::Subtle | ButtonStyle::Outlined | ButtonStyle::Tinted(_) => {
-                ButtonLikeStyles {
-                    background: colors.element_disabled,
-                    border: colors.border_disabled,
-                }
-            }
+            ButtonStyle::Subtle | ButtonStyle::Tinted(_) => ButtonLikeStyles {
+                background: colors.element_disabled,
+                border: colors.border_disabled,
+            },
+            ButtonStyle::Outlined => ButtonLikeStyles {
+                background: transparent_black(),
+                border: colors.border,
+            },
             ButtonStyle::OutlinedGhost => ButtonLikeStyles {
                 background: transparent_black(),
                 border: colors.border_disabled,
@@ -247,8 +253,7 @@ impl ButtonStyle {
     }
 
     /// Override for the label / icon color when the button's chrome demands a
-    /// non-default foreground (e.g. `Filled` is an inverted slab, so the
-    /// label must flip to the app background to stay legible).
+    /// non-default foreground: on the `Filled` accent the label is base00.
     pub(super) fn label_color_override(self, cx: &App) -> Option<crate::theme::Color> {
         match self {
             ButtonStyle::Filled => {
@@ -307,6 +312,8 @@ pub struct ButtonLike {
     pub(super) horizontal_padding: Option<Pixels>,
     pub(super) vertical_padding: Option<Pixels>,
     pub(super) rounding: Option<ButtonLikeRounding>,
+    pub(super) radius: Option<Pixels>,
+    pub(super) height: Option<Pixels>,
     pub(super) width: Option<DefiniteLength>,
 }
 
@@ -330,6 +337,8 @@ impl ButtonLike {
             horizontal_padding: None,
             vertical_padding: None,
             rounding: Some(ButtonLikeRounding::ALL),
+            radius: None,
+            height: None,
             width: None,
         }
     }
@@ -358,6 +367,18 @@ impl ButtonLike {
     /// Set the button to fill its parent width.
     pub fn full_width(mut self) -> Self {
         self.width = Some(relative(1.));
+        self
+    }
+
+    /// Set the corner radius of this button.
+    pub(super) fn radius(mut self, radius: Pixels) -> Self {
+        self.radius = Some(radius);
+        self
+    }
+
+    /// Set a fixed height for this button.
+    pub(super) fn height(mut self, height: Pixels) -> Self {
+        self.height = Some(height);
         self
     }
 
@@ -470,10 +491,12 @@ impl RenderOnce for ButtonLike {
 
         self.base
             .id(self.id)
+            .group(BUTTON_GROUP)
             .h_flex()
             .when_some(self.width, |this, w| this.w(w).justify_center())
+            .when_some(self.height, |this, h| this.h(h))
             .map(|this| {
-                let r = Radius::Small.pixels();
+                let r = self.radius.unwrap_or_else(|| Radius::Small.pixels());
                 match self.rounding {
                     Some(rounding) => this
                         .when(rounding.top_left, |e| e.rounded_tl(r))

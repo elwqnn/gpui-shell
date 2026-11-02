@@ -4,7 +4,6 @@
 pub mod components;
 pub mod media;
 pub mod patterns;
-pub mod styles;
 mod theme;
 pub mod thumbnail;
 pub mod traits;
@@ -14,12 +13,11 @@ pub use components::*;
 // surfaces stay behind `ui::patterns::` so they never blend into the
 // primitive set. See the module docs.
 pub use media::{format_track_time, image_source, track_progress};
-pub use styles::ElevationIndex;
 pub use theme::{
-    ActiveTheme, Appearance, Base16Palette, Color, Fade, IconSize, Opacity, Radius, Spacing,
-    StatusColors, StatusColorsRefinement, StoredTheme, TextSize, Theme, ThemeColors,
-    ThemeColorsRefinement, ThemeScheme, WallpaperPalettes, builtin_schemes, inset_radius,
-    nested_radius, radius_scale,
+    ActiveTheme, Appearance, Base16Palette, Color, DEFAULT_SCHEME, Fade, FontFamily, IconSize,
+    Opacity, Radius, Spacing, StatusColors, StatusColorsRefinement, StoredTheme, TextRole,
+    TextSize, Theme, ThemeColors, ThemeColorsRefinement, ThemeScheme, WallpaperPalettes,
+    builtin_schemes, inset_radius, nested_radius, radius_px, radius_scale,
 };
 pub use thumbnail::{Thumbnail, ThumbnailCache, ThumbnailKey};
 pub use traits::*;

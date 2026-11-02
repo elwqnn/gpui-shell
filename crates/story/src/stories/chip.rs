@@ -41,47 +41,6 @@ impl Render for ChipStory {
                 ],
             ))
             .child(example_group(
-                "Chip sizes",
-                vec![
-                    example(
-                        "Small",
-                        Chip::new("Small").size(ChipSize::Small).into_any_element(),
-                    ),
-                    example(
-                        "Medium (default)",
-                        Chip::new("Medium")
-                            .size(ChipSize::Medium)
-                            .into_any_element(),
-                    ),
-                ],
-            ))
-            .child(example_group(
-                "Outline mode",
-                vec![
-                    example(
-                        "Success",
-                        Chip::new("Success")
-                            .style(ChipStyle::Success)
-                            .outline(true)
-                            .into_any_element(),
-                    ),
-                    example(
-                        "Error",
-                        Chip::new("Error")
-                            .style(ChipStyle::Error)
-                            .outline(true)
-                            .into_any_element(),
-                    ),
-                    example(
-                        "Accent",
-                        Chip::new("Accent")
-                            .style(ChipStyle::Accent)
-                            .outline(true)
-                            .into_any_element(),
-                    ),
-                ],
-            ))
-            .child(example_group(
                 "CountBadge",
                 vec![example(
                     "Various counts",

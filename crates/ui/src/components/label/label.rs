@@ -4,7 +4,7 @@ use crate::theme::Color;
 use gpui::{App, FontWeight, IntoElement, ParentElement, RenderOnce, SharedString, Window};
 
 use crate::components::label::label_like::{LabelCommon, LabelLike, LineHeightStyle};
-use crate::theme::TextSize;
+use crate::theme::{TextRole, TextSize};
 
 /// A single-string text label.
 #[derive(IntoElement)]
@@ -20,6 +20,12 @@ impl Label {
             base: LabelLike::new(),
             text: text.into(),
         }
+    }
+
+    /// See [`LabelLike::role`].
+    pub fn role(mut self, role: TextRole) -> Self {
+        self.base = self.base.role(role);
+        self
     }
 }
 

@@ -71,6 +71,9 @@ async fn main() {
         .with_assets(Assets {})
         .with_http_client(std::sync::Arc::new(http_client));
     app.run(move |cx| {
+        if let Err(err) = Assets.load_fonts(cx) {
+            tracing::warn!("Failed to load the UI fonts: {err:#}");
+        }
         config::Config::init(cx);
         // Registers the TextField / Menu keybindings the component set needs.
         ui::init(cx);
