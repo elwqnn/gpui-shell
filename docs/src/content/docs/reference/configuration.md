@@ -21,8 +21,8 @@ center = ["ActiveWindow"]
 end = ["Clock", "Mpris", "Notifications", "Systray", "KeyboardLayout", "Settings"]
 
 [launcher]
-width = 600.0
-height = 450.0
+width = 880.0
+height = 576.0
 margin_top = 100.0
 margin_right = 0.0
 margin_bottom = 0.0

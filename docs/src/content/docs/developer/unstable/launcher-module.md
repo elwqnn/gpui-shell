@@ -26,9 +26,10 @@ The launcher owns the window, the input, the selection, the drawing and the
 keys. A module is a **page**: a GPUI entity implementing `LauncherPage`,
 picked by its prefix. The text after the prefix is its query.
 
-1. `content(query, cx)` returns what to show: a `List`, a `Grid`, a `Detail`
-   or a `Custom` view. Lists and grids hold `Section`s of `Item`s: title,
-   subtitle, icon, keywords, accessories, an optional `Detail`, and an
+1. `content(query, cx)` returns a `List`: `Section`s of `Item`s, drawn as
+   one-line rows in the index, or as a two-column grid with `.grid(true)`.
+   An item has a title, a muted subtitle on the same line, a lead (`icon`),
+   keywords, a `Meta` (text, status dot, meter), an `Inspector` and an
    `ActionPanel`.
 2. The launcher fuzzy-ranks items within their sections, highlights the
    matched letters and draws only the rows on screen. Because it filters,
@@ -36,7 +37,7 @@ picked by its prefix. The text after the prefix is its query.
    calls `cx.notify()`. A list with `.filtering(false)` is asked again on
    every edit and keeps the page's order.
 3. Enter runs the first action, Shift+Enter the second, and Tab (or a right
-   click) opens every action, filterable by typing. An action's
+   click) opens every action in the inspector, filterable by typing. An action's
    `.shortcut("ctrl-r")` runs it directly. Each action returns an `Outcome`:
    `Close`, `Stay`, `Push(page)`, `Pop`, `PopToRoot` or `SetQuery(..)`.
 4. A pushed page has its own search. Esc, or Backspace on an empty search,
@@ -126,19 +127,17 @@ impl LauncherPage for LinksModule {
             .empty(EmptyView::new("No links").description("Add some under [launcher.modules.links]"))
             .items(self.links.iter().map(|link| {
                 Item::new(link.url.clone(), link.name.clone())
-                    .subtitle(link.url.clone())
                     .icon(IconName::Link)
                     .action(Action::open(link.url.clone()))
                     .action(Action::copy(link.url.clone()).title("Copy URL"))
             }))
-            .into()
     }
 }
 ```
 
-That's the whole module. Matching, highlighting, clicks, the actions panel,
-the footer (`Open Enter · Copy URL Shift Enter`) and the empty state are the
-launcher's job.
+That's the whole module. Matching, highlighting, clicks, the action menu,
+the act zone (`Copy URL shift enter`, the `Open` button), the default
+inspector (title and actions) and the empty state are the launcher's job.
 
 ## Building blocks
 
@@ -146,38 +145,28 @@ All of these live in `launcher::content` and `launcher::action`.
 
 | Want | Use |
 | --- | --- |
-| A list with sections | `List::new().section(Section::new("Title").items(..))`, `Item::new(id, title)` |
-| Extras on the right of a row | `Item::accessory(Accessory::text(..) / ::tag(..) / ::icon(..))`, with `.color(..)` |
-| A message when nothing matches | `List::empty(EmptyView::new(title).description(..).icon(..))` |
-| A filter beside the search | `List::dropdown(Dropdown::new(value, cx, on_change).item(DropdownItem::new(value, title)))`; chips under the search, ← → while it is empty; `.trailing(action)` adds a button after them |
-| The selected item's detail beside the list | `List::show_detail(true)` and `Item::detail(Detail)`; accessories are hidden while the pane shows |
-| A grid of cards | `Grid::new(columns).aspect_ratio(16. / 9.)`; the item's icon (`Thumbnail`, `Path`, `Icon`, `Color`) is the cell |
-| A full detail view | `Detail::new().markdown(..).metadata(Metadata::label / ::tags / ::link / ::Separator)` |
+| A list with sections | `List::new().section(Section::new("Title").count(..).items(..))`, `Item::new(id, title)`; the count defaults to the matched items |
+| Data at the end of a row | `Item::meta(Meta::text(..).dot(Color::Success).meter(0.6))`, `.accent()` for "current" |
+| A lead | `Item::icon(..)`: a lucide `IconName`, a `Glyph*` (drawn at 14), `Lead::Image(source)`, `Lead::Swatch(color)`, `Lead::Thumbnail { .. }` |
+| The selected item's inspector | `Item::inspector(Inspector::new(title).hero(Hero::..).subtitle(..).fact(label, value).related(Related::new(title).rows(..)))`; a `RelatedRow` with `.action(..)` runs it on click; `action_rows(&panel)` lists the actions |
+| A message when nothing matches | `List::empty(EmptyView::new(title).description(..))`, or `List::inspector(..)` |
+| Facets in the scope row | `List::facets(Facets::new(value, cx, on_change).item(Facet::new(value, title, count)))`; ← → while the search is empty |
+| A grid of thumbnails | `List::new().grid(true)`; the item's lead is the picture |
 | Grouped actions | `ActionPanel::new().action(..).section("Title", [..])` on an item or a view |
 | A custom action | `Action::new(title, \|window, cx\| ..)`, or `Action::listener(title, cx, \|this, window, cx\| ..)` to run on the page |
-| Navigation | `Action::push(title, \|cx\| Page::new(cx))`, `Action::push_detail(title, \|cx\| detail)`, or return `Outcome::push(entity)` / `Outcome::Pop` |
+| Navigation | `Action::push(title, \|cx\| Page::new(cx))`, or return `Outcome::push(entity)` / `Outcome::Pop` |
 | Copy or open | `Action::copy(text)`, `Action::open(url_or_path)` |
-| Loading state, badge title, placeholder | `.loading(bool)`, `.title(..)`, `.placeholder(..)` on any view |
+| Loading state, breadcrumb title, placeholder, count | `.loading(bool)`, `.title(..)`, `.placeholder(..)`, `.unit("provider")` or `.count(..)` |
 | Filter and order items yourself | `.filtering(false)`; `content` gets each new query |
 
-Detail markdown is a block subset: `#`-`###` headings, paragraphs, `-` lists,
-`>` quotes, fenced code, and `![alt](path)` images on their own line.
+The renderer lives in `ui::patterns::launcher`: `LauncherFrame`, `IndexRow`,
+`ThumbCell`, `Inspector` with `render_inspector`, the twelve `Hero` kinds and
+`ActionBar`. The "Launcher" stories in `cargo run -p story` draw each state
+from fixture data through it.
 
-A page can also draw its own pieces:
-
-| Want | Use |
-| --- | --- |
-| Your own row or card | `render_item`; the launcher still owns its click and selection |
-| A summary or toggles above the body | `render_header`, with `cx.listener` for clicks |
-| No list at all, fully interactive | `Custom::new(cx.entity())` and `impl Render`; give it `.actions(..)` so Enter still works |
-
-For images in your own rows, `launcher::row::thumbnail_image` returns a
-cached, downscaled thumbnail and notifies the owner entity when it lands.
-
-References in-tree: `apps` (actions, `push_detail`), `services` (detail pane,
-`Action::push`, a second page), `theme` (dropdown, sections, `render_item`),
-`wallpaper` (grid), `shell` (`filtering(false)`) and `calculator` / `web`
-(custom views).
+References in-tree: `apps` (a pushed page), `services` (status hero, a second
+page), `theme` (facets, grid), `wallpaper` (grid, thumbnails), `shell`
+(`filtering(false)`) and `sysinfo` (metric hero).
 
 ## 2. Register it
 
