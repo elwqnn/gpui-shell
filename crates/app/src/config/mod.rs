@@ -17,8 +17,7 @@ use ui::{StoredTheme, Theme};
 pub use signals::ConfigSignals;
 pub use state::State;
 
-/// Parse a key the shell no longer reads, drop it and warn, so an old
-/// `config.toml` still loads.
+/// So an old `config.toml` with this key still loads.
 pub(crate) fn removed_key<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
     key: &str,

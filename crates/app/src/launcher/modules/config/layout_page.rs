@@ -107,7 +107,6 @@ fn item_icon(item: &BarItem) -> IconName {
 }
 
 impl LayoutPage {
-    /// The slot's widgets as related rows, under the facts of `row`.
     fn inspector(&self, title: String, slot: Slot, ix: Option<usize>, cx: &App) -> Inspector {
         let bar = self.path.read(cx);
         let items = slot.items(bar);

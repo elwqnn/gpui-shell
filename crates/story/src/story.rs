@@ -68,7 +68,6 @@ pub enum StoryCategory {
     /// component set above it stays readable as a component set.
     #[strum(serialize = "Shell Patterns")]
     Patterns,
-    /// The launcher 03 states, one story per Figma state.
     Launcher,
 }
 

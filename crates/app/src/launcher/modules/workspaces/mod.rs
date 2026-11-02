@@ -1,10 +1,7 @@
-//! Workspaces module: the workspaces of each monitor, a preview of the
-//! selected one and its windows.
-
 pub mod config;
 
-use gpui::Context;
-use services::{Application, CompositorCommand, Window as CompositorWindow};
+use gpui::{App, Context};
+use services::{Application, CompositorCommand, Window as CompositorWindow, Workspace};
 use ui::{Color, IconName};
 
 use self::config::WorkspacesConfig;
@@ -62,10 +59,57 @@ fn window_lead(window: &CompositorWindow, apps: &[Application]) -> (Lead, String
     }
 }
 
+fn inspector(ws: &Workspace, title: &str, cx: &App) -> Inspector {
+    let compositor = AppState::compositor(cx).get();
+    let apps = AppState::applications(cx).all();
+    let windows: Vec<&CompositorWindow> = compositor
+        .windows
+        .iter()
+        .filter(|window| window.workspace_id == ws.id)
+        .collect();
+    let leads: Vec<(Lead, String)> = windows
+        .iter()
+        .map(|window| window_lead(window, apps))
+        .collect();
+    let focused = compositor.active_workspace_id == Some(ws.id);
+    Inspector::new(title.to_string())
+        .hero(Hero::Workspace {
+            windows: windows
+                .iter()
+                .zip(&leads)
+                .map(|(window, (lead, _))| (lead.clone(), window.title.clone().into()))
+                .collect(),
+        })
+        .subtitle(format!(
+            "{} · {}",
+            ws.monitor,
+            plural(usize::from(ws.windows), "window")
+        ))
+        .fact("Monitor", ws.monitor.clone())
+        .fact("Windows", ws.windows.to_string())
+        .fact("Focused", if focused { "yes" } else { "no" })
+        .fact("ID", ws.id.to_string())
+        .related(Related::new("Windows").rows(windows.iter().zip(&leads).map(
+            |(window, (lead, app))| {
+                let id = window.id.clone();
+                RelatedRow::new(window.title.clone())
+                    .lead(lead.clone())
+                    .meta(Meta::text(app.clone()))
+                    .action(
+                        Action::new("Focus Window", move |_, cx| {
+                            AppState::compositor(cx)
+                                .dispatch(CompositorCommand::FocusWindow(id.clone()));
+                            Outcome::Close
+                        })
+                        .icon(IconName::Maximize),
+                    )
+            },
+        )))
+}
+
 impl LauncherPage for WorkspacesModule {
     fn content(&mut self, _query: &str, cx: &mut Context<Self>) -> Content {
         let compositor = AppState::compositor(cx).get();
-        let apps = AppState::applications(cx).all();
         let mut monitors: Vec<String> = Vec::new();
         for ws in compositor.workspaces.iter().filter(|ws| !ws.is_special) {
             if !monitors.contains(&ws.monitor) {
@@ -84,59 +128,18 @@ impl LauncherPage for WorkspacesModule {
                     } else {
                         ws.name.clone()
                     };
-                    let windows: Vec<&CompositorWindow> = compositor
-                        .windows
-                        .iter()
-                        .filter(|window| window.workspace_id == ws.id)
-                        .collect();
-                    let focused = compositor.active_workspace_id == Some(ws.id);
-                    let leads: Vec<(Lead, String)> = windows
-                        .iter()
-                        .map(|window| window_lead(window, apps))
-                        .collect();
                     let count = plural(usize::from(ws.windows), "window");
-                    let mut meta = Meta::text(count.clone());
+                    let mut meta = Meta::text(count);
                     if ws.has_urgent {
                         meta = meta.dot(Color::Accent);
                     }
-                    let inspector = Inspector::new(title.clone())
-                        .hero(Hero::Workspace {
-                            windows: windows
-                                .iter()
-                                .zip(&leads)
-                                .map(|(window, (lead, _))| {
-                                    (lead.clone(), window.title.clone().into())
-                                })
-                                .collect(),
-                        })
-                        .subtitle(format!("{} · {count}", ws.monitor))
-                        .fact("Monitor", ws.monitor.clone())
-                        .fact("Windows", ws.windows.to_string())
-                        .fact("Focused", if focused { "yes" } else { "no" })
-                        .fact("ID", ws.id.to_string())
-                        .related(Related::new("Windows").rows(windows.iter().zip(&leads).map(
-                            |(window, (lead, app))| {
-                                let id = window.id.clone();
-                                RelatedRow::new(window.title.clone())
-                                    .lead(lead.clone())
-                                    .meta(Meta::text(app.clone()))
-                                    .action(
-                                        Action::new("Focus Window", move |_, cx| {
-                                            AppState::compositor(cx).dispatch(
-                                                CompositorCommand::FocusWindow(id.clone()),
-                                            );
-                                            Outcome::Close
-                                        })
-                                        .icon(IconName::Maximize),
-                                    )
-                            },
-                        )));
+                    let shown = (ws.clone(), title.clone());
                     let id = ws.id;
                     Item::new(ws.id.to_string(), title)
                         .keywords(ws.monitor.clone())
                         .icon(Lead::glyph(GLYPH))
                         .meta(meta)
-                        .inspector(inspector)
+                        .inspect(move |cx| inspector(&shown.0, &shown.1, cx))
                         .action(
                             Action::new("Switch", move |_, cx| {
                                 AppState::compositor(cx)

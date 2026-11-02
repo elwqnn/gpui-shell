@@ -1,7 +1,3 @@
-//! Clipboard history module: text and images copied since the service
-//! started recording, newest first, by day. The Images facet shows them as
-//! a grid. Enter puts an entry back on the clipboard.
-
 pub mod config;
 
 use std::time::{Duration, SystemTime};
@@ -133,7 +129,6 @@ impl ClipboardModule {
     }
 }
 
-/// Today, Yesterday or Earlier, for an entry copied at `time`.
 fn day(time: SystemTime) -> &'static str {
     const DAY: Duration = Duration::from_secs(86400);
     let ago = SystemTime::now().duration_since(time).unwrap_or_default();
@@ -176,9 +171,13 @@ impl LauncherPage for ClipboardModule {
 
 fn item(entry: &ClipEntry, owner: gpui::EntityId, grid: bool) -> Item {
     let actions = actions(entry);
+    let shown = entry.clone();
     let item = Item::new(entry.id.to_string(), title(entry))
         .meta(Meta::text(age(entry.copied_at)))
-        .inspector(inspector(entry, owner, &actions))
+        .inspect({
+            let actions = actions.clone();
+            move |_| inspector(&shown, owner, &actions)
+        })
         .actions(actions);
     match &entry.content {
         ClipContent::Text(text) => {

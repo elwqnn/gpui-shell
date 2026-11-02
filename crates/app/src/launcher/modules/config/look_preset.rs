@@ -47,7 +47,6 @@ pub fn apply_look(look: Look, path: &ConfigPath<BarConfig>, cx: &mut App) {
     apply_theme(theme, cx);
 }
 
-/// The bar hero's corners for `look`.
 pub fn corners(look: Look) -> BarCorners {
     match look {
         Look::Blocky => BarCorners::Square,

@@ -125,8 +125,6 @@ pub fn default_disk_dir() -> Option<PathBuf> {
     Some(base.join("gpuishell").join("thumbs"))
 }
 
-/// The thumbnail of `path` sized for `slot`, or `None` while it loads.
-/// `owner` is notified when it lands.
 pub fn cached_image(
     path: &Path,
     mtime: Option<SystemTime>,

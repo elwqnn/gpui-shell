@@ -17,7 +17,6 @@ pub fn render_input_line(buffer: &InputBuffer, placeholder: &str, cx: &App) -> A
     input_line(buffer, placeholder, || caret(cx), px(3.), cx)
 }
 
-/// The launcher query: a 2 × 22 caret, 2 px from the text.
 pub fn render_query_line(buffer: &InputBuffer, placeholder: &str, cx: &App) -> AnyElement {
     let tall_caret = || caret(cx).h(px(22.)).ml_0().mr(px(2.));
     input_line(buffer, placeholder, tall_caret, px(0.), cx)

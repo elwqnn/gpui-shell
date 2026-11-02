@@ -1,8 +1,3 @@
-//! What a page shows: items in sections, as rows or as a two-column grid,
-//! each with the [`Inspector`] of the selected item. Plain data, rebuilt
-//! whenever the page notifies; the launcher owns ranking, drawing,
-//! selection and keys.
-
 use std::rc::Rc;
 
 use gpui::{App, Context, SharedString, Window};
@@ -11,22 +6,19 @@ pub use ui::patterns::{Fact, Hero, Lead, Meta};
 use super::action::{Action, ActionPanel};
 
 pub type Inspector = ui::patterns::Inspector<Action>;
+type Inspect = Rc<dyn Fn(&App) -> Inspector>;
 pub type Related = ui::patterns::Related<Action>;
 pub type RelatedRow = ui::patterns::RelatedRow<Action>;
 
-/// What every page carries besides its items.
 #[derive(Clone, Default)]
 pub(super) struct Chrome {
-    /// The page's name in the breadcrumb, in place of the row it was opened from.
     pub title: Option<SharedString>,
     pub placeholder: Option<SharedString>,
     pub loading: bool,
-    /// Right of the query, in place of "n results".
     pub count: Option<SharedString>,
     pub unit: Option<&'static str>,
     /// Run when no item is selected, or the view has none.
     pub actions: ActionPanel,
-    /// Shown when no item is selected.
     pub inspector: Option<Inspector>,
 }
 
@@ -39,7 +31,6 @@ pub struct List {
     pub(super) empty: Option<EmptyView>,
     /// Boxed: it is rare and would otherwise dominate the body's size.
     pub(super) facets: Option<Box<Facets>>,
-    /// Two thumbnail cells per row instead of one line.
     pub(super) grid: bool,
 }
 
@@ -83,13 +74,11 @@ impl List {
         self
     }
 
-    /// The whole count text, such as "5 in history".
     pub fn count(mut self, count: impl Into<SharedString>) -> Self {
         self.chrome.count = Some(count.into());
         self
     }
 
-    /// What the count counts, singular: "5 providers" for "provider".
     pub fn unit(mut self, unit: &'static str) -> Self {
         self.chrome.unit = Some(unit);
         self
@@ -105,7 +94,6 @@ impl List {
         self
     }
 
-    /// Add to the last section.
     pub fn item(mut self, item: Item) -> Self {
         match self.sections.last_mut() {
             Some(section) => section.items.push(item),
@@ -128,13 +116,11 @@ impl List {
         self
     }
 
-    /// Shown in the inspector when nothing matches.
     pub fn empty(mut self, empty: EmptyView) -> Self {
         self.empty = Some(empty);
         self
     }
 
-    /// Facets in the scope row; ← → cycle them while the search is empty.
     pub fn facets(mut self, facets: Facets) -> Self {
         self.facets = Some(Box::new(facets));
         self
@@ -143,7 +129,6 @@ impl List {
 
 pub struct Section {
     pub(super) title: Option<SharedString>,
-    /// In place of the item count, such as "11/13 running".
     pub(super) count: Option<SharedString>,
     pub(super) items: Vec<Item>,
 }
@@ -180,20 +165,18 @@ impl Section {
     }
 }
 
-/// A row, or a grid cell whose picture is the lead.
 #[derive(Clone)]
 pub struct Item {
     /// Stable across rebuilds, so the selection survives them.
     pub id: SharedString,
     pub title: SharedString,
-    /// Muted text after the title on the same line.
     pub subtitle: Option<SharedString>,
     pub icon: Lead,
     /// Searched by the matcher but never shown.
     pub keywords: Option<SharedString>,
     pub meta: Meta,
     pub actions: ActionPanel,
-    pub inspector: Option<Inspector>,
+    inspect: Option<Inspect>,
 }
 
 impl Item {
@@ -206,7 +189,7 @@ impl Item {
             keywords: None,
             meta: Meta::default(),
             actions: ActionPanel::default(),
-            inspector: None,
+            inspect: None,
         }
     }
 
@@ -240,15 +223,19 @@ impl Item {
         self
     }
 
-    pub fn inspector(mut self, inspector: Inspector) -> Self {
-        self.inspector = Some(inspector);
+    pub fn inspector(self, inspector: Inspector) -> Self {
+        self.inspect(move |_| inspector.clone())
+    }
+
+    /// Built only for the selected item.
+    pub fn inspect(mut self, build: impl Fn(&App) -> Inspector + 'static) -> Self {
+        self.inspect = Some(Rc::new(build));
         self
     }
 
-    /// The inspector, or one made of the title and the actions.
-    pub(super) fn inspector_or_default(&self) -> Inspector {
-        if let Some(inspector) = &self.inspector {
-            return inspector.clone();
+    pub(super) fn inspector_or_default(&self, cx: &App) -> Inspector {
+        if let Some(inspect) = &self.inspect {
+            return inspect(cx);
         }
         let mut inspector = Inspector::new(self.title.clone());
         if let Some(subtitle) = &self.subtitle {
@@ -264,7 +251,6 @@ impl Item {
     }
 }
 
-/// The actions as inspector rows, each with its keys.
 pub fn action_rows(actions: &ActionPanel) -> Related {
     Related::new("Actions").rows(actions.iter().enumerate().map(|(ix, action)| {
         let mut row = RelatedRow::new(action.title.clone()).action(action.clone());
@@ -300,7 +286,6 @@ impl EmptyView {
 
 type OnChange = Rc<dyn Fn(SharedString, &mut Window, &mut App)>;
 
-/// One filter out of several, in the scope row.
 #[derive(Clone)]
 pub struct Facets {
     pub(super) value: SharedString,
@@ -342,7 +327,6 @@ impl Facets {
             .unwrap_or(0)
     }
 
-    /// The value `step` facets away, wrapping.
     pub(super) fn step(&self, step: isize) -> Option<SharedString> {
         let len = self.items.len() as isize;
         if len == 0 {
@@ -374,7 +358,6 @@ impl Facet {
     }
 }
 
-/// Time since `time` in the meta's short form: `now`, `4 m`, `2 h`, `1 d`.
 pub fn age(time: std::time::SystemTime) -> String {
     let secs = std::time::SystemTime::now()
         .duration_since(time)
@@ -388,7 +371,6 @@ pub fn age(time: std::time::SystemTime) -> String {
     }
 }
 
-/// [`age`] as a fact: `just now`, `4 m ago`.
 pub fn age_ago(time: std::time::SystemTime) -> String {
     match age(time).as_str() {
         "now" => "just now".to_string(),

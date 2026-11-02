@@ -1,6 +1,3 @@
-//! Launcher chrome: the scope, inspect and act zones, the index rows and cells,
-//! and the inspector. State and keys stay in the app.
-
 mod hero;
 mod inspector;
 
@@ -33,24 +30,17 @@ pub const CELL_HEIGHT: Pixels = px(106.);
 pub const CELL_GAP: Pixels = px(8.);
 const THUMB_HEIGHT: Pixels = px(84.);
 
-/// Builds an element from the live state when the launcher draws it.
 pub type ElementBuilder = Rc<dyn Fn(&mut Window, &mut App) -> AnyElement>;
 pub type RowHandler = Rc<dyn Fn(usize, &mut Window, &mut App)>;
 pub type Handler = Rc<dyn Fn(&mut Window, &mut App)>;
 
-/// The 20 px slot at the start of a row, or the picture of a cell or hero.
 #[derive(Clone, Default)]
 pub enum Lead {
     #[default]
     None,
-    /// A lucide icon, at 20.
     Icon(IconSource),
-    /// A curved glyph at 14, in `color` or the row's ink.
     Glyph(IconName, Option<Color>),
-    /// An image drawn as it is, such as an app icon or a cover.
     Image(ImageSource),
-    /// A large image drawn through the shared thumbnail cache; `owner` is
-    /// notified when it lands.
     Thumbnail {
         path: PathBuf,
         mtime: Option<SystemTime>,
@@ -91,7 +81,6 @@ impl From<IconSource> for Lead {
     }
 }
 
-/// The 20 px lead of a row; base04, base05 on the selected row.
 pub fn render_lead(lead: &Lead, selected: bool, window: &mut Window, cx: &mut App) -> AnyElement {
     let ink = if selected {
         Color::Default
@@ -135,8 +124,7 @@ pub fn render_lead(lead: &Lead, selected: bool, window: &mut Window, cx: &mut Ap
     }
 }
 
-/// `lead` filling a box of `slot`, its images cut to `radius`: a clip
-/// does not round corners.
+/// A clip does not round corners, so images take the radius themselves.
 pub fn render_picture(
     lead: &Lead,
     slot: Size<Pixels>,
@@ -191,12 +179,10 @@ pub fn render_picture(
     }
 }
 
-/// The trailing data of a row: a status dot, a meter, then mono text.
 #[derive(Clone, Default)]
 pub struct Meta {
     pub text: Option<SharedString>,
     pub dot: Option<Color>,
-    /// From 0 to 1.
     pub meter: Option<f32>,
     pub accent: bool,
 }
@@ -255,8 +241,6 @@ impl Meta {
     }
 }
 
-/// One line of the index or of an inspector list: lead, title, a muted
-/// detail, then the meta.
 #[derive(IntoElement)]
 #[must_use = "IndexRow does nothing unless rendered"]
 pub struct IndexRow {
@@ -265,6 +249,7 @@ pub struct IndexRow {
     title: SharedString,
     highlights: Vec<usize>,
     detail: Option<SharedString>,
+    detail_highlights: Vec<usize>,
     meta: Meta,
     selected: bool,
     flush: bool,
@@ -279,6 +264,7 @@ impl IndexRow {
             title: title.into(),
             highlights: Vec::new(),
             detail: None,
+            detail_highlights: Vec::new(),
             meta: Meta::default(),
             selected: false,
             flush: false,
@@ -301,6 +287,11 @@ impl IndexRow {
         self
     }
 
+    pub fn detail_highlights(mut self, highlights: Vec<usize>) -> Self {
+        self.detail_highlights = highlights;
+        self
+    }
+
     pub fn meta(mut self, meta: Meta) -> Self {
         self.meta = meta;
         self
@@ -311,7 +302,6 @@ impl IndexRow {
         self
     }
 
-    /// No side padding: an inspector list, aligned with the facts.
     pub fn flush(mut self) -> Self {
         self.flush = true;
         self
@@ -335,9 +325,10 @@ impl RenderOnce for IndexRow {
                 .role(TextRole::Body)
                 .truncate(),
         );
+        let detail_highlights = self.detail_highlights;
         let detail = self.detail.map(|detail| {
             div().min_w_0().child(
-                Label::new(detail)
+                HighlightedLabel::new(detail, detail_highlights)
                     .role(TextRole::Body)
                     .color(Color::Muted)
                     .truncate(),
@@ -364,7 +355,6 @@ impl RenderOnce for IndexRow {
     }
 }
 
-/// A 148 px cell of the two-column grid: the picture, its name and meta.
 #[derive(IntoElement)]
 #[must_use = "ThumbCell does nothing unless rendered"]
 pub struct ThumbCell {
@@ -390,7 +380,6 @@ impl ThumbCell {
         }
     }
 
-    /// `accent` draws it in base0A, as for the current item.
     pub fn meta(mut self, meta: Option<SharedString>, accent: bool) -> Self {
         self.meta = meta;
         self.accent = accent;
@@ -476,8 +465,6 @@ impl RenderOnce for ThumbCell {
     }
 }
 
-/// The scope chip left of the query: the module glyph and name, or an
-/// outline ring with no scope.
 #[derive(IntoElement)]
 #[must_use = "ScopeChip does nothing unless rendered"]
 pub struct ScopeChip {
@@ -531,7 +518,6 @@ impl RenderOnce for ScopeChip {
     }
 }
 
-/// The module facets: a segmented control on a base00 well.
 #[derive(IntoElement)]
 #[must_use = "Facets does nothing unless rendered"]
 pub struct Facets {
@@ -541,7 +527,6 @@ pub struct Facets {
 }
 
 impl Facets {
-    /// `items` are `(label, count)`.
     pub fn new(items: Vec<(SharedString, SharedString)>, selected: usize) -> Self {
         Self {
             items,
@@ -603,7 +588,6 @@ impl RenderOnce for Facets {
     }
 }
 
-/// The result count right of the query.
 pub fn scope_count(text: impl Into<SharedString>) -> AnyElement {
     Label::new(text)
         .role(TextRole::DataSm)
@@ -611,7 +595,6 @@ pub fn scope_count(text: impl Into<SharedString>) -> AnyElement {
         .into_any_element()
 }
 
-/// One secondary action of the act zone: its name and its keys.
 pub struct ActionHint {
     pub label: SharedString,
     pub keys: SharedString,
@@ -633,8 +616,6 @@ impl ActionHint {
     }
 }
 
-/// The act zone: esc and the breadcrumb, the secondary actions, then the
-/// primary button.
 #[derive(IntoElement, Default)]
 #[must_use = "ActionBar does nothing unless rendered"]
 pub struct ActionBar {
@@ -657,7 +638,6 @@ impl ActionBar {
         self
     }
 
-    /// The filled button; its keys are always enter.
     pub fn primary(mut self, hint: ActionHint) -> Self {
         self.primary = Some(hint);
         self
@@ -739,8 +719,6 @@ impl RenderOnce for ActionBar {
     }
 }
 
-/// The launcher surface: scope row (56), inspect zone (476: index 320 and
-/// inspector), act zone (44).
 #[derive(IntoElement)]
 #[must_use = "LauncherFrame does nothing unless rendered"]
 pub struct LauncherFrame {
@@ -772,7 +750,6 @@ impl LauncherFrame {
         self
     }
 
-    /// Right of the query: the facets or the result count.
     pub fn trailing(mut self, trailing: impl IntoElement) -> Self {
         self.trailing = Some(trailing.into_any_element());
         self

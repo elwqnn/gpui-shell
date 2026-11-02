@@ -28,7 +28,6 @@ impl SectionLabel {
         self
     }
 
-    /// No side padding, for a list that sits flush with its container.
     pub fn flush(mut self) -> Self {
         self.flush = true;
         self

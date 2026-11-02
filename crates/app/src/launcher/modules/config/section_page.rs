@@ -1,7 +1,3 @@
-//! The generic editor page: a row per [`Field`] under its group heading. The
-//! inspector shows the field's preview, its key facts and its value as rows:
-//! the options of a choice, on and off, or the settings of a child.
-
 use gpui::{App, AppContext, Context, SharedString};
 use ui::{ChipStyle, Color, IconName};
 
@@ -17,7 +13,6 @@ use crate::launcher::page::LauncherPage;
 use crate::state::watch;
 
 pub const GLYPH: IconName = IconName::GlyphHash;
-/// A value longer than this is cut in the row's meta.
 const META_CHARS: usize = 18;
 
 pub struct SectionPage<S: Editable> {
@@ -111,12 +106,22 @@ pub fn file_actions(panel: ActionPanel) -> ActionPanel {
     )
 }
 
-/// `config.toml`, with the edits only in memory.
 pub fn file_fact() -> String {
     match store::pending() {
         0 => "config.toml".into(),
         pending => format!("config.toml · {pending} unsaved"),
     }
+}
+
+pub fn pending_rows() -> Option<Related> {
+    let keys = store::pending_keys();
+    (!keys.is_empty()).then(|| {
+        Related::new("Pending").rows(keys.into_iter().map(|key| {
+            RelatedRow::new(key)
+                .lead(Lead::glyph(GLYPH))
+                .meta(Meta::text("not saved"))
+        }))
+    })
 }
 
 fn short(text: String) -> String {
@@ -126,7 +131,6 @@ fn short(text: String) -> String {
     }
 }
 
-/// What a row shows of its value: the value, or the size of a child.
 fn meta_value<S: Editable>(field: &Field<S>, section: &S) -> String {
     match &field.editor {
         Editor::Nested { count, .. } => plural(*count, "setting"),
@@ -282,7 +286,6 @@ fn field_actions<S: Editable>(
     file_actions(panel)
 }
 
-/// One option of a choice as a radio row: an accent dot on the current one.
 pub fn option_row(label: &str, current: bool, action: Action) -> RelatedRow {
     let (lead, meta) = if current {
         (
@@ -298,7 +301,6 @@ pub fn option_row(label: &str, current: bool, action: Action) -> RelatedRow {
         .action(action)
 }
 
-/// The value as rows: what a click on each one sets.
 fn value_rows<S: Editable>(path: &ConfigPath<S>, field: &Field<S>, cx: &App) -> Related {
     let section = path.read(cx);
     let related = Related::new("Value");
@@ -352,7 +354,6 @@ fn value_rows<S: Editable>(path: &ConfigPath<S>, field: &Field<S>, cx: &App) -> 
     }
 }
 
-/// A child field as a related row: its value, Enter edits it.
 pub fn child_row<S: Editable>(path: &ConfigPath<S>, field: &Field<S>, section: &S) -> RelatedRow {
     RelatedRow::new(field.label)
         .lead(Lead::glyph(GLYPH))
@@ -360,7 +361,6 @@ pub fn child_row<S: Editable>(path: &ConfigPath<S>, field: &Field<S>, section: &
         .action(primary_action(path, field, true))
 }
 
-/// The preview, the key facts and the value rows.
 fn field_inspector<S: Editable>(
     path: &ConfigPath<S>,
     field: &Field<S>,
@@ -375,6 +375,9 @@ fn field_inspector<S: Editable>(
         .fact("Default", short(field.display(&S::default())))
         .fact("File", file_fact())
         .related(value_rows(path, field, cx));
+    if let Some(pending) = pending_rows() {
+        inspector = inspector.related(pending);
+    }
     if !field.description.is_empty() {
         inspector = inspector.subtitle(field.description);
     }

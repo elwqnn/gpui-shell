@@ -1,6 +1,3 @@
-//! The inspector: one struct every module fills for its selected item, and
-//! the one renderer for it.
-
 use gpui::{AnyElement, App, IntoElement, SharedString, Window, div, prelude::*, px};
 
 use super::{Hero, IndexRow, Lead, Meta, RowHandler};
@@ -36,8 +33,6 @@ impl Fact {
     }
 }
 
-/// A line of the related list. `action` is what a click runs; the launcher
-/// maps it, the renderer only reports the row.
 #[derive(Clone)]
 pub struct RelatedRow<A> {
     pub lead: Lead,
@@ -95,7 +90,6 @@ impl<A> Related<A> {
         }
     }
 
-    /// In place of the row count.
     pub fn count(mut self, count: impl Into<SharedString>) -> Self {
         self.count = Some(count.into());
         self
@@ -112,7 +106,6 @@ impl<A> Related<A> {
     }
 }
 
-/// Hero, title with a tag, subtitle, facts, then related items or actions.
 #[derive(Clone)]
 pub struct Inspector<A = ()> {
     pub hero: Option<Hero>,
@@ -120,7 +113,7 @@ pub struct Inspector<A = ()> {
     pub tag: Option<(SharedString, ChipStyle)>,
     pub subtitle: Option<SharedString>,
     pub facts: Vec<Fact>,
-    pub related: Option<Related<A>>,
+    pub related: Vec<Related<A>>,
 }
 
 impl<A> Inspector<A> {
@@ -131,7 +124,7 @@ impl<A> Inspector<A> {
             tag: None,
             subtitle: None,
             facts: Vec::new(),
-            related: None,
+            related: Vec::new(),
         }
     }
 
@@ -161,31 +154,28 @@ impl<A> Inspector<A> {
     }
 
     pub fn related(mut self, related: Related<A>) -> Self {
-        self.related = Some(related);
+        self.related.push(related);
         self
     }
 
-    /// Height left under the title, the gap above it included.
     fn below_title(&self) -> f32 {
         let hero = if self.hero.is_some() { HERO + GAP } else { 0. };
         let title = if self.subtitle.is_some() { 46. } else { 24. };
         ROOM - hero - title
     }
 
-    /// How many related rows fit under the facts: 4 facts leave room for 3.
-    fn related_room(&self) -> usize {
+    /// Height left under the facts: 4 facts leave room for 3 related rows.
+    fn below_facts(&self) -> f32 {
         let rows = self.facts.len().div_ceil(2) as f32;
         let facts = if rows > 0. {
             GAP + 13. + rows * 24. + (rows - 1.) * 4.
         } else {
             0.
         };
-        let left = self.below_title() - facts - GAP - 28.;
-        (left / 36.).floor().max(0.) as usize
+        self.below_title() - facts
     }
 }
 
-/// One row of the action menu.
 #[derive(Clone)]
 pub struct MenuEntry {
     pub section: Option<SharedString>,
@@ -194,7 +184,6 @@ pub struct MenuEntry {
     pub keys: Option<SharedString>,
 }
 
-/// The action menu, drawn in place of the facts and related items.
 pub struct MenuView {
     pub filter: SharedString,
     pub entries: Vec<MenuEntry>,
@@ -275,9 +264,17 @@ pub fn render_inspector<A>(
         );
     }
 
-    if let Some(related) = &inspector.related
-        && !related.rows.is_empty()
-    {
+    let mut left = inspector.below_facts();
+    let mut offset = 0;
+    for related in &inspector.related {
+        let room = ((left - GAP - 28.) / 36.).floor().max(0.) as usize;
+        let shown = related.rows.len().min(room);
+        let first = offset;
+        offset += related.rows.len();
+        if shown == 0 {
+            continue;
+        }
+        left -= GAP + 28. + 36. * shown as f32;
         let count = related
             .count
             .clone()
@@ -285,9 +282,10 @@ pub fn render_inspector<A>(
         let rows = related
             .rows
             .iter()
-            .take(inspector.related_room())
+            .take(shown)
             .enumerate()
             .map(|(ix, row)| {
+                let ix = first + ix;
                 let on_related = on_related.clone();
                 IndexRow::new(("inspector-related", ix), row.title.clone())
                     .lead(row.lead.clone())

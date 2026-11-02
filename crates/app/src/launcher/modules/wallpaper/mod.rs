@@ -1,7 +1,3 @@
-//! Wallpaper module: a grid of thumbnails. Applying one generates a matching
-//! theme with matugen in the background, offered in the Themes module;
-//! "Theme from Wallpaper" generates and applies it.
-
 pub mod config;
 
 use std::path::{Path, PathBuf};
@@ -193,14 +189,19 @@ impl WallpaperModule {
         )
     }
 
-    fn inspector(
-        &self,
-        entry: &WallpaperEntry,
-        lead: Lead,
-        actions: &ActionPanel,
-        screens: &str,
-        cx: &App,
-    ) -> Inspector {
+    fn inspector(&self, ix: usize, lead: Lead, actions: &ActionPanel, cx: &App) -> Inspector {
+        let Some(entry) = self.entries.get(ix) else {
+            return Inspector::new("");
+        };
+        let monitors = AppState::compositor(cx).get().monitors;
+        let screens = match monitors.len() {
+            0 => "every screen".to_string(),
+            _ => monitors
+                .iter()
+                .map(|monitor| monitor.name.clone())
+                .collect::<Vec<_>>()
+                .join(", "),
+        };
         let current = self.current.as_deref() == Some(entry.path.as_path());
         let file_name = file_name(&entry.path);
         let mut inspector = Inspector::new(file_name)
@@ -240,8 +241,6 @@ impl WallpaperModule {
     }
 }
 
-/// Run matugen off the UI thread. `apply` sets the palette that matches the
-/// current appearance once it lands; otherwise it is only offered.
 fn generate_theme(path: PathBuf, name: SharedString, scheme: String, apply: bool, cx: &mut App) {
     let global = cx.global_mut::<GeneratedTheme>();
     global.id += 1;
@@ -287,17 +286,9 @@ impl LauncherPage for WallpaperModule {
         } else {
             EmptyView::new(format!("No images in {dir}"))
         };
-        let monitors = AppState::compositor(cx).get().monitors;
-        let screens = match monitors.len() {
-            0 => "every screen".to_string(),
-            _ => monitors
-                .iter()
-                .map(|monitor| monitor.name.clone())
-                .collect::<Vec<_>>()
-                .join(", "),
-        };
         let owner = cx.entity_id();
-        let items = self.entries.iter().map(|entry| {
+        let page = cx.weak_entity();
+        let items = self.entries.iter().enumerate().map(|(ix, entry)| {
             let lead = Lead::Thumbnail {
                 path: entry.path.clone(),
                 mtime: entry.mtime,
@@ -316,7 +307,15 @@ impl LauncherPage for WallpaperModule {
             } else {
                 Meta::default()
             })
-            .inspector(self.inspector(entry, lead, &actions, &screens, cx))
+            .inspect({
+                let (page, actions) = (page.clone(), actions.clone());
+                move |cx| {
+                    page.upgrade().map_or_else(
+                        || Inspector::new(""),
+                        |page| page.read(cx).inspector(ix, lead.clone(), &actions, cx),
+                    )
+                }
+            })
             .actions(actions)
         });
         List::new()

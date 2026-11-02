@@ -75,6 +75,21 @@ pub fn pending() -> usize {
     pending_lock().len()
 }
 
+pub fn pending_keys() -> Vec<String> {
+    pending_lock()
+        .iter()
+        .map(|entry| match &entry.edit {
+            Edit::Set(path, value) => {
+                let shown = value
+                    .as_str()
+                    .map_or_else(|| value.to_string().trim().to_string(), str::to_string);
+                format!("{} = {shown}", path.join("."))
+            }
+            Edit::Remove(path) => format!("{} = default", path.join(".")),
+        })
+        .collect()
+}
+
 pub fn has_pending() -> bool {
     pending() > 0
 }

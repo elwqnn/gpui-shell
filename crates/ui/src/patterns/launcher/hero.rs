@@ -1,6 +1,3 @@
-//! The hero at the top of the inspector, 512 × 144 on a base00 well: one
-//! kind for each item type.
-
 use std::rc::Rc;
 
 use gpui::{
@@ -16,9 +13,8 @@ use crate::{
 
 const HERO_WIDTH: Pixels = px(512.);
 const HERO_HEIGHT: Pixels = px(144.);
-const CHART_BARS: usize = 28;
+const CHART_BARS: usize = 12;
 
-/// Prev, play or pause, next.
 #[derive(Clone)]
 pub struct MediaControls {
     pub previous: Handler,
@@ -26,7 +22,6 @@ pub struct MediaControls {
     pub next: Handler,
 }
 
-/// The corners of the bar in a preview: the three looks.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum BarCorners {
     Square,
@@ -36,16 +31,13 @@ pub enum BarCorners {
 
 #[derive(Clone)]
 pub enum Hero {
-    /// An app icon on a tile.
     App(Lead),
-    /// A result in display, its expression and steps above it.
     Number {
         glyph: IconName,
         expression: SharedString,
         steps: Vec<SharedString>,
         result: SharedString,
     },
-    /// A command and its output in log.
     Code {
         command: Option<SharedString>,
         lines: Vec<SharedString>,
@@ -54,25 +46,19 @@ pub enum Hero {
         cover: Lead,
         title: SharedString,
         subtitle: SharedString,
-        /// Level, elapsed and length.
         progress: Option<(f32, SharedString, SharedString)>,
         playing: bool,
         controls: Option<MediaControls>,
     },
-    /// A ring, and the history of the last 60 s as bars.
     Metric {
-        /// From 0 to 1.
         level: f32,
         reading: SharedString,
         summary: SharedString,
-        /// From 0 to 1, oldest first.
         history: Vec<f32>,
     },
     Image(Lead),
-    /// A bar in the palette and its 16 colours.
     Theme(Base16Palette),
     Bar(BarCorners),
-    /// A web provider, the query and the URL it opens.
     Provider {
         icon: IconSource,
         query: SharedString,
@@ -80,11 +66,9 @@ pub enum Hero {
         url_query: SharedString,
         note: SharedString,
     },
-    /// The bar over a workspace's windows.
     Workspace {
         windows: Vec<(Lead, SharedString)>,
     },
-    /// A status ring with the module glyph, the status and two lines.
     Status {
         glyph: IconName,
         color: Color,
@@ -338,6 +322,7 @@ impl Hero {
                 let peak = history.iter().copied().fold(0f32, f32::max);
                 let shown = history.len().saturating_sub(CHART_BARS);
                 let last = history.len().saturating_sub(1);
+                let empty = (history.len()..CHART_BARS).map(|_| div().flex_1());
                 let bars = history.iter().enumerate().skip(shown).map(|(ix, value)| {
                     let height = if peak > 0. {
                         4. + 50. * value / peak
@@ -345,9 +330,8 @@ impl Hero {
                         4.
                     };
                     div()
-                        .w(px(10.))
+                        .flex_1()
                         .h(px(height))
-                        .flex_none()
                         .rounded_t(px(2.))
                         .bg(if ix == last {
                             colors.accent
@@ -415,11 +399,11 @@ impl Hero {
                                     .h(px(72.))
                                     .flex()
                                     .items_end()
-                                    .justify_end()
                                     .gap(px(3.))
                                     .overflow_hidden()
                                     .border_b_1()
                                     .border_color(colors.border)
+                                    .children(empty)
                                     .children(bars),
                             ),
                     )
@@ -633,7 +617,6 @@ impl Hero {
     }
 }
 
-/// base0B under 50 %, base0A to 80 %, base08 over.
 fn meter_color(level: f32, cx: &App) -> Hsla {
     let colors = cx.theme().colors();
     match level {
@@ -654,8 +637,6 @@ fn palette_rows(p: &Base16Palette) -> [[Hsla; 8]; 2] {
     ]
 }
 
-/// The proposal bar in `palette`, 22 px high at scale 1: launcher, four
-/// workspaces, the clock.
 pub fn mini_bar(palette: &Base16Palette, scale: f32, corners: BarCorners) -> Div {
     let s = |value: f32| px(value * scale);
     let corner = |height: f32| match corners {
@@ -747,7 +728,6 @@ pub fn mini_bar(palette: &Base16Palette, scale: f32, corners: BarCorners) -> Div
         )
 }
 
-/// A theme's grid thumbnail, 148 × 84: its bar, accents and two lines.
 pub fn theme_thumbnail(palette: &Base16Palette) -> AnyElement {
     div()
         .relative()

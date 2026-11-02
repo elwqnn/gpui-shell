@@ -175,10 +175,8 @@ pub type Quick<S> = Rc<dyn Fn(&ConfigPath<S>) -> Vec<Action>>;
 /// A picture of what a field (or bundle) controls, drawn above its controls.
 pub type Preview<S> = Rc<dyn Fn(&ConfigPath<S>, &App) -> AnyElement>;
 
-/// A child struct's fields as inspector rows.
 pub type Rows<S> = Rc<dyn Fn(&ConfigPath<S>, &App) -> Vec<RelatedRow>>;
 
-/// The hero for a field, or for option `Some(ix)` of a choice.
 pub type HeroFn<S> = Rc<dyn Fn(&ConfigPath<S>, Option<usize>, &App) -> Hero>;
 
 pub enum Editor<S> {
@@ -202,7 +200,6 @@ pub enum Editor<S> {
         /// through this instead of one key through the field's lens.
         commit: Option<Commit<S>>,
     },
-    /// A child struct: its page on Enter, its fields as inspector rows, and
     /// its fields' actions in the menu, so one row edits the whole child.
     Nested {
         open: Open<S>,
@@ -327,9 +324,7 @@ pub struct Field<S> {
     pub description: &'static str,
     pub icon: Option<IconName>,
     pub preview: Option<Preview<S>>,
-    /// Drawn in place of the preview, as one of the inspector's heroes.
     pub hero: Option<HeroFn<S>>,
-    /// What option `ix` of a choice does, in place of the description.
     pub notes: Option<fn(usize) -> &'static str>,
     pub editor: Editor<S>,
 }

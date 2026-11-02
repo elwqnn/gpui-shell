@@ -1,6 +1,3 @@
-//! Calculator module: `= 2 * (3 + 4)` lists the result, its steps and the
-//! results copied before. Enter copies the result.
-
 pub mod config;
 mod eval;
 
@@ -38,7 +35,6 @@ pub fn descriptor(config: &CalculatorConfig) -> ModuleDescriptor {
     )
 }
 
-/// Expressions whose result was copied, newest first, for this session.
 #[derive(Default)]
 struct History(VecDeque<(String, String)>);
 

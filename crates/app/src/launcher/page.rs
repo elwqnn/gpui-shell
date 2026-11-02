@@ -19,7 +19,6 @@ pub struct ModuleMeta {
     pub id: &'static str,
     pub prefix: SharedString,
     pub name: &'static str,
-    /// The module's curved glyph, for the scope chip.
     pub icon: IconName,
     pub description: &'static str,
     /// Owns queries without a prefix.

@@ -114,7 +114,6 @@ impl LauncherPage for AppearancePage {
     }
 }
 
-/// The three knobs as the theme list's Appearance row reads them.
 pub(super) fn summary(theme: &Theme) -> String {
     format!(
         "{} · {} · {}",

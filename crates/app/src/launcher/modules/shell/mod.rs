@@ -1,5 +1,4 @@
 //! Shell module: run the typed command in a terminal or in the background.
-//! The commands run this session form the history.
 
 pub mod config;
 
@@ -54,7 +53,6 @@ pub fn descriptor(config: &ShellConfig) -> ModuleDescriptor {
     )
 }
 
-/// Commands run this session, newest first.
 #[derive(Default)]
 struct History(VecDeque<(String, SystemTime)>);
 

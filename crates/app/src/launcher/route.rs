@@ -54,9 +54,7 @@ pub fn route(input: &str, metas: &[ModuleMeta]) -> Route {
     }
 }
 
-/// The module a typed prefix scopes to, and the text after it. A prefix that
-/// a longer one could still become waits, unless `force`: `;s` waits for
-/// `;sys`, `;sa` scopes to `;s` with `a`.
+/// `;s` waits while `;sys` can still follow, unless `force`.
 pub fn scope(input: &str, metas: &[ModuleMeta], force: bool) -> Option<(usize, String)> {
     let input = input.trim_start();
     let (module, meta) = metas

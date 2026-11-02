@@ -1,11 +1,8 @@
-//! Pick one value for an enum field: a row per option, the current one
-//! marked, the selected one previewed.
-
 use gpui::Context;
 use ui::{Color, IconName};
 
 use super::schema::{ConfigPath, Editable, Editor, Field};
-use super::section_page::{file_actions, file_fact, watch_revision};
+use super::section_page::{file_actions, file_fact, pending_rows, watch_revision};
 use crate::launcher::action::{Action, ActionPanel, Outcome};
 use crate::launcher::content::{Content, Hero, Inspector, Item, Lead, List, Meta, Section};
 use crate::launcher::page::LauncherPage;
@@ -52,6 +49,9 @@ impl<S: Editable> LauncherPage for ChoicePage<S> {
                 .map_or(self.field.description, |notes| notes(ix));
             if !note.is_empty() {
                 inspector = inspector.subtitle(note);
+            }
+            if let Some(pending) = pending_rows() {
+                inspector = inspector.related(pending);
             }
             match &self.field.hero {
                 Some(hero) => inspector = inspector.hero(hero(&self.path, Some(ix), cx)),

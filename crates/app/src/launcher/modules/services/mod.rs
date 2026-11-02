@@ -1,7 +1,4 @@
 //! Services module - inspect and control the shell's background services.
-//!
-//! `;s` lists every service with its status and start mode; Enter pushes
-//! that service's page: restart, stop or start, and its start mode.
 
 pub mod config;
 
@@ -22,7 +19,6 @@ use crate::state::{AppState, watch};
 
 const GLYPH: IconName = IconName::GlyphDots;
 
-/// How often the resident-memory figure is refreshed.
 const RSS_INTERVAL: Duration = Duration::from_secs(1);
 
 pub fn descriptor(config: &ServicesConfig) -> ModuleDescriptor {
@@ -296,7 +292,6 @@ impl LauncherPage for ServicesModule {
     }
 }
 
-/// One service's actions and start modes, pushed from the list.
 pub struct ServicePage {
     name: &'static str,
 }

@@ -1,7 +1,3 @@
-//! The launcher 03 states: fixture data equal to each Figma state, drawn by
-//! the renderer the app uses. Run one bare at 1:1 with
-//! `STORY_BARE=1 STORY_SIZE=880x576 STORY="Launcher · 03 App detail"`.
-
 use gpui::{AnyElement, Hsla, div, rgb};
 use ui::patterns::{
     ActionBar, ActionHint, BarCorners, CELL_GAP, CELL_HEIGHT, Facets, Fact, Hero, IndexRow,
@@ -22,6 +18,7 @@ struct Row {
     lead: Lead,
     title: &'static str,
     detail: Option<&'static str>,
+    matched: Vec<usize>,
     meta: Meta,
     selected: bool,
 }
@@ -98,6 +95,7 @@ fn render_line(ix: usize, line: Line) -> AnyElement {
         Line::Row(row) => IndexRow::new(("row", ix), row.title)
             .lead(row.lead)
             .detail(row.detail.map(SharedString::from))
+            .detail_highlights(row.matched)
             .meta(row.meta)
             .selected(row.selected)
             .into_any_element(),
@@ -123,6 +121,7 @@ fn row(lead: impl Into<Lead>, title: &'static str, meta: &'static str) -> Line {
         lead: lead.into(),
         title,
         detail: None,
+        matched: Vec::new(),
         meta: if meta.is_empty() {
             Meta::default()
         } else {
@@ -137,6 +136,7 @@ fn row_with(lead: impl Into<Lead>, title: &'static str, meta: Meta) -> Line {
         lead: lead.into(),
         title,
         detail: None,
+        matched: Vec::new(),
         meta,
         selected: false,
     })
@@ -146,6 +146,16 @@ fn detail(line: Line, detail: &'static str) -> Line {
     match line {
         Line::Row(row) => Line::Row(Row {
             detail: Some(detail),
+            ..row
+        }),
+        other => other,
+    }
+}
+
+fn matched(line: Line, chars: std::ops::Range<usize>) -> Line {
+    match line {
+        Line::Row(row) => Line::Row(Row {
+            matched: chars.collect(),
             ..row
         }),
         other => other,
@@ -206,8 +216,6 @@ fn palette(name: &str) -> Base16Palette {
         .unwrap_or_default()
 }
 
-/// A stand-in wallpaper: glyphs scattered on the palette's base00, laid out
-/// on the 148 × 84 cell; the hero shows it scaled to cover 512 × 144.
 fn wallpaper(scheme: &'static str, hero: bool) -> Lead {
     Lead::picture(move |_, _| {
         let p = palette(scheme);
@@ -294,11 +302,20 @@ pub fn action_menu(_: &mut Window, cx: &mut App) -> AnyView {
         trailing: Trailing::Count("3 apps"),
         index: vec![
             Line::Header("Applications", "3"),
-            selected(detail(row(ghostty(), "Ghostty", ""), "Terminal emulator")),
-            detail(row(IconName::Terminal, "kitty", ""), "Terminal emulator"),
-            detail(
-                row(IconName::SquareTerminal, "Alacritty", ""),
-                "OpenGL terminal emulator",
+            selected(matched(
+                detail(row(ghostty(), "Ghostty", ""), "Terminal emulator"),
+                0..4,
+            )),
+            matched(
+                detail(row(IconName::Terminal, "kitty", ""), "Terminal emulator"),
+                0..4,
+            ),
+            matched(
+                detail(
+                    row(IconName::SquareTerminal, "Alacritty", ""),
+                    "OpenGL terminal emulator",
+                ),
+                7..11,
             ),
         ],
         inspector: Inspector::new("Ghostty")
@@ -802,12 +819,9 @@ pub fn system_info(_: &mut Window, cx: &mut App) -> AnyView {
                 level: 0.02,
                 reading: "2 %".into(),
                 summary: "peak 31 % · avg 6 %".into(),
-                history: [
-                    7., 5., 11., 21., 54., 32., 12., 9., 7., 5., 14., 25., 16., 9., 5., 4., 7.,
-                    11., 19., 12., 7., 5., 4., 9., 5., 4., 5., 4.,
-                ]
-                .map(|height: f32| height - 4.)
-                .to_vec(),
+                history: [7., 11., 19., 12., 7., 5., 4., 9., 5., 4., 5., 4.]
+                    .map(|height: f32| height - 4.)
+                    .to_vec(),
             })
             .subtitle("Processor load")
             .fact("Load", "2 %")

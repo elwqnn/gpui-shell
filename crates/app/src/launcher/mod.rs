@@ -1,7 +1,3 @@
-//! Keyboard-driven launcher. The launcher owns the window, the input, the
-//! scope, the page stack, the selection and the drawing; pages (`modules/`)
-//! describe their [`Content`](content::Content) and actions.
-
 pub mod action;
 pub mod config;
 pub mod content;
@@ -48,10 +44,10 @@ struct Entry {
     section: usize,
     index: usize,
     highlights: Vec<usize>,
+    detail_highlights: Vec<usize>,
 }
 
 enum Row {
-    /// A section and the count it shows.
     Header(usize, SharedString),
     /// Entries drawn side by side; one in a list.
     Items(Range<usize>),
@@ -82,8 +78,6 @@ pub struct Launcher {
     modules: Vec<Option<Page>>,
     subscriptions: Vec<Subscription>,
     stack: Vec<Pushed>,
-    /// The module a typed prefix scoped the input to; the input then holds
-    /// only the query.
     scope: Option<usize>,
     /// Input text the query was taken from, so it is parsed once per edit.
     routed_input: String,
@@ -141,8 +135,6 @@ impl Launcher {
         launcher
     }
 
-    /// Replace the input (IPC `--input`, or an action). A known prefix
-    /// becomes the scope at once.
     pub fn set_input(&mut self, input: String, cx: &mut Context<Self>) {
         self.pop_to_root(cx);
         self.scope = None;
@@ -324,6 +316,7 @@ impl Launcher {
                     .map(|index| Ranked {
                         index,
                         highlights: Vec::new(),
+                        detail_highlights: Vec::new(),
                     })
                     .collect()
             };
@@ -342,6 +335,7 @@ impl Launcher {
                 section: section_ix,
                 index: r.index,
                 highlights: r.highlights,
+                detail_highlights: r.detail_highlights,
             }));
             let end = self.entries.len();
             for row_start in (start..end).step_by(columns) {
@@ -467,22 +461,36 @@ impl Launcher {
         let count = self.entries.len();
         match key {
             NavKey::Enter => return self.activate(0, window, cx),
-            NavKey::Left | NavKey::Right
-                if self.input.is_empty()
-                    && let Some(facets) = self.body.as_ref().and_then(|b| b.facets.as_deref()) =>
-            {
-                let step = if key == NavKey::Left { -1 } else { 1 };
-                if let Some(value) = facets.step(step) {
-                    let on_change = facets.on_change.clone();
-                    on_change(value, window, cx);
+            NavKey::Left | NavKey::Right => {
+                let left = key == NavKey::Left;
+                let row =
+                    self.entry_rows
+                        .get(self.selected)
+                        .and_then(|&row| match &self.rows[row] {
+                            Row::Items(range) if grid => Some(range.clone()),
+                            _ => None,
+                        });
+                let facets = self.body.as_ref().and_then(|b| b.facets.as_deref());
+                match sideways(
+                    left,
+                    self.selected,
+                    row,
+                    self.input.is_empty() && facets.is_some(),
+                ) {
+                    Sideways::Select(ix) => self.selected = ix,
+                    Sideways::Facet(step) => {
+                        if let Some(facets) = facets
+                            && let Some(value) = facets.step(step)
+                        {
+                            let on_change = facets.on_change.clone();
+                            on_change(value, window, cx);
+                        }
+                    }
+                    Sideways::Cursor if left => self.input.move_left(false),
+                    Sideways::Cursor => self.input.move_right(false),
+                    Sideways::Stay => {}
                 }
             }
-            NavKey::Left if grid => self.selected = self.selected.saturating_sub(1),
-            NavKey::Right if grid => {
-                self.selected = (self.selected + 1).min(count.saturating_sub(1));
-            }
-            NavKey::Left => self.input.move_left(false),
-            NavKey::Right => self.input.move_right(false),
             _ if count == 0 => {}
             // A list wraps; a grid stops at its edges.
             NavKey::Up if !grid => self.selected = (self.selected + count - 1) % count,
@@ -573,8 +581,6 @@ impl Launcher {
         }
     }
 
-    /// Up one level: the menu, the query, the page, the scope, then the
-    /// launcher itself.
     fn cancel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.menu.take().is_some() {
             cx.notify();
@@ -601,8 +607,6 @@ impl Launcher {
         cx.notify();
     }
 
-    /// The actions the menu filter keeps, with their section titles and
-    /// their index in the panel.
     fn menu_actions(&self) -> Vec<(Option<SharedString>, usize, Action)> {
         let filter = self
             .menu
@@ -681,7 +685,6 @@ impl Launcher {
         }
     }
 
-    /// The scope (or home), each pushed page, and the menu when it is open.
     fn breadcrumb(&self) -> Vec<SharedString> {
         let root = self
             .scope
@@ -765,6 +768,7 @@ impl Launcher {
                     .lead(item.icon.clone())
                     .highlights(entry.highlights.clone())
                     .detail(item.subtitle.clone())
+                    .detail_highlights(entry.detail_highlights.clone())
                     .meta(item.meta.clone())
                     .selected(selected)
                     .on_click(select)
@@ -804,10 +808,9 @@ impl Launcher {
         .into_any_element()
     }
 
-    /// The selected item's inspector, the view's, or why nothing shows.
-    fn inspector(&self) -> Inspector {
+    fn inspector(&self, cx: &App) -> Inspector {
         if let Some(item) = self.selected_item() {
-            return item.inspector_or_default();
+            return item.inspector_or_default(cx);
         }
         let body = self.body.as_ref();
         if let Some(inspector) = body.and_then(|body| body.chrome.inspector.clone()) {
@@ -827,7 +830,7 @@ impl Launcher {
     }
 
     fn render_inspector(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let mut inspector = self.inspector();
+        let mut inspector = self.inspector(cx);
         let this = cx.entity().downgrade();
         let menu = self.menu.as_ref().map(|menu| {
             let actions = self.menu_actions();
@@ -917,6 +920,26 @@ impl Launcher {
             );
         }
         bar
+    }
+}
+
+#[derive(Debug, PartialEq)]
+enum Sideways {
+    Select(usize),
+    Facet(isize),
+    Cursor,
+    Stay,
+}
+
+fn sideways(left: bool, selected: usize, row: Option<Range<usize>>, facets: bool) -> Sideways {
+    let step = if left { -1 } else { 1 };
+    match row {
+        Some(row) if left && selected > row.start => Sideways::Select(selected - 1),
+        Some(row) if !left && selected + 1 < row.end => Sideways::Select(selected + 1),
+        Some(_) if facets => Sideways::Facet(step),
+        Some(_) => Sideways::Stay,
+        None if facets => Sideways::Facet(step),
+        None => Sideways::Cursor,
     }
 }
 
@@ -1042,7 +1065,6 @@ pub fn init(cx: &mut App) {
     ThumbnailCache::init(cx);
 }
 
-/// The configured size, held inside the primary display less the margins.
 fn launcher_size(cfg: &config::LauncherConfig, cx: &App) -> Size<gpui::Pixels> {
     let mut width = cfg.width;
     let mut height = cfg.height;
@@ -1106,5 +1128,26 @@ pub fn toggle(input: Option<String>, cx: &mut App) {
         move |_, cx| cx.new(|cx| Launcher::new(input.clone(), cx)),
     ) {
         crate::windows::ShellWindows::set_launcher(cx, Some(handle));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn grid_arrows_cross_the_row_then_change_the_facet() {
+        assert_eq!(sideways(false, 2, Some(2..4), true), Sideways::Select(3));
+        assert_eq!(sideways(false, 3, Some(2..4), true), Sideways::Facet(1));
+        assert_eq!(sideways(true, 3, Some(2..4), true), Sideways::Select(2));
+        assert_eq!(sideways(true, 2, Some(2..4), true), Sideways::Facet(-1));
+        assert_eq!(sideways(true, 2, Some(2..4), false), Sideways::Stay);
+        assert_eq!(sideways(false, 4, Some(4..5), true), Sideways::Facet(1));
+    }
+
+    #[test]
+    fn list_arrows_change_the_facet_or_move_the_cursor() {
+        assert_eq!(sideways(true, 0, None, true), Sideways::Facet(-1));
+        assert_eq!(sideways(false, 0, None, false), Sideways::Cursor);
     }
 }

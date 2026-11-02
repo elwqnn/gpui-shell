@@ -141,7 +141,6 @@ impl Action {
             .is_some_and(|s| s.modifiers == typed.modifiers && s.key == typed.key)
     }
 
-    /// `ctrl-shift-c` as `ctrl shift C`: key names in words.
     pub(super) fn shortcut_label(&self) -> Option<SharedString> {
         let keystroke = self.shortcut.as_ref()?;
         let m = keystroke.modifiers;
@@ -164,7 +163,6 @@ impl Action {
         Some(parts.join(" ").into())
     }
 
-    /// The keys that run the action at `ix` of its panel.
     pub(super) fn keys(&self, ix: usize) -> Option<SharedString> {
         match ix {
             0 => Some("enter".into()),
@@ -173,7 +171,6 @@ impl Action {
         }
     }
 
-    /// The keys the action menu shows: its own shortcut after the first.
     pub(super) fn menu_keys(&self, ix: usize) -> Option<SharedString> {
         match ix {
             0 => Some("enter".into()),

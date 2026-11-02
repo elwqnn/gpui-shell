@@ -1,10 +1,3 @@
-//! Launcher - the shell's command surface: scope, inspect and act zones.
-//!
-//! Bespoke, not a primitive: it lives in `ui::patterns`, so it is imported
-//! by name rather than coming in through `use ui::*`. The frame owns the
-//! zones; the index rows and the inspector are what the app feeds it. The
-//! "Launcher" group has one story for each Figma state.
-
 use gpui::div;
 use ui::patterns::{
     ActionBar, ActionHint, Hero, IndexRow, Inspector, LAUNCHER_HEIGHT, LAUNCHER_WIDTH,

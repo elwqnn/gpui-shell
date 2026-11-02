@@ -9,8 +9,6 @@ use super::modules::{
     workspaces::config::WorkspacesConfig,
 };
 
-/// Launcher window configuration. The size is held inside the monitor less
-/// the margins.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct LauncherConfig {

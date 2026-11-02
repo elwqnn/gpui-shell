@@ -1,6 +1,3 @@
-//! Web search module: `!<shebang> query` searches one provider, else the
-//! default one. The index lists the providers, the picked one first.
-
 pub mod config;
 
 use gpui::Context;
@@ -13,7 +10,6 @@ use crate::launcher::content::{
 };
 use crate::launcher::page::{LauncherPage, ModuleDescriptor, ModuleMeta};
 
-/// Other providers the inspector offers for the same query.
 const TRY_WITH: usize = 3;
 
 pub fn descriptor(config: &WebConfig) -> ModuleDescriptor {

@@ -5,10 +5,10 @@ use nucleo_matcher::{Config, Matcher, Utf32Str};
 
 use super::content::Item;
 
-/// An item that matched, with the byte offsets of its matched title chars.
 pub struct Ranked {
     pub index: usize,
     pub highlights: Vec<usize>,
+    pub detail_highlights: Vec<usize>,
 }
 
 pub struct Ranker {
@@ -35,6 +35,7 @@ impl Ranker {
                 .map(|index| Ranked {
                     index,
                     highlights: Vec::new(),
+                    detail_highlights: Vec::new(),
                 })
                 .collect();
         }
@@ -48,8 +49,32 @@ impl Ranker {
             let title = Utf32Str::new(&item.title, &mut self.buf);
             if let Some(score) = pattern.indices(title, &mut self.matcher, &mut indices) {
                 let highlights = char_to_byte_offsets(&item.title, &mut indices);
-                scored.push((score.saturating_mul(2), Ranked { index, highlights }));
+                scored.push((
+                    score.saturating_mul(2),
+                    Ranked {
+                        index,
+                        highlights,
+                        detail_highlights: Vec::new(),
+                    },
+                ));
                 continue;
+            }
+
+            if let Some(subtitle) = item.subtitle.as_deref() {
+                indices.clear();
+                let haystack = Utf32Str::new(subtitle, &mut self.buf);
+                if let Some(score) = pattern.indices(haystack, &mut self.matcher, &mut indices) {
+                    let detail_highlights = char_to_byte_offsets(subtitle, &mut indices);
+                    scored.push((
+                        score,
+                        Ranked {
+                            index,
+                            highlights: Vec::new(),
+                            detail_highlights,
+                        },
+                    ));
+                    continue;
+                }
             }
 
             let rest = [item.subtitle.as_deref(), item.keywords.as_deref()];
@@ -64,6 +89,7 @@ impl Ranker {
                     Ranked {
                         index,
                         highlights: Vec::new(),
+                        detail_highlights: Vec::new(),
                     },
                 ));
             }
@@ -116,13 +142,22 @@ mod tests {
     }
 
     #[test]
-    fn subtitle_and_keywords_match_without_highlights() {
+    fn keywords_match_without_highlights() {
         let mut ranker = Ranker::default();
         let items = items();
         let ranked = ranker.rank("terminal", &items);
         assert_eq!(ranked.len(), 1);
         assert_eq!(items[ranked[0].index].title.as_ref(), "Kitty");
         assert!(ranked[0].highlights.is_empty());
+        assert!(ranked[0].detail_highlights.is_empty());
+    }
+
+    #[test]
+    fn a_subtitle_match_highlights_the_subtitle() {
+        let items = vec![Item::new("ghostty", "Ghostty").subtitle("Terminal emulator")];
+        let ranked = Ranker::default().rank("term", &items);
+        assert!(ranked[0].highlights.is_empty());
+        assert_eq!(ranked[0].detail_highlights, [0, 1, 2, 3]);
     }
 
     #[test]

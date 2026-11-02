@@ -449,6 +449,7 @@ impl Dock {
                     description: None,
                     desktop_file: std::path::PathBuf::from(&item.key),
                     startup_wm_class: None,
+                    categories: Vec::new(),
                 }
                 .launch();
             }
@@ -814,6 +815,7 @@ mod tests {
             description: None,
             desktop_file: PathBuf::from(format!("/usr/share/applications/{desktop_file}")),
             startup_wm_class: None,
+            categories: Vec::new(),
         }
     }
 

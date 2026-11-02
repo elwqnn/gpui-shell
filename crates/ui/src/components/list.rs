@@ -153,7 +153,6 @@ impl ListItem {
         self
     }
 
-    /// No side padding: the row lines up with the content around it.
     pub fn flush(mut self) -> Self {
         self.flush = true;
         self

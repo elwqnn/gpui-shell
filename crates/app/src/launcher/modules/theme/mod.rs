@@ -1,8 +1,3 @@
-//! Theme browser module: a grid of scheme previews, faceted by where a
-//! scheme comes from; Appearance and the registries are related items.
-//! Schemes, the stylix palette and registry status load off the UI thread;
-//! so does fetching a provider.
-
 mod appearance;
 pub mod config;
 mod registry;
@@ -293,7 +288,6 @@ impl ThemeModule {
         .icon(Source::Registry.icon())
     }
 
-    /// What the registries row says they are up to.
     fn registry_label(&self) -> (&'static str, IconName) {
         if !self.fetching.is_empty() {
             ("Updating…", IconName::Refresh)
@@ -436,13 +430,14 @@ impl LauncherPage for ThemeModule {
             .facets(facets)
             .empty(self.empty_view())
             .inspector(self.empty_inspector(cx));
+        let more = self.more(cx);
         for source in Source::ALL.into_iter().filter(|s| self.filter.accepts(*s)) {
             let items: Vec<Item> = self
                 .entries
                 .iter()
                 .enumerate()
                 .filter(|(_, entry)| entry.source == source)
-                .map(|(ix, entry)| self.item(ix, entry, cx))
+                .map(|(ix, entry)| self.item(ix, entry, &more, cx))
                 .collect();
             if !items.is_empty() {
                 list = list.section(Section::new(source.label()).items(items));
@@ -452,8 +447,31 @@ impl LauncherPage for ThemeModule {
     }
 }
 
+fn inspector(entry: &Entry, more: Related, cx: &App) -> Inspector {
+    let theme = cx.theme();
+    let palette = entry.palette;
+    let variant = if palette.appearance().is_dark() {
+        "dark"
+    } else {
+        "light"
+    };
+    let inspector = Inspector::new(entry.title())
+        .hero(Hero::Theme(palette))
+        .subtitle(format!("{} · {}", entry.source.label(), entry.detail))
+        .fact("Source", entry.source.label().to_lowercase())
+        .fact("Variant", variant)
+        .fact("Colours", "16")
+        .fact("Font size", format!("{:.0} px", f32::from(theme.font_size)))
+        .related(more);
+    if palette_is_active(&palette, theme) {
+        inspector.tag("Active", ChipStyle::Accent)
+    } else {
+        inspector
+    }
+}
+
 impl ThemeModule {
-    fn item(&self, ix: usize, entry: &Entry, cx: &Context<Self>) -> Item {
+    fn item(&self, ix: usize, entry: &Entry, more: &Related, cx: &Context<Self>) -> Item {
         let actions = ActionPanel::new()
             .action(
                 Action::listener("Apply", cx, move |this, _, cx| {
@@ -466,25 +484,9 @@ impl ThemeModule {
             )
             .action(Action::copy(entry.name.clone()).title("Copy Name"))
             .action(self.registry_action(cx).shortcut("ctrl-o"));
-        let theme = cx.theme();
-        let active = palette_is_active(&entry.palette, theme);
+        let active = palette_is_active(&entry.palette, cx.theme());
         let palette = entry.palette;
-        let variant = if palette.appearance().is_dark() {
-            "dark"
-        } else {
-            "light"
-        };
-        let mut inspector = Inspector::new(entry.title())
-            .hero(Hero::Theme(palette))
-            .subtitle(format!("{} · {}", entry.source.label(), entry.detail))
-            .fact("Source", entry.source.label().to_lowercase())
-            .fact("Variant", variant)
-            .fact("Colours", "16")
-            .fact("Font size", format!("{:.0} px", f32::from(theme.font_size)))
-            .related(self.more(cx));
-        if active {
-            inspector = inspector.tag("Active", ChipStyle::Accent);
-        }
+        let (shown, more) = (entry.clone(), more.clone());
 
         Item::new(ix.to_string(), entry.title())
             .keywords(format!("{} {}", entry.source.label(), entry.detail))
@@ -494,11 +496,10 @@ impl ThemeModule {
             } else {
                 Meta::default()
             })
-            .inspector(inspector)
+            .inspect(move |cx| inspector(&shown, more.clone(), cx))
             .actions(actions)
     }
 
-    /// Appearance and the registries, under the scheme facts.
     fn more(&self, cx: &Context<Self>) -> Related {
         let (title, _) = self.registry_label();
         Related::new("More")
@@ -520,7 +521,6 @@ impl ThemeModule {
             )
     }
 
-    /// The inspector while no scheme matches the search.
     fn empty_inspector(&self, cx: &Context<Self>) -> Inspector {
         let empty = self.empty_view();
         let mut inspector = Inspector::new(empty.title).related(self.more(cx));

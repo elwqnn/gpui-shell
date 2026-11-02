@@ -31,6 +31,7 @@ pub struct Application {
     /// The `StartupWMClass` desktop-entry key, when present. Used to
     /// reliably match a running window's app_id/class back to this entry.
     pub startup_wm_class: Option<String>,
+    pub categories: Vec<String>,
 }
 
 impl Application {
@@ -221,6 +222,7 @@ fn parse_desktop_file(path: &PathBuf) -> Option<Application> {
     let mut icon = None;
     let mut description = None;
     let mut startup_wm_class = None;
+    let mut categories = Vec::new();
     let mut no_display = false;
     let mut hidden = false;
     let mut in_desktop_entry = false;
@@ -248,6 +250,13 @@ fn parse_desktop_file(path: &PathBuf) -> Option<Application> {
                 "Comment" if description.is_none() => description = Some(value.to_string()),
                 "GenericName" if description.is_none() => description = Some(value.to_string()),
                 "StartupWMClass" => startup_wm_class = Some(value.to_string()),
+                "Categories" => {
+                    categories = value
+                        .split(';')
+                        .filter(|category| !category.is_empty())
+                        .map(str::to_string)
+                        .collect();
+                }
                 "NoDisplay" => no_display = value == "true",
                 "Hidden" => hidden = value == "true",
                 _ => {}
@@ -273,6 +282,7 @@ fn parse_desktop_file(path: &PathBuf) -> Option<Application> {
         description,
         desktop_file: path.clone(),
         startup_wm_class,
+        categories,
     })
 }
 
@@ -327,6 +337,7 @@ mod tests {
             description: None,
             desktop_file: PathBuf::from(format!("/usr/share/applications/{name}.desktop")),
             startup_wm_class: startup_wm_class.map(str::to_string),
+            categories: Vec::new(),
         }
     }
 
@@ -402,12 +413,13 @@ mod tests {
         let path = dir.join("test-app.desktop");
         std::fs::write(
             &path,
-            "[Desktop Entry]\nName=Test App\nExec=test-app\nStartupWMClass=test-app-wm\n",
+            "[Desktop Entry]\nName=Test App\nExec=test-app\nStartupWMClass=test-app-wm\nCategories=System;TerminalEmulator;\n",
         )
         .unwrap();
 
         let parsed = parse_desktop_file(&path).unwrap();
         assert_eq!(parsed.startup_wm_class.as_deref(), Some("test-app-wm"));
+        assert_eq!(parsed.categories, ["System", "TerminalEmulator"]);
 
         std::fs::remove_dir_all(&dir).unwrap();
     }

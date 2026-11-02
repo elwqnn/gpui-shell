@@ -2,7 +2,7 @@
 
 pub mod config;
 
-use gpui::{AppContext, Context};
+use gpui::{App, AppContext, Context};
 use services::{Application, CompositorCommand, Window as CompositorWindow};
 use ui::IconName;
 
@@ -48,15 +48,15 @@ fn watch_windows<V: 'static>(cx: &mut Context<V>) {
 impl LauncherPage for AppsModule {
     fn content(&mut self, _query: &str, cx: &mut Context<Self>) -> Content {
         let apps = AppState::applications(cx).all();
-        let windows = AppState::compositor(cx).get().windows;
         List::new()
             .placeholder("Search applications…")
             .unit("app")
             .section(Section::new("Applications").items(apps.iter().map(|app| {
+                let shown = app.clone();
                 let item = Item::new(id(app), app.name.clone())
                     .icon(lead(app))
                     .actions(actions(app))
-                    .inspector(inspector(app, &windows, false));
+                    .inspect(move |cx| inspector(&shown, cx, false));
                 match &app.description {
                     Some(description) => item.subtitle(description.clone()),
                     None => item,
@@ -76,7 +76,6 @@ fn lead(app: &Application) -> Lead {
     }
 }
 
-/// The exec line without its `%f`-style field codes.
 fn command(app: &Application) -> String {
     app.exec
         .split_whitespace()
@@ -109,10 +108,20 @@ fn focus_window(id: String) -> Action {
     .icon(IconName::Maximize)
 }
 
-/// Icon hero, the facts and the open windows; `all` adds the facts the
-/// details page has room for.
-fn inspector(app: &Application, windows: &[CompositorWindow], all: bool) -> Inspector {
-    let open = windows_of(app, windows);
+fn similar_row(app: &Application) -> RelatedRow {
+    let launch = app.clone();
+    RelatedRow::new(app.name.clone()).lead(lead(app)).action(
+        Action::new("Open", move |_, _| {
+            launch.launch();
+            Outcome::Close
+        })
+        .icon(IconName::ExternalLink),
+    )
+}
+
+fn inspector(app: &Application, cx: &App, all: bool) -> Inspector {
+    let windows = AppState::compositor(cx).get().windows;
+    let open = windows_of(app, &windows);
     let file = app
         .desktop_file
         .file_name()
@@ -123,12 +132,20 @@ fn inspector(app: &Application, windows: &[CompositorWindow], all: bool) -> Insp
         .parent()
         .map(|dir| dir.to_string_lossy().to_string())
         .unwrap_or_default();
+    let categories = if app.categories.is_empty() {
+        "none".to_string()
+    } else {
+        app.categories.join(", ")
+    };
     let mut inspector = Inspector::new(app.name.clone())
         .hero(Hero::App(lead(app)))
         .fact("Command", command(app))
         .fact("Desktop file", file)
-        .fact("Location", location)
-        .fact("Windows", format!("{} open", open.len()));
+        .fact("Categories", categories);
+    if all {
+        inspector = inspector.fact("Location", location);
+    }
+    inspector = inspector.fact("Windows", format!("{} open", open.len()));
     if all {
         inspector = inspector.fact(
             "Class",
@@ -140,7 +157,19 @@ fn inspector(app: &Application, windows: &[CompositorWindow], all: bool) -> Insp
     if let Some(description) = &app.description {
         inspector = inspector.subtitle(description.clone());
     }
-    if !open.is_empty() {
+    if let Some(category) = app.categories.first() {
+        let similar: Vec<RelatedRow> = AppState::applications(cx)
+            .all()
+            .iter()
+            .filter(|other| other.desktop_file != app.desktop_file)
+            .filter(|other| other.categories.first() == Some(category))
+            .map(similar_row)
+            .collect();
+        if !similar.is_empty() {
+            inspector = inspector.related(Related::new("Similar").rows(similar));
+        }
+    }
+    if !all && !open.is_empty() {
         inspector = inspector.related(
             Related::new("Windows").rows(open.iter().map(|window| window_row(app, window))),
         );
@@ -183,7 +212,6 @@ fn copy_actions(app: &Application) -> [Action; 2] {
     ]
 }
 
-/// One app's actions and windows as rows, every fact in the inspector.
 pub struct AppPage {
     app: Application,
 }
@@ -199,7 +227,7 @@ impl LauncherPage for AppPage {
     fn content(&mut self, _query: &str, cx: &mut Context<Self>) -> Content {
         let app = &self.app;
         let windows = AppState::compositor(cx).get().windows;
-        let inspector = inspector(app, &windows, true);
+        let inspector = inspector(app, cx, true);
         let actions: Vec<Action> = base_actions(app)
             .iter()
             .cloned()

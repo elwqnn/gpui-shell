@@ -1,7 +1,3 @@
-//! Media module - every MPRIS player with a status dot; the inspector shows
-//! the cover, the progress and the controls. Enter toggles playback, the
-//! action menu and its shortcuts skip tracks and nudge the volume.
-
 pub mod config;
 
 use std::rc::Rc;
@@ -240,7 +236,6 @@ impl LauncherPage for MprisModule {
     }
 }
 
-/// Title and artists, each when the player reports it.
 fn track(player: &MprisPlayerData) -> (Option<String>, Option<String>) {
     let Some(meta) = &player.metadata else {
         return (None, None);

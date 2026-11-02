@@ -195,6 +195,7 @@ fn launch(item: &DockItem) {
         description: None,
         desktop_file: std::path::PathBuf::from(&item.key),
         startup_wm_class: None,
+        categories: Vec::new(),
     }
     .launch();
 }
