@@ -115,6 +115,10 @@ pub struct Launcher {
     ranker: Ranker,
     /// `?`: the home lists only the modules.
     modules_first: bool,
+    /// Each module's ranked search group, kept until the module notifies.
+    searched: Vec<Option<Section>>,
+    /// Only the rows of an `alone` section show: nothing matched.
+    unmatched: bool,
 }
 
 impl Launcher {
@@ -132,6 +136,8 @@ impl Launcher {
             focus_handle: cx.focus_handle(),
             list: VariableListScrollHandle::new(0),
             modules: registry.iter().map(|_| None).collect(),
+            searched: registry.iter().map(|_| None).collect(),
+            unmatched: false,
             registry,
             metas,
             subscriptions: Vec::new(),
@@ -232,6 +238,13 @@ impl Launcher {
     }
 
     pub(crate) fn page_notified(&mut self, page: EntityId, cx: &mut Context<Self>) {
+        if let Some(ix) = self
+            .modules
+            .iter()
+            .position(|module| module.as_ref().map(Page::entity_id) == Some(page))
+        {
+            self.searched[ix] = None;
+        }
         if self.at_home() || self.current_page().map(Page::entity_id) == Some(page) {
             self.dirty = true;
             cx.notify();
@@ -350,6 +363,7 @@ impl Launcher {
         self.entries.clear();
         self.rows.clear();
         self.entry_rows.clear();
+        self.unmatched = false;
         let query = self.query().to_string();
         let Some(body) = &self.body else {
             self.list.reset(0);
@@ -369,6 +383,12 @@ impl Launcher {
                     })
                     .collect()
             };
+            if let Some(from) = section.alone_from {
+                self.unmatched = self.entries.is_empty();
+                if !self.unmatched {
+                    ranked.truncate(from);
+                }
+            }
             ranked.truncate(section.limit.unwrap_or(usize::MAX));
             if ranked.is_empty() {
                 continue;
@@ -779,35 +799,34 @@ impl Launcher {
 
     fn group(&mut self, id: &str, query: &str, cx: &mut Context<Self>) -> Option<Section> {
         let ix = self.metas.iter().position(|meta| meta.id == id)?;
+        if let Some(section) = self.searched[ix].clone() {
+            return Some(section);
+        }
         let mut section = self.ensure_module(ix, cx)?.search(query, cx)?;
         // A workspace and a clip can share an id.
-        for item in &mut section.items {
+        for item in Rc::make_mut(&mut section.items) {
             item.id = format!("{id}:{}", item.id).into();
+        }
+        if !section.exact {
+            self.searched[ix] = Some(section.clone());
         }
         Some(section)
     }
 
     fn universal(&mut self, query: &str, mut list: List, cx: &mut Context<Self>) -> List {
-        let mut matched = false;
         for (id, limit) in GROUPS {
-            let Some(section) = self.group(id, query, cx) else {
-                continue;
-            };
-            matched |= if section.exact {
-                !section.items.is_empty()
-            } else {
-                !self.ranker.rank(query, &section.items).is_empty()
-            };
-            list = list.section(section.limit(limit));
-        }
-
-        let mut fallbacks = Section::new("Fallbacks").exact();
-        for id in FALLBACKS {
             if let Some(section) = self.group(id, query, cx) {
-                fallbacks.items.extend(section.items);
+                list = list.section(section.limit(limit));
             }
         }
-        if let [web, shell, ..] = fallbacks.items.as_mut_slice()
+
+        let mut fallbacks: Vec<Item> = Vec::new();
+        for id in FALLBACKS {
+            if let Some(section) = self.group(id, query, cx) {
+                fallbacks.extend(section.items.iter().cloned());
+            }
+        }
+        if let [web, shell, ..] = fallbacks.as_mut_slice()
             && let (Some(search), Some(run)) = (web.actions.get(0), shell.actions.get(0))
         {
             let mut actions = ActionPanel::new()
@@ -818,33 +837,23 @@ impl Launcher {
             }
             web.actions = actions;
         }
-        if !matched {
-            list = list.count("0 results");
-            if let Some(first) = fallbacks.items.first_mut() {
-                let inner = first.clone();
-                *first = inner.clone().inspect(move |cx| {
-                    let mut inspector = inner.inspector_or_default(cx);
-                    let rest = inspector.subtitle.take().unwrap_or_default();
-                    inspector.subtitle =
-                        Some(format!("No app, module or setting matches. {rest}").into());
-                    inspector
-                });
-            }
-            fallbacks.items.push(
-                Item::new("fallback:modules", "Show all modules")
-                    .icon(Lead::glyph(IconName::GlyphRing))
-                    .meta(Meta::text("?"))
-                    .action(
-                        Action::new("Show Modules", |_, _| Outcome::SetQuery("?".into()))
-                            .icon(IconName::ArrowRight),
-                    )
-                    .inspector(
-                        Inspector::new("Show all modules")
-                            .subtitle("Every module and its prefix. Enter on one enters it."),
-                    ),
+        let all_modules = Item::new("fallback:modules", "Show all modules")
+            .icon(Lead::glyph(IconName::GlyphRing))
+            .meta(Meta::text("?"))
+            .action(
+                Action::new("Show Modules", |_, _| Outcome::SetQuery("?".into()))
+                    .icon(IconName::ArrowRight),
+            )
+            .inspector(
+                Inspector::new("Show all modules")
+                    .subtitle("Every module and its prefix. Enter on one enters it."),
             );
-        }
-        list.section(fallbacks)
+        list.section(
+            Section::new("Fallbacks")
+                .exact()
+                .items(fallbacks)
+                .alone(all_modules),
+        )
     }
 
     fn scope_chip(&self) -> ScopeChip {
@@ -871,7 +880,11 @@ impl Launcher {
             return count;
         }
         let unit = chrome.and_then(|chrome| chrome.unit).unwrap_or("result");
-        let n = self.entries.len();
+        let n = if self.unmatched {
+            0
+        } else {
+            self.entries.len()
+        };
         let plural = if n == 1 { "" } else { "s" };
         format!("{n} {unit}{plural}").into()
     }
@@ -979,7 +992,13 @@ impl Launcher {
 
     fn inspector(&self, cx: &App) -> Inspector {
         if let Some(item) = self.selected_item() {
-            return item.inspector_or_default(cx);
+            let mut inspector = item.inspector_or_default(cx);
+            if self.unmatched {
+                let rest = inspector.subtitle.take().unwrap_or_default();
+                let subtitle = format!("No app, module or setting matches. {rest}");
+                inspector.subtitle = Some(subtitle.trim_end().to_string().into());
+            }
+            return inspector;
         }
         let body = self.body.as_ref();
         if let Some(inspector) = body.and_then(|body| body.chrome.inspector.clone()) {

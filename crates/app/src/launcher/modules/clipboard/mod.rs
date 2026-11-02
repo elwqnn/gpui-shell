@@ -20,6 +20,8 @@ use crate::state::{AppState, watch};
 const GLYPH: IconName = IconName::GlyphDash;
 /// Characters of an entry the search sees and the preview shows.
 const SEARCHED_CHARS: usize = 2000;
+/// The universal search ranks every clip at each keystroke: keep it short.
+const UNIVERSAL_CHARS: usize = 200;
 const PREVIEW_LINES: usize = 5;
 const TITLE_CHARS: usize = 120;
 const PREVIEW_CLIPS: usize = 3;
@@ -170,8 +172,11 @@ impl LauncherPage for ClipboardModule {
         }
         let owner = cx.entity_id();
         Some(
-            Section::new("Clipboard")
-                .items(self.entries.iter().map(|entry| item(entry, owner, false))),
+            Section::new("Clipboard").items(
+                self.entries
+                    .iter()
+                    .map(|entry| item(entry, owner, false, UNIVERSAL_CHARS)),
+            ),
         )
     }
 
@@ -195,14 +200,14 @@ impl LauncherPage for ClipboardModule {
                 .entries
                 .iter()
                 .filter(|entry| self.filter.keeps(entry) && day(entry.copied_at) == section)
-                .map(|entry| item(entry, owner, self.filter == Filter::Images));
+                .map(|entry| item(entry, owner, self.filter == Filter::Images, SEARCHED_CHARS));
             list = list.section(Section::new(section).items(items));
         }
         list
     }
 }
 
-fn item(entry: &ClipEntry, owner: gpui::EntityId, grid: bool) -> Item {
+fn item(entry: &ClipEntry, owner: gpui::EntityId, grid: bool, searched: usize) -> Item {
     let actions = actions(entry);
     let shown = entry.clone();
     let item = Item::new(entry.id.to_string(), title(entry))
@@ -218,12 +223,12 @@ fn item(entry: &ClipEntry, owner: gpui::EntityId, grid: bool) -> Item {
                 .ok()
                 .filter(|_| text.trim().starts_with('#'))
                 .map_or_else(|| Lead::glyph(GLYPH), |color| Lead::Swatch(color.into()));
-            item.icon(lead).keywords(truncate(text, SEARCHED_CHARS))
+            item.icon(lead).keywords(truncate(text, searched))
         }
         ClipContent::Files(uris) => {
             let paths: Vec<_> = uris.iter().map(|uri| file_path(uri)).collect();
             item.icon(Lead::glyph(GLYPH))
-                .keywords(truncate(&paths.join(" "), SEARCHED_CHARS))
+                .keywords(truncate(&paths.join(" "), searched))
         }
         ClipContent::Image {
             path,

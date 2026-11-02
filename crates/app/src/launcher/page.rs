@@ -38,7 +38,8 @@ pub trait LauncherPage: Sized + 'static {
     fn content(&mut self, query: &str, cx: &mut Context<Self>) -> Content;
 
     /// The module's group in the universal search, ranked and cut by the
-    /// launcher unless the section is exact.
+    /// launcher unless the section is exact. A ranked section is kept until
+    /// the page notifies, so it must not depend on `query`.
     fn search(&mut self, _query: &str, _cx: &mut Context<Self>) -> Option<Section> {
         None
     }

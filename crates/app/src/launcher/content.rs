@@ -96,7 +96,7 @@ impl List {
 
     pub fn item(mut self, item: Item) -> Self {
         match self.sections.last_mut() {
-            Some(section) => section.items.push(item),
+            Some(section) => Rc::make_mut(&mut section.items).push(item),
             None => self.sections.push(Section::untitled().item(item)),
         }
         self
@@ -127,13 +127,17 @@ impl List {
     }
 }
 
+/// Shared, so the launcher keeps a module's search group without a copy.
+#[derive(Clone)]
 pub struct Section {
     pub(super) title: Option<SharedString>,
     pub(super) count: Option<SharedString>,
-    pub(super) items: Vec<Item>,
+    pub(super) items: Rc<Vec<Item>>,
     pub(super) limit: Option<usize>,
     /// Shown as given, never ranked or filtered.
     pub(super) exact: bool,
+    /// Rows from this index on show only when no section above has a row.
+    pub(super) alone_from: Option<usize>,
 }
 
 impl Section {
@@ -148,9 +152,10 @@ impl Section {
         Self {
             title: None,
             count: None,
-            items: Vec::new(),
+            items: Rc::default(),
             limit: None,
             exact: false,
+            alone_from: None,
         }
     }
 
@@ -164,18 +169,23 @@ impl Section {
         self
     }
 
+    pub(super) fn alone(mut self, item: Item) -> Self {
+        self.alone_from = Some(self.items.len());
+        self.item(item)
+    }
+
     pub fn count(mut self, count: impl Into<SharedString>) -> Self {
         self.count = Some(count.into());
         self
     }
 
     pub fn item(mut self, item: Item) -> Self {
-        self.items.push(item);
+        Rc::make_mut(&mut self.items).push(item);
         self
     }
 
     pub fn items(mut self, items: impl IntoIterator<Item = Item>) -> Self {
-        self.items.extend(items);
+        Rc::make_mut(&mut self.items).extend(items);
         self
     }
 }
