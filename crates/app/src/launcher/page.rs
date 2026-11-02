@@ -6,13 +6,11 @@
 
 use std::rc::Rc;
 
-use gpui::{
-    AnyElement, App, AppContext, Context, Entity, EntityId, SharedString, Subscription, Window,
-};
+use gpui::{App, AppContext, Context, Entity, EntityId, SharedString, Subscription};
 use ui::IconName;
 
 use super::Launcher;
-use super::content::{Content, Detail, Item};
+use super::content::Content;
 
 /// How the launcher knows a module: everything help, routing and the footer
 /// need before the module is ever built.
@@ -21,6 +19,7 @@ pub struct ModuleMeta {
     pub id: &'static str,
     pub prefix: SharedString,
     pub name: &'static str,
+    /// The module's curved glyph, for the scope chip.
     pub icon: IconName,
     pub description: &'static str,
     /// Owns queries without a prefix.
@@ -33,41 +32,12 @@ pub trait LauncherPage: Sized + 'static {
     /// notifies, and on every search edit unless the content is a list or
     /// grid the launcher filters. Never per frame; must not notify.
     fn content(&mut self, query: &str, cx: &mut Context<Self>) -> Content;
-
-    /// Draw an item instead of the launcher's row or cell. The launcher still
-    /// owns its click and selection.
-    fn render_item(
-        &self,
-        _item: &Item,
-        _selected: bool,
-        _window: &Window,
-        _cx: &App,
-    ) -> Option<AnyElement> {
-        None
-    }
-
-    /// Between the search and the body: summaries, toggles.
-    fn render_header(
-        &mut self,
-        _window: &mut Window,
-        _cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
-        None
-    }
 }
 
 /// A built page behind a trait object, so the launcher can stack pages of
 /// different types.
 trait PageHandle {
     fn content(&self, query: &str, cx: &mut App) -> Content;
-    fn render_item(
-        &self,
-        item: &Item,
-        selected: bool,
-        window: &Window,
-        cx: &App,
-    ) -> Option<AnyElement>;
-    fn render_header(&self, window: &mut Window, cx: &mut App) -> Option<AnyElement>;
     fn entity_id(&self) -> EntityId;
     fn observe(&self, cx: &mut Context<Launcher>) -> Subscription;
 }
@@ -75,20 +45,6 @@ trait PageHandle {
 impl<P: LauncherPage> PageHandle for Entity<P> {
     fn content(&self, query: &str, cx: &mut App) -> Content {
         self.update(cx, |page, cx| page.content(query, cx))
-    }
-
-    fn render_item(
-        &self,
-        item: &Item,
-        selected: bool,
-        window: &Window,
-        cx: &App,
-    ) -> Option<AnyElement> {
-        self.read(cx).render_item(item, selected, window, cx)
-    }
-
-    fn render_header(&self, window: &mut Window, cx: &mut App) -> Option<AnyElement> {
-        self.update(cx, |page, cx| page.render_header(window, cx))
     }
 
     fn entity_id(&self) -> EntityId {
@@ -112,20 +68,6 @@ impl Page {
 
     pub(super) fn content(&self, query: &str, cx: &mut App) -> Content {
         self.0.content(query, cx)
-    }
-
-    pub(super) fn render_item(
-        &self,
-        item: &Item,
-        selected: bool,
-        window: &Window,
-        cx: &App,
-    ) -> Option<AnyElement> {
-        self.0.render_item(item, selected, window, cx)
-    }
-
-    pub(super) fn render_header(&self, window: &mut Window, cx: &mut App) -> Option<AnyElement> {
-        self.0.render_header(window, cx)
     }
 
     pub(super) fn entity_id(&self) -> EntityId {
@@ -159,15 +101,5 @@ impl ModuleDescriptor {
 
     pub(super) fn build(&self, cx: &mut App) -> Page {
         (self.build)(cx)
-    }
-}
-
-/// A page that only shows the detail it was given; behind
-/// [`Action::push_detail`](super::action::Action::push_detail).
-pub(super) struct DetailPage(pub Detail);
-
-impl LauncherPage for DetailPage {
-    fn content(&mut self, _query: &str, _cx: &mut Context<Self>) -> Content {
-        self.0.clone().into()
     }
 }

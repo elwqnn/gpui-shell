@@ -125,6 +125,24 @@ pub fn default_disk_dir() -> Option<PathBuf> {
     Some(base.join("gpuishell").join("thumbs"))
 }
 
+/// The thumbnail of `path` sized for `slot`, or `None` while it loads.
+/// `owner` is notified when it lands.
+pub fn cached_image(
+    path: &Path,
+    mtime: Option<SystemTime>,
+    slot: Size<Pixels>,
+    owner: EntityId,
+    scale: f32,
+    cx: &App,
+) -> Option<Arc<RenderImage>> {
+    let cache = ThumbnailCache::global(cx)?;
+    let key = ThumbnailKey::new(path.to_path_buf(), mtime, target_size(slot, scale));
+    match cache.get(&key, owner, cx) {
+        Thumbnail::Ready(image) => Some(image),
+        Thumbnail::Loading | Thumbnail::Failed => None,
+    }
+}
+
 /// What a row should draw this frame.
 #[derive(Clone)]
 pub enum Thumbnail {

@@ -76,7 +76,7 @@ pub use icon::{Icon, IconName, IconSize, IconSource};
 pub use indicator::Indicator;
 pub use input::{
     CursorPlacement, InputBuffer, InputField, MaskedRenderParts, PlainRenderParts,
-    render_input_line, render_masked_input_line,
+    render_input_line, render_masked_input_line, render_query_line,
 };
 pub use keybinding::KeyBinding;
 pub use keybinding_hint::KeybindingHint;

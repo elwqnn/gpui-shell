@@ -54,6 +54,25 @@ pub fn route(input: &str, metas: &[ModuleMeta]) -> Route {
     }
 }
 
+/// The module a typed prefix scopes to, and the text after it. A prefix that
+/// a longer one could still become waits, unless `force`: `;s` waits for
+/// `;sys`, `;sa` scopes to `;s` with `a`.
+pub fn scope(input: &str, metas: &[ModuleMeta], force: bool) -> Option<(usize, String)> {
+    let input = input.trim_start();
+    let (module, meta) = metas
+        .iter()
+        .enumerate()
+        .filter(|(_, meta)| !meta.prefix.is_empty() && input.starts_with(meta.prefix.as_ref()))
+        .max_by_key(|(_, meta)| meta.prefix.len())?;
+    let ambiguous = metas
+        .iter()
+        .any(|other| other.prefix.len() > input.len() && other.prefix.starts_with(input));
+    if ambiguous && !force {
+        return None;
+    }
+    Some((module, input[meta.prefix.len()..].trim_start().to_string()))
+}
+
 fn help_index(metas: &[ModuleMeta]) -> Option<usize> {
     metas.iter().position(|meta| meta.id == "help")
 }
@@ -116,6 +135,25 @@ mod tests {
                 query: ";x".into()
             }
         );
+    }
+
+    #[test]
+    fn a_prefix_scopes_once_no_longer_prefix_can_follow() {
+        let metas = vec![
+            meta("services", ";s", false),
+            meta("sysinfo", ";sys", false),
+            meta("web", "!", false),
+        ];
+        assert_eq!(scope(";s", &metas, false), None);
+        assert_eq!(scope(";sy", &metas, false), None);
+        assert_eq!(scope(";sys", &metas, false), Some((1, String::new())));
+        assert_eq!(scope(";sa", &metas, false), Some((0, "a".into())));
+        assert_eq!(
+            scope("!rust  lifetimes", &metas, false),
+            Some((2, "rust  lifetimes".into()))
+        );
+        assert_eq!(scope(";s", &metas, true), Some((0, String::new())));
+        assert_eq!(scope("fire", &metas, true), None);
     }
 
     #[test]

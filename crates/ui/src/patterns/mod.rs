@@ -15,7 +15,13 @@ pub mod surface;
 
 pub use bar::{BarChip, BarEdge, BarRhythm, BarSegment, BarShape, BarSurface, ChipGeometry};
 pub use frame::ScreenFrame;
-pub use launcher::{LauncherFrame, footer_hints};
+pub use launcher::{
+    ActionBar, ActionHint, BarCorners, CELL_GAP, CELL_HEIGHT, ElementBuilder, Facets, Fact,
+    Handler, Hero, INDEX_WIDTH, IndexRow, Inspector, LAUNCHER_HEIGHT, LAUNCHER_WIDTH,
+    LauncherFrame, Lead, MediaControls, MenuEntry, MenuView, Meta, ROW_HEIGHT, Related, RelatedRow,
+    RowHandler, ScopeChip, ThumbCell, mini_bar, render_inspector, render_lead, render_picture,
+    scope_count, theme_thumbnail,
+};
 pub use osd::OsdIndicator;
 pub use surface::{
     PanelSurface, card_radius, panel_fill, panel_scrollbar, surface_gap, surface_padding,

@@ -15,7 +15,6 @@ use ui::{
 };
 
 use crate::config::ActiveConfig;
-use crate::launcher::row::thumbnail_image;
 use crate::state::AppState;
 
 /// Side of the image slot.
@@ -269,5 +268,6 @@ fn notification_image(
         width: px(IMAGE_SIZE),
         height: px(IMAGE_SIZE),
     };
-    thumbnail_image(path, None, slot, owner, window, cx).map(|image| fit(image.into()))
+    ui::thumbnail::cached_image(path, None, slot, owner, window.scale_factor(), cx)
+        .map(|image| fit(image.into()))
 }

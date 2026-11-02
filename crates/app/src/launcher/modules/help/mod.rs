@@ -7,7 +7,7 @@ use ui::IconName;
 
 use self::config::HelpConfig;
 use crate::launcher::action::{Action, Outcome};
-use crate::launcher::content::{Accessory, Content, Item, List, Section};
+use crate::launcher::content::{Content, Item, List, Meta, Section};
 use crate::launcher::page::{LauncherPage, ModuleDescriptor, ModuleMeta};
 
 pub fn descriptor(config: &HelpConfig, modules: Vec<ModuleMeta>) -> ModuleDescriptor {
@@ -17,7 +17,7 @@ pub fn descriptor(config: &HelpConfig, modules: Vec<ModuleMeta>) -> ModuleDescri
             id: "help",
             prefix: config.prefix.clone().into(),
             name: "Help",
-            icon: IconName::CircleHelp,
+            icon: IconName::GlyphTarget,
             description: "Show available commands",
             default: false,
             in_help: false,
@@ -35,19 +35,19 @@ pub struct HelpModule {
 impl LauncherPage for HelpModule {
     fn content(&mut self, _query: &str, _cx: &mut Context<Self>) -> Content {
         List::new()
+            .unit("module")
             .section(
-                Section::new("Commands").items(self.entries.iter().map(|meta| {
+                Section::new("Modules").items(self.entries.iter().map(|meta| {
                     let query = format!("{} ", meta.prefix);
                     Item::new(meta.prefix.clone(), meta.name)
                         .subtitle(meta.description)
                         .keywords(meta.prefix.clone())
                         .icon(meta.icon)
-                        .accessory(Accessory::tag(meta.prefix.clone()))
+                        .meta(Meta::text(meta.prefix.clone()))
                         .action(Action::new("Open", move |_, _| {
                             Outcome::SetQuery(query.clone())
                         }))
                 })),
             )
-            .into()
     }
 }

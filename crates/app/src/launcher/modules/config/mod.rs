@@ -20,7 +20,6 @@ mod preview;
 pub mod schema;
 pub mod section_page;
 mod sections;
-pub mod select;
 mod value_page;
 
 use ui::IconName;
@@ -37,7 +36,7 @@ pub fn descriptor(config: &ConfigEditorConfig) -> ModuleDescriptor {
             id: "config",
             prefix: config.prefix.clone().into(),
             name: "Config",
-            icon: IconName::Sliders,
+            icon: IconName::GlyphHash,
             description: "Edit config.toml",
             default: false,
             in_help: true,

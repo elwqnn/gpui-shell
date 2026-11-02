@@ -14,11 +14,11 @@ use serde::Serialize;
 use toml_edit::ser::ValueSerializer;
 use ui::IconName;
 
-use super::section_page::{SectionPage, hoisted_item, primary_action, render_form};
+use super::section_page::{SectionPage, child_row, hoisted_item, primary_action};
 use crate::config::Config;
 use crate::config::store::{self, Edit};
 use crate::launcher::action::Action;
-use crate::launcher::content::Item;
+use crate::launcher::content::{Hero, Item, RelatedRow};
 use crate::launcher::page::Page;
 
 pub trait Editable: Serialize + Default + Clone + 'static {
@@ -175,8 +175,11 @@ pub type Quick<S> = Rc<dyn Fn(&ConfigPath<S>) -> Vec<Action>>;
 /// A picture of what a field (or bundle) controls, drawn above its controls.
 pub type Preview<S> = Rc<dyn Fn(&ConfigPath<S>, &App) -> AnyElement>;
 
-/// Draws a child struct's fields inline, `depth` levels down.
-pub type Form<S> = Rc<dyn Fn(&ConfigPath<S>, usize, &App) -> AnyElement>;
+/// A child struct's fields as inspector rows.
+pub type Rows<S> = Rc<dyn Fn(&ConfigPath<S>, &App) -> Vec<RelatedRow>>;
+
+/// The hero for a field, or for option `Some(ix)` of a choice.
+pub type HeroFn<S> = Rc<dyn Fn(&ConfigPath<S>, Option<usize>, &App) -> Hero>;
 
 pub enum Editor<S> {
     Toggle(Lens<S, bool>),
@@ -199,12 +202,12 @@ pub enum Editor<S> {
         /// through this instead of one key through the field's lens.
         commit: Option<Commit<S>>,
     },
-    /// A child struct: its page on Enter, its form in the detail pane, and
+    /// A child struct: its page on Enter, its fields as inspector rows, and
     /// its fields' actions in the menu, so one row edits the whole child.
     Nested {
         open: Open<S>,
         reset: Rc<dyn Fn(&mut S)>,
-        form: Form<S>,
+        rows: Rows<S>,
         quick: Quick<S>,
         summary: Rc<dyn Fn(&S) -> String>,
         modified: Rc<dyn Fn(&S) -> bool>,
@@ -255,7 +258,7 @@ impl<S> Clone for Editor<S> {
             Editor::Nested {
                 open,
                 reset,
-                form,
+                rows,
                 quick,
                 summary,
                 modified,
@@ -264,7 +267,7 @@ impl<S> Clone for Editor<S> {
             } => Editor::Nested {
                 open: open.clone(),
                 reset: reset.clone(),
-                form: form.clone(),
+                rows: rows.clone(),
                 quick: quick.clone(),
                 summary: summary.clone(),
                 modified: modified.clone(),
@@ -324,6 +327,10 @@ pub struct Field<S> {
     pub description: &'static str,
     pub icon: Option<IconName>,
     pub preview: Option<Preview<S>>,
+    /// Drawn in place of the preview, as one of the inspector's heroes.
+    pub hero: Option<HeroFn<S>>,
+    /// What option `ix` of a choice does, in place of the description.
+    pub notes: Option<fn(usize) -> &'static str>,
     pub editor: Editor<S>,
 }
 
@@ -335,6 +342,8 @@ impl<S> Clone for Field<S> {
             description: self.description,
             icon: self.icon,
             preview: self.preview.clone(),
+            hero: self.hero.clone(),
+            notes: self.notes,
             editor: self.editor.clone(),
         }
     }
@@ -348,6 +357,8 @@ impl<S: Editable> Field<S> {
             description: "",
             icon: None,
             preview: None,
+            hero: None,
+            notes: None,
             editor,
         }
     }
@@ -492,8 +503,14 @@ impl<S: Editable> Field<S> {
         let open: Open<S> =
             Rc::new(move |path: ConfigPath<S>, cx: &mut App| open_section(child(&path), cx));
         let reset = Rc::new(move |s: &mut S| *get_mut(s) = C::default());
-        let form: Form<S> = Rc::new(move |path: &ConfigPath<S>, depth: usize, cx: &App| {
-            render_form(&child(path), &C::groups(), depth, cx)
+        let rows: Rows<S> = Rc::new(move |path: &ConfigPath<S>, cx: &App| {
+            let child = child(path);
+            let section = child.read(cx);
+            C::fields()
+                .iter()
+                .filter(|field| !field.editor.is_empty())
+                .map(|field| child_row(&child, field, section))
+                .collect()
         });
         let quick = Rc::new(move |path: &ConfigPath<S>| {
             let child = child(path);
@@ -519,7 +536,7 @@ impl<S: Editable> Field<S> {
             Editor::Nested {
                 open,
                 reset,
-                form,
+                rows,
                 quick,
                 summary,
                 modified,
@@ -562,6 +579,19 @@ impl<S: Editable> Field<S> {
 
     pub fn preview(mut self, draw: impl Fn(&ConfigPath<S>, &App) -> AnyElement + 'static) -> Self {
         self.preview = Some(Rc::new(draw));
+        self
+    }
+
+    pub fn notes(mut self, notes: fn(usize) -> &'static str) -> Self {
+        self.notes = Some(notes);
+        self
+    }
+
+    pub fn hero(
+        mut self,
+        hero: impl Fn(&ConfigPath<S>, Option<usize>, &App) -> Hero + 'static,
+    ) -> Self {
+        self.hero = Some(Rc::new(hero));
         self
     }
 
@@ -759,6 +789,10 @@ impl<S: 'static> ConfigPath<S> {
             get: getter(move |config| get(parent(config))),
             get_mut: getter_mut(move |config| get_mut(parent_mut(config))),
         }
+    }
+
+    pub fn is_root(&self) -> bool {
+        self.keys.is_empty()
     }
 
     pub fn read<'a>(&self, cx: &'a App) -> &'a S {

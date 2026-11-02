@@ -14,8 +14,23 @@ fn caret(cx: &App) -> gpui::Div {
 }
 
 pub fn render_input_line(buffer: &InputBuffer, placeholder: &str, cx: &App) -> AnyElement {
+    input_line(buffer, placeholder, || caret(cx), px(3.), cx)
+}
+
+/// The launcher query: a 2 × 22 caret, 2 px from the text.
+pub fn render_query_line(buffer: &InputBuffer, placeholder: &str, cx: &App) -> AnyElement {
+    let tall_caret = || caret(cx).h(px(22.)).ml_0().mr(px(2.));
+    input_line(buffer, placeholder, tall_caret, px(0.), cx)
+}
+
+fn input_line(
+    buffer: &InputBuffer,
+    placeholder: &str,
+    cursor_el: impl Fn() -> gpui::Div,
+    placeholder_gap: gpui::Pixels,
+    cx: &App,
+) -> AnyElement {
     let colors = cx.theme().colors();
-    let cursor_el = || caret(cx);
 
     if buffer.is_empty() {
         return div()
@@ -24,7 +39,7 @@ pub fn render_input_line(buffer: &InputBuffer, placeholder: &str, cx: &App) -> A
             .child(cursor_el())
             .child(
                 div()
-                    .ml(px(3.))
+                    .ml(placeholder_gap)
                     .text_color(colors.text_placeholder)
                     .child(placeholder.to_string()),
             )

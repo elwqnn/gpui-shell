@@ -1,11 +1,15 @@
-//! Launcher - the shell's command surface.
+//! Launcher - the shell's command surface: scope, inspect and act zones.
 //!
 //! Bespoke, not a primitive: it lives in `ui::patterns`, so it is imported
-//! by name rather than coming in through `use ui::*`. The frame is all the
-//! library owns; the rows below are stand-ins for whatever the app feeds it.
+//! by name rather than coming in through `use ui::*`. The frame owns the
+//! zones; the index rows and the inspector are what the app feeds it. The
+//! "Launcher" group has one story for each Figma state.
 
-use gpui::{AnyElement, div};
-use ui::patterns::{LauncherFrame, footer_hints};
+use gpui::div;
+use ui::patterns::{
+    ActionBar, ActionHint, Hero, IndexRow, Inspector, LAUNCHER_HEIGHT, LAUNCHER_WIDTH,
+    LauncherFrame, Lead, Meta, ScopeChip, render_inspector, scope_count,
+};
 
 use crate::prelude::*;
 
@@ -21,84 +25,73 @@ pub struct LauncherStory {
     selected: usize,
 }
 
-impl LauncherStory {
-    fn new() -> Self {
-        Self {
-            input: InputBuffer::new("fire"),
-            selected: 0,
-        }
-    }
-
-    /// The frame at a realistic size - it fills its parent, so a story has
-    /// to give it one.
-    fn frame(&self, cx: &Context<Self>) -> AnyElement {
+impl Render for LauncherStory {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let weak = cx.entity().downgrade();
-
-        div()
-            .w(px(560.))
-            .h(px(320.))
-            .child(
-                LauncherFrame::new(render_input_line(&self.input, "Search apps...", cx))
-                    .badge("Applications")
-                    .hints("@ apps · $ shell · ! web · ? help")
-                    .actions(footer_hints(vec![("Open", "Enter"), ("Close", "Esc")], cx))
-                    .children(MATCHES.iter().enumerate().map(|(ix, (icon, name, desc))| {
+        let (icon, name, description) = MATCHES[self.selected];
+        let inspector = Inspector::<()>::new(name)
+            .hero(Hero::App(Lead::Icon(icon.into())))
+            .subtitle(description)
+            .fact("Command", name.to_lowercase())
+            .fact("Windows", "0 open");
+        let index = v_flex()
+            .child(SectionLabel::new("Applications").count(MATCHES.len().to_string()))
+            .children(
+                MATCHES
+                    .iter()
+                    .enumerate()
+                    .map(|(ix, (icon, name, detail))| {
                         let weak = weak.clone();
-                        ListItem::new(SharedString::from(format!("match-{name}")))
-                            .spacing(ListItemSpacing::Sparse)
-                            .toggle_state(ix == self.selected)
-                            .start_slot(Icon::new(*icon))
-                            .child(
-                                v_flex().child(Label::new(*name)).child(
-                                    Label::new(*desc).size(TextSize::Small).color(Color::Muted),
-                                ),
-                            )
-                            .on_click(move |_event, _window, cx| {
+                        IndexRow::new(("match", ix), *name)
+                            .lead((*icon).into())
+                            .highlights(vec![0, 1, 2, 3])
+                            .detail(Some((*detail).into()))
+                            .meta(Meta::text("enter"))
+                            .selected(ix == self.selected)
+                            .on_click(move |_, _, cx| {
                                 weak.update(cx, |this, cx| {
                                     this.selected = ix;
                                     cx.notify();
                                 })
                                 .ok();
                             })
-                            .into_any_element()
-                    })),
-            )
-            .into_any_element()
-    }
-}
+                    }),
+            );
+        let frame = LauncherFrame::new(
+            ScopeChip::none(),
+            render_query_line(&self.input, "Search…", cx),
+        )
+        .trailing(scope_count("4 results"))
+        .index(index)
+        .inspector(render_inspector(&inspector, None, None, window, cx))
+        .act(
+            ActionBar::new(vec!["Home".into()])
+                .secondary(ActionHint::new("Show Details", "shift enter"))
+                .secondary(ActionHint::new("Actions", "tab"))
+                .primary(ActionHint::new("Open", "enter")),
+        );
 
-impl Render for LauncherStory {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         v_flex().gap(Spacing::XLarge.pixels()).child(example_group(
             "Launcher",
             vec![
-                example("Query, matches, hints", self.frame(cx))
-                    .description("Click a row to move the selection."),
                 example(
-                    "Slots are optional",
+                    "Scope, index, inspector, act",
                     div()
-                        .w(px(560.))
-                        .h(px(140.))
-                        .child(
-                            LauncherFrame::new(render_input_line(
-                                &InputBuffer::default(),
-                                "Type a command...",
-                                cx,
-                            ))
-                            .child(
-                                v_flex()
-                                    .p(Spacing::XLarge.pixels())
-                                    .child(Label::new("No badge, no footer.").color(Color::Muted)),
-                            ),
-                        )
+                        .w(px(LAUNCHER_WIDTH))
+                        .h(px(LAUNCHER_HEIGHT))
+                        .child(frame)
                         .into_any_element(),
                 )
-                .description("Drop the badge and the hints and the footer bar goes with them."),
+                .description("Click a row to move the selection."),
             ],
         ))
     }
 }
 
 pub fn build(_window: &mut Window, cx: &mut App) -> AnyView {
-    cx.new(|_cx| LauncherStory::new()).into()
+    cx.new(|_cx| LauncherStory {
+        input: InputBuffer::new("fire"),
+        selected: 0,
+    })
+    .into()
 }

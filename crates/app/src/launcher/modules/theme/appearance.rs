@@ -12,7 +12,7 @@ use ui::{
 
 use super::apply_theme;
 use crate::launcher::action::{Action, ActionPanel, Outcome};
-use crate::launcher::content::{Accessory, Content, Detail, Item, List, Section};
+use crate::launcher::content::{Content, Hero, Inspector, Item, List, Meta, Section};
 use crate::launcher::page::LauncherPage;
 
 /// One knob: how it reads, how it steps and which presets it offers.
@@ -109,30 +109,19 @@ impl LauncherPage for AppearancePage {
         List::new()
             .title("Appearance")
             .placeholder("Enter steps up, Shift+Enter down, Tab for presets")
-            .section(Section::untitled().items(items(cx)))
-            .into()
+            .unit("setting")
+            .section(Section::new("Appearance").items(items(cx)))
     }
 }
 
-/// The one row the `~` list keeps: opens [`AppearancePage`]. Its subtitle
-/// carries the current values, so the list still answers at a glance.
-pub(super) fn entry_row<V: 'static>(cx: &Context<V>) -> Item {
-    let theme = cx.theme();
-    let summary = format!(
+/// The three knobs as the theme list's Appearance row reads them.
+pub(super) fn summary(theme: &Theme) -> String {
+    format!(
         "{} · {} · {}",
         (FONT.format)((FONT.get)(theme)),
         (RADIUS.format)((RADIUS.get)(theme)),
         (OPACITY.format)((OPACITY.get)(theme)),
-    );
-    Item::new("appearance", "Appearance")
-        .subtitle("Font size, corner radius, surface opacity and the bar look")
-        .icon(IconName::Sliders)
-        .keywords("appearance font size corner radius opacity look blocky rounded")
-        .accessory(Accessory::text(summary))
-        .action(
-            Action::new("Open", |_, cx| Outcome::push(cx.new(|_| AppearancePage)))
-                .icon(IconName::ChevronRight),
-        )
+    )
 }
 
 /// The rows, in the order they are listed: the bar look first, since it
@@ -160,7 +149,12 @@ fn look_row<V: 'static>(cx: &Context<V>) -> Item {
         .subtitle("Blocky, rounded or floating - a preset for bar and corners")
         .icon(IconName::Sparkles)
         .keywords("look preset blocky rounded floating bar style")
-        .accessory(Accessory::text(current))
+        .meta(Meta::text(current))
+        .inspector(knob_inspector(
+            "Bar look",
+            "Blocky, rounded or floating",
+            current.to_string(),
+        ))
         .action(
             Action::new("Choose a look", move |_, _| {
                 Outcome::SetQuery(format!("{prefix}look"))
@@ -210,10 +204,22 @@ impl Knob {
             .subtitle(self.subtitle)
             .icon(self.icon)
             .keywords(self.keywords)
-            .accessory(Accessory::text((self.format)(current)))
+            .meta(Meta::text((self.format)(current)))
             .actions(actions)
-            .detail(Detail::new().widget(preview))
+            .inspector(knob_inspector(
+                self.title,
+                self.subtitle,
+                (self.format)(current),
+            ))
     }
+}
+
+fn knob_inspector(title: &'static str, subtitle: &'static str, value: String) -> Inspector {
+    Inspector::new(title)
+        .hero(Hero::custom(|_, cx| preview(cx)))
+        .subtitle(subtitle)
+        .fact("Value", value)
+        .fact("File", "theme.toml")
 }
 
 /// Keep stepped values on the step grid, so 0.3 + 0.25 reads 0.5, not 0.55.
@@ -240,84 +246,52 @@ fn preview(cx: &App) -> AnyElement {
             .child(Icon::new(icon).size(IconSize::Small))
             .child(Label::new(text).size(TextSize::Small))
     };
-    let summary = format!(
-        "{} · {} · {}",
-        (FONT.format)((FONT.get)(theme)),
-        (RADIUS.format)((RADIUS.get)(theme)),
-        (OPACITY.format)((OPACITY.get)(theme)),
-    );
 
+    // Something behind the sample so its opacity shows.
     div()
-        .w_full()
+        .w(px(480.))
+        .p(Spacing::Medium.pixels())
+        .rounded(Radius::Large.pixels())
+        .bg(colors.accent)
         .flex()
         .flex_col()
         .gap(Spacing::Medium.pixels())
         .child(
-            // Something behind the sample so its opacity shows.
             div()
                 .w_full()
-                .p(Spacing::Medium.pixels())
-                .rounded(Radius::Large.pixels())
-                .bg(colors.accent)
                 .flex()
-                .flex_col()
-                .gap(Spacing::Medium.pixels())
-                .child(
-                    div()
-                        .w_full()
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .px(Spacing::Medium.pixels())
-                        .py(Spacing::XSmall.pixels())
-                        .rounded(Radius::XLarge.pixels())
-                        .bg(theme.surface(None))
-                        .border_1()
-                        .border_color(colors.border)
-                        .child(chip(IconName::Layers, "1"))
-                        .child(chip(IconName::Clock, "09:41")),
-                )
-                .child(
-                    div()
-                        .w_full()
-                        .p(Spacing::Large.pixels())
-                        .rounded(Radius::Large.pixels())
-                        .bg(theme.surface(None))
-                        .border_1()
-                        .border_color(colors.border)
-                        .flex()
-                        .flex_col()
-                        .gap(Spacing::XSmall.pixels())
-                        .child(
-                            Label::new("Panel")
-                                .size(TextSize::Default)
-                                .weight(FontWeight::SEMIBOLD),
-                        )
-                        .child(
-                            Label::new("Text at the base font size, in a panel surface.")
-                                .size(TextSize::Small)
-                                .color(Color::Muted),
-                        )
-                        .child(
-                            div()
-                                .mt(Spacing::XSmall.pixels())
-                                .px(Spacing::Medium.pixels())
-                                .py(Spacing::XSmall.pixels())
-                                .rounded(Radius::Full.pixels())
-                                .bg(colors.accent)
-                                .w(px(96.))
-                                .child(
-                                    Label::new("Pill")
-                                        .size(TextSize::XSmall)
-                                        .color(Color::Custom(colors.background)),
-                                ),
-                        ),
-                ),
+                .items_center()
+                .justify_between()
+                .px(Spacing::Medium.pixels())
+                .py(Spacing::XSmall.pixels())
+                .rounded(Radius::XLarge.pixels())
+                .bg(theme.surface(None))
+                .border_1()
+                .border_color(colors.border)
+                .child(chip(IconName::Layers, "1"))
+                .child(chip(IconName::Clock, "09:41")),
         )
         .child(
-            Label::new(summary)
-                .size(TextSize::XSmall)
-                .color(Color::Muted),
+            div()
+                .w_full()
+                .p(Spacing::Large.pixels())
+                .rounded(Radius::Large.pixels())
+                .bg(theme.surface(None))
+                .border_1()
+                .border_color(colors.border)
+                .flex()
+                .flex_col()
+                .gap(Spacing::XSmall.pixels())
+                .child(
+                    Label::new("Panel")
+                        .size(TextSize::Default)
+                        .weight(FontWeight::SEMIBOLD),
+                )
+                .child(
+                    Label::new("Text at the base font size, in a panel surface.")
+                        .size(TextSize::Small)
+                        .color(Color::Muted),
+                ),
         )
         .into_any_element()
 }

@@ -60,6 +60,7 @@ pub struct ListItem {
     indent_level: usize,
     indent_step_size: Pixels,
     inset: bool,
+    flush: bool,
     outlined: bool,
     rounded: bool,
     end_slot_visibility: EndSlotVisibility,
@@ -86,6 +87,7 @@ impl ListItem {
             indent_level: 0,
             indent_step_size: px(12.0),
             inset: false,
+            flush: false,
             outlined: false,
             // Rows are rounded by default.
             rounded: true,
@@ -148,6 +150,12 @@ impl ListItem {
     /// shifts right with the indent instead of spanning the full width.
     pub fn inset(mut self, inset: bool) -> Self {
         self.inset = inset;
+        self
+    }
+
+    /// No side padding: the row lines up with the content around it.
+    pub fn flush(mut self) -> Self {
+        self.flush = true;
         self
     }
 
@@ -291,7 +299,7 @@ impl RenderOnce for ListItem {
             .w_full()
             .when(sparse, |this| this.min_h(px(36.)))
             .gap(px(10.))
-            .px(px(10.))
+            .when(!self.flush, |this| this.px(px(10.)))
             .py(py)
             .when(!self.inset && self.indent_level > 0, |this| this.ml(indent))
             .when(self.rounded, |this| this.rounded(Radius::Large.pixels()))
@@ -319,6 +327,8 @@ impl RenderOnce for ListItem {
                 this.child(
                     h_flex()
                         .flex_grow(1.)
+                        .min_w_0()
+                        .overflow_hidden()
                         .gap(Spacing::Small.pixels())
                         .children(self.children),
                 )

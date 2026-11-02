@@ -1,30 +1,26 @@
 //! Wallpaper module: a grid of thumbnails. Applying one generates a matching
-//! theme with matugen in the background; it waits above the grid until
-//! picked.
+//! theme with matugen in the background, offered in the Themes module;
+//! "Theme from Wallpaper" generates and applies it.
 
 pub mod config;
 
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use gpui::{AnyElement, App, Context, Global, Hsla, SharedString, Window, div, prelude::*, px};
+use gpui::{App, AppContext, Context, Global, SharedString};
 use services::WallpaperCommand;
-use ui::{
-    ActiveTheme, Base16Palette, Color, Icon, IconName, IconSize, Label, LabelCommon, Radius,
-    Spacing, TextSize, WallpaperPalettes,
-};
+use ui::{ActiveTheme, Base16Palette, ChipStyle, IconName, WallpaperPalettes};
 
 use self::config::WallpaperConfig;
-use crate::launcher::action::{Action, Outcome};
-use crate::launcher::content::{Content, EmptyView, Grid, Item, ItemIcon};
-use crate::launcher::modules::theme::{apply_palette, palette_is_active};
+use crate::launcher::action::{Action, ActionPanel, Outcome};
+use crate::launcher::content::{
+    Content, EmptyView, Hero, Inspector, Item, Lead, List, Meta, Related, RelatedRow, Section,
+};
+use crate::launcher::modules::theme::apply_palette;
 use crate::launcher::page::{LauncherPage, ModuleDescriptor, ModuleMeta};
-use crate::state::AppState;
+use crate::state::{AppState, watch};
 
 const IMAGE_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "gif", "bmp", "webp"];
-
-/// Width over height of a thumbnail.
-const THUMB_ASPECT_RATIO: f32 = 1.9;
 
 pub fn descriptor(config: &WallpaperConfig) -> ModuleDescriptor {
     let config = config.clone();
@@ -33,7 +29,7 @@ pub fn descriptor(config: &WallpaperConfig) -> ModuleDescriptor {
             id: "wallpaper",
             prefix: config.prefix.clone().into(),
             name: "Wallpaper",
-            icon: IconName::Image,
+            icon: IconName::GlyphEllipse,
             description: "Browse and set wallpapers",
             default: false,
             in_help: true,
@@ -88,13 +84,14 @@ struct WallpaperEntry {
     extension: String,
     /// Part of the thumbnail key, so a file overwritten in place re-renders.
     mtime: Option<SystemTime>,
+    dimensions: Option<(u32, u32)>,
 }
 
 pub struct WallpaperModule {
     directory: PathBuf,
     entries: Vec<WallpaperEntry>,
+    current: Option<PathBuf>,
     scanning: bool,
-    columns: usize,
     matugen: bool,
     matugen_scheme: String,
 }
@@ -119,27 +116,133 @@ impl WallpaperModule {
         cx.default_global::<GeneratedTheme>();
         cx.observe_global::<GeneratedTheme>(|_, cx| cx.notify())
             .detach();
+        let wallpaper = AppState::wallpaper(cx);
+        let current = wallpaper.get().current;
+        watch(cx, wallpaper.subscribe(), |this, data, cx| {
+            this.current = data.current;
+            cx.notify();
+        });
 
         Self {
             directory,
             entries: Vec::new(),
+            current,
             scanning: true,
-            columns: config.columns.max(1),
             matugen: config.matugen,
             matugen_scheme: config.matugen_scheme.clone(),
         }
     }
 
-    fn apply(&self, path: PathBuf, name: SharedString, cx: &mut Context<Self>) {
-        AppState::wallpaper(cx).dispatch(WallpaperCommand::SetWallpaper(path.clone()));
-        if self.matugen {
-            generate_theme(path, name, self.matugen_scheme.clone(), cx);
+    fn generation(&self, cx: &App) -> String {
+        if !self.matugen {
+            return "off".into();
         }
+        match &cx.global::<GeneratedTheme>().state {
+            Generation::Idle => "none yet".into(),
+            Generation::Running(name) => format!("generating from {name}"),
+            Generation::Ready(name, _) => format!("from {name}"),
+            Generation::Failed(err) => err.to_string(),
+        }
+    }
+
+    fn actions(&self, entry: &WallpaperEntry, cx: &Context<Self>) -> ActionPanel {
+        let (path, name) = (entry.path.clone(), SharedString::from(entry.name.clone()));
+        let (theme_path, theme_name) = (path.clone(), name.clone());
+        let location = entry.path.to_string_lossy().to_string();
+        let mut panel = ActionPanel::new()
+            .action(
+                Action::listener("Set Wallpaper", cx, move |this, _, cx| {
+                    AppState::wallpaper(cx).dispatch(WallpaperCommand::SetWallpaper(path.clone()));
+                    if this.matugen {
+                        generate_theme(
+                            path.clone(),
+                            name.clone(),
+                            this.matugen_scheme.clone(),
+                            false,
+                            cx,
+                        );
+                    }
+                    Outcome::Stay
+                })
+                .icon(IconName::Image),
+            )
+            .action(
+                Action::open(location.clone())
+                    .title("Open in Viewer")
+                    .icon(IconName::ExternalLink),
+            );
+        if self.matugen {
+            panel = panel.action(
+                Action::listener("Theme from Wallpaper", cx, move |this, _, cx| {
+                    generate_theme(
+                        theme_path.clone(),
+                        theme_name.clone(),
+                        this.matugen_scheme.clone(),
+                        true,
+                        cx,
+                    );
+                    Outcome::Stay
+                })
+                .icon(IconName::Palette),
+            );
+        }
+        panel.action(
+            Action::copy(location)
+                .title("Copy Path")
+                .shortcut("ctrl-shift-c"),
+        )
+    }
+
+    fn inspector(
+        &self,
+        entry: &WallpaperEntry,
+        lead: Lead,
+        actions: &ActionPanel,
+        screens: &str,
+        cx: &App,
+    ) -> Inspector {
+        let current = self.current.as_deref() == Some(entry.path.as_path());
+        let file_name = file_name(&entry.path);
+        let mut inspector = Inspector::new(file_name)
+            .hero(Hero::Image(lead))
+            .subtitle(if current {
+                format!("Set on {screens}")
+            } else {
+                "Not set".to_string()
+            })
+            .fact(
+                "Size",
+                entry
+                    .dimensions
+                    .map_or_else(|| "unknown".into(), |(w, h)| format!("{w} × {h}")),
+            )
+            .fact("Format", entry.extension.clone())
+            .fact("Theme", self.generation(cx))
+            .fact("Folder", tilde(&self.directory));
+        if current {
+            inspector = inspector.tag("current", ChipStyle::Accent);
+        }
+        let row = |ix: usize| {
+            actions.get(ix).map(|action| {
+                let mut row = RelatedRow::new(action.title.clone()).action(action.clone());
+                if let Some(icon) = action.icon {
+                    row = row.lead(icon);
+                }
+                if let Some(keys) = action.keys(ix) {
+                    row = row.meta(Meta::text(keys));
+                }
+                row
+            })
+        };
+        // Set, then the theme, then the viewer, as the design reads.
+        inspector
+            .related(Related::new("Actions").rows([row(0), row(2), row(1)].into_iter().flatten()))
     }
 }
 
-/// Run matugen off the UI thread; the result is offered, not applied.
-fn generate_theme(path: PathBuf, name: SharedString, scheme: String, cx: &mut App) {
+/// Run matugen off the UI thread. `apply` sets the palette that matches the
+/// current appearance once it lands; otherwise it is only offered.
+fn generate_theme(path: PathBuf, name: SharedString, scheme: String, apply: bool, cx: &mut App) {
     let global = cx.global_mut::<GeneratedTheme>();
     global.id += 1;
     global.state = Generation::Running(name.clone());
@@ -150,191 +253,86 @@ fn generate_theme(path: PathBuf, name: SharedString, scheme: String, cx: &mut Ap
             .background_spawn(async move { Base16Palette::generate_from_wallpaper(&path, &scheme) })
             .await;
         cx.update(|cx| {
-            let global = cx.global_mut::<GeneratedTheme>();
-            if global.id != id {
+            if cx.global::<GeneratedTheme>().id != id {
                 return;
             }
-            global.state = match result {
-                Ok(palettes) => Generation::Ready(name, Box::new(palettes)),
+            let state = match result {
+                Ok(palettes) => {
+                    if apply {
+                        let palette = if cx.theme().appearance.is_dark() {
+                            palettes.dark
+                        } else {
+                            palettes.light
+                        };
+                        apply_palette(generated_theme_name(&name).into(), palette, cx);
+                    }
+                    Generation::Ready(name, Box::new(palettes))
+                }
                 Err(err) => {
                     tracing::warn!("Failed to generate matugen theme: {err}");
                     Generation::Failed(err.to_string().into())
                 }
             };
+            cx.global_mut::<GeneratedTheme>().state = state;
         });
     })
     .detach();
 }
 
-/// A clickable chip previewing one generated palette.
-fn palette_chip(
-    id: &'static str,
-    label: &'static str,
-    palette: Base16Palette,
-    name: SharedString,
-    cx: &App,
-) -> impl IntoElement {
-    let colors = cx.theme().colors();
-    let active = palette_is_active(&palette, cx.theme());
-    let swatch = |color: Hsla| div().size(px(10.)).rounded(Radius::Full.pixels()).bg(color);
-
-    div()
-        .id(id)
-        .flex()
-        .items_center()
-        .gap(Spacing::Small.pixels())
-        .px(Spacing::Medium.pixels())
-        .py(px(4.))
-        .rounded(Radius::Small.pixels())
-        .bg(palette.base00)
-        .border_1()
-        .border_color(if active { colors.accent } else { colors.border })
-        .cursor_pointer()
-        .hover(|s| s.border_color(colors.accent))
-        .child(
-            div().flex().gap(px(2.)).children(
-                [
-                    palette.base05,
-                    palette.base08,
-                    palette.base0b,
-                    palette.base0d,
-                    palette.base0e,
-                ]
-                .map(swatch),
-            ),
-        )
-        .child(
-            div()
-                .text_size(TextSize::XSmall.rems())
-                .text_color(palette.base05)
-                .child(label),
-        )
-        .on_click(move |_, _, cx| {
-            apply_palette(generated_theme_name(&name).into(), palette, cx);
-        })
-}
-
 impl LauncherPage for WallpaperModule {
     fn content(&mut self, _query: &str, cx: &mut Context<Self>) -> Content {
-        let dir = self.directory.display().to_string();
+        let dir = tilde(&self.directory);
         let empty = if self.scanning {
             EmptyView::new(format!("Scanning {dir}…"))
         } else {
-            EmptyView::new(format!("No images in {dir}")).icon(IconName::Image)
+            EmptyView::new(format!("No images in {dir}"))
         };
-        Grid::new(self.columns)
-            .aspect_ratio(THUMB_ASPECT_RATIO)
+        let monitors = AppState::compositor(cx).get().monitors;
+        let screens = match monitors.len() {
+            0 => "every screen".to_string(),
+            _ => monitors
+                .iter()
+                .map(|monitor| monitor.name.clone())
+                .collect::<Vec<_>>()
+                .join(", "),
+        };
+        let owner = cx.entity_id();
+        let items = self.entries.iter().map(|entry| {
+            let lead = Lead::Thumbnail {
+                path: entry.path.clone(),
+                mtime: entry.mtime,
+                owner,
+            };
+            let actions = self.actions(entry, cx);
+            let current = self.current.as_deref() == Some(entry.path.as_path());
+            Item::new(
+                entry.path.to_string_lossy().to_string(),
+                file_name(&entry.path),
+            )
+            .keywords(entry.extension.clone())
+            .icon(lead.clone())
+            .meta(if current {
+                Meta::text("current").accent()
+            } else {
+                Meta::default()
+            })
+            .inspector(self.inspector(entry, lead, &actions, &screens, cx))
+            .actions(actions)
+        });
+        List::new()
+            .grid(true)
+            .placeholder("Filter wallpapers…")
+            .unit("image")
             .loading(self.scanning)
             .empty(empty)
-            .items(self.entries.iter().map(|entry| {
-                let path = entry.path.clone();
-                let name: SharedString = entry.name.clone().into();
-                let location = entry.path.to_string_lossy().to_string();
-                Item::new(location.clone(), name.clone())
-                    .keywords(entry.extension.clone())
-                    .icon(ItemIcon::Thumbnail {
-                        path: entry.path.clone(),
-                        mtime: entry.mtime,
-                    })
-                    .action(
-                        Action::listener("Set Wallpaper", cx, move |this, _, cx| {
-                            this.apply(path.clone(), name.clone(), cx);
-                            Outcome::Stay
-                        })
-                        .icon(IconName::Image),
-                    )
-                    .action(Action::open(location.clone()).title("Open in Viewer"))
-                    .action(
-                        Action::copy(location)
-                            .title("Copy Path")
-                            .shortcut("ctrl-shift-c"),
-                    )
-            }))
-            .into()
+            .section(Section::new("Wallpapers").items(items))
     }
+}
 
-    fn render_header(
-        &mut self,
-        _window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
-        if !self.matugen {
-            return None;
-        }
-        let colors = cx.theme().colors();
-        let (status, status_color): (SharedString, Color) = match &cx
-            .global::<GeneratedTheme>()
-            .state
-        {
-            Generation::Idle => ("Apply a wallpaper to generate one".into(), Color::Muted),
-            Generation::Running(name) => (format!("Generating from {name}…").into(), Color::Muted),
-            Generation::Ready(name, _) => (format!("From {name}").into(), Color::Muted),
-            Generation::Failed(err) => (err.clone(), Color::Error),
-        };
-        let chips = match &cx.global::<GeneratedTheme>().state {
-            Generation::Ready(name, palettes) => Some(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(Spacing::Medium.pixels())
-                    .child(palette_chip(
-                        "wallpaper-theme-dark",
-                        "Dark",
-                        palettes.dark,
-                        name.clone(),
-                        cx,
-                    ))
-                    .child(palette_chip(
-                        "wallpaper-theme-light",
-                        "Light",
-                        palettes.light,
-                        name.clone(),
-                        cx,
-                    )),
-            ),
-            _ => None,
-        };
-
-        Some(
-            div()
-                .flex()
-                .items_center()
-                .justify_between()
-                .gap(Spacing::Large.pixels())
-                .px(Spacing::XLarge.pixels())
-                .py(Spacing::Medium.pixels())
-                .bg(colors.surface_background)
-                .border_b_1()
-                .border_color(colors.border)
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(Spacing::Large.pixels())
-                        .min_w(px(0.))
-                        .child(
-                            Icon::new(IconName::Palette)
-                                .size(IconSize::Small)
-                                .color(Color::Accent),
-                        )
-                        .child(
-                            div()
-                                .flex()
-                                .flex_col()
-                                .min_w(px(0.))
-                                .child(Label::new("Theme from wallpaper").size(TextSize::Small))
-                                .child(
-                                    Label::new(status)
-                                        .size(TextSize::XSmall)
-                                        .color(status_color)
-                                        .truncate(),
-                                ),
-                        ),
-                )
-                .children(chips)
-                .into_any_element(),
-        )
-    }
+fn file_name(path: &Path) -> String {
+    path.file_name()
+        .map(|name| name.to_string_lossy().to_string())
+        .unwrap_or_default()
 }
 
 fn expand_tilde(path: &str) -> PathBuf {
@@ -344,6 +342,14 @@ fn expand_tilde(path: &str) -> PathBuf {
         return PathBuf::from(home).join(rest);
     }
     PathBuf::from(path)
+}
+
+fn tilde(path: &Path) -> String {
+    let shown = path.to_string_lossy().to_string();
+    match std::env::var("HOME") {
+        Ok(home) if shown.starts_with(&home) => format!("~{}", &shown[home.len()..]),
+        _ => shown,
+    }
 }
 
 fn scan_wallpapers(dir: &Path) -> Vec<WallpaperEntry> {
@@ -362,11 +368,13 @@ fn scan_wallpapers(dir: &Path) -> Vec<WallpaperEntry> {
             }
             let name = path.file_stem()?.to_str()?.to_string();
             let mtime = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
+            let dimensions = image::image_dimensions(&path).ok();
             Some(WallpaperEntry {
                 path,
                 name,
                 extension: extension.to_uppercase(),
                 mtime,
+                dimensions,
             })
         })
         .collect();

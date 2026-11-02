@@ -1,12 +1,13 @@
-//! Pick one value for an enum field: a row per option, the current one tagged.
+//! Pick one value for an enum field: a row per option, the current one
+//! marked, the selected one previewed.
 
-use gpui::{AnyElement, Context, Window};
-use ui::Color;
+use gpui::Context;
+use ui::{Color, IconName};
 
 use super::schema::{ConfigPath, Editable, Editor, Field};
-use super::section_page::{file_actions, unsaved_banner, watch_revision};
+use super::section_page::{file_actions, file_fact, watch_revision};
 use crate::launcher::action::{Action, ActionPanel, Outcome};
-use crate::launcher::content::{Accessory, Content, Item, List, Section};
+use crate::launcher::content::{Content, Hero, Inspector, Item, Lead, List, Meta, Section};
 use crate::launcher::page::LauncherPage;
 
 pub struct ChoicePage<S: Editable> {
@@ -26,20 +27,48 @@ impl<S: Editable> LauncherPage for ChoicePage<S> {
         let list = List::new()
             .title(self.field.label)
             .placeholder("Filter options…")
+            .unit("option")
             .actions(file_actions(ActionPanel::new()));
         let Editor::Choice {
             current, options, ..
         } = &self.field.editor
         else {
-            return list.into();
+            return list;
         };
         let selected = current(self.path.read(cx));
+        let key = self.path.key_string(self.field.key);
         let items = options.iter().enumerate().map(|(ix, option)| {
             let path = self.path.clone();
             let field = self.field.clone();
-
+            let is_current = ix == selected;
+            let mut inspector = Inspector::new(option.label)
+                .fact("Key", key.clone())
+                .fact("Option", option.label)
+                .fact("Current", if is_current { "yes" } else { "no" })
+                .fact("File", file_fact());
+            let note = self
+                .field
+                .notes
+                .map_or(self.field.description, |notes| notes(ix));
+            if !note.is_empty() {
+                inspector = inspector.subtitle(note);
+            }
+            match &self.field.hero {
+                Some(hero) => inspector = inspector.hero(hero(&self.path, Some(ix), cx)),
+                None => {
+                    if let Some(preview) = self.field.preview.clone() {
+                        let path = self.path.clone();
+                        inspector = inspector.hero(Hero::custom(move |_, cx| preview(&path, cx)));
+                    }
+                }
+            }
             let mut item = Item::new(option.label, option.label)
-                .icon(self.field.editor.icon())
+                .icon(if is_current {
+                    Lead::Glyph(IconName::GlyphCircle, Some(Color::Accent))
+                } else {
+                    Lead::glyph(IconName::GlyphRing)
+                })
+                .inspector(inspector)
                 .actions(file_actions(ActionPanel::new().action(Action::new(
                     "Select",
                     move |_, cx| {
@@ -47,19 +76,11 @@ impl<S: Editable> LauncherPage for ChoicePage<S> {
                         Outcome::Pop
                     },
                 ))));
-            if ix == selected {
-                item = item.accessory(Accessory::tag("current").color(Color::Accent));
+            if is_current {
+                item = item.meta(Meta::text("current").accent());
             }
             item
         });
-        list.section(Section::untitled().items(items)).into()
-    }
-
-    fn render_header(
-        &mut self,
-        _window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
-        unsaved_banner(cx)
+        list.section(Section::new("Options").items(items))
     }
 }

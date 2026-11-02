@@ -1,31 +1,24 @@
-//! System info module - one overview of CPU, memory, swap, temperature,
-//! network and disks, following the sysinfo service live.
+//! System info module - CPU, memory, swap, temperature, network and disks,
+//! each with a meter, following the sysinfo service live; the inspector
+//! charts the last 60 s.
 //!
 //! `;sys` opens it; so does clicking the bar's SysInfo widget.
 
 pub mod config;
 
-use gpui::{App, Context, FontWeight, Hsla, IntoElement, Render, Window, div, prelude::*, px};
-use services::{DiskInfo, SysInfoData};
-use ui::patterns::PanelSurface;
-use ui::{
-    ActiveTheme, CircularProgress, Color, Icon, IconName, IconSize, Label, LabelCommon,
-    ProgressBar, Spacing, TextSize, h_flex, v_flex,
-};
+use gpui::Context;
+use services::{SysInfoData, SysInfoSample};
+use ui::IconName;
 
 use self::config::SysInfoConfig;
 use crate::launcher::action::{Action, ActionPanel};
-use crate::launcher::content::{Content, Custom};
+use crate::launcher::content::{
+    Content, Hero, Inspector, Item, Lead, List, Meta, Section, action_rows,
+};
 use crate::launcher::page::{LauncherPage, ModuleDescriptor, ModuleMeta};
 use crate::state::{AppState, watch};
 
-const SYSINFO_ICON: IconName = IconName::Cpu;
-
-/// Width of the mount-point column in the disks table.
-const MOUNT_WIDTH: f32 = 96.0;
-/// Diameter of the CPU and memory rings.
-const GAUGE_SIZE: f32 = 64.0;
-const GAUGE_STROKE: f32 = 6.0;
+const GLYPH: IconName = IconName::GlyphPie;
 
 pub fn descriptor(config: &SysInfoConfig) -> ModuleDescriptor {
     ModuleDescriptor::new(
@@ -33,7 +26,7 @@ pub fn descriptor(config: &SysInfoConfig) -> ModuleDescriptor {
             id: "sysinfo",
             prefix: config.prefix.clone().into(),
             name: "System Info",
-            icon: SYSINFO_ICON,
+            icon: GLYPH,
             description: "CPU, memory, temperature, network and disks at a glance",
             default: false,
             in_help: true,
@@ -58,237 +51,213 @@ impl SysInfoModule {
     }
 }
 
+/// One metric: how it reads now and over the last minute.
+struct Metric {
+    id: &'static str,
+    title: String,
+    subtitle: &'static str,
+    /// From 0 to 1, for the meter and the ring; `None` draws no meter.
+    level: Option<f32>,
+    reading: String,
+    /// The sample value over time, oldest first.
+    history: Vec<f32>,
+    unit: &'static str,
+    facts: Vec<(&'static str, String)>,
+}
+
+fn series(data: &SysInfoData, value: impl Fn(&SysInfoSample) -> f32) -> Vec<f32> {
+    data.history.iter().map(value).collect()
+}
+
+fn peak_and_average(history: &[f32]) -> (f32, f32) {
+    if history.is_empty() {
+        return (0., 0.);
+    }
+    let peak = history.iter().copied().fold(0f32, f32::max);
+    let average = history.iter().sum::<f32>() / history.len() as f32;
+    (peak, average)
+}
+
+fn percent(
+    id: &'static str,
+    title: &str,
+    subtitle: &'static str,
+    value: u32,
+    history: Vec<f32>,
+) -> Metric {
+    Metric {
+        id,
+        title: title.to_string(),
+        subtitle,
+        level: Some(value as f32 / 100.),
+        reading: format!("{value} %"),
+        history,
+        unit: "%",
+        facts: Vec::new(),
+    }
+}
+
+fn metrics(data: &SysInfoData) -> (Vec<Metric>, Vec<Metric>) {
+    let temperature = data
+        .temperature
+        .map_or("n/a".to_string(), |t| format!("{t} °C"));
+    let mut cpu = percent(
+        "cpu",
+        "CPU",
+        "Processor load",
+        data.cpu_usage,
+        series(data, |s| s.cpu_usage as f32),
+    );
+    cpu.facts.push(("Load", format!("{} %", data.cpu_usage)));
+    cpu.facts.push(("Package", temperature.clone()));
+
+    let mut memory = percent(
+        "memory",
+        "Memory",
+        "Memory in use",
+        data.memory_usage,
+        series(data, |s| s.memory_usage as f32),
+    );
+    memory
+        .facts
+        .push(("Used", format!("{:.1} GB", data.memory_used_gb)));
+    memory
+        .facts
+        .push(("Total", format!("{:.1} GB", data.memory_total_gb)));
+
+    let mut swap = percent(
+        "swap",
+        "Swap",
+        "Swap memory in use",
+        data.swap_usage,
+        series(data, |s| s.swap_usage as f32),
+    );
+    swap.facts.push(("Used", format!("{} %", data.swap_usage)));
+
+    let temperature_metric = Metric {
+        id: "temperature",
+        title: "Temperature".into(),
+        subtitle: "CPU package",
+        level: data.temperature.map(|t| t as f32 / 100.),
+        reading: temperature.clone(),
+        history: series(data, |s| s.temperature.unwrap_or(0) as f32),
+        unit: "°C",
+        facts: vec![("Package", temperature)],
+    };
+
+    let net = &data.network;
+    let network = Metric {
+        id: "network",
+        title: "Network".into(),
+        subtitle: "Download and upload",
+        level: None,
+        reading: format!("{} / {} KB/s", net.download_speed, net.upload_speed),
+        history: series(data, |s| s.network as f32),
+        unit: "KB/s",
+        facts: vec![
+            ("Down", net.download_str()),
+            ("Up", net.upload_str()),
+            ("IP", net.ip.clone().unwrap_or_else(|| "none".into())),
+        ],
+    };
+
+    let disks = data
+        .disks
+        .iter()
+        .map(|disk| Metric {
+            id: "disk",
+            title: disk.mount_point.clone(),
+            subtitle: "Disk usage",
+            level: Some(disk.usage_percent as f32 / 100.),
+            reading: format!("{} %", disk.usage_percent),
+            history: Vec::new(),
+            unit: "%",
+            facts: vec![
+                ("Used", format!("{:.1} GB", disk.used_gb)),
+                ("Total", format!("{:.1} GB", disk.total_gb)),
+                ("Usage", format!("{} %", disk.usage_percent)),
+            ],
+        })
+        .collect();
+
+    (vec![cpu, memory, swap, temperature_metric, network], disks)
+}
+
+fn round(value: f32, unit: &str) -> String {
+    format!("{value:.0} {unit}")
+}
+
+fn item(metric: Metric, actions: &ActionPanel) -> Item {
+    let (peak, average) = peak_and_average(&metric.history);
+    let levels = metric
+        .history
+        .iter()
+        .map(|value| if peak > 0. { value / peak } else { 0. })
+        .collect();
+    let mut facts = metric.facts.clone();
+    if !metric.history.is_empty() {
+        facts.push(("Peak 60 s", round(peak, metric.unit)));
+        facts.push(("Average 60 s", round(average, metric.unit)));
+    }
+    let summary = if metric.history.is_empty() {
+        "no history".to_string()
+    } else {
+        format!(
+            "peak {} · avg {}",
+            round(peak, metric.unit),
+            round(average, metric.unit)
+        )
+    };
+    let mut inspector = Inspector::new(metric.title.clone())
+        .hero(Hero::Metric {
+            level: metric.level.unwrap_or(0.),
+            reading: metric.reading.clone().into(),
+            summary: summary.into(),
+            history: levels,
+        })
+        .subtitle(metric.subtitle)
+        .facts(
+            facts
+                .into_iter()
+                .map(|(label, value)| crate::launcher::content::Fact::new(label, value)),
+        );
+    if !actions.is_empty() {
+        inspector = inspector.related(action_rows(actions));
+    }
+    let mut meta = Meta::text(metric.reading.clone());
+    if let Some(level) = metric.level {
+        meta = meta.meter(level);
+    }
+    Item::new(format!("{}:{}", metric.id, metric.title), metric.title)
+        .icon(Lead::glyph(GLYPH))
+        .meta(meta)
+        .actions(actions.clone())
+        .inspector(inspector)
+}
+
 impl LauncherPage for SysInfoModule {
-    fn content(&mut self, _query: &str, cx: &mut Context<Self>) -> Content {
+    fn content(&mut self, _query: &str, _cx: &mut Context<Self>) -> Content {
         let mut actions = ActionPanel::new();
         if let Some(ip) = &self.data.network.ip {
             actions = actions.action(Action::copy(ip.clone()).title("Copy IP"));
         }
-        Custom::new(cx.entity()).actions(actions).into()
+        let (metrics, disks) = metrics(&self.data);
+        List::new()
+            .placeholder("Filter metrics…")
+            .unit("metric")
+            .actions(actions.clone())
+            .section(Section::new("Metrics").items(metrics.into_iter().map(|m| item(m, &actions))))
+            .section(Section::new("Disks").items(disks.into_iter().map(|m| item(m, &actions))))
     }
 }
 
-impl Render for SysInfoModule {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let data = &self.data;
-        let status = &cx.theme().colors().status;
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-        let memory_detail = format!(
-            "{} used of {}",
-            gb(data.memory_used_gb),
-            gb(data.memory_total_gb)
-        );
-        let (temp_value, temp_color, temp_icon) = match data.temperature {
-            Some(temp) => (
-                format!("{temp}°C"),
-                Color::Custom(status.from_temperature(temp)),
-                if temp >= 70 {
-                    IconName::Flame
-                } else {
-                    IconName::Thermometer
-                },
-            ),
-            None => ("N/A".to_string(), Color::Muted, IconName::Thermometer),
-        };
-        let net = &data.network;
-        let speeds = format!("↓ {}  ↑ {}", net.download_str(), net.upload_str());
-        let ip = net.ip.clone().unwrap_or_else(|| "No IP".to_string());
-
-        v_flex()
-            .p(Spacing::Large.pixels())
-            .gap(Spacing::Medium.pixels())
-            .child(
-                h_flex()
-                    .gap(Spacing::Medium.pixels())
-                    .child(gauge(
-                        "CPU",
-                        cpu_icon(data.cpu_usage),
-                        data.cpu_usage,
-                        "Processor load".to_string(),
-                        cx,
-                    ))
-                    .child(gauge(
-                        "Memory",
-                        IconName::MemoryStick,
-                        data.memory_usage,
-                        memory_detail,
-                        cx,
-                    )),
-            )
-            .child(
-                div()
-                    .flex()
-                    .gap(Spacing::Medium.pixels())
-                    .child(stat(
-                        "Swap",
-                        IconName::ArrowDownUp,
-                        format!("{}%", data.swap_usage),
-                        Color::Custom(status.from_percentage(data.swap_usage)),
-                        "Swap memory in use".to_string(),
-                        cx,
-                    ))
-                    .child(stat(
-                        "Temperature",
-                        temp_icon,
-                        temp_value,
-                        temp_color,
-                        "CPU package".to_string(),
-                        cx,
-                    ))
-                    .child(stat(
-                        "Network",
-                        IconName::Network,
-                        speeds,
-                        Color::Default,
-                        ip,
-                        cx,
-                    )),
-            )
-            .when(!data.disks.is_empty(), |el| {
-                el.child(
-                    v_flex()
-                        .p(Spacing::Large.pixels())
-                        .gap(Spacing::Small.pixels())
-                        .panel_card(cx)
-                        .child(card_title("Disks", IconName::HardDrive))
-                        .children(data.disks.iter().map(|disk| disk_row(disk, cx))),
-                )
-            })
+    #[test]
+    fn peak_and_average_of_the_history() {
+        assert_eq!(peak_and_average(&[]), (0., 0.));
+        assert_eq!(peak_and_average(&[2., 4., 6.]), (6., 4.));
     }
-}
-
-/// Muted icon-and-title line every card opens with.
-fn card_title(title: &str, icon: IconName) -> impl IntoElement {
-    h_flex()
-        .gap(Spacing::Small.pixels())
-        .child(Icon::new(icon).size(IconSize::Small).color(Color::Muted))
-        .child(
-            Label::new(title.to_string())
-                .size(TextSize::Small)
-                .color(Color::Muted),
-        )
-}
-
-/// A card with a ring gauge beside the title and one detail line.
-fn gauge(title: &str, icon: IconName, usage: u32, detail: String, cx: &App) -> impl IntoElement {
-    let color = cx.theme().colors().status.from_percentage(usage);
-    h_flex()
-        .flex_1()
-        .p(Spacing::Large.pixels())
-        .gap(Spacing::Large.pixels())
-        .panel_card(cx)
-        .child(ring(usage, color, cx))
-        .child(
-            v_flex()
-                .flex_1()
-                .min_w(px(0.))
-                .gap(Spacing::XSmall.pixels())
-                .child(card_title(title, icon))
-                .child(Label::new(detail).size(TextSize::Small)),
-        )
-}
-
-/// A ring with the percentage in its centre.
-fn ring(usage: u32, color: Hsla, cx: &App) -> impl IntoElement {
-    div()
-        .relative()
-        .flex_none()
-        .size(px(GAUGE_SIZE))
-        .child(
-            CircularProgress::new(usage.min(100) as f32, 100., px(GAUGE_SIZE))
-                .stroke_width(px(GAUGE_STROKE))
-                .progress_color(color)
-                .bg_color(cx.theme().colors().elevated_surface_background),
-        )
-        .child(
-            div()
-                .absolute()
-                .inset_0()
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(
-                    Label::new(format!("{usage}%"))
-                        .size(TextSize::Small)
-                        .weight(FontWeight::BOLD)
-                        .color(Color::Custom(color)),
-                ),
-        )
-}
-
-/// A small card with one value and an optional line under it.
-fn stat(
-    title: &str,
-    icon: IconName,
-    value: String,
-    color: Color,
-    sub: String,
-    cx: &App,
-) -> impl IntoElement {
-    v_flex()
-        .flex_1()
-        .p(Spacing::Large.pixels())
-        .gap(Spacing::XSmall.pixels())
-        .panel_card(cx)
-        .child(card_title(title, icon))
-        .child(
-            Label::new(value)
-                .size(TextSize::Medium)
-                .weight(FontWeight::MEDIUM)
-                .color(color),
-        )
-        .child(Label::new(sub).size(TextSize::XSmall).color(Color::Muted))
-}
-
-fn disk_row(disk: &DiskInfo, cx: &App) -> impl IntoElement {
-    let color = cx
-        .theme()
-        .colors()
-        .status
-        .from_percentage(disk.usage_percent);
-    h_flex()
-        .gap(Spacing::Medium.pixels())
-        .items_center()
-        .child(
-            div()
-                .w(px(MOUNT_WIDTH))
-                .overflow_hidden()
-                .whitespace_nowrap()
-                .text_ellipsis()
-                .child(Label::new(disk.mount_point.clone()).size(TextSize::Small)),
-        )
-        .child(div().flex_1().child(bar(disk.usage_percent, color, cx)))
-        .child(
-            div().w(px(40.)).flex().justify_end().child(
-                Label::new(format!("{}%", disk.usage_percent))
-                    .size(TextSize::Small)
-                    .weight(FontWeight::MEDIUM)
-                    .color(Color::Custom(color)),
-            ),
-        )
-        .child(
-            div().w(px(132.)).flex().justify_end().child(
-                Label::new(format!("{} / {}", gb(disk.used_gb), gb(disk.total_gb)))
-                    .size(TextSize::XSmall)
-                    .color(Color::Muted),
-            ),
-        )
-}
-
-fn bar(usage: u32, color: Hsla, cx: &App) -> ProgressBar {
-    ProgressBar::new(usage.min(100) as f32, 100.)
-        .fg_color(color)
-        .bg_color(cx.theme().colors().elevated_surface_background)
-}
-
-fn cpu_icon(usage: u32) -> IconName {
-    if usage >= 90 {
-        IconName::Flame
-    } else {
-        IconName::Cpu
-    }
-}
-
-fn gb(value: f64) -> String {
-    format!("{value:.1} GB")
 }

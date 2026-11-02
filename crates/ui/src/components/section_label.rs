@@ -11,6 +11,7 @@ use crate::theme::{Color, Spacing, TextRole};
 pub struct SectionLabel {
     name: SharedString,
     count: Option<SharedString>,
+    flush: bool,
 }
 
 impl SectionLabel {
@@ -18,11 +19,18 @@ impl SectionLabel {
         Self {
             name: name.into(),
             count: None,
+            flush: false,
         }
     }
 
     pub fn count(mut self, count: impl Into<SharedString>) -> Self {
         self.count = Some(count.into());
+        self
+    }
+
+    /// No side padding, for a list that sits flush with its container.
+    pub fn flush(mut self) -> Self {
+        self.flush = true;
         self
     }
 }
@@ -31,7 +39,8 @@ impl RenderOnce for SectionLabel {
     fn render(self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
         h_flex()
             .h(px(28.))
-            .px(px(10.))
+            .flex_none()
+            .when(!self.flush, |this| this.px(px(10.)))
             .gap(Spacing::Medium.pixels())
             .child(
                 Label::new(self.name.to_uppercase())

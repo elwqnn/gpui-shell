@@ -3,10 +3,10 @@
 
 use std::ops::Range;
 
-use crate::theme::{ActiveTheme, Color, Fade, Opacity};
+use crate::theme::{ActiveTheme, Color, TextRole};
 use gpui::{
     App, FontWeight, HighlightStyle, IntoElement, ParentElement, RenderOnce, SharedString,
-    StyledText, UnderlineStyle, Window, px,
+    StyledText, Window,
 };
 
 use crate::components::label::label_like::{LabelCommon, LabelLike, LineHeightStyle};
@@ -52,6 +52,11 @@ impl HighlightedLabel {
             label,
             highlight_indices,
         }
+    }
+
+    pub fn role(mut self, role: TextRole) -> Self {
+        self.base = self.base.role(role);
+        self
     }
 }
 
@@ -131,29 +136,17 @@ fn highlight_ranges(
 }
 
 impl RenderOnce for HighlightedLabel {
-    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let highlight_color = cx.theme().colors().text_accent;
-
+    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let highlights = highlight_ranges(
             &self.label,
             &self.highlight_indices,
             HighlightStyle {
-                color: Some(highlight_color),
-                font_weight: Some(FontWeight::BOLD),
-                underline: Some(UnderlineStyle {
-                    thickness: px(1.0),
-                    color: Some(highlight_color.fade(Opacity::Muted)),
-                    wavy: false,
-                }),
+                color: Some(cx.theme().colors().text_accent),
                 ..Default::default()
             },
         );
-
-        let mut text_style = window.text_style();
-        text_style.color = self.base.color.hsla(cx.theme().colors());
-
         self.base
-            .child(StyledText::new(self.label).with_default_highlights(&text_style, highlights))
+            .child(StyledText::new(self.label).with_highlights(highlights))
     }
 }
 

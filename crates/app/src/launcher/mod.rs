@@ -1,35 +1,34 @@
 //! Keyboard-driven launcher. The launcher owns the window, the input, the
-//! page stack, the selection and the drawing; pages (`modules/`) describe
-//! their [`Content`](content::Content) and actions.
+//! scope, the page stack, the selection and the drawing; pages (`modules/`)
+//! describe their [`Content`](content::Content) and actions.
 
 pub mod action;
 pub mod config;
 pub mod content;
-mod detail;
 mod matcher;
 pub mod modules;
 pub mod page;
 mod route;
-pub mod row;
 
 use std::ops::Range;
+use std::rc::Rc;
 
 use gpui::{
     AnyElement, App, Bounds, ClickEvent, Context, EntityId, FocusHandle, Focusable, MouseButton,
-    Point, ScrollHandle, SharedString, Size, Subscription, Window, WindowBackgroundAppearance,
-    WindowBounds, WindowKind, WindowOptions, div, layer_shell::*, prelude::*, px, relative, size,
+    Point, SharedString, Size, Subscription, Window, WindowBackgroundAppearance, WindowBounds,
+    WindowKind, WindowOptions, div, layer_shell::*, prelude::*, px,
 };
-use ui::patterns::{LauncherFrame, footer_hints};
+use ui::patterns::{
+    ActionBar, ActionHint, CELL_GAP, CELL_HEIGHT, Facets as FacetsView, IndexRow, LauncherFrame,
+    MenuEntry, MenuView, ScopeChip, ThumbCell, panel_fill, render_inspector, scope_count,
+};
 use ui::{
-    ActiveTheme, Color, Icon, IconSize, InputBuffer, Label, LabelCommon, Radius, ScrollStrategy,
-    Scrollbar, Spacing, TextSize, ThumbnailCache, VirtualList, VirtualListScrollHandle,
-    render_input_line,
+    ActiveTheme, InputBuffer, SectionLabel, ThumbnailCache, VariableList, VariableListScrollHandle,
+    render_query_line,
 };
 
 use self::action::{Action, ActionPanel, Outcome};
-use self::content::{
-    Chrome, Collection, Content, Custom, Detail, Dropdown, EmptyView, GridLayout, Item, ListLayout,
-};
+use self::content::{Content, EmptyView, Inspector, Item};
 use self::matcher::{Ranked, Ranker};
 use self::page::{ModuleDescriptor, ModuleMeta, Page};
 use self::route::Route;
@@ -42,63 +41,7 @@ use crate::keybinds::{
 
 /// Rows to jump on Page Up/Down.
 const ROWS_PER_PAGE: usize = 7;
-/// Share of the width the list keeps beside an item's detail.
-const DETAIL_SPLIT: f32 = 0.42;
-
-#[derive(Clone, Copy)]
-enum Layout {
-    List { show_detail: bool },
-    Grid { columns: usize, aspect_ratio: f32 },
-}
-
-/// A page's content with the list/grid distinction folded into [`Layout`].
-enum Body {
-    Collection(Collection<Layout>),
-    Detail(Detail),
-    Custom(Custom),
-}
-
-impl From<Content> for Body {
-    fn from(content: Content) -> Self {
-        match content {
-            Content::List(list) => Body::Collection(
-                list.map_layout(|ListLayout { show_detail }| Layout::List { show_detail }),
-            ),
-            Content::Grid(grid) => Body::Collection(grid.map_layout(
-                |GridLayout {
-                     columns,
-                     aspect_ratio,
-                 }| Layout::Grid {
-                    columns,
-                    aspect_ratio,
-                },
-            )),
-            Content::Detail(detail) => Body::Detail(detail),
-            Content::Custom(custom) => Body::Custom(custom),
-        }
-    }
-}
-
-impl Body {
-    fn chrome(&self) -> &Chrome {
-        match self {
-            Body::Collection(c) => &c.chrome,
-            Body::Detail(d) => &d.chrome,
-            Body::Custom(c) => &c.chrome,
-        }
-    }
-
-    fn collection(&self) -> Option<&Collection<Layout>> {
-        match self {
-            Body::Collection(c) => Some(c),
-            _ => None,
-        }
-    }
-
-    fn dropdown(&self) -> Option<&Dropdown> {
-        self.collection()?.dropdown.as_deref()
-    }
-}
+const GRID_COLUMNS: usize = 2;
 
 /// A matched item, in display order.
 struct Entry {
@@ -108,7 +51,8 @@ struct Entry {
 }
 
 enum Row {
-    Header(usize),
+    /// A section and the count it shows.
+    Header(usize, SharedString),
     /// Entries drawn side by side; one in a list.
     Items(Range<usize>),
 }
@@ -119,6 +63,7 @@ struct Pushed {
     _observe: Subscription,
     input: String,
     selected: Option<SharedString>,
+    crumb: SharedString,
 }
 
 #[derive(Default)]
@@ -130,21 +75,20 @@ struct ActionMenu {
 pub struct Launcher {
     input: InputBuffer,
     focus_handle: FocusHandle,
-    /// Scroll state for detail and custom bodies.
-    body_scroll: ScrollHandle,
-    /// Scroll state for the detail pane beside a list.
-    detail_scroll: ScrollHandle,
-    list: VirtualListScrollHandle,
+    list: VariableListScrollHandle,
     registry: Vec<ModuleDescriptor>,
     metas: Vec<ModuleMeta>,
     /// Built on first route, so modules nobody opens never start their services.
     modules: Vec<Option<Page>>,
     subscriptions: Vec<Subscription>,
     stack: Vec<Pushed>,
+    /// The module a typed prefix scoped the input to; the input then holds
+    /// only the query.
+    scope: Option<usize>,
     /// Input text the query was taken from, so it is parsed once per edit.
     routed_input: String,
     route: Route,
-    body: Option<Body>,
+    body: Option<Content>,
     entries: Vec<Entry>,
     rows: Vec<Row>,
     /// The row each entry is drawn in.
@@ -158,7 +102,6 @@ pub struct Launcher {
     restore: Option<SharedString>,
     menu: Option<ActionMenu>,
     ranker: Ranker,
-    owner: EntityId,
 }
 
 impl Launcher {
@@ -166,22 +109,19 @@ impl Launcher {
         let config = Config::global(cx).launcher.clone();
         let registry = modules::registry(&config.modules);
         let metas: Vec<ModuleMeta> = registry.iter().map(|d| d.meta.clone()).collect();
-        let input = InputBuffer::new(initial_input.unwrap_or_default());
-        let routed_input = input.text().to_string();
-        let route = route::route(&routed_input, &metas);
+        let route = route::route("", &metas);
 
         let mut launcher = Launcher {
-            input,
+            input: InputBuffer::default(),
             focus_handle: cx.focus_handle(),
-            body_scroll: ScrollHandle::new(),
-            detail_scroll: ScrollHandle::new(),
-            list: VirtualListScrollHandle::new(),
+            list: VariableListScrollHandle::new(0),
             modules: registry.iter().map(|_| None).collect(),
             registry,
             metas,
             subscriptions: Vec::new(),
             stack: Vec::new(),
-            routed_input,
+            scope: None,
+            routed_input: String::new(),
             route,
             body: None,
             entries: Vec::new(),
@@ -193,17 +133,28 @@ impl Launcher {
             restore: None,
             menu: None,
             ranker: Ranker::default(),
-            owner: cx.entity_id(),
         };
         launcher.build_root(cx);
+        if let Some(input) = initial_input {
+            launcher.set_input(input, cx);
+        }
         launcher
     }
 
-    /// Replace the input (IPC `--input`).
+    /// Replace the input (IPC `--input`, or an action). A known prefix
+    /// becomes the scope at once.
     pub fn set_input(&mut self, input: String, cx: &mut Context<Self>) {
         self.pop_to_root(cx);
-        self.input.set_text(input);
-        self.sync(cx);
+        self.scope = None;
+        match route::scope(&input, &self.metas, true) {
+            Some((module, rest)) => {
+                self.scope = Some(module);
+                self.input.set_text(rest);
+            }
+            None => self.input.set_text(input),
+        }
+        self.routed_input = String::from("\0");
+        self.reroute(cx);
     }
 
     fn build_root(&mut self, cx: &mut Context<Self>) {
@@ -232,6 +183,16 @@ impl Launcher {
         }
     }
 
+    fn route_for_input(&self) -> Route {
+        match self.scope {
+            Some(module) => Route {
+                module,
+                query: self.input.text().trim().to_string(),
+            },
+            None => route::route(self.input.text(), &self.metas),
+        }
+    }
+
     pub(crate) fn page_notified(&mut self, page: EntityId, cx: &mut Context<Self>) {
         if self.current_page().map(Page::entity_id) == Some(page) {
             self.dirty = true;
@@ -244,17 +205,28 @@ impl Launcher {
         if self.input.text() == self.routed_input {
             return;
         }
+        if self.stack.is_empty()
+            && self.scope.is_none()
+            && let Some((module, rest)) = route::scope(self.input.text(), &self.metas, false)
+        {
+            self.scope = Some(module);
+            self.input.set_text(rest);
+        }
+        self.reroute(cx);
+    }
+
+    fn reroute(&mut self, cx: &mut Context<Self>) {
         self.routed_input = self.input.text().to_string();
         cx.notify();
 
         if self.stack.is_empty() {
-            let route = route::route(&self.routed_input, &self.metas);
-            if route == self.route {
+            let route = self.route_for_input();
+            if route == self.route && self.body.is_some() {
                 return;
             }
             let module_changed = route.module != self.route.module;
             self.route = route;
-            if module_changed {
+            if module_changed || self.body.is_none() {
                 self.build_root(cx);
                 self.clear_body();
                 self.invalidate(true, cx);
@@ -262,17 +234,19 @@ impl Launcher {
             }
         }
 
-        let filtered = self
-            .body
-            .as_ref()
-            .and_then(Body::collection)
-            .is_some_and(|c| c.filtering);
-        if filtered {
+        if self.body.as_ref().is_some_and(|body| body.filtering) {
             self.rank();
             self.select_first();
         } else {
             self.invalidate(true, cx);
         }
+    }
+
+    fn clear_scope(&mut self, cx: &mut Context<Self>) {
+        self.scope = None;
+        self.routed_input = String::from("\0");
+        self.clear_body();
+        self.reroute(cx);
     }
 
     fn invalidate(&mut self, reset_selection: bool, cx: &mut Context<Self>) {
@@ -306,8 +280,11 @@ impl Launcher {
         };
 
         let query = self.query().to_string();
-        self.body = Some(page.content(&query, cx).into());
-        let rows_before = self.rows.len();
+        let body = page.content(&query, cx);
+        if let (Some(pushed), Some(title)) = (self.stack.last_mut(), &body.chrome.title) {
+            pushed.crumb = title.clone();
+        }
+        self.body = Some(body);
         self.rank();
 
         if let Some(id) = keep
@@ -322,9 +299,7 @@ impl Launcher {
             self.select_first();
         } else {
             self.selected = self.selected.min(self.entries.len().saturating_sub(1));
-            if self.rows.len() != rows_before {
-                self.scroll_to_selected();
-            }
+            self.scroll_to_selected();
         }
     }
 
@@ -335,16 +310,14 @@ impl Launcher {
         self.rows.clear();
         self.entry_rows.clear();
         let query = self.query().to_string();
-        let Some(Body::Collection(collection)) = &self.body else {
+        let Some(body) = &self.body else {
+            self.list.reset(0);
             return;
         };
-        let columns = match collection.layout {
-            Layout::Grid { columns, .. } => columns,
-            Layout::List { .. } => 1,
-        };
+        let columns = if body.grid { GRID_COLUMNS } else { 1 };
 
-        for (section_ix, section) in collection.sections.iter().enumerate() {
-            let ranked = if collection.filtering {
+        for (section_ix, section) in body.sections.iter().enumerate() {
+            let ranked = if body.filtering {
                 self.ranker.rank(&query, &section.items)
             } else {
                 (0..section.items.len())
@@ -358,7 +331,11 @@ impl Launcher {
                 continue;
             }
             if section.title.is_some() {
-                self.rows.push(Row::Header(section_ix));
+                let count = section
+                    .count
+                    .clone()
+                    .unwrap_or_else(|| ranked.len().to_string().into());
+                self.rows.push(Row::Header(section_ix, count));
             }
             let start = self.entries.len();
             self.entries.extend(ranked.into_iter().map(|r| Entry {
@@ -374,17 +351,18 @@ impl Launcher {
                 self.rows.push(Row::Items(row_start..row_end));
             }
         }
+        self.list.reset(self.rows.len());
     }
 
     fn select_first(&mut self) {
         self.selected = 0;
-        self.list.scroll_to_item(0, ScrollStrategy::Top);
-        self.body_scroll.set_offset(gpui::point(px(0.), px(0.)));
+        self.menu = None;
+        self.list.scroll_to_item(0);
     }
 
     fn item(&self, entry: &Entry) -> Option<&Item> {
-        let collection = self.body.as_ref()?.collection()?;
-        collection
+        self.body
+            .as_ref()?
             .sections
             .get(entry.section)?
             .items
@@ -395,12 +373,16 @@ impl Launcher {
         self.item(self.entries.get(self.selected)?)
     }
 
+    fn is_grid(&self) -> bool {
+        self.body.as_ref().is_some_and(|body| body.grid)
+    }
+
     /// The selected item's actions, or the view's when it has none.
     fn current_actions(&self) -> Option<&ActionPanel> {
         self.selected_item()
             .map(|item| &item.actions)
             .filter(|actions| !actions.is_empty())
-            .or_else(|| Some(&self.body.as_ref()?.chrome().actions))
+            .or_else(|| Some(&self.body.as_ref()?.chrome.actions))
     }
 
     fn activate(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
@@ -428,21 +410,22 @@ impl Launcher {
             Outcome::PushWithInput(page, input) => self.push(page, Some(input), cx),
             Outcome::Pop => self.pop(cx),
             Outcome::PopToRoot => self.pop_to_root(cx),
-            Outcome::SetQuery(text) => {
-                self.pop_to_root(cx);
-                self.input.set_text(text);
-                self.sync(cx);
-            }
+            Outcome::SetQuery(text) => self.set_input(text, cx),
         }
     }
 
     fn push(&mut self, page: Page, input: Option<String>, cx: &mut Context<Self>) {
         let observe = page.observe(cx);
+        let crumb = self
+            .selected_item()
+            .map(|item| item.title.clone())
+            .unwrap_or_default();
         self.stack.push(Pushed {
             page,
             _observe: observe,
             input: self.input.text().to_string(),
             selected: self.selected_item().map(|item| item.id.clone()),
+            crumb,
         });
         let text = input.unwrap_or_default();
         self.input.set_text(text.clone());
@@ -480,21 +463,17 @@ impl Launcher {
             return self.navigate_menu(key, window, cx);
         }
 
-        let grid = self
-            .body
-            .as_ref()
-            .and_then(Body::collection)
-            .is_some_and(|c| matches!(c.layout, Layout::Grid { .. }));
+        let grid = self.is_grid();
         let count = self.entries.len();
         match key {
             NavKey::Enter => return self.activate(0, window, cx),
             NavKey::Left | NavKey::Right
                 if self.input.is_empty()
-                    && let Some(dropdown) = self.body.as_ref().and_then(Body::dropdown) =>
+                    && let Some(facets) = self.body.as_ref().and_then(|b| b.facets.as_deref()) =>
             {
                 let step = if key == NavKey::Left { -1 } else { 1 };
-                if let Some(value) = dropdown.step(step) {
-                    let on_change = dropdown.on_change.clone();
+                if let Some(value) = facets.step(step) {
+                    let on_change = facets.on_change.clone();
                     on_change(value, window, cx);
                 }
             }
@@ -540,13 +519,7 @@ impl Launcher {
         if count == 0 || self.menu.is_some() {
             return;
         }
-        let columns = match self.body.as_ref().and_then(Body::collection) {
-            Some(Collection {
-                layout: Layout::Grid { columns, .. },
-                ..
-            }) => *columns,
-            _ => 1,
-        };
+        let columns = if self.is_grid() { GRID_COLUMNS } else { 1 };
         let step = ROWS_PER_PAGE * columns;
         self.selected = if down {
             (self.selected + step).min(count - 1)
@@ -563,7 +536,7 @@ impl Launcher {
         };
         // The first entry brings its section header along.
         let row = if self.selected == 0 { 0 } else { row };
-        self.list.scroll_to_item(row, ScrollStrategy::Nearest);
+        self.list.scroll_to_item(row);
     }
 
     fn edit(&mut self, cx: &mut Context<Self>, edit: impl FnOnce(&mut InputBuffer)) {
@@ -593,23 +566,24 @@ impl Launcher {
             cx.notify();
         } else if self.input.is_empty() && !self.stack.is_empty() {
             self.pop(cx);
+        } else if self.input.is_empty() && self.scope.is_some() {
+            self.clear_scope(cx);
         } else {
             self.edit(cx, InputBuffer::backspace);
         }
     }
 
+    /// Up one level: the menu, the query, the page, the scope, then the
+    /// launcher itself.
     fn cancel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        // An open select on a config form goes first; it cannot hold the
-        // keyboard focus itself, since the input keeps it.
-        if modules::config::select::close(cx) {
-            return;
-        }
         if self.menu.take().is_some() {
             cx.notify();
         } else if !self.input.is_empty() {
             self.edit(cx, InputBuffer::clear);
         } else if !self.stack.is_empty() {
             self.pop(cx);
+        } else if self.scope.is_some() {
+            self.clear_scope(cx);
         } else {
             close(window, cx);
         }
@@ -627,8 +601,9 @@ impl Launcher {
         cx.notify();
     }
 
-    /// The actions the menu filter keeps, with their section titles.
-    fn menu_actions(&self) -> Vec<(Option<SharedString>, Action)> {
+    /// The actions the menu filter keeps, with their section titles and
+    /// their index in the panel.
+    fn menu_actions(&self) -> Vec<(Option<SharedString>, usize, Action)> {
         let filter = self
             .menu
             .as_ref()
@@ -646,7 +621,9 @@ impl Launcher {
                     .iter()
                     .map(|action| (section.title.clone(), action.clone()))
             })
-            .filter(|(_, action)| action.title.to_lowercase().contains(&filter))
+            .enumerate()
+            .filter(|(_, (_, action))| action.title.to_lowercase().contains(&filter))
+            .map(|(ix, (section, action))| (section, ix, action))
             .collect()
     }
 
@@ -656,7 +633,7 @@ impl Launcher {
         let count = actions.len();
         match key {
             NavKey::Enter => {
-                if let Some((_, action)) = actions.get(menu.selected) {
+                if let Some((_, _, action)) = actions.get(menu.selected) {
                     self.run(action, window, cx);
                 }
                 return;
@@ -691,134 +668,110 @@ impl Launcher {
     }
 
     fn placeholder(&self) -> String {
-        if let Some(placeholder) = self
-            .body
+        self.body
             .as_ref()
-            .and_then(|b| b.chrome().placeholder.clone())
-        {
-            return placeholder.to_string();
-        }
-        if !self.stack.is_empty() {
-            return "Search...".to_string();
-        }
-        let default = self.metas.iter().find(|meta| meta.default);
-        let help = self.metas.iter().find(|meta| meta.id == "help");
-        match (default, help) {
-            (Some(default), Some(help)) => format!(
-                "Search {} or type {} for commands...",
-                default.name.to_lowercase(),
-                help.prefix
-            ),
-            _ => "Search...".to_string(),
+            .and_then(|body| body.chrome.placeholder.clone())
+            .map_or_else(|| "Search…".to_string(), |p| p.to_string())
+    }
+
+    fn scope_chip(&self) -> ScopeChip {
+        match self.scope.and_then(|ix| self.metas.get(ix)) {
+            Some(meta) => ScopeChip::module(meta.icon, meta.name),
+            None => ScopeChip::none(),
         }
     }
 
-    /// Bare prefixes at the root; where you are once a page is pushed.
-    fn footer_left(&self) -> String {
-        if !self.stack.is_empty() {
-            return format!("{} › Esc to go back", self.metas[self.route.module].name);
-        }
-        self.metas
-            .iter()
-            .map(|meta| meta.prefix.trim())
-            .filter(|prefix| !prefix.is_empty())
-            .collect::<Vec<_>>()
-            .join("  ")
+    /// The scope (or home), each pushed page, and the menu when it is open.
+    fn breadcrumb(&self) -> Vec<SharedString> {
+        let root = self
+            .scope
+            .and_then(|ix| self.metas.get(ix))
+            .map_or("Home", |meta| meta.name);
+        std::iter::once(SharedString::from(root))
+            .chain(self.stack.iter().map(|pushed| pushed.crumb.clone()))
+            .chain(self.menu.is_some().then(|| "Actions".into()))
+            .collect()
     }
 
-    fn footer_right(&self) -> Vec<(SharedString, SharedString)> {
-        let back: SharedString = if self.stack.is_empty() {
-            "Close".into()
-        } else {
-            "Back".into()
+    fn count_text(&self) -> SharedString {
+        let chrome = self.body.as_ref().map(|body| &body.chrome);
+        if let Some(count) = chrome.and_then(|chrome| chrome.count.clone()) {
+            return count;
+        }
+        let unit = chrome.and_then(|chrome| chrome.unit).unwrap_or("result");
+        let n = self.entries.len();
+        let plural = if n == 1 { "" } else { "s" };
+        format!("{n} {unit}{plural}").into()
+    }
+
+    fn render_trailing(&self, cx: &mut Context<Self>) -> AnyElement {
+        let Some(facets) = self.body.as_ref().and_then(|body| body.facets.as_deref()) else {
+            return scope_count(self.count_text());
         };
-        if self.menu.is_some() {
-            return vec![
-                ("Run".into(), "Enter".into()),
-                ("Close".into(), "Esc".into()),
-            ];
-        }
-        let mut hints: Vec<(SharedString, SharedString)> = Vec::new();
-        if let Some(actions) = self.current_actions() {
-            hints.extend(
-                actions
-                    .iter()
-                    .zip(["Enter", "Shift Enter"])
-                    .map(|(action, key)| (action.title.clone(), key.into())),
-            );
-            if actions.iter().nth(1).is_some() {
-                hints.push(("Actions".into(), "Tab".into()));
+        let values: Vec<SharedString> = facets.items.iter().map(|f| f.value.clone()).collect();
+        let on_change = facets.on_change.clone();
+        let this = cx.entity().downgrade();
+        FacetsView::new(
+            facets
+                .items
+                .iter()
+                .map(|facet| (facet.title.clone(), facet.count.clone()))
+                .collect(),
+            facets.selected(),
+        )
+        .on_select(move |ix, window, cx| {
+            if let Some(value) = values.get(ix) {
+                on_change(value.clone(), window, cx);
+                this.update(cx, |_, cx| cx.notify()).ok();
             }
-        }
-        if self.input.is_empty() && self.body.as_ref().and_then(Body::dropdown).is_some() {
-            hints.push(("Filter".into(), "← →".into()));
-        }
-        hints.push((back, "Esc".into()));
-        hints
+        })
+        .into_any_element()
     }
 
-    fn render_row(&self, ix: usize, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let (Some(row), Some(Body::Collection(collection))) = (self.rows.get(ix), &self.body)
-        else {
+    fn render_row(&self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
+        let (Some(row), Some(body)) = (self.rows.get(ix), &self.body) else {
             return div().into_any_element();
         };
         let range = match row {
-            Row::Header(section) => {
-                return row::section_header(&collection.sections[*section], ix == 0);
+            Row::Header(section, count) => {
+                let title = body.sections[*section].title.clone().unwrap_or_default();
+                return SectionLabel::new(title)
+                    .count(count.clone())
+                    .into_any_element();
             }
             Row::Items(range) => range.clone(),
         };
 
-        let page = self.current_page();
-        let (columns, content_size, compact) = match collection.layout {
-            Layout::List { show_detail } => (1, size(px(0.), px(0.)), show_detail),
-            Layout::Grid {
-                columns,
-                aspect_ratio,
-            } => {
-                let gap = Spacing::Medium.pixels();
-                let width = (window.viewport_size().width - gap * 2. - gap * (columns - 1) as f32)
-                    / columns as f32
-                    // Cell padding and border.
-                    - Spacing::XSmall.pixels() * 2.
-                    - px(2.);
-                (columns, size(width, width / aspect_ratio), false)
-            }
-        };
-
         let cells = range.clone().map(|entry_ix| {
             let entry = &self.entries[entry_ix];
-            let item = &collection.sections[entry.section].items[entry.index];
+            let item = &body.sections[entry.section].items[entry.index];
             let selected = entry_ix == self.selected;
-            let content = page
-                .and_then(|page| page.render_item(item, selected, window, cx))
-                .unwrap_or_else(|| {
-                    if columns > 1 {
-                        row::grid_cell(item, selected, content_size, self.owner, window, cx)
-                    } else {
-                        row::list_row(
-                            item,
-                            &entry.highlights,
-                            selected,
-                            compact,
-                            self.owner,
-                            window,
-                            cx,
-                        )
-                    }
-                });
+            let select = cx.listener(move |this, _: &ClickEvent, window, cx| {
+                this.selected = entry_ix;
+                this.activate(0, window, cx);
+            });
+            let content = if body.grid {
+                ThumbCell::new(
+                    ("launcher-cell", entry_ix),
+                    item.icon.clone(),
+                    item.title.clone(),
+                )
+                .meta(item.meta.text.clone(), item.meta.accent)
+                .selected(selected)
+                .on_click(select)
+                .into_any_element()
+            } else {
+                IndexRow::new(("launcher-item", entry_ix), item.title.clone())
+                    .lead(item.icon.clone())
+                    .highlights(entry.highlights.clone())
+                    .detail(item.subtitle.clone())
+                    .meta(item.meta.clone())
+                    .selected(selected)
+                    .on_click(select)
+                    .into_any_element()
+            };
             div()
-                .id(("launcher-item", entry_ix))
-                .flex_1()
-                .min_w(px(0.))
-                .h_full()
-                .flex()
-                .flex_col()
-                .justify_center()
-                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                    this.selected = entry_ix;
-                    this.activate(0, window, cx);
-                }))
+                .id(("launcher-entry", entry_ix))
                 .on_mouse_down(
                     MouseButton::Right,
                     cx.listener(move |this, _, _, cx| {
@@ -829,254 +782,141 @@ impl Launcher {
                 )
                 .child(content)
         });
-        let fillers = (range.len()..columns).map(|_| div().flex_1());
-
-        div()
-            .size_full()
-            .flex()
-            .when(columns > 1, |el| {
-                el.gap(Spacing::Medium.pixels())
-                    .px(Spacing::Medium.pixels())
-                    .pb(Spacing::Small.pixels())
-            })
-            .children(cells)
-            .children(fillers)
-            .into_any_element()
-    }
-
-    fn render_body(&self, cx: &mut Context<Self>) -> AnyElement {
-        let scroll = |child: AnyElement, handle: &ScrollHandle| {
+        if body.grid {
             div()
-                .id("launcher-scroll")
-                .flex_1()
-                .overflow_y_scroll()
-                .track_scroll(handle)
-                .child(child)
+                .flex()
+                .gap(CELL_GAP)
+                .h(CELL_HEIGHT + CELL_GAP)
+                .children(cells)
                 .into_any_element()
-        };
-        let Some(body) = &self.body else {
-            return div().flex_1().into_any_element();
-        };
-        match body {
-            Body::Detail(detail) => scroll(detail::render_detail(detail, cx), &self.body_scroll),
-            Body::Custom(custom) => {
-                scroll(custom.view.clone().into_any_element(), &self.body_scroll)
-            }
-            Body::Collection(collection) if self.entries.is_empty() => {
-                let fallback = EmptyView::new("No results");
-                let empty = match (&collection.empty, collection.chrome.loading) {
-                    (Some(empty), _) => Some(empty),
-                    (None, false) => Some(&fallback),
-                    (None, true) => None,
-                };
-                row::empty_view(empty)
-            }
-            Body::Collection(collection) => {
-                let this = cx.entity().downgrade();
-                // Rows are as tall as the first row of items; a header is
-                // never measured.
-                let measured = self
-                    .rows
-                    .iter()
-                    .position(|row| matches!(row, Row::Items(_)));
-                // The list sizes itself from its own style, so it needs a
-                // parent with a definite height.
-                let list = div().size_full().child(
-                    VirtualList::new(
-                        "launcher-list",
-                        self.rows.len(),
-                        move |range: Range<usize>, window, cx| {
-                            this.update(cx, |this, cx| {
-                                range
-                                    .map(|ix| this.render_row(ix, window, cx))
-                                    .collect::<Vec<_>>()
-                            })
-                            .unwrap_or_default()
-                        },
-                    )
-                    .width_from_item(measured)
-                    .track_scroll(self.list.clone())
-                    .size_full(),
-                );
-                let Layout::List { show_detail: true } = collection.layout else {
-                    return div()
-                        .flex_1()
-                        .overflow_hidden()
-                        .child(list)
-                        .into_any_element();
-                };
-                let detail = self
-                    .selected_item()
-                    .and_then(|item| item.detail.as_ref())
-                    .map(|detail| detail::render_detail(detail, cx));
-                div()
-                    .flex_1()
-                    .overflow_hidden()
-                    .flex()
-                    .child(
-                        div()
-                            .w(relative(DETAIL_SPLIT))
-                            .flex_none()
-                            .h_full()
-                            .child(list),
-                    )
-                    .child(
-                        div()
-                            .w(px(1.))
-                            .h_full()
-                            .bg(cx.theme().colors().border_variant),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w(px(0.))
-                            .h_full()
-                            .relative()
-                            .child(
-                                div()
-                                    .id("launcher-detail")
-                                    .size_full()
-                                    .overflow_hidden()
-                                    .overflow_y_scroll()
-                                    .track_scroll(&self.detail_scroll)
-                                    .children(detail),
-                            )
-                            // Overlaid on the pane's padding like the list's
-                            // bar, so content never shifts when it appears;
-                            // sized from the last frame, so it shows once the
-                            // content has overflowed.
-                            .when(self.detail_scroll.max_offset().y > px(0.), |el| {
-                                el.child(
-                                    div()
-                                        .absolute()
-                                        .top_0()
-                                        .bottom_0()
-                                        .right_0()
-                                        .child(Scrollbar::vertical(self.detail_scroll.clone())),
-                                )
-                            }),
-                    )
-                    .into_any_element()
-            }
+        } else {
+            div().children(cells).into_any_element()
         }
     }
 
-    fn render_menu(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let menu = self.menu.as_ref()?;
-        let colors = cx.theme().colors();
-        let actions = self.menu_actions();
-        let mut children = Vec::new();
-        let mut last_section: Option<Option<SharedString>> = None;
+    fn render_index(&self, cx: &mut Context<Self>) -> AnyElement {
+        let this = cx.entity().downgrade();
+        VariableList::new(self.list.clone(), move |ix, _, cx| {
+            this.update(cx, |this, cx| this.render_row(ix, cx))
+                .unwrap_or_else(|_| div().into_any_element())
+        })
+        .size_full()
+        .into_any_element()
+    }
 
-        for (ix, (section, action)) in actions.into_iter().enumerate() {
-            if last_section.as_ref() != Some(&section) {
-                if let Some(title) = &section {
-                    children.push(
-                        div()
-                            .px(Spacing::Medium.pixels())
-                            .pt(Spacing::Small.pixels())
-                            .child(
-                                Label::new(SharedString::from(title.to_uppercase()))
-                                    .size(TextSize::XSmall)
-                                    .color(Color::Disabled),
-                            )
-                            .into_any_element(),
-                    );
-                }
-                last_section = Some(section);
+    /// The selected item's inspector, the view's, or why nothing shows.
+    fn inspector(&self) -> Inspector {
+        if let Some(item) = self.selected_item() {
+            return item.inspector_or_default();
+        }
+        let body = self.body.as_ref();
+        if let Some(inspector) = body.and_then(|body| body.chrome.inspector.clone()) {
+            return inspector;
+        }
+        let fallback = EmptyView::new(if body.is_some_and(|b| b.chrome.loading) {
+            "Loading…"
+        } else {
+            "No results"
+        });
+        let empty = body.and_then(|body| body.empty.clone()).unwrap_or(fallback);
+        let inspector = Inspector::new(empty.title);
+        match empty.description {
+            Some(description) => inspector.subtitle(description),
+            None => inspector,
+        }
+    }
+
+    fn render_inspector(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let mut inspector = self.inspector();
+        let this = cx.entity().downgrade();
+        let menu = self.menu.as_ref().map(|menu| {
+            let actions = self.menu_actions();
+            inspector.subtitle = Some(
+                format!(
+                    "{} actions. Type to filter, enter runs the selected action.",
+                    actions.len()
+                )
+                .into(),
+            );
+            let entries = actions
+                .iter()
+                .map(|(section, ix, action)| MenuEntry {
+                    section: section.clone(),
+                    icon: action.icon,
+                    title: action.title.clone(),
+                    keys: action.menu_keys(*ix),
+                })
+                .collect();
+            let runs: Vec<Action> = actions.into_iter().map(|(_, _, action)| action).collect();
+            let this = this.clone();
+            MenuView {
+                filter: menu.filter.clone().into(),
+                entries,
+                selected: menu.selected,
+                on_click: Some(Rc::new(move |ix, window, cx| {
+                    if let Some(action) = runs.get(ix).cloned() {
+                        this.update(cx, |this, cx| this.run(&action, window, cx))
+                            .ok();
+                    }
+                })),
             }
-            let selected = ix == menu.selected;
-            let color = if action.destructive {
-                Color::Error
-            } else {
-                Color::Default
-            };
-            let shortcut = action.shortcut_label();
-            children.push(
-                div()
-                    .id(("launcher-action", ix))
-                    .flex()
-                    .items_center()
-                    .gap(Spacing::Medium.pixels())
-                    .px(Spacing::Medium.pixels())
-                    .py(px(5.))
-                    .rounded(Radius::Small.pixels())
-                    .cursor_pointer()
-                    .when(selected, |el| el.bg(colors.element_selected))
-                    .when(!selected, |el| el.hover(|s| s.bg(colors.element_hover)))
-                    .children(
-                        action
-                            .icon
-                            .map(|icon| Icon::new(icon).size(IconSize::Small).color(color)),
-                    )
-                    .child(
-                        div().flex_1().min_w(px(0.)).child(
-                            Label::new(action.title.clone())
-                                .size(TextSize::Small)
-                                .color(color)
-                                .truncate(),
-                        ),
-                    )
-                    .children(shortcut.map(|shortcut| {
-                        div()
-                            .px(px(4.))
-                            .py(px(1.))
-                            .rounded(Radius::Small.pixels())
-                            .bg(colors.element_background)
-                            .child(
-                                Label::new(shortcut)
-                                    .size(TextSize::XSmall)
-                                    .color(Color::Muted),
-                            )
-                    }))
-                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                        this.run(&action, window, cx);
-                    }))
-                    .into_any_element(),
+        });
+        let related: Vec<Option<Action>> = inspector
+            .related
+            .iter()
+            .flat_map(|related| related.rows.iter().map(|row| row.action.clone()))
+            .collect();
+        let on_related = Rc::new(move |ix: usize, window: &mut Window, cx: &mut App| {
+            if let Some(Some(action)) = related.get(ix).cloned() {
+                this.update(cx, |this, cx| this.run(&action, window, cx))
+                    .ok();
+            }
+        });
+        render_inspector(&inspector, menu, Some(on_related), window, cx)
+    }
+
+    fn render_act(&self, cx: &mut Context<Self>) -> ActionBar {
+        let back = cx.listener(|this, _: &(), window, cx| this.cancel(window, cx));
+        let bar =
+            ActionBar::new(self.breadcrumb()).on_back(move |window, cx| back(&(), window, cx));
+        let toggle = cx.listener(|this, _: &(), _, cx| this.toggle_menu(cx));
+        if self.menu.is_some() {
+            let run =
+                cx.listener(|this, _: &(), window, cx| this.navigate(NavKey::Enter, window, cx));
+            return bar
+                .secondary(
+                    ActionHint::new("Close Menu", "tab")
+                        .on_click(move |window, cx| toggle(&(), window, cx)),
+                )
+                .primary(
+                    ActionHint::new("Run", "enter")
+                        .on_click(move |window, cx| run(&(), window, cx)),
+                );
+        }
+        let Some(actions) = self.current_actions() else {
+            return bar;
+        };
+        let mut bar = bar;
+        if let Some(second) = actions.get(1) {
+            let activate = cx.listener(|this, _: &(), window, cx| this.activate(1, window, cx));
+            bar = bar
+                .secondary(
+                    ActionHint::new(second.title.clone(), "shift enter")
+                        .on_click(move |window, cx| activate(&(), window, cx)),
+                )
+                .secondary(
+                    ActionHint::new("Actions", "tab")
+                        .on_click(move |window, cx| toggle(&(), window, cx)),
+                );
+        }
+        if let Some(first) = actions.get(0) {
+            let activate = cx.listener(|this, _: &(), window, cx| this.activate(0, window, cx));
+            bar = bar.primary(
+                ActionHint::new(first.title.clone(), "enter")
+                    .on_click(move |window, cx| activate(&(), window, cx)),
             );
         }
-
-        let filter: SharedString = if menu.filter.is_empty() {
-            "Search actions...".into()
-        } else {
-            menu.filter.clone().into()
-        };
-        Some(
-            div()
-                .absolute()
-                .right(Spacing::Large.pixels())
-                .bottom(px(48.))
-                .w(px(300.))
-                .p(Spacing::XSmall.pixels())
-                .rounded(Radius::Large.pixels())
-                .border_1()
-                .border_color(colors.border)
-                .bg(colors.elevated_surface_background)
-                .shadow_lg()
-                .flex()
-                .flex_col()
-                .gap(px(1.))
-                .children(children)
-                .child(
-                    div()
-                        .w_full()
-                        .h(px(1.))
-                        .my(Spacing::XSmall.pixels())
-                        .bg(colors.border_variant),
-                )
-                .child(
-                    div().px(Spacing::Medium.pixels()).py(px(3.)).child(
-                        Label::new(filter)
-                            .size(TextSize::Small)
-                            .color(if menu.filter.is_empty() {
-                                Color::Placeholder
-                            } else {
-                                Color::Default
-                            }),
-                    ),
-                )
-                .into_any_element(),
-        )
+        bar
     }
 }
 
@@ -1091,7 +931,6 @@ enum NavKey {
 }
 
 fn close(window: &mut Window, cx: &mut App) {
-    modules::config::select::close(cx);
     crate::windows::ShellWindows::set_launcher(cx, None);
     window.remove_window();
 }
@@ -1110,30 +949,11 @@ impl Render for Launcher {
         }
         self.refresh(cx);
 
-        let chrome = self.body.as_ref().map(Body::chrome);
-        let badge = chrome
-            .and_then(|chrome| chrome.title.clone())
-            .unwrap_or_else(|| self.metas[self.route.module].name.into());
-        let loading = chrome.is_some_and(|chrome| chrome.loading);
-        let header = self
-            .current_page()
-            .cloned()
-            .and_then(|page| page.render_header(window, cx));
-        let dropdown = match self.body.as_ref().and_then(Body::dropdown) {
-            Some(dropdown) => {
-                let trailing = dropdown.trailing.clone().map(|action| {
-                    row::dropdown_button(&action, cx)
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.run(&action, window, cx);
-                        }))
-                        .into_any_element()
-                });
-                Some(row::dropdown_chips(dropdown, trailing, cx))
-            }
-            None => None,
-        };
-        let body = self.render_body(cx);
-        let menu = self.render_menu(cx);
+        let query = render_query_line(&self.input, &self.placeholder(), cx);
+        let trailing = self.render_trailing(cx);
+        let index = self.render_index(cx);
+        let inspector = self.render_inspector(window, cx);
+        let act = self.render_act(cx);
 
         div()
             .id("launcher")
@@ -1207,24 +1027,31 @@ impl Render for Launcher {
                 }
             }))
             .size_full()
-            .relative()
             .child(
-                LauncherFrame::new(render_input_line(&self.input, &self.placeholder(), cx))
-                    .background(cx.theme().surface(Config::global(cx).launcher.opacity))
-                    .badge(badge)
-                    .loading(loading)
-                    .hints(self.footer_left())
-                    .actions(footer_hints(self.footer_right(), cx))
-                    .children(header)
-                    .children(dropdown)
-                    .child(body),
+                LauncherFrame::new(self.scope_chip(), query)
+                    .background(panel_fill(Config::global(cx).launcher.opacity, cx))
+                    .trailing(trailing)
+                    .index(index)
+                    .inspector(inspector)
+                    .act(act),
             )
-            .children(menu)
     }
 }
 
 pub fn init(cx: &mut App) {
     ThumbnailCache::init(cx);
+}
+
+/// The configured size, held inside the primary display less the margins.
+fn launcher_size(cfg: &config::LauncherConfig, cx: &App) -> Size<gpui::Pixels> {
+    let mut width = cfg.width;
+    let mut height = cfg.height;
+    if let Some(display) = cx.primary_display() {
+        let bounds = display.bounds();
+        width = width.min(f32::from(bounds.size.width) - cfg.margin_left - cfg.margin_right);
+        height = height.min(f32::from(bounds.size.height) - cfg.margin_top - cfg.margin_bottom);
+    }
+    Size::new(px(width.max(1.)), px(height.max(1.)))
 }
 
 /// Toggle the launcher window with optional prefilled input.
@@ -1255,7 +1082,7 @@ pub fn toggle(input: Option<String>, cx: &mut App) {
             titlebar: None,
             window_bounds: Some(WindowBounds::Windowed(Bounds {
                 origin: Point::new(px(0.), px(0.)),
-                size: Size::new(px(cfg.width), px(cfg.height)),
+                size: launcher_size(&cfg, cx),
             })),
             app_id: Some("gpuishell-launcher".to_string()),
             window_background: WindowBackgroundAppearance::Transparent,

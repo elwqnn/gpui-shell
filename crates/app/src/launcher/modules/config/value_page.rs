@@ -1,13 +1,13 @@
 //! Edit a number or text field: the launcher's search input is the value,
 //! prefilled; Enter saves what parses.
 
-use gpui::{AnyElement, Context, Window};
+use gpui::Context;
 use ui::IconName;
 
 use super::schema::{ConfigPath, Editable, Editor, Field};
-use super::section_page::{file_actions, unsaved_banner, watch_revision};
+use super::section_page::{file_actions, file_fact, watch_revision};
 use crate::launcher::action::{Action, ActionPanel, Outcome};
-use crate::launcher::content::{Content, EmptyView, Item, List};
+use crate::launcher::content::{Content, EmptyView, Inspector, Item, List};
 use crate::launcher::page::LauncherPage;
 
 pub struct ValuePage<S: Editable> {
@@ -85,6 +85,19 @@ impl<S: Editable> ValuePage<S> {
 impl<S: Editable> LauncherPage for ValuePage<S> {
     fn content(&mut self, query: &str, cx: &mut Context<Self>) -> Content {
         let current = self.field.display(self.path.read(cx));
+        let key = self.path.key_string(self.field.key);
+        let inspector = |title: String| {
+            let inspector = Inspector::new(title)
+                .fact("Key", key.clone())
+                .fact("Current", current.clone())
+                .fact("Default", self.field.display(&S::default()))
+                .fact("File", file_fact());
+            if self.field.description.is_empty() {
+                inspector
+            } else {
+                inspector.subtitle(self.field.description)
+            }
+        };
         let list = List::new()
             .filtering(false)
             .title(self.field.label)
@@ -92,26 +105,17 @@ impl<S: Editable> LauncherPage for ValuePage<S> {
             .actions(file_actions(ActionPanel::new()));
         match self.parse(query) {
             Ok(commit) => {
-                let mut item = Item::new("set", commit.title).icon(IconName::Check);
+                let mut item = Item::new("set", commit.title.clone())
+                    .icon(IconName::Check)
+                    .inspector(inspector(commit.title));
                 if let Some(subtitle) = commit.subtitle {
                     item = item.subtitle(subtitle);
                 }
                 list.item(item.actions(file_actions(ActionPanel::new().action(commit.action))))
             }
-            Err(reason) => list.empty(
-                EmptyView::new(reason)
-                    .description(self.field.description)
-                    .icon(IconName::Pencil),
-            ),
+            Err(reason) => list
+                .inspector(inspector(reason.clone()))
+                .empty(EmptyView::new(reason).description(self.field.description)),
         }
-        .into()
-    }
-
-    fn render_header(
-        &mut self,
-        _window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
-        unsaved_banner(cx)
     }
 }

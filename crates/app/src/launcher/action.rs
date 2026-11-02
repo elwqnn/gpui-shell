@@ -8,8 +8,7 @@ use std::rc::Rc;
 use gpui::{App, AppContext, ClipboardItem, Context, Keystroke, SharedString, Window};
 use ui::IconName;
 
-use super::content::Detail;
-use super::page::{DetailPage, LauncherPage, Page};
+use super::page::{LauncherPage, Page};
 
 /// Where the launcher goes after an action.
 pub enum Outcome {
@@ -84,18 +83,6 @@ impl Action {
         Self::new(title, move |_, cx| Outcome::push(cx.new(&build))).icon(IconName::ChevronRight)
     }
 
-    /// Push a page showing the detail `build` makes.
-    pub fn push_detail(
-        title: impl Into<SharedString>,
-        build: impl Fn(&mut App) -> Detail + 'static,
-    ) -> Self {
-        Self::new(title, move |_, cx| {
-            let detail = build(cx);
-            Outcome::push(cx.new(|_| DetailPage(detail)))
-        })
-        .icon(IconName::Info)
-    }
-
     pub fn copy(text: impl Into<SharedString>) -> Self {
         let text = text.into();
         Self::new("Copy to Clipboard", move |_, cx| {
@@ -154,22 +141,44 @@ impl Action {
             .is_some_and(|s| s.modifiers == typed.modifiers && s.key == typed.key)
     }
 
-    /// `ctrl-r` as `Ctrl R`, for the footer and the actions panel.
+    /// `ctrl-shift-c` as `ctrl shift C`: key names in words.
     pub(super) fn shortcut_label(&self) -> Option<SharedString> {
         let keystroke = self.shortcut.as_ref()?;
         let m = keystroke.modifiers;
         let mut parts: Vec<String> = [
-            (m.control, "Ctrl"),
-            (m.alt, "Alt"),
-            (m.shift, "Shift"),
-            (m.platform, "Super"),
+            (m.control, "ctrl"),
+            (m.alt, "alt"),
+            (m.shift, "shift"),
+            (m.platform, "super"),
         ]
         .into_iter()
         .filter(|(on, _)| *on)
         .map(|(_, name)| name.to_string())
         .collect();
-        parts.push(keystroke.key.to_uppercase());
+        let key = &keystroke.key;
+        parts.push(if key.chars().count() == 1 {
+            key.to_uppercase()
+        } else {
+            key.clone()
+        });
         Some(parts.join(" ").into())
+    }
+
+    /// The keys that run the action at `ix` of its panel.
+    pub(super) fn keys(&self, ix: usize) -> Option<SharedString> {
+        match ix {
+            0 => Some("enter".into()),
+            1 => Some("shift enter".into()),
+            _ => self.shortcut_label(),
+        }
+    }
+
+    /// The keys the action menu shows: its own shortcut after the first.
+    pub(super) fn menu_keys(&self, ix: usize) -> Option<SharedString> {
+        match ix {
+            0 => Some("enter".into()),
+            _ => self.shortcut_label(),
+        }
     }
 }
 

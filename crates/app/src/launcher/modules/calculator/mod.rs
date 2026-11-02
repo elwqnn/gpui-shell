@@ -1,125 +1,185 @@
-//! Calculator module: a custom body with no items. `= 2 * (3 + 4)` shows the
-//! steps and the result as you type; Enter copies it.
+//! Calculator module: `= 2 * (3 + 4)` lists the result, its steps and the
+//! results copied before. Enter copies the result.
 
 pub mod config;
 mod eval;
 
-use gpui::{Context, FontWeight, IntoElement, Render, SharedString, Window, div, prelude::*};
-use ui::{ActiveTheme, Color, IconName, Label, LabelCommon, Radius, Spacing, TextSize};
+use std::collections::VecDeque;
+
+use gpui::{App, ClipboardItem, Context, Global, SharedString};
+use ui::{ChipStyle, IconName};
 
 use self::config::CalculatorConfig;
 use self::eval::{Evaluation, evaluate, format_number};
-use crate::launcher::action::{Action, ActionPanel};
-use crate::launcher::content::{Content, Custom};
+use crate::launcher::action::{Action, ActionPanel, Outcome};
+use crate::launcher::content::{
+    Content, EmptyView, Hero, Inspector, Item, Lead, List, Meta, Section, action_rows,
+};
 use crate::launcher::page::{LauncherPage, ModuleDescriptor, ModuleMeta};
 
+const GLYPH: IconName = IconName::GlyphSoftCross;
+const HISTORY: usize = 20;
+
 pub fn descriptor(config: &CalculatorConfig) -> ModuleDescriptor {
+    let prefix = config.prefix.clone();
     ModuleDescriptor::new(
         ModuleMeta {
             id: "calculator",
             prefix: config.prefix.clone().into(),
             name: "Calculator",
-            icon: IconName::Hash,
+            icon: GLYPH,
             description: "Evaluate arithmetic: + - * / % ^ ( )",
             default: false,
             in_help: true,
         },
-        |_| CalculatorModule {
-            expression: String::new(),
-            evaluation: None,
+        move |_| CalculatorModule {
+            prefix: prefix.clone(),
         },
     )
 }
 
-pub struct CalculatorModule {
-    expression: String,
-    evaluation: Option<Evaluation>,
+/// Expressions whose result was copied, newest first, for this session.
+#[derive(Default)]
+struct History(VecDeque<(String, String)>);
+
+impl Global for History {}
+
+fn remember(expression: String, result: String, cx: &mut App) {
+    let history = &mut cx.default_global::<History>().0;
+    history.retain(|(seen, _)| *seen != expression);
+    history.push_front((expression, result));
+    history.truncate(HISTORY);
 }
 
-impl CalculatorModule {
-    fn formatted(&self) -> Option<String> {
-        match self.evaluation.as_ref()?.result {
-            Ok(value) => Some(format_number(value)),
-            Err(_) => None,
-        }
+pub struct CalculatorModule {
+    prefix: String,
+}
+
+fn copy_result(expression: String, result: String) -> Action {
+    Action::new("Copy Result", move |_, cx| {
+        cx.write_to_clipboard(ClipboardItem::new_string(result.clone()));
+        remember(expression.clone(), result.clone(), cx);
+        Outcome::Close
+    })
+    .icon(IconName::Copy)
+}
+
+fn inspector(expression: &str, eval: &Evaluation) -> Inspector {
+    let Ok(value) = eval.result else {
+        let error = eval.result.err().unwrap_or("Error");
+        return Inspector::new(error)
+            .tag("error", ChipStyle::Error)
+            .subtitle(format!("In {expression}"));
+    };
+    let result = format_number(value);
+    let kind = if value.fract() == 0. {
+        "integer"
+    } else {
+        "decimal"
+    };
+    let actions = ActionPanel::new().action(copy_result(expression.into(), result.clone()));
+    Inspector::new(result.clone())
+        .hero(Hero::Number {
+            glyph: GLYPH,
+            expression: expression.to_string().into(),
+            steps: eval
+                .steps
+                .iter()
+                .map(|step| SharedString::from(format!("= {step}")))
+                .collect(),
+            result: result.into(),
+        })
+        .subtitle(format!("Result of {expression}"))
+        .fact("Expression", expression.to_string())
+        .fact("Steps", eval.steps.len().to_string())
+        .fact("Result", format_number(value))
+        .fact("Type", kind)
+        .related(action_rows(&actions))
+}
+
+fn value_of(expression: &str) -> String {
+    match evaluate(expression).result {
+        Ok(value) => format_number(value),
+        Err(_) => "error".into(),
     }
 }
 
 impl LauncherPage for CalculatorModule {
     fn content(&mut self, query: &str, cx: &mut Context<Self>) -> Content {
-        self.expression = query.trim().to_string();
-        self.evaluation = (!self.expression.is_empty()).then(|| evaluate(&self.expression));
-        let actions = match self.formatted() {
-            Some(value) => ActionPanel::new().action(Action::copy(value).title("Copy Result")),
-            None => ActionPanel::new(),
-        };
-        Custom::new(cx.entity()).actions(actions).into()
+        let expression = query.trim().to_string();
+        let mut list = List::new()
+            .filtering(false)
+            .placeholder("Type an expression, e.g. 2 * (3 + 4)")
+            .empty(
+                EmptyView::new("Type an expression")
+                    .description("+ - * / % ^ ( ), pi and e; Enter copies the result"),
+            );
+
+        if !expression.is_empty() {
+            let eval = evaluate(&expression);
+            let inspector = inspector(&expression, &eval);
+            let actions = match eval.result {
+                Ok(value) => {
+                    ActionPanel::new().action(copy_result(expression.clone(), format_number(value)))
+                }
+                Err(_) => ActionPanel::new(),
+            };
+            let meta = match eval.result {
+                Ok(value) => Meta::text(format_number(value)),
+                Err(err) => Meta::text(err),
+            };
+            list = list
+                .count(if eval.result.is_ok() {
+                    "1 result"
+                } else {
+                    "no result"
+                })
+                .section(
+                    Section::new("Result").item(
+                        Item::new("result", expression.clone())
+                            .icon(Lead::glyph(GLYPH))
+                            .meta(meta)
+                            .actions(actions.clone())
+                            .inspector(inspector.clone()),
+                    ),
+                )
+                .section(
+                    Section::new("Steps").items(eval.steps.iter().enumerate().map(|(ix, step)| {
+                        Item::new(format!("step:{ix}"), step.clone())
+                            .icon(Lead::glyph(IconName::GlyphCircle))
+                            .meta(Meta::text(value_of(step)))
+                            .actions(actions.clone())
+                            .inspector(inspector.clone())
+                    })),
+                );
+        }
+
+        let history = cx
+            .try_global::<History>()
+            .map(|history| history.0.clone())
+            .unwrap_or_default();
+        let prefix = self.prefix.clone();
+        list.section(
+            Section::new("History").items(history.into_iter().enumerate().map(
+                |(ix, (expression, result))| {
+                    let query = format!("{prefix}{expression}");
+                    Item::new(format!("history:{ix}"), expression.clone())
+                        .icon(Lead::glyph(GLYPH))
+                        .meta(Meta::text(result.clone()))
+                        .inspector(inspector_for_history(&expression))
+                        .action(
+                            Action::new("Use Expression", move |_, _| {
+                                Outcome::SetQuery(query.clone())
+                            })
+                            .icon(IconName::CornerDownLeft),
+                        )
+                        .action(copy_result(expression, result))
+                },
+            )),
+        )
     }
 }
 
-impl Render for CalculatorModule {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let colors = cx.theme().colors();
-        let (result, color): (SharedString, Color) = match &self.evaluation {
-            None => (
-                "Type an expression, e.g. 2 * (3 + 4)".into(),
-                Color::Placeholder,
-            ),
-            Some(Evaluation {
-                result: Ok(value), ..
-            }) => (format_number(*value).into(), Color::Default),
-            Some(Evaluation {
-                result: Err(err), ..
-            }) => ((*err).into(), Color::Error),
-        };
-        let steps = self
-            .evaluation
-            .iter()
-            .flat_map(|eval| &eval.steps)
-            .map(|step| {
-                Label::new(format!("= {step}"))
-                    .size(TextSize::Small)
-                    .color(Color::Muted)
-            });
-        let steps: Vec<_> = steps.collect();
-
-        div().p(Spacing::Large.pixels()).child(
-            div()
-                .w_full()
-                .p(Spacing::XLarge.pixels())
-                .rounded(Radius::Medium.pixels())
-                .bg(colors.surface_background)
-                .flex()
-                .flex_col()
-                .gap(Spacing::Medium.pixels())
-                .child(
-                    Label::new(if self.expression.is_empty() {
-                        SharedString::from("=")
-                    } else {
-                        SharedString::from(self.expression.clone())
-                    })
-                    .size(TextSize::Small)
-                    .color(Color::Muted),
-                )
-                .when(!steps.is_empty(), |el| {
-                    el.child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap(Spacing::XSmall.pixels())
-                            .pl(Spacing::Medium.pixels())
-                            .border_l_2()
-                            .border_color(colors.border)
-                            .children(steps),
-                    )
-                })
-                .child(
-                    div()
-                        .text_size(TextSize::Large.rems())
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(color.hsla(colors))
-                        .child(result),
-                ),
-        )
-    }
+fn inspector_for_history(expression: &str) -> Inspector {
+    inspector(expression, &evaluate(expression))
 }

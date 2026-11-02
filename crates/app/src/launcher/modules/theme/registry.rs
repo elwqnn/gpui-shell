@@ -3,13 +3,11 @@
 //! module; this page observes it.
 
 use gpui::{Context, Entity, SharedString};
-use ui::{Color, IconName};
+use ui::{ChipStyle, Color, IconName};
 
-use super::{Registry, Source, ThemeModule, format_age};
+use super::{Registry, Source, ThemeModule};
 use crate::launcher::action::{Action, ActionPanel, Outcome};
-use crate::launcher::content::{
-    Accessory, Content, Detail, EmptyView, Item, List, Metadata, Section,
-};
+use crate::launcher::content::{Content, EmptyView, Inspector, Item, List, Meta, Section, age_ago};
 use crate::launcher::page::LauncherPage;
 
 pub struct RegistryPage {
@@ -19,7 +17,6 @@ pub struct RegistryPage {
 /// A provider's state, worded for the row, the tag and the detail.
 struct Status {
     label: &'static str,
-    icon: IconName,
     color: Color,
     detail: SharedString,
 }
@@ -60,15 +57,10 @@ impl RegistryPage {
         }
 
         Item::new(provider.id, provider.name)
-            .subtitle(status.detail.clone())
             .icon(Source::Registry.icon())
             .keywords(provider.repo)
-            .accessory(
-                Accessory::tag(status.label)
-                    .with_icon(status.icon)
-                    .color(status.color),
-            )
-            .detail(detail(registry, &status, error.as_ref()))
+            .meta(Meta::text(status.label).dot(status.color))
+            .inspector(inspector(registry, &status))
             .actions(actions)
     }
 }
@@ -90,16 +82,15 @@ impl LauncherPage for RegistryPage {
 
         List::new()
             .title("Registries")
-            .placeholder("Search registries...")
-            .show_detail(true)
+            .placeholder("Search registries…")
+            .unit("registry")
             .loading(!module.fetching.is_empty())
-            .empty(EmptyView::new("No registries").icon(Source::Registry.icon()))
+            .empty(EmptyView::new("No registries"))
             .section(
                 Section::new("Scheme registries")
-                    .subtitle(format!("{schemes} schemes"))
+                    .count(format!("{schemes} schemes"))
                     .items(items),
             )
-            .into()
     }
 }
 
@@ -108,72 +99,55 @@ fn status(registry: &Registry, fetching: bool, error: Option<&SharedString>) -> 
     match (fetching, error, registry.cached) {
         (true, _, true) => Status {
             label: "Updating…",
-            icon: IconName::Refresh,
             color: Color::Muted,
             detail: "Pulling the latest schemes".into(),
         },
         (true, _, false) => Status {
             label: "Cloning…",
-            icon: IconName::Download,
             color: Color::Muted,
             detail: format!("Cloning {repo}").into(),
         },
         (false, Some(error), _) => Status {
             label: "Failed",
-            icon: IconName::CircleAlert,
             color: Color::Error,
             detail: error.clone(),
         },
         (false, None, true) => {
             let mut detail = format!("{} schemes", registry.schemes);
             if let Some(updated) = registry.updated {
-                detail.push_str(&format!(" · updated {}", format_age(updated)));
+                detail.push_str(&format!(" · updated {}", age_ago(updated)));
             }
             Status {
                 label: "Downloaded",
-                icon: IconName::Check,
                 color: Color::Success,
                 detail: detail.into(),
             }
         }
         (false, None, false) => Status {
             label: "Not downloaded",
-            icon: IconName::Download,
             color: Color::Muted,
             detail: format!("Not downloaded · {repo}").into(),
         },
     }
 }
 
-fn detail(registry: &Registry, status: &Status, error: Option<&SharedString>) -> Detail {
+fn inspector(registry: &Registry, status: &Status) -> Inspector {
     let provider = registry.provider;
-    let mut markdown = format!(
-        "## {}\n\nBase16 schemes from GitHub, cloned into the shell's cache and read from \
-         its {} folder.\n",
-        provider.name, provider.subdirectory
-    );
-    if let Some(error) = error {
-        markdown.push_str(&format!("\n> {error}\n"));
-    }
-    Detail::new()
-        .markdown(markdown)
-        .metadata(
-            Metadata::label("Status", status.label)
-                .icon(status.icon)
-                .color(status.color),
-        )
-        .metadata(Metadata::label("Schemes", registry.schemes.to_string()))
-        .metadata(Metadata::label(
+    let style = match status.color {
+        Color::Success => ChipStyle::Success,
+        Color::Error => ChipStyle::Error,
+        _ => ChipStyle::Default,
+    };
+    Inspector::new(provider.name)
+        .tag(status.label, style)
+        .subtitle(status.detail.clone())
+        .fact("Schemes", registry.schemes.to_string())
+        .fact(
             "Updated",
-            registry.updated.map_or("Never".to_string(), format_age),
-        ))
-        .metadata(Metadata::Separator)
-        .metadata(Metadata::link(
-            "Repository",
-            provider.repo,
-            github_url(provider.repo),
-        ))
-        .metadata(Metadata::label("Branch", provider.branch))
+            registry.updated.map_or("never".to_string(), age_ago),
+        )
+        .fact("Repository", provider.repo)
+        .fact("Branch", provider.branch)
 }
 
 fn github_url(repo: &str) -> String {

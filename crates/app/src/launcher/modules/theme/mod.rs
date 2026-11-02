@@ -1,8 +1,7 @@
-//! Theme browser module: the active theme up top and the list filtered by
-//! where a scheme comes from; the button beside the filters opens the
-//! registries page that downloads and updates providers. Schemes, the stylix
-//! palette and registry status load off the UI thread; so does fetching a
-//! provider.
+//! Theme browser module: a grid of scheme previews, faceted by where a
+//! scheme comes from; Appearance and the registries are related items.
+//! Schemes, the stylix palette and registry status load off the UI thread;
+//! so does fetching a provider.
 
 mod appearance;
 pub mod config;
@@ -11,30 +10,23 @@ mod registry;
 use std::collections::{HashMap, HashSet};
 use std::time::SystemTime;
 
-use gpui::{
-    AnyElement, App, Context, FontWeight, Hsla, Pixels, SharedString, Window, div, prelude::*, px,
-};
+use gpui::{App, AppContext, Context, Hsla, SharedString};
 use services::{THEME_PROVIDERS, ThemeProvider, ThemeRepository, load_stylix_scheme};
-use ui::{
-    ActiveTheme, Base16Palette, Color, Icon, IconName, IconSize, Radius, Spacing, TextSize, Theme,
-    builtin_schemes,
-};
+use ui::patterns::theme_thumbnail;
+use ui::{ActiveTheme, Base16Palette, ChipStyle, IconName, Theme, builtin_schemes};
 
 use self::config::ThemesConfig;
 use self::registry::RegistryPage;
 use crate::config::Config;
 use crate::launcher::action::{Action, ActionPanel, Outcome};
-use crate::launcher::content::{Content, Dropdown, DropdownItem, EmptyView, Item, List, Section};
+use crate::launcher::content::{
+    Content, EmptyView, Facet, Facets, Hero, Inspector, Item, Lead, List, Meta, Related,
+    RelatedRow, Section,
+};
 use crate::launcher::modules::wallpaper::{
     GeneratedTheme, generated_palettes, generated_theme_name, wallpaper_of_theme_name,
 };
 use crate::launcher::page::{LauncherPage, ModuleDescriptor, ModuleMeta};
-
-const THEME_ICON: IconName = IconName::Palette;
-
-/// Preview tile in a row and in the current-theme card.
-const ROW_TILE: (Pixels, Pixels) = (px(40.), px(30.));
-const HERO_TILE: (Pixels, Pixels) = (px(58.), px(40.));
 
 pub fn descriptor(config: &ThemesConfig) -> ModuleDescriptor {
     ModuleDescriptor::new(
@@ -42,7 +34,7 @@ pub fn descriptor(config: &ThemesConfig) -> ModuleDescriptor {
             id: "themes",
             prefix: config.prefix.clone().into(),
             name: "Themes",
-            icon: THEME_ICON,
+            icon: IconName::GlyphRings,
             description: "Browse and apply themes",
             default: false,
             in_help: true,
@@ -291,17 +283,6 @@ impl ThemeModule {
         cx.notify();
     }
 
-    fn entry(&self, item: &Item) -> Option<&Entry> {
-        self.entries.get(item.id.parse::<usize>().ok()?)
-    }
-
-    /// The entry the active palette came from, if any still matches it.
-    fn current_entry(&self, theme: &Theme) -> Option<&Entry> {
-        self.entries
-            .iter()
-            .find(|entry| palette_is_active(&entry.palette, theme))
-    }
-
     /// Opens the registries page.
     fn registry_action(&self, cx: &Context<Self>) -> Action {
         let module = cx.weak_entity();
@@ -312,10 +293,9 @@ impl ThemeModule {
         .icon(Source::Registry.icon())
     }
 
-    /// The button beside the filters; its label says what the registries
-    /// are up to.
-    fn registry_button(&self, cx: &Context<Self>) -> Action {
-        let (title, icon) = if !self.fetching.is_empty() {
+    /// What the registries row says they are up to.
+    fn registry_label(&self) -> (&'static str, IconName) {
+        if !self.fetching.is_empty() {
             ("Updating…", IconName::Refresh)
         } else if !self.fetch_errors.is_empty() {
             ("Update failed", IconName::CircleAlert)
@@ -323,8 +303,7 @@ impl ThemeModule {
             ("Download themes", IconName::Download)
         } else {
             ("Registries", Source::Registry.icon())
-        };
-        self.registry_action(cx).title(title).icon(icon)
+        }
     }
 }
 
@@ -421,8 +400,16 @@ pub(crate) fn apply_theme(theme: Theme, cx: &mut App) {
 }
 
 pub(crate) fn palette_is_active(palette: &Base16Palette, theme: &Theme) -> bool {
-    colors_match(palette.base0d, theme.colors.accent)
-        && colors_match(palette.base00, theme.colors.background)
+    let p = &theme.palette;
+    [
+        (palette.base00, p.base00),
+        (palette.base05, p.base05),
+        (palette.base08, p.base08),
+        (palette.base0a, p.base0a),
+        (palette.base0d, p.base0d),
+    ]
+    .into_iter()
+    .all(|(a, b)| colors_match(a, b))
 }
 
 fn colors_match(a: Hsla, b: Hsla) -> bool {
@@ -431,28 +418,24 @@ fn colors_match(a: Hsla, b: Hsla) -> bool {
 
 impl LauncherPage for ThemeModule {
     fn content(&mut self, _query: &str, cx: &mut Context<Self>) -> Content {
-        let mut dropdown =
-            Dropdown::new(self.filter.value(), cx, |this: &mut Self, value, _, cx| {
-                this.set_filter(Filter::from_value(&value), cx);
-            });
-        for filter in self.filters() {
-            let (count, icon) = match filter {
-                Filter::All => (self.entries.len(), None),
-                Filter::Source(source) => (self.count(source), Some(source.icon())),
+        let facets = Facets::new(self.filter.value(), cx, |this: &mut Self, value, _, cx| {
+            this.set_filter(Filter::from_value(&value), cx);
+        })
+        .items(self.filters().into_iter().map(|filter| {
+            let count = match filter {
+                Filter::All => self.entries.len(),
+                Filter::Source(source) => self.count(source),
             };
-            let mut item =
-                DropdownItem::new(filter.value(), filter.label()).badge(count.to_string());
-            if let Some(icon) = icon {
-                item = item.icon(icon);
-            }
-            dropdown = dropdown.item(item);
-        }
-        dropdown = dropdown.trailing(self.registry_button(cx));
+            Facet::new(filter.value(), filter.label(), count)
+        }));
 
         let mut list = List::new()
-            .placeholder("Search themes...")
-            .dropdown(dropdown)
-            .empty(self.empty_view());
+            .grid(true)
+            .placeholder("Filter themes…")
+            .unit("theme")
+            .facets(facets)
+            .empty(self.empty_view())
+            .inspector(self.empty_inspector(cx));
         for source in Source::ALL.into_iter().filter(|s| self.filter.accepts(*s)) {
             let items: Vec<Item> = self
                 .entries
@@ -465,53 +448,7 @@ impl LauncherPage for ThemeModule {
                 list = list.section(Section::new(source.label()).items(items));
             }
         }
-        // The non-colour knobs live on their own page; the list is schemes.
-        // Last, and only when no source filter is on, so it never gets in
-        // the way of browsing - searching "font" or "opacity" finds it.
-        if self.filter == Filter::All {
-            list = list.section(Section::new("More").item(appearance::entry_row(cx)));
-        }
-        list.into()
-    }
-
-    fn render_item(
-        &self,
-        item: &Item,
-        selected: bool,
-        _window: &Window,
-        cx: &App,
-    ) -> Option<AnyElement> {
-        let entry = self.entry(item)?;
-        let theme = cx.theme();
-        Some(
-            div()
-                .size_full()
-                .px(Spacing::Medium.pixels())
-                .py(px(2.))
-                .child(render_theme_card(
-                    entry,
-                    selected,
-                    palette_is_active(&entry.palette, theme),
-                    theme,
-                ))
-                .into_any_element(),
-        )
-    }
-
-    fn render_header(
-        &mut self,
-        _window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
-        let theme = cx.theme().clone();
-        let current = self.current_entry(&theme).cloned();
-        Some(
-            div()
-                .px(Spacing::Medium.pixels())
-                .pt(Spacing::XSmall.pixels())
-                .child(render_current_card(&theme, current.as_ref()))
-                .into_any_element(),
-        )
+        list
     }
 }
 
@@ -529,11 +466,68 @@ impl ThemeModule {
             )
             .action(Action::copy(entry.name.clone()).title("Copy Name"))
             .action(self.registry_action(cx).shortcut("ctrl-o"));
+        let theme = cx.theme();
+        let active = palette_is_active(&entry.palette, theme);
+        let palette = entry.palette;
+        let variant = if palette.appearance().is_dark() {
+            "dark"
+        } else {
+            "light"
+        };
+        let mut inspector = Inspector::new(entry.title())
+            .hero(Hero::Theme(palette))
+            .subtitle(format!("{} · {}", entry.source.label(), entry.detail))
+            .fact("Source", entry.source.label().to_lowercase())
+            .fact("Variant", variant)
+            .fact("Colours", "16")
+            .fact("Font size", format!("{:.0} px", f32::from(theme.font_size)))
+            .related(self.more(cx));
+        if active {
+            inspector = inspector.tag("Active", ChipStyle::Accent);
+        }
 
         Item::new(ix.to_string(), entry.title())
-            .subtitle(entry.detail.clone())
-            .keywords(entry.source.label())
+            .keywords(format!("{} {}", entry.source.label(), entry.detail))
+            .icon(Lead::picture(move |_, _| theme_thumbnail(&palette)))
+            .meta(if active {
+                Meta::text("Active").accent()
+            } else {
+                Meta::default()
+            })
+            .inspector(inspector)
             .actions(actions)
+    }
+
+    /// Appearance and the registries, under the scheme facts.
+    fn more(&self, cx: &Context<Self>) -> Related {
+        let (title, _) = self.registry_label();
+        Related::new("More")
+            .row(
+                RelatedRow::new("Appearance")
+                    .lead(IconName::Sliders)
+                    .meta(Meta::text(appearance::summary(cx.theme())))
+                    .action(
+                        Action::new("Appearance", |_, cx| {
+                            Outcome::push(cx.new(|_| appearance::AppearancePage))
+                        })
+                        .icon(IconName::Sliders),
+                    ),
+            )
+            .row(
+                RelatedRow::new(title)
+                    .lead(IconName::Download)
+                    .action(self.registry_action(cx)),
+            )
+    }
+
+    /// The inspector while no scheme matches the search.
+    fn empty_inspector(&self, cx: &Context<Self>) -> Inspector {
+        let empty = self.empty_view();
+        let mut inspector = Inspector::new(empty.title).related(self.more(cx));
+        if let Some(description) = empty.description {
+            inspector = inspector.subtitle(description);
+        }
+        inspector
     }
 
     fn empty_view(&self) -> EmptyView {
@@ -541,302 +535,14 @@ impl ThemeModule {
         match self.filter {
             Filter::Source(Source::Registry) if registry.is_some_and(|r| !r.cached) => {
                 EmptyView::new("No registry schemes yet")
-                    .description("Open Registries beside the filters to download them")
-                    .icon(IconName::Download)
+                    .description("Download themes to fill this facet")
             }
             Filter::Source(Source::Wallpaper) if self.count(Source::Wallpaper) == 0 => {
                 EmptyView::new("No wallpaper themes")
                     .description("Apply a wallpaper with matugen enabled to generate one")
-                    .icon(IconName::Image)
             }
             _ => EmptyView::new("No themes match"),
         }
-    }
-}
-
-// ---------------------------------------------------------------------------
-// Rendering
-// ---------------------------------------------------------------------------
-
-/// The active theme: a preview tile, its name and origin, and all 16
-/// colours.
-fn render_current_card(theme: &Theme, current: Option<&Entry>) -> AnyElement {
-    let colors = theme.colors();
-    let p = &theme.palette;
-    let name = wallpaper_of_theme_name(&theme.name)
-        .map(|wallpaper| wallpaper.to_string().into())
-        .unwrap_or_else(|| theme.name.clone());
-
-    // A palette no entry matches was hand-edited in theme.toml, unless its
-    // name says it was generated from a wallpaper since lost.
-    let source = current
-        .map(|entry| entry.source)
-        .or_else(|| wallpaper_of_theme_name(&theme.name).map(|_| Source::Wallpaper));
-    let mut meta = vec![source.map_or("Custom palette", Source::label)];
-    if let Some(entry) = current
-        && matches!(entry.source, Source::Registry | Source::Stylix)
-    {
-        meta.push(&entry.detail);
-    }
-    meta.push(if theme.appearance.is_dark() {
-        "Dark"
-    } else {
-        "Light"
-    });
-    if !theme.overrides.is_empty() {
-        meta.push("Overrides from theme.toml");
-    }
-
-    let row = |colors: [Hsla; 8]| {
-        div().flex().gap(px(2.)).children(colors.map(|color| {
-            div()
-                .size(px(11.))
-                .rounded(Radius::XSmall.pixels())
-                .bg(color)
-        }))
-    };
-
-    div()
-        .w_full()
-        .px(Spacing::Large.pixels())
-        .py(Spacing::Medium.pixels())
-        .rounded(Radius::Large.pixels())
-        .bg(colors.surface_background)
-        .border_1()
-        .border_color(colors.border_variant)
-        .flex()
-        .items_center()
-        .gap(Spacing::Large.pixels())
-        .child(preview_tile(p, HERO_TILE))
-        .child(
-            div()
-                .flex_1()
-                .min_w(px(0.))
-                .flex()
-                .flex_col()
-                .gap(px(1.))
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(Spacing::Small.pixels())
-                        .min_w(px(0.))
-                        .children(source.map(|source| {
-                            Icon::new(source.icon())
-                                .size(IconSize::Small)
-                                .color(Color::Accent)
-                        }))
-                        .child(
-                            div()
-                                .text_size(TextSize::Medium.rems())
-                                .text_color(colors.text)
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .truncate()
-                                .child(name),
-                        ),
-                )
-                .child(
-                    div()
-                        .text_size(TextSize::XSmall.rems())
-                        .text_color(colors.text_muted)
-                        .truncate()
-                        .child(meta.join(" · ")),
-                ),
-        )
-        .child(
-            div()
-                .flex_none()
-                .flex()
-                .flex_col()
-                .gap(px(2.))
-                .child(row([
-                    p.base00, p.base01, p.base02, p.base03, p.base04, p.base05, p.base06, p.base07,
-                ]))
-                .child(row([
-                    p.base08, p.base09, p.base0a, p.base0b, p.base0c, p.base0d, p.base0e, p.base0f,
-                ])),
-        )
-        .into_any_element()
-}
-
-fn render_theme_card(entry: &Entry, selected: bool, active: bool, theme: &Theme) -> AnyElement {
-    let colors = theme.colors();
-    let p = &entry.palette;
-    let appearance = if p.appearance().is_dark() {
-        IconName::Moon
-    } else {
-        IconName::Sun
-    };
-
-    div()
-        .size_full()
-        .px(Spacing::Medium.pixels())
-        .py(Spacing::XSmall.pixels())
-        .rounded(Radius::Medium.pixels())
-        .border_1()
-        .cursor_pointer()
-        .when(selected, |el| {
-            el.bg(colors.element_selected).border_color(colors.accent)
-        })
-        .when(!selected, |el| {
-            el.border_color(colors.border_transparent)
-                .hover(|s| s.bg(colors.element_hover))
-        })
-        .flex()
-        .items_center()
-        .gap(Spacing::Medium.pixels())
-        .child(preview_tile(p, ROW_TILE))
-        .child(
-            div()
-                .flex_1()
-                .min_w(px(0.))
-                .flex()
-                .flex_col()
-                .gap(px(1.))
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(Spacing::Small.pixels())
-                        .min_w(px(0.))
-                        .child(
-                            div()
-                                .text_size(TextSize::Small.rems())
-                                .text_color(colors.text)
-                                .font_weight(FontWeight::MEDIUM)
-                                .truncate()
-                                .child(entry.title()),
-                        )
-                        .child(
-                            Icon::new(appearance)
-                                .size(IconSize::XSmall)
-                                .color(Color::Disabled),
-                        ),
-                )
-                .child(
-                    div()
-                        .text_size(TextSize::XSmall.rems())
-                        .text_color(colors.text_muted)
-                        .truncate()
-                        .child(format!("{} · {}", entry.source.label(), entry.detail)),
-                ),
-        )
-        .child(
-            div()
-                .flex_none()
-                .flex()
-                .items_center()
-                .gap(Spacing::Medium.pixels())
-                .child(swatches(
-                    [
-                        p.base08, p.base09, p.base0a, p.base0b, p.base0c, p.base0d, p.base0e,
-                        p.base0f,
-                    ],
-                    px(10.),
-                ))
-                .when(active, |el| el.child(active_badge(theme))),
-        )
-        .into_any_element()
-}
-
-/// A tiny mock window in the palette: title bar, two lines of text and the
-/// accent dots.
-fn preview_tile(p: &Base16Palette, (width, height): (Pixels, Pixels)) -> impl IntoElement {
-    let bar = (height * 0.2).round();
-    let line = (height * 0.1).round().max(px(2.));
-    let dot = (height * 0.14).round();
-
-    div()
-        .flex_none()
-        .w(width)
-        .h(height)
-        .rounded(Radius::Small.pixels())
-        .border_1()
-        .border_color(p.base02)
-        .bg(p.base00)
-        .overflow_hidden()
-        .flex()
-        .flex_col()
-        .child(
-            div()
-                .w_full()
-                .h(bar)
-                .bg(p.base01)
-                .flex()
-                .items_center()
-                .pl(px(3.))
-                .child(div().size(line).rounded(Radius::Full.pixels()).bg(p.base08)),
-        )
-        .child(
-            div()
-                .flex_1()
-                .px(px(4.))
-                .flex()
-                .flex_col()
-                .justify_center()
-                .gap(line)
-                .child(
-                    div()
-                        .h(line)
-                        .w(width * 0.55)
-                        .rounded(Radius::Full.pixels())
-                        .bg(p.base05),
-                )
-                .child(
-                    div()
-                        .h(line)
-                        .w(width * 0.35)
-                        .rounded(Radius::Full.pixels())
-                        .bg(p.base03),
-                )
-                .child(
-                    div().flex().gap(px(2.)).children(
-                        [p.base0d, p.base0b, p.base0a, p.base0e]
-                            .map(|color| div().size(dot).rounded(Radius::Full.pixels()).bg(color)),
-                    ),
-                ),
-        )
-}
-
-fn swatches(colors: impl IntoIterator<Item = Hsla>, size: Pixels) -> impl IntoElement {
-    div().flex().items_center().gap(px(2.)).children(
-        colors
-            .into_iter()
-            .map(move |color| div().size(size).rounded(Radius::Small.pixels()).bg(color)),
-    )
-}
-
-fn active_badge(theme: &Theme) -> impl IntoElement {
-    let colors = theme.colors();
-    div()
-        .flex()
-        .items_center()
-        .gap(px(3.))
-        .px(Spacing::Small.pixels())
-        .py(px(2.))
-        .rounded(Radius::Small.pixels())
-        .bg(colors.accent)
-        .text_size(TextSize::XSmall.rems())
-        .text_color(colors.background)
-        .font_weight(FontWeight::BOLD)
-        .child(
-            Icon::new(IconName::Check)
-                .size(IconSize::XSmall)
-                .color(Color::Custom(colors.background)),
-        )
-        .child("Active")
-}
-
-fn format_age(time: SystemTime) -> String {
-    let secs = SystemTime::now()
-        .duration_since(time)
-        .unwrap_or_default()
-        .as_secs();
-    match secs {
-        0..60 => "just now".to_string(),
-        60..3600 => format!("{}m ago", secs / 60),
-        3600..86400 => format!("{}h ago", secs / 3600),
-        _ => format!("{}d ago", secs / 86400),
     }
 }
 

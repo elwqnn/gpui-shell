@@ -10,7 +10,7 @@ use super::dock_preview::dock_preview;
 use super::frame_preview::frame_preview;
 use super::launcher_preview::launcher_preview;
 use super::layout_page::LayoutPage;
-use super::look_preset::{apply_look, look_preview};
+use super::look_preset::{apply_look, corners};
 use super::notification_preview::notification_preview;
 use super::osd_preview::osd_preview;
 use super::schema::{ConfigPath, Editable, Field, Group, TextHint, flatten, lens};
@@ -29,7 +29,7 @@ use crate::dock::config::{
 };
 use crate::launcher::action::{Action, Outcome};
 use crate::launcher::config::{LauncherConfig, ModulesConfig as LauncherModulesConfig};
-use crate::launcher::content::Item;
+use crate::launcher::content::{Hero, Item};
 use crate::launcher::modules::{
     self, apps::config::AppsConfig, calculator::config::CalculatorConfig,
     clipboard::config::ClipboardConfig, help::config::HelpConfig, mpris::config::MprisConfig,
@@ -179,8 +179,13 @@ fn look_field<S: Editable>(
         "Blocky, rounded or floating: one preset for the bar's style, borders, chrome and \
          corner radius. Widgets and their order are kept",
     )
-    .preview(move |path: &ConfigPath<S>, cx: &App| {
-        look_preview(&path.then("bar", get, get_mut), cx)
+    .notes(|ix| Look::ALL.get(ix).map_or("", |look| look.description()))
+    .hero(move |path: &ConfigPath<S>, option, cx: &App| {
+        let look = option
+            .and_then(|ix| Look::ALL.get(ix).copied())
+            .or_else(|| Look::current(get(path.read(cx)), ui::radius_scale()))
+            .unwrap_or(Look::Floating);
+        Hero::Bar(corners(look))
     })
 }
 
@@ -776,9 +781,6 @@ impl Editable for WallpaperConfig {
             Field::text("directory", "Directory", lens!(directory))
                 .hint(TextHint::Path)
                 .describe("Where wallpapers are listed from; ~ is expanded"),
-            Field::integer("columns", "Columns", lens!(columns as f64))
-                .range(1.0, 8.0)
-                .describe("Cards per grid row"),
             Field::toggle("matugen", "Matugen themes", lens!(matugen))
                 .describe("Offer dark and light themes generated from the applied wallpaper"),
             Field::text("matugen_scheme", "Matugen scheme", lens!(matugen_scheme))

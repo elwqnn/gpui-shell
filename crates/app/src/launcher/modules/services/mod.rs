@@ -1,33 +1,28 @@
 //! Services module - inspect and control the shell's background services.
 //!
-//! `;s` lists every service beside the selected one's detail; Enter pushes
-//! that service's page: restart, stop/start, and its start mode.
+//! `;s` lists every service with its status and start mode; Enter pushes
+//! that service's page: restart, stop or start, and its start mode.
 
 pub mod config;
 
 use std::time::Duration;
 
-use gpui::{AnyElement, App, Context, Window, div, prelude::*, px};
+use gpui::{App, AppContext, Context};
 use services::{ServiceMode, ServiceStatus};
-use ui::{
-    ActiveTheme, Color, Icon, IconName, IconSize, Label, LabelCommon, Radius, Spacing, TextSize,
-};
+use ui::{ChipStyle, Color, IconName};
 
 use self::config::ServicesConfig;
 use crate::config::State;
-use crate::icons;
 use crate::launcher::action::{Action, ActionPanel, Outcome};
 use crate::launcher::content::{
-    Accessory, Content, Detail, EmptyView, Item, List, Metadata, Section,
+    Content, EmptyView, Fact, Hero, Inspector, Item, Lead, List, Meta, Section, action_rows,
 };
 use crate::launcher::page::{LauncherPage, ModuleDescriptor, ModuleMeta};
 use crate::state::{AppState, watch};
 
-/// Icon for the services module itself, and for any service without a more
-/// specific one.
-const SERVICES_ICON: IconName = IconName::Gauge;
+const GLYPH: IconName = IconName::GlyphDots;
 
-/// How often the resident-memory figure in the header is refreshed.
+/// How often the resident-memory figure is refreshed.
 const RSS_INTERVAL: Duration = Duration::from_secs(1);
 
 pub fn descriptor(config: &ServicesConfig) -> ModuleDescriptor {
@@ -36,7 +31,7 @@ pub fn descriptor(config: &ServicesConfig) -> ModuleDescriptor {
             id: "services",
             prefix: config.prefix.clone().into(),
             name: "Services",
-            icon: SERVICES_ICON,
+            icon: GLYPH,
             description: "Inspect, restart and configure services",
             default: false,
             in_help: true,
@@ -49,7 +44,6 @@ pub fn descriptor(config: &ServicesConfig) -> ModuleDescriptor {
 #[derive(Clone)]
 struct ServiceInfo {
     name: &'static str,
-    icon: IconName,
     status: ServiceStatus,
     mode: ServiceMode,
     memory: usize,
@@ -65,30 +59,32 @@ enum ServiceAction {
 }
 
 impl ServiceAction {
-    fn label(&self) -> String {
+    fn label(&self) -> &'static str {
         match self {
-            ServiceAction::Start => "Start service".to_string(),
-            ServiceAction::Stop => "Stop service".to_string(),
-            ServiceAction::Restart => "Restart service".to_string(),
-            ServiceAction::SetMode(mode) => format!("Start mode: {}", mode.label()),
+            ServiceAction::Start => "Start service",
+            ServiceAction::Stop => "Stop service",
+            ServiceAction::Restart => "Restart service",
+            ServiceAction::SetMode(mode) => mode.label(),
         }
     }
 
-    fn description(&self) -> &'static str {
+    fn description(&self, name: &str) -> String {
         match self {
-            ServiceAction::Start => "Bring the service up now",
-            ServiceAction::Stop => "Tear down the background work",
-            ServiceAction::Restart => "Stop the current run and start a fresh one",
-            ServiceAction::SetMode(ServiceMode::Eager) => "Start with the shell",
-            ServiceAction::SetMode(ServiceMode::Lazy) => "Start on first use",
-            ServiceAction::SetMode(ServiceMode::Off) => "Never start",
+            ServiceAction::Start => format!("Bring {name} up now"),
+            ServiceAction::Stop => format!("Tear down the background work of {name}"),
+            ServiceAction::Restart => {
+                format!("Stop the current run of {name} and start a fresh one")
+            }
+            ServiceAction::SetMode(ServiceMode::Eager) => "Start with the shell".into(),
+            ServiceAction::SetMode(ServiceMode::Lazy) => "Start on first use".into(),
+            ServiceAction::SetMode(ServiceMode::Off) => "Never start".into(),
         }
     }
 
     fn icon(&self) -> IconName {
         match self {
             ServiceAction::Start => IconName::Play,
-            ServiceAction::Stop => IconName::Stop,
+            ServiceAction::Stop => IconName::Square,
             ServiceAction::Restart => IconName::Refresh,
             ServiceAction::SetMode(_) => IconName::Settings,
         }
@@ -98,13 +94,11 @@ impl ServiceAction {
         if !service.controllable {
             return Vec::new();
         }
-        let mut actions = if service.status.is_operational() {
+        if service.status.is_operational() {
             vec![ServiceAction::Restart, ServiceAction::Stop]
         } else {
             vec![ServiceAction::Start]
-        };
-        actions.extend(ServiceMode::ALL.map(ServiceAction::SetMode));
-        actions
+        }
     }
 
     fn run(self, name: &str, cx: &mut App) {
@@ -136,7 +130,6 @@ fn snapshot(cx: &App) -> Vec<ServiceInfo> {
         .into_iter()
         .map(|service| ServiceInfo {
             name: service.name(),
-            icon: icon_for(service.name()),
             status: service.status(),
             mode: service.mode(),
             memory: service.memory_bytes(),
@@ -161,15 +154,45 @@ fn watch_statuses<V: 'static>(cx: &mut Context<V>) {
 fn service_action<V: 'static>(
     action: ServiceAction,
     name: &'static str,
-    title: String,
+    title: &str,
     cx: &Context<V>,
 ) -> Action {
-    Action::listener(title, cx, move |_, _, cx| {
+    Action::listener(title.to_string(), cx, move |_, _, cx| {
         action.run(name, cx);
         cx.notify();
         Outcome::Stay
     })
     .icon(action.icon())
+}
+
+fn status_color(status: &ServiceStatus) -> Color {
+    match status {
+        ServiceStatus::Active => Color::Success,
+        ServiceStatus::Initializing => Color::Accent,
+        ServiceStatus::Error(_) => Color::Error,
+        ServiceStatus::Stopped | ServiceStatus::Unavailable => Color::Disabled,
+    }
+}
+
+fn status_tag(status: &ServiceStatus) -> ChipStyle {
+    match status {
+        ServiceStatus::Active => ChipStyle::Success,
+        ServiceStatus::Initializing => ChipStyle::Accent,
+        ServiceStatus::Error(_) => ChipStyle::Error,
+        ServiceStatus::Stopped | ServiceStatus::Unavailable => ChipStyle::Default,
+    }
+}
+
+fn status_hero(service: &ServiceInfo) -> Hero {
+    Hero::Status {
+        glyph: GLYPH,
+        color: status_color(&service.status),
+        label: service.status.label().into(),
+        lines: vec![
+            format!("{} retained", format_bytes(service.memory)).into(),
+            format!("start mode {}", service.mode.label()).into(),
+        ],
+    }
 }
 
 pub struct ServicesModule {
@@ -196,39 +219,56 @@ impl ServicesModule {
         Self { rss: None }
     }
 
-    fn item(service: &ServiceInfo, cx: &Context<Self>) -> Item {
+    fn item(&self, service: &ServiceInfo, retained: usize, cx: &Context<Self>) -> Item {
         let name = service.name;
         let mut actions = ActionPanel::new().action(
-            Action::push("Manage", move |cx| ServicePage::new(name, cx)).shortcut("ctrl-o"),
+            Action::push("Manage", move |cx| ServicePage::new(name, cx))
+                .icon(IconName::Settings)
+                .shortcut("ctrl-o"),
         );
-        let quick = ServiceAction::for_service(service)
-            .into_iter()
-            .filter(|action| !matches!(action, ServiceAction::SetMode(_)))
-            .map(|action| {
-                let shortcut = match action {
-                    ServiceAction::Restart => "ctrl-r",
-                    _ => "ctrl-s",
-                };
-                service_action(action, name, action.label(), cx).shortcut(shortcut)
-            });
-        actions = actions.section("Service", quick);
+        for action in ServiceAction::for_service(service) {
+            let shortcut = match action {
+                ServiceAction::Restart => "ctrl-r",
+                _ => "ctrl-s",
+            };
+            actions =
+                actions.action(service_action(action, name, action.label(), cx).shortcut(shortcut));
+        }
         if let Some(error) = service.status.error_message() {
             actions = actions.action(Action::copy(error.to_string()).title("Copy Error"));
         }
 
+        let mut inspector = Inspector::new(name)
+            .hero(status_hero(service))
+            .tag(service.status.label(), status_tag(&service.status))
+            .facts([
+                Fact::new("Status", service.status.label()).dot(status_color(&service.status)),
+                Fact::new("Start mode", service.mode.label()),
+                Fact::new("Retained", format_bytes(service.memory)),
+                Fact::new(
+                    "Controllable",
+                    if service.controllable { "yes" } else { "no" },
+                ),
+                Fact::new("All retained", format_bytes(retained)),
+                Fact::new(
+                    "Resident",
+                    self.rss.map_or("unknown".to_string(), format_bytes),
+                ),
+            ])
+            .related(action_rows(&actions));
+        if let Some(error) = service.status.error_message() {
+            inspector = inspector.subtitle(error.to_string());
+        }
+
         Item::new(name, name)
-            .icon(service.icon)
+            .icon(Lead::glyph(GLYPH))
             .keywords(format!(
                 "{} {}",
                 service.status.label(),
                 service.mode.label()
             ))
-            .accessory(
-                Accessory::tag(service.status.label())
-                    .with_icon(icons::service_status_icon(&service.status))
-                    .color(status_color(&service.status)),
-            )
-            .detail(service_detail(service))
+            .meta(Meta::text(service.mode.label()).dot(status_color(&service.status)))
+            .inspector(inspector)
             .actions(actions)
     }
 }
@@ -236,54 +276,27 @@ impl ServicesModule {
 impl LauncherPage for ServicesModule {
     fn content(&mut self, _query: &str, cx: &mut Context<Self>) -> Content {
         let services = snapshot(cx);
-        List::new()
-            .show_detail(true)
-            .placeholder("Search services...")
-            .section(
-                Section::new("Services")
-                    .subtitle(services.len().to_string())
-                    .items(services.iter().map(|service| Self::item(service, cx))),
-            )
-            .into()
-    }
-
-    fn render_header(
-        &mut self,
-        _window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
-        let services = snapshot(cx);
         let running = services
             .iter()
             .filter(|service| service.status.is_operational())
             .count();
-        let errors = services
-            .iter()
-            .filter(|service| matches!(service.status, ServiceStatus::Error(_)))
-            .count();
         let retained: usize = services.iter().map(|service| service.memory).sum();
-
-        let mut summary = format!(
-            "{}/{} running · {} retained",
-            running,
-            services.len(),
-            format_bytes(retained)
-        );
-        if let Some(rss) = self.rss {
-            summary.push_str(&format!(" · {} resident", format_bytes(rss)));
-        }
-        let color = if errors > 0 {
-            Color::Error
-        } else if running == services.len() {
-            Color::Success
-        } else {
-            Color::Warning
-        };
-        Some(summary_card(summary, color, None, cx))
+        List::new()
+            .placeholder("Filter services…")
+            .unit("service")
+            .section(
+                Section::new("Services")
+                    .count(format!("{running}/{} running", services.len()))
+                    .items(
+                        services
+                            .iter()
+                            .map(|service| self.item(service, retained, cx)),
+                    ),
+            )
     }
 }
 
-/// One service's actions, pushed from the list.
+/// One service's actions and start modes, pushed from the list.
 pub struct ServicePage {
     name: &'static str,
 }
@@ -299,131 +312,66 @@ impl ServicePage {
             .into_iter()
             .find(|service| service.name == self.name)
     }
+
+    fn row(&self, service: &ServiceInfo, action: ServiceAction, cx: &Context<Self>) -> Item {
+        let current = action == ServiceAction::SetMode(service.mode);
+        let lead = match action {
+            ServiceAction::SetMode(_) if current => {
+                Lead::Glyph(IconName::GlyphCircle, Some(Color::Accent))
+            }
+            ServiceAction::SetMode(_) => Lead::glyph(IconName::GlyphRing),
+            _ => Lead::from(action.icon()),
+        };
+        let mut item = Item::new(action.label(), action.label())
+            .icon(lead)
+            .action(service_action(action, self.name, "Run", cx))
+            .inspector(
+                Inspector::new(match action {
+                    ServiceAction::SetMode(mode) => format!("Start mode {}", mode.label()),
+                    _ => action.label().to_string(),
+                })
+                .hero(status_hero(service))
+                .subtitle(action.description(self.name))
+                .facts([
+                    Fact::new("Service", self.name),
+                    Fact::new("Status", service.status.label()).dot(status_color(&service.status)),
+                    Fact::new("Start mode", service.mode.label()),
+                    Fact::new("Retained", format_bytes(service.memory)),
+                ]),
+            );
+        if let ServiceAction::SetMode(_) = action {
+            item = item.subtitle(action.description(self.name));
+        }
+        if current {
+            item = item.meta(Meta::text("current").accent());
+        }
+        item
+    }
 }
 
 impl LauncherPage for ServicePage {
     fn content(&mut self, _query: &str, cx: &mut Context<Self>) -> Content {
-        let list = List::new().title(self.name).empty(
-            EmptyView::new("Nothing to control")
-                .description("This service runs with the shell and can't be stopped")
-                .icon(SERVICES_ICON),
-        );
+        let list = List::new()
+            .placeholder("Search actions…")
+            .unit("action")
+            .empty(
+                EmptyView::new("Nothing to control")
+                    .description("This service runs with the shell and can't be stopped"),
+            );
         let Some(service) = self.info(cx) else {
-            return list.into();
+            return list;
         };
-        let items = ServiceAction::for_service(&service)
+        if !service.controllable {
+            return list;
+        }
+        let actions = ServiceAction::for_service(&service)
             .into_iter()
-            .map(|action| {
-                let current = action == ServiceAction::SetMode(service.mode);
-                let item = Item::new(action.label(), action.label())
-                    .subtitle(action.description())
-                    .icon(action.icon())
-                    .action(service_action(action, self.name, "Run".into(), cx));
-                if current {
-                    item.accessory(Accessory::tag("current").color(Color::Accent))
-                } else {
-                    item
-                }
-            });
-        list.section(Section::new("Actions").items(items)).into()
-    }
-
-    fn render_header(
-        &mut self,
-        _window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
-        let service = self.info(cx)?;
-        let summary = format!(
-            "{} · {} · {} · {}",
-            service.name,
-            service.status.label(),
-            service.mode.label(),
-            format_bytes(service.memory)
-        );
-        let error = service.status.error_message().map(String::from);
-        Some(summary_card(
-            summary,
-            status_color(&service.status),
-            error,
-            cx,
-        ))
-    }
-}
-
-fn service_detail(service: &ServiceInfo) -> Detail {
-    let mut markdown = format!("## {}\n", service.name);
-    if let Some(error) = service.status.error_message() {
-        markdown.push_str(&format!("\n> {error}\n"));
-    }
-    Detail::new()
-        .markdown(markdown)
-        .metadata(
-            Metadata::label("Status", service.status.label())
-                .icon(icons::service_status_icon(&service.status))
-                .color(status_color(&service.status)),
-        )
-        .metadata(Metadata::label("Start mode", service.mode.label()))
-        .metadata(Metadata::label("Retained", format_bytes(service.memory)))
-        .metadata(Metadata::label(
-            "Controllable",
-            if service.controllable { "Yes" } else { "No" },
-        ))
-}
-
-fn summary_card(summary: String, color: Color, error: Option<String>, cx: &App) -> AnyElement {
-    let theme = cx.theme();
-    div()
-        .p(Spacing::Medium.pixels())
-        .child(
-            div()
-                .px(Spacing::Large.pixels())
-                .py(Spacing::Medium.pixels())
-                .bg(theme.colors.surface_background)
-                .rounded(Radius::Large.pixels())
-                .flex()
-                .flex_col()
-                .gap(px(2.))
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(Spacing::Medium.pixels())
-                        .child(Icon::new(SERVICES_ICON).size(IconSize::Small).color(color))
-                        .child(Label::new(summary).size(TextSize::Small).color(color)),
-                )
-                .children(
-                    error.map(|error| Label::new(error).size(TextSize::XSmall).color(Color::Error)),
-                ),
-        )
-        .into_any_element()
-}
-
-fn status_color(status: &ServiceStatus) -> Color {
-    match status {
-        ServiceStatus::Active => Color::Success,
-        ServiceStatus::Initializing => Color::Info,
-        ServiceStatus::Error(_) => Color::Error,
-        ServiceStatus::Stopped => Color::Muted,
-        ServiceStatus::Unavailable => Color::Disabled,
-    }
-}
-
-fn icon_for(name: &str) -> IconName {
-    match name {
-        "Audio" => IconName::Volume,
-        "Network" => IconName::Globe,
-        "Bluetooth" => IconName::Bluetooth,
-        "UPower" => IconName::BatteryFull,
-        "MPRIS" => IconName::Music,
-        "Notifications" => IconName::Bell,
-        "Tray" => IconName::Menu,
-        "Sysinfo" => IconName::Cpu,
-        "Privacy" => IconName::Eye,
-        "Wallpaper" => IconName::Image,
-        "Brightness" => IconName::Sun,
-        "Compositor" => IconName::Layout,
-        _ => SERVICES_ICON,
+            .map(|action| self.row(&service, action, cx));
+        let modes = ServiceMode::ALL
+            .into_iter()
+            .map(|mode| self.row(&service, ServiceAction::SetMode(mode), cx));
+        list.section(Section::new("Actions").items(actions))
+            .section(Section::new("Start mode").items(modes))
     }
 }
 

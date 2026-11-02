@@ -17,6 +17,17 @@ use ui::{StoredTheme, Theme};
 pub use signals::ConfigSignals;
 pub use state::State;
 
+/// Parse a key the shell no longer reads, drop it and warn, so an old
+/// `config.toml` still loads.
+pub(crate) fn removed_key<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+    key: &str,
+) -> Result<Option<()>, D::Error> {
+    serde::de::IgnoredAny::deserialize(deserializer)?;
+    tracing::warn!("config.toml: `{key}` is no longer used and is ignored");
+    Ok(None)
+}
+
 use crate::state::AppState;
 
 pub use crate::bar::config::{BarConfig, BarPosition, BarStyle, ModulesConfig};
