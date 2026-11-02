@@ -10,21 +10,26 @@ The theme is loaded from:
 
 `theme.toml` is written when you apply a theme from the launcher (`~`
 module) or change one of its appearance knobs there. If it is missing the
-default dark theme is used; if it does not parse, the last good theme stays
-and a notification names the file. Hot reload picks up edits when
+Earthy scheme is used; if it does not parse, the last good theme stays and a
+notification names the file. Hot reload picks up edits when
 `watch_theme = true` in `config.toml`.
 
 ## Top-level keys
 
 | Key | Default | Description |
 |-----|---------|-------------|
-| `name` | `"Default Dark"` | Display name of the scheme. |
+| `name` | `"Earthy"` | Display name of the scheme. A file that still names the removed `"Default Dark"` loads Earthy. |
 | `font_size` | `13.0` | Base font size in px; every text size is a ratio of it. |
 | `radius_scale` | `1.0` | Multiplier on every corner radius. `0.0` is square everywhere (pills, dots and switch knobs included), `1.0` the stock radii, larger is rounder, capped at `4.0`. |
 | `opacity` | `1.0` | Opacity of every shell surface - bar, panels, launcher, OSD, notification popups, dock - from `0.0` to `1.0`. Each surface can override it in `config.toml` (`[bar] opacity`, `[launcher] opacity`, `[panels] opacity`, `[osd] opacity`, `[notification] opacity`, `[dock] opacity`). Text, icons and cards inside a surface stay opaque. |
 
 Switching scheme (from the launcher, matugen or a wallpaper palette) keeps
 `font_size`, `radius_scale`, `opacity` and your `[colors]` overrides.
+
+## Built-in schemes
+
+Earthy (the default), Warm, Gruvbox Dark, Rosé Pine, Catppuccin Mocha,
+Everforest Dark and Nord.
 
 ## `[base16]`
 
@@ -44,10 +49,10 @@ base06 = "#e8e8e8ff"
 base07 = "#feffffff"
 base08 = "#f43753ff"   # error
 base09 = "#dc9656ff"   # warning
-base0a = "#ffc24bff"
+base0a = "#ffc24bff"   # accent
 base0b = "#c9d05cff"   # success
-base0c = "#73cef4ff"
-base0d = "#b3deefff"   # accent, info
+base0c = "#73cef4ff"   # info
+base0d = "#b3deefff"
 base0e = "#d3b987ff"
 base0f = "#a16946ff"
 ```
@@ -90,6 +95,11 @@ opacity = 0.85       # slightly translucent surfaces
 [base16]
 # ... sixteen slots as above
 ```
+
+## Fonts
+
+The shell ships DM Sans for labels and DM Mono for values; they are not read
+from the system. A glyph neither font has falls back to a system font.
 
 ## Text sizes
 
