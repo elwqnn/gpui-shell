@@ -20,14 +20,10 @@ use crate::components::stack::h_flex;
 /// Avatar size, used by both [`Avatar`] and [`Facepile`].
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum AvatarSize {
-    /// 18 px: a notification card header.
     XSmall,
-    /// 24 px: a dock menu header.
     Small,
-    /// 30 px: a dock icon.
     #[default]
     Medium,
-    /// 40 px: a full dock cell.
     Large,
 }
 
@@ -60,8 +56,6 @@ impl AvatarSize {
     }
 }
 
-/// An app icon, or the initials of its name in a base02 square when the app
-/// has no icon.
 #[derive(IntoElement)]
 #[must_use = "Avatar does nothing unless rendered"]
 pub struct Avatar {
@@ -84,15 +78,12 @@ impl Avatar {
         self
     }
 
-    /// Render the app icon instead of the initials.
     pub fn image(mut self, source: impl Into<ImageSource>) -> Self {
         self.image = Some(source.into());
         self
     }
 }
 
-/// The first letter of the first two words, or the first two letters of a
-/// single word: `Spotify` gives `SP`.
 fn initials_of(name: &str) -> String {
     let mut words = name.split_whitespace();
     let initials: String = match (words.next(), words.next()) {
@@ -184,8 +175,6 @@ impl RenderOnce for Facepile {
 
 // -------------------- Chip --------------------
 
-/// Tone of a [`Chip`]: `Default` is a filled base02 chip, the others an
-/// outline in their colour.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum ChipStyle {
     #[default]
@@ -197,7 +186,6 @@ pub enum ChipStyle {
     Info,
 }
 
-/// A short state word (a tag): Active, Saved, Paired.
 #[derive(IntoElement)]
 #[must_use = "Chip does nothing unless rendered"]
 pub struct Chip {

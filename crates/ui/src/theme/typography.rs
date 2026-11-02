@@ -1,20 +1,14 @@
-//! Font families and text roles: the one place to change the UI fonts.
-//!
-//! Each [`TextRole`] is one local text style of the Figma file. The files of
-//! both families ship in `crates/assets/fonts`.
+//! The UI fonts and the Figma text styles: the one place to switch to Booton.
 
 use gpui::{FontFeatures, FontWeight, Rems, rems};
 
 use super::Theme;
 
-/// Labels. Booton swaps in here with the features `ss02`, `ss05`, `ss06`,
-/// `ss12` and `ss15`.
+/// Booton takes `ss02`, `ss05`, `ss06`, `ss12` and `ss15`.
 const SANS: (&str, &[&str]) = ("DM Sans", &[]);
-/// Values.
 const MONO: (&str, &[&str]) = ("DM Mono", &[]);
 
-/// Line height of an "auto" Figma style: the ascender plus the descender of
-/// the DM fonts (992 + 310 per 1000 em).
+/// Figma's auto line height: ascender plus descender of the DM fonts.
 const AUTO_LINE_HEIGHT: f32 = 1.302;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -47,7 +41,6 @@ impl FontFamily {
     }
 }
 
-/// A text style of the design: family, size, weight and line height.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TextRole {
     Query,
@@ -79,7 +72,7 @@ pub enum TextRole {
 }
 
 impl TextRole {
-    /// Family, size and line height in px (`None` is auto), weight.
+    /// Size and line height in px; `None` is auto.
     const fn spec(self) -> (FontFamily, f32, Option<f32>, FontWeight) {
         use FontFamily::{Mono, Sans};
         const MEDIUM: FontWeight = FontWeight::MEDIUM;
@@ -118,8 +111,6 @@ impl TextRole {
         self.spec().0
     }
 
-    /// Size in rems, so a role follows the theme's font size: the design
-    /// sizes assume the default 13 px base.
     pub fn size(self) -> Rems {
         rems(self.spec().1 / Self::base())
     }

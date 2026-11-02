@@ -373,24 +373,16 @@ impl Render for Menu {
 // MenuRow
 // -----------------------------------------------------------------------
 
-/// The check slot of a [`MenuRow`].
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum MenuCheck {
-    /// No slot.
     #[default]
     None,
-    /// A checked item.
     Check,
-    /// The chosen item of a radio group.
     Radio,
-    /// An item of a radio group that is not chosen.
     RadioOff,
-    /// An unchecked item.
     Off,
 }
 
-/// One item of a menu, 32px high: a check slot, an icon, the label, then a
-/// shortcut or a submenu chevron.
 #[derive(IntoElement)]
 #[must_use = "MenuRow does nothing unless rendered"]
 pub struct MenuRow {
@@ -430,13 +422,12 @@ impl MenuRow {
         self
     }
 
-    /// Key names after the label, such as `ctrl N`.
     pub fn shortcut(mut self, shortcut: impl Into<SharedString>) -> Self {
         self.shortcut = Some(shortcut.into());
         self
     }
 
-    /// A chevron for a submenu: down when it is open.
+    /// Down when the submenu is open.
     pub fn submenu(mut self, open: bool) -> Self {
         self.submenu = Some(open);
         self
@@ -447,7 +438,6 @@ impl MenuRow {
         self
     }
 
-    /// The keyboard cursor is on this row.
     pub fn selected(mut self, selected: bool) -> Self {
         self.selected = selected;
         self

@@ -338,7 +338,6 @@ impl Icon {
         self
     }
 
-    /// Take `color` while the parent `group` is hovered.
     pub fn group_hover_color(mut self, group: impl Into<SharedString>, color: Color) -> Self {
         self.hover = Some((group.into(), color));
         self

@@ -10,8 +10,7 @@ use crate::components::label::{Label, LabelCommon};
 use crate::components::stack::v_flex;
 use crate::traits::StyledExt;
 
-/// A base02 chip with a title and optional metadata line. The only part of
-/// the shell with a shadow.
+/// The only part of the shell with a shadow.
 pub struct Tooltip {
     title: SharedString,
     meta: Option<SharedString>,

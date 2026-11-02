@@ -3,7 +3,6 @@ use gpui::{AnyElement, App, div, prelude::*, px};
 use super::buffer::{CursorPlacement, InputBuffer};
 use crate::{ActiveTheme, Radius, StyledExt, TextRole};
 
-/// The 2 × 16 accent caret.
 fn caret(cx: &App) -> gpui::Div {
     div()
         .flex_none()

@@ -45,9 +45,8 @@ impl Severity {
     }
 }
 
-/// An inline message: a base00 well with a 1px border in the severity
-/// colour, an icon, the title, an optional description and actions on the
-/// right. [`Banner::line`] drops the well, for a line under a row or field.
+/// An inline message strip with an icon, title, optional description, and
+/// optional action area on the right (e.g. a Button).
 #[derive(IntoElement)]
 #[must_use = "Banner does nothing unless rendered"]
 pub struct Banner {
@@ -71,7 +70,6 @@ impl Banner {
         }
     }
 
-    /// Only the icon and the title, both in the severity colour.
     pub fn line(mut self) -> Self {
         self.line = true;
         self

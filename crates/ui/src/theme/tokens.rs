@@ -123,8 +123,7 @@ pub enum IconSize {
 }
 
 impl IconSize {
-    /// A design size: `px` at the default font size, scaling with the font
-    /// like text. The presets assume a 16px rem, so they render smaller.
+    /// `px` at the default font size: the presets assume a 16px rem, not 13.
     pub fn design(px: f32) -> Self {
         Self::Custom(rems(px / f32::from(Theme::DEFAULT_FONT_SIZE)))
     }
@@ -245,7 +244,6 @@ impl Radius {
     }
 }
 
-/// A design radius with no [`Radius`] token, scaled like one.
 pub fn radius_px(value: f32) -> Pixels {
     px(value * radius_scale())
 }

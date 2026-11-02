@@ -305,8 +305,8 @@ fn status_triplet(fg: Hsla) -> (Hsla, Hsla, Hsla) {
 }
 
 impl Default for Base16Palette {
-    /// Earthy, the shell's own scheme, used when no theme file exists yet
-    /// and as the fallback when one fails to parse.
+    /// Earthy, used when no theme file exists yet and as the fallback when
+    /// one fails to parse.
     fn default() -> Self {
         Self::from_hex(&super::schemes::EARTHY).expect("the built-in default palette must parse")
     }

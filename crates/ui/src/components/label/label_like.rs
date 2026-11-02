@@ -109,8 +109,6 @@ impl LabelLike {
         self
     }
 
-    /// Take family, size, weight and line height from a design text style,
-    /// overriding the [`TextSize`] token.
     pub fn role(mut self, role: TextRole) -> Self {
         self.role = Some(role);
         self

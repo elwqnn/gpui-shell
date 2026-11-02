@@ -30,14 +30,12 @@ pub trait StyledExt: Styled + Sized {
         self.border_color(cx.theme().colors().border_focused)
     }
 
-    /// The UI font, for the root of a window: text below inherits it.
     fn ui_font(self) -> Self {
         self.font_family(FontFamily::Sans.name())
             .font_features(FontFamily::Sans.features())
             .font_weight(FontWeight::MEDIUM)
     }
 
-    /// Family, size, weight and line height of a design text style.
     fn text_role(self, role: TextRole) -> Self {
         let family = role.family();
         self.font_family(family.name())

@@ -5,8 +5,6 @@ use crate::components::stack::h_flex;
 use crate::theme::{ActiveTheme, Color, Radius, Spacing, TextRole};
 use crate::traits::StyledExt;
 
-/// The well of a text field: base00, 32px high, a 1px border in base02, the
-/// accent when focused, base08 on an error.
 pub(crate) fn field_chrome<E: Styled>(el: E, focused: bool, error: bool, cx: &App) -> E {
     let colors = cx.theme().colors();
     let border = if error {
@@ -25,10 +23,6 @@ pub(crate) fn field_chrome<E: Styled>(el: E, focused: bool, error: bool, cx: &Ap
         .text_role(TextRole::Body)
 }
 
-/// A text field around an input line, such as [`render_masked_input_line`]
-/// for a password.
-///
-/// [`render_masked_input_line`]: super::render_masked_input_line
 #[derive(IntoElement)]
 #[must_use = "InputField does nothing unless rendered"]
 pub struct InputField {
@@ -48,7 +42,6 @@ impl InputField {
         }
     }
 
-    /// A 14px leading icon.
     pub fn icon(mut self, icon: IconName) -> Self {
         self.icon = Some(icon);
         self
@@ -59,7 +52,6 @@ impl InputField {
         self
     }
 
-    /// Pair it with a [`Banner::line`](crate::Banner::line) under the field.
     pub fn error(mut self, error: bool) -> Self {
         self.error = error;
         self

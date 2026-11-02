@@ -14,8 +14,6 @@ use crate::components::label::{Label, LabelCommon};
 use crate::components::stack::h_flex;
 use crate::traits::{Clickable, Disableable, ToggleState, Toggleable};
 
-/// A text button. [`ButtonStyle::Outlined`] is the secondary action,
-/// [`ButtonStyle::Filled`] the primary one.
 #[derive(IntoElement)]
 #[must_use = "Button does nothing unless rendered"]
 pub struct Button {
@@ -40,7 +38,6 @@ impl Button {
         self
     }
 
-    /// A mark after the label, such as the enter key of a primary action.
     pub fn end_icon(mut self, icon: IconName) -> Self {
         self.end_icon = Some(icon);
         self

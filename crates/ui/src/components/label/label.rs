@@ -22,7 +22,6 @@ impl Label {
         }
     }
 
-    /// See [`LabelLike::role`].
     pub fn role(mut self, role: TextRole) -> Self {
         self.base = self.base.role(role);
         self

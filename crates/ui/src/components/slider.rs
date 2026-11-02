@@ -20,7 +20,7 @@ use crate::components::stack::h_flex;
 use crate::theme::TextSize;
 use crate::traits::{Disableable, StyledExt};
 
-/// Group name of a slider, so the thumb and the value react to its hover.
+/// Lets the thumb and the value react to the slider hover.
 const SLIDER_GROUP: &str = "ui_slider";
 use crate::traits::handlers::F32Handler;
 
@@ -36,8 +36,7 @@ pub struct SliderDrag(EntityId);
 #[derive(Default)]
 struct DragValue(Option<f32>);
 
-/// A horizontal slider: a 4px track in the accent, a 12px thumb on hover,
-/// and the value in mono. Muted, the fill turns base04.
+/// A horizontal slider for selecting a numeric value within a range.
 #[derive(IntoElement)]
 #[must_use = "Slider does nothing unless rendered"]
 pub struct Slider {
@@ -97,13 +96,11 @@ impl Slider {
         self
     }
 
-    /// A suffix for the shown value, such as `%`.
     pub fn unit(mut self, unit: impl Into<SharedString>) -> Self {
         self.unit = unit.into();
         self
     }
 
-    /// The level is muted: the fill turns base04 and the value base03.
     pub fn muted(mut self, muted: bool) -> Self {
         self.muted = muted;
         self
@@ -207,7 +204,6 @@ impl RenderOnce for Slider {
                             .rounded_l(track_height / 2.)
                             .bg(fill_bg),
                     )
-                    // Thumb, shown while the slider is hovered.
                     .when(!self.disabled, |this| {
                         this.child(
                             div()

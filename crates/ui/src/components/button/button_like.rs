@@ -79,7 +79,7 @@ pub(super) struct ButtonLikeStyles {
     pub border: Hsla,
 }
 
-/// Group name of every button, so a child can restyle on the button hover.
+/// Lets a child restyle on the button hover.
 pub(super) const BUTTON_GROUP: &str = "ui_button";
 
 impl TintColor {
@@ -116,13 +116,11 @@ impl ButtonStyle {
     pub(super) fn enabled(self, cx: &App) -> ButtonLikeStyles {
         let colors = cx.theme().colors();
         match self {
-            // The primary action: accent fill, base00 label.
             ButtonStyle::Filled => ButtonLikeStyles {
                 background: colors.accent,
                 border: transparent_black(),
             },
             ButtonStyle::Tinted(tint) => tint.enabled_styles(cx),
-            // The secondary action: a base02 outline, no fill.
             ButtonStyle::Outlined => ButtonLikeStyles {
                 background: transparent_black(),
                 border: colors.border,
@@ -166,7 +164,6 @@ impl ButtonStyle {
                 background: colors.element_hover,
                 border: colors.border,
             },
-            // Hover and chips are base02.
             ButtonStyle::Ghost => ButtonLikeStyles {
                 background: colors.element_hover,
                 border: transparent_black(),
@@ -370,13 +367,11 @@ impl ButtonLike {
         self
     }
 
-    /// Set the corner radius of this button.
     pub(super) fn radius(mut self, radius: Pixels) -> Self {
         self.radius = Some(radius);
         self
     }
 
-    /// Set a fixed height for this button.
     pub(super) fn height(mut self, height: Pixels) -> Self {
         self.height = Some(height);
         self

@@ -11,24 +11,16 @@ use lyon::tessellation::LineCap;
 
 // -------------------- ProgressBar --------------------
 
-/// Fill colour of a [`ProgressBar`].
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum ProgressTone {
-    /// Volume, brightness, media progress, popup expiry.
     #[default]
     Accent,
-    /// Over 100 %.
     Warning,
-    /// Muted in the OSD.
     Error,
-    /// A muted slider.
     Muted,
-    /// A low level on a meter.
     Success,
 }
 
-/// A 4px level track on base03, horizontal or vertical (filled from the
-/// bottom). A value over the max fills in [`ProgressTone::Warning`].
 #[derive(IntoElement)]
 #[must_use = "ProgressBar does nothing unless rendered"]
 pub struct ProgressBar {
@@ -56,8 +48,6 @@ impl ProgressBar {
         }
     }
 
-    /// A 40 × 4 micro meter that takes its tone from the level: success
-    /// under 50 %, accent to 80 %, error above.
     pub fn meter(value: f32, max_value: f32) -> Self {
         let level = value / max_value;
         let tone = if level > 0.8 {
@@ -90,13 +80,11 @@ impl ProgressBar {
         self
     }
 
-    /// The track's cross size: 4px, or 2px for a popup expiry.
     pub fn thickness(mut self, thickness: Pixels) -> Self {
         self.thickness = thickness;
         self
     }
 
-    /// A fixed length along the track, instead of filling the parent.
     pub fn length(mut self, length: Pixels) -> Self {
         self.length = Some(length);
         self

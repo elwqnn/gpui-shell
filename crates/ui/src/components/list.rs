@@ -46,9 +46,7 @@ pub enum EndSlotVisibility {
 /// target it via `group_hover`.
 const HOVER_GROUP: &str = "ui_list_item";
 
-/// A single row inside a [`List`]: an optional 16px icon, a label with an
-/// optional sublabel, children, and a trailing slot. Hovered and selected
-/// rows take a base02 fill; a selected row also shows a 2 × 16 accent bar.
+/// A single row inside a [`List`].
 #[derive(IntoElement)]
 #[must_use = "ListItem does nothing unless rendered"]
 pub struct ListItem {
@@ -103,19 +101,16 @@ impl ListItem {
         }
     }
 
-    /// A 16px leading icon, dimmed with the row when disabled.
     pub fn icon(mut self, icon: IconName) -> Self {
         self.icon = Some(icon);
         self
     }
 
-    /// The row's text, in the body style.
     pub fn label(mut self, label: impl Into<SharedString>) -> Self {
         self.label = Some(label.into());
         self
     }
 
-    /// A second line under the label, in the tag style.
     pub fn sublabel(mut self, sublabel: impl Into<SharedString>) -> Self {
         self.sublabel = Some(sublabel.into());
         self

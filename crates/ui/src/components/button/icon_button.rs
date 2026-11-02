@@ -12,9 +12,6 @@ use crate::components::button::button_like::{
 use crate::components::icon::{Icon, IconSize, IconSource};
 use crate::traits::{Clickable, Disableable, ToggleState, Toggleable};
 
-/// An icon-only button: sm 22, md 28 and lg 36 for the three
-/// [`ButtonSize`]s. At rest it has no fill and a base04 icon; hovered, a
-/// base02 chip; selected (the option is on), the accent fill.
 #[derive(IntoElement)]
 #[must_use = "IconButton does nothing unless rendered"]
 pub struct IconButton {
@@ -41,7 +38,6 @@ impl IconButton {
         }
     }
 
-    /// A full circle instead of a rounded square.
     pub fn round(mut self) -> Self {
         self.round = true;
         self
@@ -184,7 +180,6 @@ impl RenderOnce for IconButton {
     }
 }
 
-/// Side, corner and glyph of each size.
 fn metrics_for(size: ButtonSize) -> (Pixels, Pixels, IconSize) {
     match size {
         ButtonSize::Compact => (px(22.), radius_px(6.), IconSize::design(14.)),

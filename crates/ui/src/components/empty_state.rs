@@ -7,7 +7,6 @@ use crate::components::label::{Label, LabelCommon};
 use crate::components::stack::v_flex;
 use crate::theme::{Color, Spacing, TextRole};
 
-/// A centred message under a 20px ring glyph.
 #[derive(IntoElement)]
 #[must_use = "EmptyState does nothing unless rendered"]
 pub struct EmptyState {

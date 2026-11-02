@@ -185,7 +185,6 @@ impl TextField {
         self
     }
 
-    /// A 14px leading icon.
     pub fn icon(mut self, icon: IconName) -> Self {
         self.icon = Some(icon);
         self

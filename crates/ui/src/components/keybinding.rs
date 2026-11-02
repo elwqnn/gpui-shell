@@ -13,8 +13,7 @@ pub struct KeyBinding {
 }
 
 impl KeyBinding {
-    /// Build a binding from any iterable of key names. Use words, not
-    /// symbols: `enter`, `shift enter`, `tab`, `esc`.
+    /// Build a binding from any iterable of key names.
     pub fn new<I, S>(keys: I) -> Self
     where
         I: IntoIterator<Item = S>,

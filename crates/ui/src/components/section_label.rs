@@ -6,7 +6,6 @@ use crate::components::label::{Label, LabelCommon};
 use crate::components::stack::h_flex;
 use crate::theme::{Color, Spacing, TextRole};
 
-/// A group label, 28px high: the name in capitals and an optional count.
 #[derive(IntoElement)]
 #[must_use = "SectionLabel does nothing unless rendered"]
 pub struct SectionLabel {

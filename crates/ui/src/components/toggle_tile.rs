@@ -12,10 +12,6 @@ use crate::components::stack::{h_flex, v_flex};
 use crate::theme::{ActiveTheme, Color, Radius, Spacing, TextRole};
 use crate::traits::{ClickHandler, ToggleState, Toggleable};
 
-/// A quick toggle (WiFi, Bluetooth, VPN, Mic): an icon, a label and a
-/// status line. Off, a base00 well; on, the accent fill. With
-/// [`expanded`](Self::expanded), a 28px chevron zone on the right opens a
-/// section, and an expanded tile that is off gets an accent border.
 #[derive(IntoElement)]
 #[must_use = "ToggleTile does nothing unless rendered"]
 pub struct ToggleTile {
@@ -48,7 +44,7 @@ impl ToggleTile {
         self
     }
 
-    /// Show the chevron zone, up when the section is open.
+    /// Shows the chevron zone; `true` points it up.
     pub fn expanded(mut self, expanded: bool) -> Self {
         self.expanded = Some(expanded);
         self
