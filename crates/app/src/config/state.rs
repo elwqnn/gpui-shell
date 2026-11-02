@@ -196,7 +196,7 @@ fn write_state(path: &Path, state: &State) -> anyhow::Result<()> {
     write_atomic(path, &merge(&raw, state)?)
 }
 
-/// `raw` with the shell's own keys replaced, so other keys and comments stay.
+/// `raw` with the shell's own keys replaced, so other top-level keys and comments stay.
 fn merge(raw: &str, state: &State) -> anyhow::Result<String> {
     let mut doc: DocumentMut = raw
         .parse()

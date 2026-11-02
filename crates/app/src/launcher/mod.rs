@@ -993,7 +993,7 @@ impl Launcher {
     fn inspector(&self, cx: &App) -> Inspector {
         if let Some(item) = self.selected_item() {
             let mut inspector = item.inspector_or_default(cx);
-            if self.unmatched {
+            if self.unmatched && self.selected == 0 {
                 let rest = inspector.subtitle.take().unwrap_or_default();
                 let subtitle = format!("No app, module or setting matches. {rest}");
                 inspector.subtitle = Some(subtitle.trim_end().to_string().into());

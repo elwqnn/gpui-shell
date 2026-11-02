@@ -52,7 +52,7 @@ When no section matches, the count shows `0 results`, the fallbacks are the only
 
 ## Launch history
 
-Each app that you open from the launcher goes to the start of the launch history in `state.toml`, next to `config.toml`, by its desktop file id (for example `org.gnome.Nautilus.desktop`). The shell writes this file, never `config.toml`, and changes only its own keys: other keys and comments stay. The history keeps the 30 last apps, each one time. An app that is no longer installed does not show. If `state.toml` is missing, the history is empty. If it does not parse, the history is empty, the shell logs a warning and does not write the file until the next start.
+Each app that you open from the launcher goes to the start of the launch history in `state.toml`, next to `config.toml`, by its desktop file id (for example `org.gnome.Nautilus.desktop`). The shell writes this file, never `config.toml`, and changes only its own keys: other top-level keys and comments stay. The history keeps the 30 last apps, each one time. An app that is no longer installed does not show. If `state.toml` is missing, the history is empty. If it does not parse, the history is empty, the shell logs a warning and does not write the file until the next start.
 
 The history gives the RECENT section, the time on each app row, the **Launched** fact in the app inspector and the time on the similar apps.
 
