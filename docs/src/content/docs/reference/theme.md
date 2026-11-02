@@ -18,7 +18,7 @@ notification names the file. Hot reload picks up edits when
 
 | Key | Default | Description |
 |-----|---------|-------------|
-| `name` | `"Earthy"` | Display name of the scheme. A file that still names the removed `"Default Dark"` loads Earthy. |
+| `name` | `"Earthy"` | Display name of the scheme. A file that still names the removed `"Default Dark"` with its stock palette loads Earthy; an edited palette is kept. Both log a warning. |
 | `font_size` | `13.0` | Base font size in px; every text size is a ratio of it. |
 | `radius_scale` | `1.0` | Multiplier on every corner radius. `0.0` is square everywhere (pills, dots and switch knobs included), `1.0` the stock radii, larger is rounder, capped at `4.0`. |
 | `opacity` | `1.0` | Opacity of every shell surface - bar, panels, launcher, OSD, notification popups, dock - from `0.0` to `1.0`. Each surface can override it in `config.toml` (`[bar] opacity`, `[launcher] opacity`, `[panels] opacity`, `[osd] opacity`, `[notification] opacity`, `[dock] opacity`). Text, icons and cards inside a surface stay opaque. |
