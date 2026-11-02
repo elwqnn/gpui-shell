@@ -157,22 +157,23 @@ fn inspector(app: &Application, cx: &App, all: bool) -> Inspector {
     if let Some(description) = &app.description {
         inspector = inspector.subtitle(description.clone());
     }
+    if !all && !open.is_empty() {
+        inspector = inspector.related(
+            Related::new("Windows").rows(open.iter().map(|window| window_row(app, window))),
+        );
+    }
     if let Some(category) = app.categories.first() {
         let similar: Vec<RelatedRow> = AppState::applications(cx)
             .all()
             .iter()
             .filter(|other| other.desktop_file != app.desktop_file)
             .filter(|other| other.categories.first() == Some(category))
+            .take(3)
             .map(similar_row)
             .collect();
         if !similar.is_empty() {
             inspector = inspector.related(Related::new("Similar").rows(similar));
         }
-    }
-    if !all && !open.is_empty() {
-        inspector = inspector.related(
-            Related::new("Windows").rows(open.iter().map(|window| window_row(app, window))),
-        );
     }
     inspector
 }
