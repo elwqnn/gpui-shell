@@ -19,15 +19,15 @@ use ui::patterns::{
     MenuEntry, MenuView, ScopeChip, ThumbCell, panel_fill, render_inspector, scope_count,
 };
 use ui::{
-    ActiveTheme, InputBuffer, SectionLabel, ThumbnailCache, VariableList, VariableListScrollHandle,
-    render_query_line,
+    ActiveTheme, IconName, InputBuffer, SectionLabel, ThumbnailCache, VariableList,
+    VariableListScrollHandle, render_query_line,
 };
 
 use self::action::{Action, ActionPanel, Outcome};
-use self::content::{Content, EmptyView, Inspector, Item};
+use self::content::{Content, EmptyView, Inspector, Item, Lead, List, Meta, Section};
 use self::matcher::{Ranked, Ranker};
+use self::modules::apps;
 use self::page::{ModuleDescriptor, ModuleMeta, Page};
-use self::route::Route;
 use crate::config::Config;
 use crate::keybinds::{
     Backspace, Cancel, Confirm, CursorDown, CursorLeft, CursorRight, CursorUp, DeleteWordBack,
@@ -38,6 +38,23 @@ use crate::keybinds::{
 /// Rows to jump on Page Up/Down.
 const ROWS_PER_PAGE: usize = 7;
 const GRID_COLUMNS: usize = 2;
+const PLACEHOLDER: &str = "Search apps, modules and settings…";
+/// Universal search groups in order, with their row limit.
+const GROUPS: [(&str, usize); 5] = [
+    ("apps", 5),
+    ("calculator", 1),
+    ("config", 3),
+    ("workspaces", 3),
+    ("clipboard", 3),
+];
+const FALLBACKS: [&str; 2] = ["web", "shell"];
+
+/// `module` is `None` on the home.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Route {
+    module: Option<usize>,
+    query: String,
+}
 
 /// A matched item, in display order.
 struct Entry {
@@ -96,6 +113,8 @@ pub struct Launcher {
     restore: Option<SharedString>,
     menu: Option<ActionMenu>,
     ranker: Ranker,
+    /// `?`: the home lists only the modules.
+    modules_first: bool,
 }
 
 impl Launcher {
@@ -103,7 +122,10 @@ impl Launcher {
         let config = Config::global(cx).launcher.clone();
         let registry = modules::registry(&config.modules);
         let metas: Vec<ModuleMeta> = registry.iter().map(|d| d.meta.clone()).collect();
-        let route = route::route("", &metas);
+        let route = Route {
+            module: None,
+            query: String::new(),
+        };
 
         let mut launcher = Launcher {
             input: InputBuffer::default(),
@@ -127,8 +149,8 @@ impl Launcher {
             restore: None,
             menu: None,
             ranker: Ranker::default(),
+            modules_first: false,
         };
-        launcher.build_root(cx);
         if let Some(input) = initial_input {
             launcher.set_input(input, cx);
         }
@@ -145,24 +167,51 @@ impl Launcher {
             }
             None => self.input.set_text(input),
         }
+        self.take_help();
         self.routed_input = String::from("\0");
         self.reroute(cx);
     }
 
-    fn build_root(&mut self, cx: &mut Context<Self>) {
-        let ix = self.route.module;
+    fn take_help(&mut self) {
+        if self.scope.is_none() && self.input.text().trim() == "?" {
+            self.input.set_text(String::new());
+            self.set_modules_first(true);
+        } else if !self.input.is_empty() {
+            self.set_modules_first(false);
+        }
+    }
+
+    fn set_modules_first(&mut self, on: bool) {
+        if self.modules_first != on {
+            self.modules_first = on;
+            self.clear_body();
+        }
+    }
+
+    fn ensure_module(&mut self, ix: usize, cx: &mut Context<Self>) -> Option<Page> {
         if self.modules.get(ix).is_some_and(Option::is_none) {
             let page = self.registry[ix].build(cx);
             self.subscriptions.push(page.observe(cx));
             self.modules[ix] = Some(page);
+        }
+        self.modules.get(ix)?.clone()
+    }
+
+    fn build_root(&mut self, cx: &mut Context<Self>) {
+        if let Some(ix) = self.route.module {
+            self.ensure_module(ix, cx);
         }
     }
 
     fn current_page(&self) -> Option<&Page> {
         match self.stack.last() {
             Some(pushed) => Some(&pushed.page),
-            None => self.modules.get(self.route.module)?.as_ref(),
+            None => self.modules.get(self.route.module?)?.as_ref(),
         }
+    }
+
+    fn at_home(&self) -> bool {
+        self.stack.is_empty() && self.route.module.is_none()
     }
 
     /// The search the current page sees: the input without the module
@@ -176,17 +225,14 @@ impl Launcher {
     }
 
     fn route_for_input(&self) -> Route {
-        match self.scope {
-            Some(module) => Route {
-                module,
-                query: self.input.text().trim().to_string(),
-            },
-            None => route::route(self.input.text(), &self.metas),
+        Route {
+            module: self.scope,
+            query: self.input.text().trim().to_string(),
         }
     }
 
     pub(crate) fn page_notified(&mut self, page: EntityId, cx: &mut Context<Self>) {
-        if self.current_page().map(Page::entity_id) == Some(page) {
+        if self.at_home() || self.current_page().map(Page::entity_id) == Some(page) {
             self.dirty = true;
             cx.notify();
         }
@@ -203,6 +249,9 @@ impl Launcher {
         {
             self.scope = Some(module);
             self.input.set_text(rest);
+        }
+        if self.stack.is_empty() {
+            self.take_help();
         }
         self.reroute(cx);
     }
@@ -226,7 +275,7 @@ impl Launcher {
             }
         }
 
-        if self.body.as_ref().is_some_and(|body| body.filtering) {
+        if !self.at_home() && self.body.as_ref().is_some_and(|body| body.filtering) {
             self.rank();
             self.select_first();
         } else {
@@ -261,9 +310,6 @@ impl Launcher {
             return;
         }
         self.dirty = false;
-        let Some(page) = self.current_page().cloned() else {
-            return;
-        };
         let reset = std::mem::take(&mut self.reset_selection);
         let keep = match self.restore.take() {
             Some(id) => Some(id),
@@ -272,7 +318,10 @@ impl Launcher {
         };
 
         let query = self.query().to_string();
-        let body = page.content(&query, cx);
+        let body = match self.current_page().cloned() {
+            Some(page) => page.content(&query, cx),
+            None => self.home_content(&query, cx),
+        };
         if let (Some(pushed), Some(title)) = (self.stack.last_mut(), &body.chrome.title) {
             pushed.crumb = title.clone();
         }
@@ -309,7 +358,7 @@ impl Launcher {
         let columns = if body.grid { GRID_COLUMNS } else { 1 };
 
         for (section_ix, section) in body.sections.iter().enumerate() {
-            let ranked = if body.filtering {
+            let mut ranked = if body.filtering && !section.exact {
                 self.ranker.rank(&query, &section.items)
             } else {
                 (0..section.items.len())
@@ -320,6 +369,7 @@ impl Launcher {
                     })
                     .collect()
             };
+            ranked.truncate(section.limit.unwrap_or(usize::MAX));
             if ranked.is_empty() {
                 continue;
             }
@@ -576,6 +626,9 @@ impl Launcher {
             self.pop(cx);
         } else if self.input.is_empty() && self.scope.is_some() {
             self.clear_scope(cx);
+        } else if self.input.is_empty() && self.modules_first {
+            self.set_modules_first(false);
+            self.reroute(cx);
         } else {
             self.edit(cx, InputBuffer::backspace);
         }
@@ -590,6 +643,9 @@ impl Launcher {
             self.pop(cx);
         } else if self.scope.is_some() {
             self.clear_scope(cx);
+        } else if self.modules_first {
+            self.set_modules_first(false);
+            self.reroute(cx);
         } else {
             close(window, cx);
         }
@@ -676,6 +732,124 @@ impl Launcher {
             .as_ref()
             .and_then(|body| body.chrome.placeholder.clone())
             .map_or_else(|| "Search…".to_string(), |p| p.to_string())
+    }
+
+    fn home_content(&mut self, query: &str, cx: &mut Context<Self>) -> Content {
+        let list = List::new().placeholder(PLACEHOLDER);
+        let all = 0..self.metas.len();
+        if query.is_empty() && self.modules_first {
+            return list.unit("module").section(self.module_section(all));
+        }
+        if query.is_empty() {
+            let recent =
+                Section::new("Recent")
+                    .exact()
+                    .items(apps::recent(apps::RECENT, cx).iter().map(|app| {
+                        let mut item = apps::item(app, cx);
+                        item.subtitle = None;
+                        item
+                    }));
+            return list
+                .unit("item")
+                .section(recent)
+                .section(self.module_section(all));
+        }
+        let waiting = route::waiting(query, &self.metas);
+        if !waiting.is_empty() {
+            return list.unit("module").section(self.module_section(waiting));
+        }
+        self.universal(query, list.unit("result"), cx)
+    }
+
+    fn module_section(&self, modules: impl IntoIterator<Item = usize>) -> Section {
+        Section::new("Modules")
+            .exact()
+            .items(modules.into_iter().map(|ix| {
+                let meta = self.metas[ix].clone();
+                let preview = self.registry[ix].preview;
+                let prefix = meta.prefix.to_string();
+                Item::new(format!("module:{}", meta.id), meta.name)
+                    .icon(Lead::glyph(meta.icon))
+                    .meta(Meta::text(meta.prefix.clone()))
+                    .action(
+                        Action::new("Enter Scope", move |_, _| Outcome::SetQuery(prefix.clone()))
+                            .icon(IconName::ArrowRight),
+                    )
+                    .inspect(move |cx| match preview {
+                        Some(preview) => preview(&meta, cx),
+                        None => meta.inspector(),
+                    })
+            }))
+    }
+
+    fn group(&mut self, id: &str, query: &str, cx: &mut Context<Self>) -> Option<Section> {
+        let ix = self.metas.iter().position(|meta| meta.id == id)?;
+        let mut section = self.ensure_module(ix, cx)?.search(query, cx)?;
+        // A workspace and a clip can share an id.
+        for item in &mut section.items {
+            item.id = format!("{id}:{}", item.id).into();
+        }
+        Some(section)
+    }
+
+    fn universal(&mut self, query: &str, mut list: List, cx: &mut Context<Self>) -> List {
+        let mut matched = false;
+        for (id, limit) in GROUPS {
+            let Some(section) = self.group(id, query, cx) else {
+                continue;
+            };
+            matched |= if section.exact {
+                !section.items.is_empty()
+            } else {
+                !self.ranker.rank(query, &section.items).is_empty()
+            };
+            list = list.section(section.limit(limit));
+        }
+
+        let mut fallbacks = Section::new("Fallbacks").exact();
+        for id in FALLBACKS {
+            if let Some(section) = self.group(id, query, cx) {
+                fallbacks.items.extend(section.items);
+            }
+        }
+        if let [web, shell, ..] = fallbacks.items.as_mut_slice()
+            && let (Some(search), Some(run)) = (web.actions.get(0), shell.actions.get(0))
+        {
+            let mut actions = ActionPanel::new()
+                .action(search.clone())
+                .action(run.clone().title("Run in Shell"));
+            for action in web.actions.iter().skip(1) {
+                actions = actions.action(action.clone());
+            }
+            web.actions = actions;
+        }
+        if !matched {
+            list = list.count("0 results");
+            if let Some(first) = fallbacks.items.first_mut() {
+                let inner = first.clone();
+                *first = inner.clone().inspect(move |cx| {
+                    let mut inspector = inner.inspector_or_default(cx);
+                    let rest = inspector.subtitle.take().unwrap_or_default();
+                    inspector.subtitle =
+                        Some(format!("No app, module or setting matches. {rest}").into());
+                    inspector
+                });
+            }
+            fallbacks.items.push(
+                Item::new("fallback:modules", "Show all modules")
+                    .icon(Lead::glyph(IconName::GlyphRing))
+                    .meta(Meta::text("?"))
+                    .action(
+                        Action::new("Show Modules", |_, _| Outcome::SetQuery("?".into()))
+                            .icon(IconName::ArrowRight),
+                    )
+                    .inspector(
+                        Inspector::new("Show all modules")
+                            .subtitle("Every module and its prefix. Enter on one enters it."),
+                    ),
+            );
+        }
+        list.section(fallbacks)
     }
 
     fn scope_chip(&self) -> ScopeChip {

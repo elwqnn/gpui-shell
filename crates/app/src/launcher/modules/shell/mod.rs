@@ -37,6 +37,7 @@ const TERMINALS: &[(&str, &[&str])] = &[
 
 pub fn descriptor(config: &ShellConfig) -> ModuleDescriptor {
     let terminal = config.terminal.clone();
+    let prefix = config.prefix.clone();
     ModuleDescriptor::new(
         ModuleMeta {
             id: "shell",
@@ -44,11 +45,10 @@ pub fn descriptor(config: &ShellConfig) -> ModuleDescriptor {
             name: "Shell",
             icon: GLYPH,
             description: "Run shell commands in terminal",
-            default: false,
-            in_help: true,
         },
         move |_| ShellModule {
             terminal: terminal.clone(),
+            prefix: prefix.clone(),
         },
     )
 }
@@ -67,6 +67,7 @@ fn remember(command: &str, cx: &mut App) {
 
 pub struct ShellModule {
     terminal: String,
+    prefix: String,
 }
 
 impl ShellModule {
@@ -147,6 +148,23 @@ impl ShellModule {
 }
 
 impl LauncherPage for ShellModule {
+    fn search(&mut self, query: &str, cx: &mut Context<Self>) -> Option<Section> {
+        let command = query.trim();
+        let history = cx
+            .try_global::<History>()
+            .map(|history| history.0.clone())
+            .unwrap_or_default();
+        Some(
+            Section::new("Fallbacks").exact().item(
+                Item::new("fallback:shell", format!("Run “{command}” in Shell"))
+                    .icon(Lead::glyph(GLYPH))
+                    .meta(Meta::text(self.prefix.clone()))
+                    .actions(self.actions(command))
+                    .inspector(self.inspector(command, &history)),
+            ),
+        )
+    }
+
     fn content(&mut self, query: &str, cx: &mut Context<Self>) -> Content {
         let history = cx
             .try_global::<History>()

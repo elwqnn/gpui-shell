@@ -2,15 +2,17 @@ pub mod config;
 
 use std::time::{Duration, SystemTime};
 
-use gpui::{Context, Rgba, SharedString};
-use services::{ClipContent, ClipEntry, ClipboardCommand, ManagedService, ServiceStatus};
+use gpui::{App, Context, Rgba, SharedString};
+use services::{
+    ClipContent, ClipEntry, ClipboardCommand, ManagedService, ServiceMode, ServiceStatus,
+};
 use ui::IconName;
 
 use self::config::ClipboardConfig;
 use crate::launcher::action::{Action, ActionPanel, Outcome};
 use crate::launcher::content::{
-    Content, EmptyView, Facet, Facets, Hero, Inspector, Item, Lead, List, Meta, Section,
-    action_rows, age, age_ago,
+    Content, EmptyView, Facet, Facets, Hero, Inspector, Item, Lead, List, Meta, Related,
+    RelatedRow, Section, action_rows, age, age_ago,
 };
 use crate::launcher::page::{LauncherPage, ModuleDescriptor, ModuleMeta};
 use crate::state::{AppState, watch};
@@ -20,6 +22,7 @@ const GLYPH: IconName = IconName::GlyphDash;
 const SEARCHED_CHARS: usize = 2000;
 const PREVIEW_LINES: usize = 5;
 const TITLE_CHARS: usize = 120;
+const PREVIEW_CLIPS: usize = 3;
 
 pub fn descriptor(config: &ClipboardConfig) -> ModuleDescriptor {
     ModuleDescriptor::new(
@@ -29,11 +32,30 @@ pub fn descriptor(config: &ClipboardConfig) -> ModuleDescriptor {
             name: "Clipboard",
             icon: GLYPH,
             description: "Search clipboard history, text and images",
-            default: false,
-            in_help: true,
         },
         ClipboardModule::new,
     )
+    .preview(preview)
+}
+
+fn preview(meta: &ModuleMeta, cx: &App) -> Inspector {
+    let entries = AppState::clipboard(cx).get().entries;
+    let rows = entries.iter().take(PREVIEW_CLIPS).map(|entry| {
+        let lead = match entry.content {
+            ClipContent::Image { .. } => IconName::GlyphEllipse,
+            _ => GLYPH,
+        };
+        let row = RelatedRow::new(title(entry))
+            .lead(Lead::glyph(lead))
+            .meta(Meta::text(age(entry.copied_at)));
+        match actions(entry).iter().next() {
+            Some(copy) => row.action(copy.clone()),
+            None => row,
+        }
+    });
+    meta.inspector()
+        .fact("Entries", entries.len().to_string())
+        .related(Related::new("Last copied").rows(rows))
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -142,6 +164,17 @@ fn day(time: SystemTime) -> &'static str {
 }
 
 impl LauncherPage for ClipboardModule {
+    fn search(&mut self, _query: &str, cx: &mut Context<Self>) -> Option<Section> {
+        if AppState::clipboard(cx).mode() == ServiceMode::Off {
+            return None;
+        }
+        let owner = cx.entity_id();
+        Some(
+            Section::new("Clipboard")
+                .items(self.entries.iter().map(|entry| item(entry, owner, false))),
+        )
+    }
+
     fn content(&mut self, _query: &str, cx: &mut Context<Self>) -> Content {
         let view_actions = if self.entries.is_empty() {
             ActionPanel::new()

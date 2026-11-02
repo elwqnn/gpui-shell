@@ -27,8 +27,6 @@ pub fn descriptor(config: &WallpaperConfig) -> ModuleDescriptor {
             name: "Wallpaper",
             icon: IconName::GlyphEllipse,
             description: "Browse and set wallpapers",
-            default: false,
-            in_help: true,
         },
         move |cx| WallpaperModule::new(&config, cx),
     )

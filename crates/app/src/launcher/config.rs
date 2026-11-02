@@ -3,8 +3,8 @@ use serde::{Deserialize, Serialize};
 use super::modules::{
     apps::config::AppsConfig, calculator::config::CalculatorConfig,
     clipboard::config::ClipboardConfig, config::config::ConfigEditorConfig,
-    help::config::HelpConfig, mpris::config::MprisConfig, services::config::ServicesConfig,
-    shell::config::ShellConfig, sysinfo::config::SysInfoConfig, theme::config::ThemesConfig,
+    mpris::config::MprisConfig, services::config::ServicesConfig, shell::config::ShellConfig,
+    sysinfo::config::SysInfoConfig, theme::config::ThemesConfig,
     wallpaper::config::WallpaperConfig, web::config::WebConfig,
     workspaces::config::WorkspacesConfig,
 };
@@ -57,5 +57,24 @@ pub struct ModulesConfig {
     pub calculator: CalculatorConfig,
     pub clipboard: ClipboardConfig,
     pub config: ConfigEditorConfig,
-    pub help: HelpConfig,
+    #[serde(default, skip_serializing, deserialize_with = "removed_help")]
+    pub help: Option<()>,
+}
+
+fn removed_help<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<()>, D::Error> {
+    crate::config::removed_key(d, "launcher.modules.help")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_removed_help_section_still_parses() {
+        let config: LauncherConfig =
+            toml::from_str("[modules.help]\nprefix = \"?\"\n\n[modules.apps]\nprefix = \"@\"\n")
+                .expect("parses");
+        assert!(config.modules.help.is_none());
+        assert_eq!(config.modules.apps.prefix, "@");
+    }
 }

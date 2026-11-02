@@ -38,8 +38,6 @@ pub fn descriptor(config: &ConfigEditorConfig) -> ModuleDescriptor {
             name: "Config",
             icon: IconName::GlyphHash,
             description: "Edit config.toml",
-            default: false,
-            in_help: true,
         },
         |cx| SectionPage::<Config>::new(ConfigPath::root(), cx),
     )

@@ -32,6 +32,7 @@ pub enum BarCorners {
 #[derive(Clone)]
 pub enum Hero {
     App(Lead),
+    Strip(Vec<Lead>),
     Number {
         glyph: IconName,
         expression: SharedString,
@@ -119,6 +120,21 @@ impl Hero {
                         cx,
                     ))),
                 )
+                .into_any_element(),
+            Hero::Strip(leads) => well
+                .flex()
+                .items_center()
+                .justify_center()
+                .gap(px(16.))
+                .children(leads.iter().take(5).map(|lead| {
+                    tile(72., 18.).child(div().size(px(40.)).child(render_picture(
+                        lead,
+                        size(px(40.), px(40.)),
+                        px(0.),
+                        window,
+                        cx,
+                    )))
+                }))
                 .into_any_element(),
             Hero::Number {
                 glyph,

@@ -26,8 +26,6 @@ pub fn descriptor(config: &CalculatorConfig) -> ModuleDescriptor {
             name: "Calculator",
             icon: GLYPH,
             description: "Evaluate arithmetic: + - * / % ^ ( )",
-            default: false,
-            in_help: true,
         },
         move |_| CalculatorModule {
             prefix: prefix.clone(),
@@ -93,6 +91,32 @@ fn inspector(expression: &str, eval: &Evaluation) -> Inspector {
         .related(action_rows(&actions))
 }
 
+fn actions(expression: &str, eval: &Evaluation) -> ActionPanel {
+    match eval.result {
+        Ok(value) => {
+            ActionPanel::new().action(copy_result(expression.into(), format_number(value)))
+        }
+        Err(_) => ActionPanel::new(),
+    }
+}
+
+fn result_item(expression: &str, eval: &Evaluation) -> Item {
+    let meta = match eval.result {
+        Ok(value) => Meta::text(format_number(value)),
+        Err(err) => Meta::text(err),
+    };
+    Item::new("result", expression.to_string())
+        .icon(Lead::glyph(GLYPH))
+        .meta(meta)
+        .actions(actions(expression, eval))
+        .inspector(inspector(expression, eval))
+}
+
+/// A number and an operator, so a plain word or a lone number is no sum.
+fn is_arithmetic(text: &str) -> bool {
+    text.chars().any(|c| c.is_ascii_digit()) && text.chars().any(|c| "+-*/%^".contains(c))
+}
+
 fn value_of(expression: &str) -> String {
     match evaluate(expression).result {
         Ok(value) => format_number(value),
@@ -101,6 +125,16 @@ fn value_of(expression: &str) -> String {
 }
 
 impl LauncherPage for CalculatorModule {
+    fn search(&mut self, query: &str, _cx: &mut Context<Self>) -> Option<Section> {
+        let expression = query.trim();
+        let eval = evaluate(expression);
+        (is_arithmetic(expression) && eval.result.is_ok()).then(|| {
+            Section::new("Calculator")
+                .exact()
+                .item(result_item(expression, &eval))
+        })
+    }
+
     fn content(&mut self, query: &str, cx: &mut Context<Self>) -> Content {
         let expression = query.trim().to_string();
         let mut list = List::new()
@@ -114,31 +148,14 @@ impl LauncherPage for CalculatorModule {
         if !expression.is_empty() {
             let eval = evaluate(&expression);
             let inspector = inspector(&expression, &eval);
-            let actions = match eval.result {
-                Ok(value) => {
-                    ActionPanel::new().action(copy_result(expression.clone(), format_number(value)))
-                }
-                Err(_) => ActionPanel::new(),
-            };
-            let meta = match eval.result {
-                Ok(value) => Meta::text(format_number(value)),
-                Err(err) => Meta::text(err),
-            };
+            let actions = actions(&expression, &eval);
             list = list
                 .count(if eval.result.is_ok() {
                     "1 result"
                 } else {
                     "no result"
                 })
-                .section(
-                    Section::new("Result").item(
-                        Item::new("result", expression.clone())
-                            .icon(Lead::glyph(GLYPH))
-                            .meta(meta)
-                            .actions(actions.clone())
-                            .inspector(inspector.clone()),
-                    ),
-                )
+                .section(Section::new("Result").item(result_item(&expression, &eval)))
                 .section(
                     Section::new("Steps").items(eval.steps.iter().enumerate().map(|(ix, step)| {
                         Item::new(format!("step:{ix}"), step.clone())
@@ -178,4 +195,18 @@ impl LauncherPage for CalculatorModule {
 
 fn inspector_for_history(expression: &str) -> Inspector {
     inspector(expression, &evaluate(expression))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_arithmetic;
+
+    #[test]
+    fn only_a_sum_answers_in_the_universal_search() {
+        assert!(is_arithmetic("2*48+12"));
+        assert!(is_arithmetic("2 + 3 * 4"));
+        assert!(!is_arithmetic("term"));
+        assert!(!is_arithmetic("2024"));
+        assert!(!is_arithmetic("pi"));
+    }
 }

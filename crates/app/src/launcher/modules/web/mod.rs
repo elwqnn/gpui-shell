@@ -6,7 +6,7 @@ use ui::{ChipStyle, IconName};
 use self::config::{WebConfig, WebProviderConfig};
 use crate::launcher::action::{Action, ActionPanel};
 use crate::launcher::content::{
-    Content, Hero, Inspector, Item, Lead, List, Meta, Related, RelatedRow, Section,
+    Content, Fact, Hero, Inspector, Item, Lead, List, Meta, Related, RelatedRow, Section,
 };
 use crate::launcher::page::{LauncherPage, ModuleDescriptor, ModuleMeta};
 
@@ -22,8 +22,6 @@ pub fn descriptor(config: &WebConfig) -> ModuleDescriptor {
             name: "Web Search",
             icon: IconName::GlyphEye,
             description: "Search the web (!g, !yt, !gh, !nix, !ddg)",
-            default: false,
-            in_help: true,
         },
         move |_| WebSearchModule {
             providers: providers.clone(),
@@ -123,11 +121,58 @@ impl WebSearchModule {
     }
 }
 
+impl WebSearchModule {
+    fn fallback(&self, ix: usize, search: &str) -> Item {
+        let provider = &self.providers[ix];
+        let title = format!("Search the web for “{search}”");
+        let shebang = format!("{}{}", self.prefix, provider.shebang);
+        let mut inspector = self.inspector(ix, search);
+        inspector.title = title.clone().into();
+        inspector.subtitle = Some(format!("{} opens in your browser.", provider.name).into());
+        inspector.tag = None;
+        inspector.facts = vec![
+            Fact::new("Provider", provider.name.clone()),
+            Fact::new("Shebang", shebang.clone()),
+            Fact::new("Opens with", "xdg-open"),
+            Fact::new(
+                "URL",
+                url(provider, search)
+                    .trim_start_matches("https://")
+                    .to_string(),
+            ),
+        ];
+        if let Some(others) = inspector.related.first_mut() {
+            others.title = "Other providers".into();
+        }
+        let actions = ActionPanel::new()
+            .action(Action::open(url(provider, search)).title("Search the Web"))
+            .action(
+                Action::copy(url(provider, search))
+                    .title("Copy URL")
+                    .icon(IconName::Copy),
+            );
+        Item::new("fallback:web", title)
+            .icon(Lead::glyph(IconName::GlyphEye))
+            .meta(Meta::text(shebang))
+            .actions(actions)
+            .inspector(inspector)
+    }
+}
+
 fn url(provider: &WebProviderConfig, search: &str) -> String {
     provider.url.replace("{query}", &url_encode(search))
 }
 
 impl LauncherPage for WebSearchModule {
+    fn search(&mut self, query: &str, _cx: &mut Context<Self>) -> Option<Section> {
+        let ix = self.default_provider()?;
+        Some(
+            Section::new("Fallbacks")
+                .exact()
+                .item(self.fallback(ix, query.trim())),
+        )
+    }
+
     fn content(&mut self, query: &str, _cx: &mut Context<Self>) -> Content {
         let (picked, search) = self.split(query);
         let mut order: Vec<usize> = (0..self.providers.len()).collect();

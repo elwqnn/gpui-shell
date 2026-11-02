@@ -10,10 +10,9 @@ use gpui::{App, AppContext, Context, Entity, EntityId, SharedString, Subscriptio
 use ui::IconName;
 
 use super::Launcher;
-use super::content::Content;
+use super::content::{Content, Inspector, Section};
 
-/// How the launcher knows a module: everything help, routing and the footer
-/// need before the module is ever built.
+/// How the launcher knows a module before the module is ever built.
 #[derive(Clone)]
 pub struct ModuleMeta {
     pub id: &'static str,
@@ -21,9 +20,15 @@ pub struct ModuleMeta {
     pub name: &'static str,
     pub icon: IconName,
     pub description: &'static str,
-    /// Owns queries without a prefix.
-    pub default: bool,
-    pub in_help: bool,
+}
+
+impl ModuleMeta {
+    /// The base of a module row's inspector on the home.
+    pub fn inspector(&self) -> Inspector {
+        Inspector::new(self.name)
+            .subtitle(self.description)
+            .fact("Prefix", self.prefix.clone())
+    }
 }
 
 pub trait LauncherPage: Sized + 'static {
@@ -31,12 +36,19 @@ pub trait LauncherPage: Sized + 'static {
     /// notifies, and on every search edit unless the content is a list or
     /// grid the launcher filters. Never per frame; must not notify.
     fn content(&mut self, query: &str, cx: &mut Context<Self>) -> Content;
+
+    /// The module's group in the universal search, ranked and cut by the
+    /// launcher unless the section is exact.
+    fn search(&mut self, _query: &str, _cx: &mut Context<Self>) -> Option<Section> {
+        None
+    }
 }
 
 /// A built page behind a trait object, so the launcher can stack pages of
 /// different types.
 trait PageHandle {
     fn content(&self, query: &str, cx: &mut App) -> Content;
+    fn search(&self, query: &str, cx: &mut App) -> Option<Section>;
     fn entity_id(&self) -> EntityId;
     fn observe(&self, cx: &mut Context<Launcher>) -> Subscription;
 }
@@ -44,6 +56,10 @@ trait PageHandle {
 impl<P: LauncherPage> PageHandle for Entity<P> {
     fn content(&self, query: &str, cx: &mut App) -> Content {
         self.update(cx, |page, cx| page.content(query, cx))
+    }
+
+    fn search(&self, query: &str, cx: &mut App) -> Option<Section> {
+        self.update(cx, |page, cx| page.search(query, cx))
     }
 
     fn entity_id(&self) -> EntityId {
@@ -69,6 +85,10 @@ impl Page {
         self.0.content(query, cx)
     }
 
+    pub(super) fn search(&self, query: &str, cx: &mut App) -> Option<Section> {
+        self.0.search(query, cx)
+    }
+
     pub(super) fn entity_id(&self) -> EntityId {
         self.0.entity_id()
     }
@@ -80,11 +100,13 @@ impl Page {
 }
 
 type BuildModule = dyn Fn(&mut App) -> Page;
+pub type Preview = fn(&ModuleMeta, &App) -> Inspector;
 
 /// A module the launcher builds on first use.
 pub struct ModuleDescriptor {
     pub meta: ModuleMeta,
     build: Box<BuildModule>,
+    pub(super) preview: Option<Preview>,
 }
 
 impl ModuleDescriptor {
@@ -95,7 +117,14 @@ impl ModuleDescriptor {
         Self {
             meta,
             build: Box::new(move |cx| Page::new(cx.new(&build))),
+            preview: None,
         }
+    }
+
+    /// Built from service state, so the module itself is not built.
+    pub fn preview(mut self, preview: Preview) -> Self {
+        self.preview = Some(preview);
+        self
     }
 
     pub(super) fn build(&self, cx: &mut App) -> Page {

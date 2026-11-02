@@ -1,6 +1,6 @@
 pub mod config;
 
-use gpui::Context;
+use gpui::{App, Context};
 use services::{SysInfoData, SysInfoSample};
 use ui::IconName;
 
@@ -22,11 +22,24 @@ pub fn descriptor(config: &SysInfoConfig) -> ModuleDescriptor {
             name: "System Info",
             icon: GLYPH,
             description: "CPU, memory, temperature, network and disks at a glance",
-            default: false,
-            in_help: true,
         },
         SysInfoModule::new,
     )
+    .preview(preview)
+}
+
+fn preview(meta: &ModuleMeta, cx: &App) -> Inspector {
+    let sysinfo = AppState::sysinfo(cx);
+    let data = sysinfo.get();
+    let (metrics, _) = metrics(&data, &sysinfo.history());
+    let mut inspector = meta
+        .inspector()
+        .fact("CPU", format!("{} %", data.cpu_usage))
+        .fact("Memory", format!("{} %", data.memory_usage));
+    if let Some(cpu) = metrics.into_iter().next() {
+        inspector = inspector.hero(hero(&cpu));
+    }
+    inspector
 }
 
 pub struct SysInfoModule {
@@ -185,18 +198,8 @@ fn round(value: f32, unit: &str) -> String {
     format!("{value:.0} {unit}")
 }
 
-fn item(metric: Metric, actions: &ActionPanel) -> Item {
+fn hero(metric: &Metric) -> Hero {
     let (peak, average) = peak_and_average(&metric.history);
-    let levels = metric
-        .history
-        .iter()
-        .map(|value| if peak > 0. { value / peak } else { 0. })
-        .collect();
-    let mut facts = metric.facts.clone();
-    if !metric.history.is_empty() {
-        facts.push(("Peak 60 s", round(peak, metric.unit)));
-        facts.push(("Average 60 s", round(average, metric.unit)));
-    }
     let summary = if metric.history.is_empty() {
         "no history".to_string()
     } else {
@@ -206,13 +209,27 @@ fn item(metric: Metric, actions: &ActionPanel) -> Item {
             round(average, metric.unit)
         )
     };
+    Hero::Metric {
+        level: metric.level.unwrap_or(0.),
+        reading: metric.reading.clone().into(),
+        summary: summary.into(),
+        history: metric
+            .history
+            .iter()
+            .map(|value| if peak > 0. { value / peak } else { 0. })
+            .collect(),
+    }
+}
+
+fn item(metric: Metric, actions: &ActionPanel) -> Item {
+    let (peak, average) = peak_and_average(&metric.history);
+    let mut facts = metric.facts.clone();
+    if !metric.history.is_empty() {
+        facts.push(("Peak 60 s", round(peak, metric.unit)));
+        facts.push(("Average 60 s", round(average, metric.unit)));
+    }
     let mut inspector = Inspector::new(metric.title.clone())
-        .hero(Hero::Metric {
-            level: metric.level.unwrap_or(0.),
-            reading: metric.reading.clone().into(),
-            summary: summary.into(),
-            history: levels,
-        })
+        .hero(hero(&metric))
         .subtitle(metric.subtitle)
         .facts(
             facts

@@ -32,7 +32,7 @@ use crate::launcher::config::{LauncherConfig, ModulesConfig as LauncherModulesCo
 use crate::launcher::content::{Hero, Item};
 use crate::launcher::modules::{
     self, apps::config::AppsConfig, calculator::config::CalculatorConfig,
-    clipboard::config::ClipboardConfig, help::config::HelpConfig, mpris::config::MprisConfig,
+    clipboard::config::ClipboardConfig, mpris::config::MprisConfig,
     services::config::ServicesConfig, shell::config::ShellConfig, sysinfo::config::SysInfoConfig,
     theme::config::ThemesConfig, wallpaper::config::WallpaperConfig, web::config::WebConfig,
     workspaces::config::WorkspacesConfig,
@@ -695,7 +695,6 @@ fn module_field(id: &str) -> Option<Field<LauncherModulesConfig>> {
             |m: &M| &m.config,
             |m: &mut M| &mut m.config,
         ),
-        "help" => Field::nested("help", "Help", |m: &M| &m.help, |m: &mut M| &mut m.help),
         _ => return None,
     };
     Some(field)
@@ -750,7 +749,6 @@ prefix_only! {
     MprisConfig => "Media",
     CalculatorConfig => "Calculator",
     ClipboardConfig => "Clipboard",
-    HelpConfig => "Help",
     ConfigEditorConfig => "Config",
     WebConfig => "Web",
 }

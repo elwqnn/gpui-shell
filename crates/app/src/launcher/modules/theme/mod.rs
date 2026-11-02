@@ -31,8 +31,6 @@ pub fn descriptor(config: &ThemesConfig) -> ModuleDescriptor {
             name: "Themes",
             icon: IconName::GlyphRings,
             description: "Browse and apply themes",
-            default: false,
-            in_help: true,
         },
         ThemeModule::new,
     )

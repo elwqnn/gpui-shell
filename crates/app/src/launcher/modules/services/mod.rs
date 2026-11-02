@@ -29,11 +29,25 @@ pub fn descriptor(config: &ServicesConfig) -> ModuleDescriptor {
             name: "Services",
             icon: GLYPH,
             description: "Inspect, restart and configure services",
-            default: false,
-            in_help: true,
         },
         ServicesModule::new,
     )
+    .preview(preview)
+}
+
+fn preview(meta: &ModuleMeta, cx: &App) -> Inspector {
+    let services = snapshot(cx);
+    let running = services
+        .iter()
+        .filter(|service| service.status.is_operational())
+        .count();
+    let off = services
+        .iter()
+        .filter(|service| service.mode == ServiceMode::Off)
+        .count();
+    meta.inspector()
+        .fact("Running", format!("{running}/{}", services.len()))
+        .fact("Off", off.to_string())
 }
 
 /// Snapshot of one service.

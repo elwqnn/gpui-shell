@@ -14,7 +14,7 @@ use serde::Serialize;
 use toml_edit::ser::ValueSerializer;
 use ui::IconName;
 
-use super::section_page::{SectionPage, child_row, hoisted_item, primary_action};
+use super::section_page::{SectionPage, child_row, hoisted_item, primary_action, search_items};
 use crate::config::Config;
 use crate::config::store::{self, Edit};
 use crate::launcher::action::Action;
@@ -177,6 +177,8 @@ pub type Preview<S> = Rc<dyn Fn(&ConfigPath<S>, &App) -> AnyElement>;
 
 pub type Rows<S> = Rc<dyn Fn(&ConfigPath<S>, &App) -> Vec<RelatedRow>>;
 
+pub type Search<S> = Rc<dyn Fn(&ConfigPath<S>, &App) -> Vec<Item>>;
+
 pub type HeroFn<S> = Rc<dyn Fn(&ConfigPath<S>, Option<usize>, &App) -> Hero>;
 
 pub enum Editor<S> {
@@ -206,6 +208,7 @@ pub enum Editor<S> {
         reset: Rc<dyn Fn(&mut S)>,
         rows: Rows<S>,
         quick: Quick<S>,
+        search: Search<S>,
         summary: Rc<dyn Fn(&S) -> String>,
         modified: Rc<dyn Fn(&S) -> bool>,
         hoist: Option<Hoist<S>>,
@@ -257,6 +260,7 @@ impl<S> Clone for Editor<S> {
                 reset,
                 rows,
                 quick,
+                search,
                 summary,
                 modified,
                 hoist,
@@ -266,6 +270,7 @@ impl<S> Clone for Editor<S> {
                 reset: reset.clone(),
                 rows: rows.clone(),
                 quick: quick.clone(),
+                search: search.clone(),
                 summary: summary.clone(),
                 modified: modified.clone(),
                 hoist: hoist.clone(),
@@ -515,6 +520,8 @@ impl<S: Editable> Field<S> {
                 .map(|field| primary_action(&child, field, true))
                 .collect()
         });
+        let search: Search<S> =
+            Rc::new(move |path: &ConfigPath<S>, cx: &App| search_items(&child(path), cx));
         let summary = Rc::new(move |s: &S| summarize(&C::fields(), get(s)));
         let modified = Rc::new(move |s: &S| {
             let child = get(s);
@@ -533,6 +540,7 @@ impl<S: Editable> Field<S> {
                 reset,
                 rows,
                 quick,
+                search,
                 summary,
                 modified,
                 hoist,

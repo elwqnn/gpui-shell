@@ -52,6 +52,12 @@ pub fn watch_revision<V: 'static>(cx: &mut Context<V>) {
 }
 
 impl<S: Editable> LauncherPage for SectionPage<S> {
+    fn search(&mut self, _query: &str, cx: &mut Context<Self>) -> Option<Section> {
+        self.path
+            .is_root()
+            .then(|| Section::new("Settings").items(search_items(&self.path, cx)))
+    }
+
     fn content(&mut self, _query: &str, cx: &mut Context<Self>) -> Content {
         let root = self.path.is_root();
         let mut list = List::new()
@@ -170,12 +176,31 @@ pub fn field_item<S: Editable>(path: &ConfigPath<S>, field: &Field<S>, cx: &App)
     if modified {
         meta = meta.dot(Color::Accent);
     }
+    let (shown, shown_field, shown_key) = (path.clone(), field.clone(), key_path.clone());
     Item::new(key_path.clone(), field.label)
         .icon(Lead::glyph(GLYPH))
         .keywords(format!("{key_path} {}", field.description))
         .meta(meta)
         .actions(field_actions(path, field, &key_path, modified))
-        .inspector(field_inspector(path, field, &key_path, cx))
+        .inspect(move |cx| field_inspector(&shown, &shown_field, &shown_key, cx))
+}
+
+pub fn search_items<S: Editable>(path: &ConfigPath<S>, cx: &App) -> Vec<Item> {
+    let item = |field: &Field<S>| {
+        let mut item = field_item(path, field, cx);
+        item.title = format!("{} › {}", S::title(), field.label).into();
+        item
+    };
+    S::fields()
+        .iter()
+        .filter(|field| !field.editor.is_empty())
+        .flat_map(|field| match &field.editor {
+            Editor::Nested { search, .. } => search(path, cx),
+            Editor::Bundle(fields) => fields.iter().map(item).collect(),
+            Editor::Custom { .. } => Vec::new(),
+            _ => vec![item(field)],
+        })
+        .collect()
 }
 
 /// [`field_item`] for the one field of `child`, titled after its parent.

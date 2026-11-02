@@ -2,19 +2,24 @@
 
 pub mod config;
 
+use std::time::SystemTime;
+
 use gpui::{App, AppContext, Context};
 use services::{Application, CompositorCommand, Window as CompositorWindow};
 use ui::IconName;
 
 use self::config::AppsConfig;
+use crate::config::State;
 use crate::launcher::action::{Action, ActionPanel, Outcome};
 use crate::launcher::content::{
-    Content, Hero, Inspector, Item, Lead, List, Meta, Related, RelatedRow, Section,
+    Content, Hero, Inspector, Item, Lead, List, Meta, Related, RelatedRow, Section, age, age_ago,
 };
 use crate::launcher::page::{LauncherPage, ModuleDescriptor, ModuleMeta};
 use crate::state::{AppState, watch};
 
 const GLYPH: IconName = IconName::GlyphQuatrefoil;
+pub const RECENT: usize = 5;
+const TRY: usize = 2;
 
 pub fn descriptor(config: &AppsConfig) -> ModuleDescriptor {
     ModuleDescriptor::new(
@@ -24,11 +29,10 @@ pub fn descriptor(config: &AppsConfig) -> ModuleDescriptor {
             name: "Applications",
             icon: GLYPH,
             description: "Search and launch applications",
-            default: true,
-            in_help: true,
         },
         AppsModule::new,
     )
+    .preview(preview)
 }
 
 pub struct AppsModule;
@@ -47,26 +51,98 @@ fn watch_windows<V: 'static>(cx: &mut Context<V>) {
 
 impl LauncherPage for AppsModule {
     fn content(&mut self, _query: &str, cx: &mut Context<Self>) -> Content {
-        let apps = AppState::applications(cx).all();
         List::new()
             .placeholder("Search applications…")
             .unit("app")
-            .section(Section::new("Applications").items(apps.iter().map(|app| {
-                let shown = app.clone();
-                let item = Item::new(id(app), app.name.clone())
-                    .icon(lead(app))
-                    .actions(actions(app))
-                    .inspect(move |cx| inspector(&shown, cx, false));
-                match &app.description {
-                    Some(description) => item.subtitle(description.clone()),
-                    None => item,
-                }
-            })))
+            .section(all(cx))
     }
+
+    fn search(&mut self, _query: &str, cx: &mut Context<Self>) -> Option<Section> {
+        Some(all(cx))
+    }
+}
+
+fn all(cx: &App) -> Section {
+    let apps = AppState::applications(cx).all();
+    Section::new("Applications").items(apps.iter().map(|app| item(app, cx)))
+}
+
+pub fn item(app: &Application, cx: &App) -> Item {
+    let shown = app.clone();
+    let item = Item::new(id(app), app.name.clone())
+        .icon(lead(app))
+        .meta(launched(app, cx).map_or_else(Meta::default, |at| Meta::text(age(at))))
+        .actions(actions(app))
+        .inspect(move |cx| inspector(&shown, cx, false));
+    match &app.description {
+        Some(description) => item.subtitle(description.clone()),
+        None => item,
+    }
+}
+
+pub fn recent(count: usize, cx: &App) -> Vec<Application> {
+    let apps = AppState::applications(cx).all();
+    State::launches(cx)
+        .iter()
+        .filter_map(|launch| apps.iter().find(|app| id(app) == launch.app))
+        .take(count)
+        .cloned()
+        .collect()
+}
+
+fn preview(meta: &ModuleMeta, cx: &App) -> Inspector {
+    let recent = recent(RECENT, cx);
+    let mut inspector = meta
+        .inspector()
+        .fact(
+            "Installed",
+            format!("{} apps", AppState::applications(cx).all().len()),
+        )
+        .fact("In search", "first group")
+        .fact("Recent", format!("{} apps", recent.len()));
+    if recent.is_empty() {
+        return inspector;
+    }
+    inspector = inspector.hero(Hero::Strip(recent.iter().map(lead).collect()));
+    let tries = recent.iter().take(TRY).map(|app| {
+        let word: String = app
+            .name
+            .to_lowercase()
+            .chars()
+            .take_while(|c| c.is_alphanumeric())
+            .take(4)
+            .collect();
+        let query = format!("{} {word}", meta.prefix);
+        RelatedRow::new(query.clone())
+            .lead(Lead::glyph(GLYPH))
+            .meta(Meta::text(app.name.clone()))
+            .action(Action::new("Search", move |_, _| {
+                Outcome::SetQuery(query.clone())
+            }))
+    });
+    inspector.related(Related::new("Try").rows(tries))
 }
 
 fn id(app: &Application) -> String {
     app.desktop_file.to_string_lossy().to_string()
+}
+
+fn launched(app: &Application, cx: &App) -> Option<SystemTime> {
+    let id = id(app);
+    State::launches(cx)
+        .iter()
+        .find(|launch| launch.app == id)
+        .map(|launch| launch.time())
+}
+
+fn open(app: &Application) -> Action {
+    let launch = app.clone();
+    Action::new("Open", move |_, cx| {
+        launch.launch();
+        State::record_launch(&id(&launch), cx);
+        Outcome::Close
+    })
+    .icon(IconName::ExternalLink)
 }
 
 fn lead(app: &Application) -> Lead {
@@ -108,15 +184,11 @@ fn focus_window(id: String) -> Action {
     .icon(IconName::Maximize)
 }
 
-fn similar_row(app: &Application) -> RelatedRow {
-    let launch = app.clone();
-    RelatedRow::new(app.name.clone()).lead(lead(app)).action(
-        Action::new("Open", move |_, _| {
-            launch.launch();
-            Outcome::Close
-        })
-        .icon(IconName::ExternalLink),
-    )
+fn similar_row(app: &Application, cx: &App) -> RelatedRow {
+    RelatedRow::new(app.name.clone())
+        .lead(lead(app))
+        .meta(launched(app, cx).map_or_else(Meta::default, |at| Meta::text(age(at))))
+        .action(open(app))
 }
 
 fn inspector(app: &Application, cx: &App, all: bool) -> Inspector {
@@ -140,20 +212,18 @@ fn inspector(app: &Application, cx: &App, all: bool) -> Inspector {
     let mut inspector = Inspector::new(app.name.clone())
         .hero(Hero::App(lead(app)))
         .fact("Command", command(app))
-        .fact("Desktop file", file)
-        .fact("Categories", categories);
+        .fact("Desktop file", file);
     if all {
-        inspector = inspector.fact("Location", location);
+        inspector = inspector
+            .fact("Categories", categories)
+            .fact("Location", location);
     }
-    inspector = inspector.fact("Windows", format!("{} open", open.len()));
-    if all {
-        inspector = inspector.fact(
-            "Class",
-            app.startup_wm_class
-                .clone()
-                .unwrap_or_else(|| "none".into()),
-        );
-    }
+    inspector = inspector
+        .fact(
+            "Launched",
+            launched(app, cx).map_or_else(|| "never".to_string(), age_ago),
+        )
+        .fact("Windows", format!("{} open", open.len()));
     if let Some(description) = &app.description {
         inspector = inspector.subtitle(description.clone());
     }
@@ -169,7 +239,7 @@ fn inspector(app: &Application, cx: &App, all: bool) -> Inspector {
             .filter(|other| other.desktop_file != app.desktop_file)
             .filter(|other| other.categories.first() == Some(category))
             .take(3)
-            .map(similar_row)
+            .map(|other| similar_row(other, cx))
             .collect();
         if !similar.is_empty() {
             inspector = inspector.related(Related::new("Similar").rows(similar));
@@ -193,14 +263,7 @@ fn actions(app: &Application) -> ActionPanel {
 }
 
 fn base_actions(app: &Application) -> ActionPanel {
-    let launch = app.clone();
-    ActionPanel::new().action(
-        Action::new("Open", move |_, _| {
-            launch.launch();
-            Outcome::Close
-        })
-        .icon(IconName::ExternalLink),
-    )
+    ActionPanel::new().action(open(app))
 }
 
 fn copy_actions(app: &Application) -> [Action; 2] {

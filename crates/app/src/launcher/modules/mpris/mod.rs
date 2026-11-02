@@ -2,7 +2,7 @@ pub mod config;
 
 use std::rc::Rc;
 
-use gpui::{Context, SharedString};
+use gpui::{App, Context, SharedString};
 use services::{
     MprisCommand, MprisData, MprisPlayerData, MprisSubscriber, PlaybackStatus, PlayerCommand,
 };
@@ -30,11 +30,50 @@ pub fn descriptor(config: &MprisConfig) -> ModuleDescriptor {
             name: "Media",
             icon: GLYPH,
             description: "Play, pause and skip in any media player",
-            default: false,
-            in_help: true,
         },
         MprisModule::new,
     )
+    .preview(preview)
+}
+
+fn preview(meta: &ModuleMeta, cx: &App) -> Inspector {
+    let players = AppState::mpris(cx).get().players;
+    let inspector = meta.inspector().fact("Players", players.len().to_string());
+    let playing = players
+        .iter()
+        .find(|player| player.state == PlaybackStatus::Playing);
+    let Some(player) = playing.or(players.first()) else {
+        return inspector;
+    };
+    let (status, color) = status_display(player.state);
+    inspector
+        .hero(hero(player, None))
+        .fact("Player", player.name())
+        .facts([Fact::new("Status", status).dot(color)])
+}
+
+fn hero(player: &MprisPlayerData, controls: Option<MediaControls>) -> Hero {
+    let (title, artists) = track(player);
+    let progress = match (player.position_us(), player.duration_us) {
+        (Some(position), Some(duration)) if duration > 0 => Some((
+            position as f32 / duration as f32,
+            SharedString::from(format_track_time(position)),
+            SharedString::from(format_track_time(duration)),
+        )),
+        _ => None,
+    };
+    let cover = match &player.art_url {
+        Some(art) => Lead::Image(image_source(art)),
+        None => Lead::Icon(player_icon(&player.name()).into()),
+    };
+    Hero::Media {
+        cover,
+        title: title.unwrap_or_else(|| "No track".into()).into(),
+        subtitle: artists.unwrap_or_default().into(),
+        progress,
+        playing: player.state == PlaybackStatus::Playing,
+        controls,
+    }
 }
 
 pub struct MprisModule {
@@ -145,14 +184,6 @@ impl MprisModule {
         let (title, artists) = track(player);
         let (status, color) = status_display(player.state);
         let subtitle = artists.unwrap_or_default();
-        let progress = match (player.position_us(), player.duration_us) {
-            (Some(position), Some(duration)) if duration > 0 => Some((
-                position as f32 / duration as f32,
-                SharedString::from(format_track_time(position)),
-                SharedString::from(format_track_time(duration)),
-            )),
-            _ => None,
-        };
         let controls = player.can_control.then(|| {
             let (previous, toggle, next) = (
                 self.dispatch(player, PlayerCommand::Prev),
@@ -165,19 +196,13 @@ impl MprisModule {
                 next: Rc::new(move |_, _| next()),
             }
         });
-        let cover = match &player.art_url {
-            Some(art) => Lead::Image(image_source(art)),
-            None => Lead::Icon(player_icon(&name).into()),
+        let hero = hero(player, controls);
+        let progress = match &hero {
+            Hero::Media { progress, .. } => progress.clone(),
+            _ => None,
         };
         let mut inspector = Inspector::new(title.clone().unwrap_or_else(|| name.clone()))
-            .hero(Hero::Media {
-                cover,
-                title: title.clone().unwrap_or_else(|| "No track".into()).into(),
-                subtitle: subtitle.clone().into(),
-                progress: progress.clone(),
-                playing: player.state == PlaybackStatus::Playing,
-                controls,
-            })
+            .hero(hero)
             .fact("Player", name.clone())
             .facts([Fact::new("Status", status).dot(color)]);
         if !subtitle.is_empty() {

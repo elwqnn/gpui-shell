@@ -22,8 +22,6 @@ pub fn descriptor(config: &WorkspacesConfig) -> ModuleDescriptor {
             name: "Workspaces",
             icon: GLYPH,
             description: "Switch between workspaces",
-            default: false,
-            in_help: true,
         },
         WorkspacesModule::new,
     )
@@ -107,7 +105,56 @@ fn inspector(ws: &Workspace, title: &str, cx: &App) -> Inspector {
         )))
 }
 
+fn item(ws: &Workspace) -> Item {
+    let title = if ws.name.is_empty() || ws.name == ws.id.to_string() {
+        format!("Workspace {}", ws.id)
+    } else {
+        ws.name.clone()
+    };
+    let mut meta = Meta::text(plural(usize::from(ws.windows), "window"));
+    if ws.has_urgent {
+        meta = meta.dot(Color::Accent);
+    }
+    let shown = (ws.clone(), title.clone());
+    let id = ws.id;
+    Item::new(ws.id.to_string(), title)
+        .keywords(ws.monitor.clone())
+        .icon(Lead::glyph(GLYPH))
+        .meta(meta)
+        .inspect(move |cx| inspector(&shown.0, &shown.1, cx))
+        .action(
+            Action::new("Switch", move |_, cx| {
+                AppState::compositor(cx).dispatch(CompositorCommand::FocusWorkspace(id));
+                Outcome::Close
+            })
+            .icon(IconName::ArrowRight),
+        )
+}
+
 impl LauncherPage for WorkspacesModule {
+    fn search(&mut self, _query: &str, cx: &mut Context<Self>) -> Option<Section> {
+        let compositor = AppState::compositor(cx).get();
+        let items = compositor
+            .workspaces
+            .iter()
+            .filter(|ws| !ws.is_special)
+            .map(|ws| {
+                let titles: Vec<&str> = compositor
+                    .windows
+                    .iter()
+                    .filter(|window| window.workspace_id == ws.id)
+                    .map(|window| window.title.as_str())
+                    .collect();
+                let item = item(ws).meta(Meta::text(ws.monitor.clone()));
+                if titles.is_empty() {
+                    item
+                } else {
+                    item.subtitle(titles.join(" · "))
+                }
+            });
+        Some(Section::new("Workspaces").items(items.collect::<Vec<_>>()))
+    }
+
     fn content(&mut self, _query: &str, cx: &mut Context<Self>) -> Content {
         let compositor = AppState::compositor(cx).get();
         let mut monitors: Vec<String> = Vec::new();
@@ -122,33 +169,7 @@ impl LauncherPage for WorkspacesModule {
                 .workspaces
                 .iter()
                 .filter(|ws| !ws.is_special && ws.monitor == monitor)
-                .map(|ws| {
-                    let title = if ws.name.is_empty() || ws.name == ws.id.to_string() {
-                        format!("Workspace {}", ws.id)
-                    } else {
-                        ws.name.clone()
-                    };
-                    let count = plural(usize::from(ws.windows), "window");
-                    let mut meta = Meta::text(count);
-                    if ws.has_urgent {
-                        meta = meta.dot(Color::Accent);
-                    }
-                    let shown = (ws.clone(), title.clone());
-                    let id = ws.id;
-                    Item::new(ws.id.to_string(), title)
-                        .keywords(ws.monitor.clone())
-                        .icon(Lead::glyph(GLYPH))
-                        .meta(meta)
-                        .inspect(move |cx| inspector(&shown.0, &shown.1, cx))
-                        .action(
-                            Action::new("Switch", move |_, cx| {
-                                AppState::compositor(cx)
-                                    .dispatch(CompositorCommand::FocusWorkspace(id));
-                                Outcome::Close
-                            })
-                            .icon(IconName::ArrowRight),
-                        )
-                });
+                .map(item);
             Section::new(monitor.clone()).items(items.collect::<Vec<_>>())
         });
         sections.fold(

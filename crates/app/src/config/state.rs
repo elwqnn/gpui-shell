@@ -13,6 +13,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use gpui::{App, AppContext, Global};
 use serde::{Deserialize, Serialize};
@@ -30,7 +31,24 @@ pub struct State {
     pinned: Option<Vec<String>>,
     /// Overrides `[services]`, per service.
     services: BTreeMap<String, ServiceMode>,
+    /// Most recent first.
+    launches: Vec<Launch>,
 }
+
+/// `at` is in seconds since the epoch.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Launch {
+    pub app: String,
+    pub at: u64,
+}
+
+impl Launch {
+    pub fn time(&self) -> SystemTime {
+        UNIX_EPOCH + Duration::from_secs(self.at)
+    }
+}
+
+const LAUNCHES: usize = 30;
 
 impl Global for State {}
 
@@ -80,6 +98,18 @@ impl State {
         Self::save(cx);
     }
 
+    pub fn launches(cx: &App) -> &[Launch] {
+        &cx.global::<Self>().launches
+    }
+
+    pub fn record_launch(app: &str, cx: &mut App) {
+        let at = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |since| since.as_secs());
+        push_launch(&mut cx.global_mut::<Self>().launches, app, at);
+        Self::save(cx);
+    }
+
     fn save(cx: &App) {
         let state = cx.global::<Self>().clone();
         let generation = NEXT_SAVE.fetch_add(1, Ordering::Relaxed) + 1;
@@ -111,6 +141,18 @@ fn resolve_mode(
         .or_else(|| config.get(&name))
         .copied()
         .unwrap_or_default()
+}
+
+fn push_launch(launches: &mut Vec<Launch>, app: &str, at: u64) {
+    launches.retain(|launch| launch.app != app);
+    launches.insert(
+        0,
+        Launch {
+            app: app.to_string(),
+            at,
+        },
+    );
+    launches.truncate(LAUNCHES);
 }
 
 pub(super) fn state_path() -> anyhow::Result<PathBuf> {
@@ -153,6 +195,10 @@ mod tests {
         let state = State {
             pinned: Some(vec!["firefox.desktop".to_string()]),
             services: modes(&[("tray", ServiceMode::Off)]),
+            launches: vec![Launch {
+                app: "/usr/share/applications/firefox.desktop".to_string(),
+                at: 42,
+            }],
         };
 
         let encoded = toml::to_string_pretty(&state).expect("state serializes");
@@ -163,6 +209,32 @@ mod tests {
             Some(&["firefox.desktop".to_string()][..])
         );
         assert_eq!(decoded.services.get("tray"), Some(&ServiceMode::Off));
+        assert_eq!(decoded.launches, state.launches);
+    }
+
+    #[test]
+    fn a_launch_moves_to_the_front_once_and_the_history_stays_bounded() {
+        let mut launches = Vec::new();
+        for at in 0..LAUNCHES as u64 + 5 {
+            push_launch(&mut launches, &format!("app{at}"), at);
+        }
+        push_launch(&mut launches, "app20", 100);
+        assert_eq!(launches.len(), LAUNCHES);
+        assert_eq!(
+            launches[0],
+            Launch {
+                app: "app20".into(),
+                at: 100
+            }
+        );
+        assert_eq!(launches.iter().filter(|l| l.app == "app20").count(), 1);
+        assert_eq!(launches[1].app, format!("app{}", LAUNCHES + 4));
+    }
+
+    #[test]
+    fn a_state_without_launches_loads_an_empty_history() {
+        let state: State = toml::from_str("pinned = []").expect("parses");
+        assert!(state.launches.is_empty());
     }
 
     /// An empty pinned list is a real answer - "the user unpinned everything" -

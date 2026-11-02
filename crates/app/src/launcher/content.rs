@@ -131,6 +131,9 @@ pub struct Section {
     pub(super) title: Option<SharedString>,
     pub(super) count: Option<SharedString>,
     pub(super) items: Vec<Item>,
+    pub(super) limit: Option<usize>,
+    /// Shown as given, never ranked or filtered.
+    pub(super) exact: bool,
 }
 
 impl Section {
@@ -146,7 +149,19 @@ impl Section {
             title: None,
             count: None,
             items: Vec::new(),
+            limit: None,
+            exact: false,
         }
+    }
+
+    pub fn exact(mut self) -> Self {
+        self.exact = true;
+        self
+    }
+
+    pub(super) fn limit(mut self, limit: usize) -> Self {
+        self.limit = Some(limit);
+        self
     }
 
     pub fn count(mut self, count: impl Into<SharedString>) -> Self {

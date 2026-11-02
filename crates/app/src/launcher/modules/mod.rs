@@ -5,7 +5,6 @@ pub mod apps;
 pub mod calculator;
 pub mod clipboard;
 pub mod config;
-pub mod help;
 pub mod mpris;
 pub mod services;
 pub mod shell;
@@ -18,10 +17,9 @@ pub mod workspaces;
 use super::config::ModulesConfig;
 use super::page::ModuleDescriptor;
 
-/// Every module, in help and footer order. Help comes last so it can list the
-/// rest.
+/// Every module, in the order of the home MODULES list.
 pub fn registry(config: &ModulesConfig) -> Vec<ModuleDescriptor> {
-    let mut modules = vec![
+    vec![
         apps::descriptor(&config.apps),
         shell::descriptor(&config.shell),
         web::descriptor(&config.web),
@@ -34,8 +32,5 @@ pub fn registry(config: &ModulesConfig) -> Vec<ModuleDescriptor> {
         calculator::descriptor(&config.calculator),
         clipboard::descriptor(&config.clipboard),
         config::descriptor(&config.config),
-    ];
-    let listed = modules.iter().map(|module| module.meta.clone()).collect();
-    modules.push(help::descriptor(&config.help, listed));
-    modules
+    ]
 }
