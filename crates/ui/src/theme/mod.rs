@@ -227,10 +227,22 @@ impl StoredTheme {
     }
 
     pub fn into_theme(self) -> Theme {
-        let mut theme = if schemes::RETIRED_SCHEMES.contains(&self.name.as_str()) {
-            Theme::default()
-        } else {
-            Theme::from_palette(self.name, self.base16)
+        let mut theme = match schemes::retired_palette(&self.name) {
+            Some(retired) if retired == self.base16 => {
+                tracing::warn!(
+                    "theme.toml names the retired scheme \"{}\": loading {DEFAULT_SCHEME}",
+                    self.name
+                );
+                Theme::default()
+            }
+            Some(_) => {
+                tracing::warn!(
+                    "theme.toml names the retired scheme \"{}\": keeping its edited palette",
+                    self.name
+                );
+                Theme::from_palette(self.name, self.base16)
+            }
+            None => Theme::from_palette(self.name, self.base16),
         };
         theme.font_size = px(self.font_size);
         theme.set_radius_scale(self.radius_scale);
@@ -338,16 +350,31 @@ mod tests {
     }
 
     #[test]
-    fn a_retired_scheme_name_loads_the_default_scheme() {
+    fn an_untouched_retired_scheme_loads_the_default_scheme() {
         let stored = StoredTheme {
             name: "Default Dark".into(),
             opacity: 0.8,
+            base16: schemes::retired_palette("Default Dark").unwrap(),
             ..StoredTheme::default()
         };
         let theme = stored.into_theme();
         assert_eq!(theme.name, DEFAULT_SCHEME);
         assert_eq!(theme.palette, Base16Palette::default());
         assert_eq!(theme.opacity, 0.8);
+    }
+
+    #[test]
+    fn an_edited_retired_scheme_keeps_its_palette() {
+        let mut edited = schemes::retired_palette("Default Dark").unwrap();
+        edited.base0a = gpui::hsla(0.5, 1.0, 0.5, 1.0);
+        let stored = StoredTheme {
+            name: "Default Dark".into(),
+            base16: edited,
+            ..StoredTheme::default()
+        };
+        let theme = stored.into_theme();
+        assert_eq!(theme.name, "Default Dark");
+        assert_eq!(theme.palette, edited);
     }
 
     /// A `theme.toml` written before these keys existed keeps today's look.

@@ -40,19 +40,29 @@ impl ThemeScheme {
     }
 }
 
-/// Name of the default scheme.
 pub const DEFAULT_SCHEME: &str = "Earthy";
 
-/// Built-in names that no longer ship. A `theme.toml` that still names one
-/// loads [`DEFAULT_SCHEME`] instead.
-pub(crate) const RETIRED_SCHEMES: &[&str] = &["Default Dark"];
+/// With their palette, so only an untouched copy moves to the default.
+const RETIRED_SCHEMES: [(&str, [&str; 16]); 1] = [(
+    "Default Dark",
+    [
+        "#181818", "#282828", "#383838", "#585858", "#b8b8b8", "#d8d8d8", "#e8e8e8", "#f8f8f8",
+        "#ab4642", "#dc9656", "#f7ca88", "#a1b56c", "#86c1b9", "#7cafc2", "#ba8baf", "#a16946",
+    ],
+)];
+
+pub(crate) fn retired_palette(name: &str) -> Option<Base16Palette> {
+    RETIRED_SCHEMES
+        .iter()
+        .find(|(retired, _)| *retired == name)
+        .map(|(_, colors)| Base16Palette::from_hex(colors).expect("the retired palettes parse"))
+}
 
 pub(crate) const EARTHY: [&str; 16] = [
     "#151513", "#282825", "#575851", "#7a7b72", "#9fa094", "#e4dcc8", "#efe8d8", "#f8f2e6",
     "#ba4c3e", "#b4744c", "#e49926", "#817e4c", "#a9bab3", "#596b63", "#9797ba", "#884b25",
 ];
 
-/// The modes of the `base16` variable collection in the shell's Figma file.
 const BUILTIN: [(&str, &str, [&str; 16]); 7] = [
     (DEFAULT_SCHEME, "Built-in — the shell's own scheme", EARTHY),
     (
@@ -106,7 +116,7 @@ const BUILTIN: [(&str, &str, [&str; 16]); 7] = [
 ];
 
 /// The schemes that ship with the shell, available before any theme
-/// repository has been cloned. The first one is the default.
+/// repository has been cloned.
 pub fn builtin_schemes() -> Vec<ThemeScheme> {
     BUILTIN
         .iter()
