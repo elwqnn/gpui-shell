@@ -40,7 +40,7 @@ pub struct State {
     read_only: bool,
 }
 
-/// `at` is in seconds since the epoch.
+/// `app` is the desktop file id; `at` is in seconds since the epoch.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Launch {
     pub app: String,
@@ -51,6 +51,15 @@ impl Launch {
     pub fn time(&self) -> SystemTime {
         UNIX_EPOCH + Duration::from_secs(self.at)
     }
+
+    /// Older entries hold the full path of the desktop file.
+    pub fn id(&self) -> &str {
+        desktop_id(&self.app)
+    }
+}
+
+fn desktop_id(app: &str) -> &str {
+    app.rsplit('/').next().unwrap_or(app)
 }
 
 const LAUNCHES: usize = 30;
@@ -158,7 +167,8 @@ fn resolve_mode(
 }
 
 fn push_launch(launches: &mut Vec<Launch>, app: &str, at: u64) {
-    launches.retain(|launch| launch.app != app);
+    let app = desktop_id(app);
+    launches.retain(|launch| launch.id() != app);
     launches.insert(
         0,
         Launch {
@@ -285,6 +295,22 @@ mod tests {
         );
         assert_eq!(launches.iter().filter(|l| l.app == "app20").count(), 1);
         assert_eq!(launches[1].app, format!("app{}", LAUNCHES + 4));
+    }
+
+    #[test]
+    fn a_launch_replaces_an_older_entry_that_holds_the_full_path() {
+        let mut launches = vec![Launch {
+            app: "/usr/share/applications/kitty.desktop".into(),
+            at: 1,
+        }];
+        push_launch(&mut launches, "kitty.desktop", 2);
+        assert_eq!(
+            launches,
+            [Launch {
+                app: "kitty.desktop".into(),
+                at: 2
+            }]
+        );
     }
 
     #[test]

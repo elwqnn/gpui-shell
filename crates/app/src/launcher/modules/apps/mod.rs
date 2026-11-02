@@ -2,6 +2,7 @@
 
 pub mod config;
 
+use std::collections::HashMap;
 use std::time::SystemTime;
 
 use gpui::{App, AppContext, Context};
@@ -63,15 +64,19 @@ impl LauncherPage for AppsModule {
 }
 
 fn all(cx: &App) -> Section {
+    let launched = launch_times(cx);
     let apps = AppState::applications(cx).all();
-    Section::new("Applications").items(apps.iter().map(|app| item(app, cx)))
+    Section::new("Applications").items(
+        apps.iter()
+            .map(|app| item(app, launched.get(desktop_id(app).as_str()).copied())),
+    )
 }
 
-pub fn item(app: &Application, cx: &App) -> Item {
+fn item(app: &Application, launched: Option<SystemTime>) -> Item {
     let shown = app.clone();
     let item = Item::new(id(app), app.name.clone())
         .icon(lead(app))
-        .meta(launched(app, cx).map_or_else(Meta::default, |at| Meta::text(age(at))))
+        .meta(launched.map_or_else(Meta::default, |at| Meta::text(age(at))))
         .actions(actions(app))
         .inspect(move |cx| inspector(&shown, cx, false));
     match &app.description {
@@ -80,14 +85,36 @@ pub fn item(app: &Application, cx: &App) -> Item {
     }
 }
 
-pub fn recent(count: usize, cx: &App) -> Vec<Application> {
+/// The RECENT rows of the home: no description, as the design draws them.
+pub fn recent_items(count: usize, cx: &App) -> Vec<Item> {
+    let launched = launch_times(cx);
+    recent(count, cx)
+        .iter()
+        .map(|app| {
+            let mut item = item(app, launched.get(desktop_id(app).as_str()).copied());
+            item.subtitle = None;
+            item
+        })
+        .collect()
+}
+
+fn recent(count: usize, cx: &App) -> Vec<Application> {
     let apps = AppState::applications(cx).all();
     State::launches(cx)
         .iter()
-        .filter_map(|launch| apps.iter().find(|app| id(app) == launch.app))
+        .filter_map(|launch| apps.iter().find(|app| desktop_id(app) == launch.id()))
         .take(count)
         .cloned()
         .collect()
+}
+
+/// The most recent launch of each desktop file id.
+fn launch_times(cx: &App) -> HashMap<&str, SystemTime> {
+    let mut times = HashMap::new();
+    for launch in State::launches(cx) {
+        times.entry(launch.id()).or_insert_with(|| launch.time());
+    }
+    times
 }
 
 fn preview(meta: &ModuleMeta, cx: &App) -> Inspector {
@@ -127,11 +154,18 @@ fn id(app: &Application) -> String {
     app.desktop_file.to_string_lossy().to_string()
 }
 
+fn desktop_id(app: &Application) -> String {
+    app.desktop_file
+        .file_name()
+        .map(|name| name.to_string_lossy().to_string())
+        .unwrap_or_default()
+}
+
 fn launched(app: &Application, cx: &App) -> Option<SystemTime> {
-    let id = id(app);
+    let id = desktop_id(app);
     State::launches(cx)
         .iter()
-        .find(|launch| launch.app == id)
+        .find(|launch| launch.id() == id)
         .map(|launch| launch.time())
 }
 
@@ -139,7 +173,7 @@ fn open(app: &Application) -> Action {
     let launch = app.clone();
     Action::new("Open", move |_, cx| {
         launch.launch();
-        State::record_launch(&id(&launch), cx);
+        State::record_launch(&desktop_id(&launch), cx);
         Outcome::Close
     })
     .icon(IconName::ExternalLink)

@@ -741,14 +741,9 @@ impl Launcher {
             return list.unit("module").section(self.module_section(all));
         }
         if query.is_empty() {
-            let recent =
-                Section::new("Recent")
-                    .exact()
-                    .items(apps::recent(apps::RECENT, cx).iter().map(|app| {
-                        let mut item = apps::item(app, cx);
-                        item.subtitle = None;
-                        item
-                    }));
+            let recent = Section::new("Recent")
+                .exact()
+                .items(apps::recent_items(apps::RECENT, cx));
             return list
                 .unit("item")
                 .section(recent)
