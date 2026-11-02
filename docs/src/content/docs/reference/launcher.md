@@ -33,8 +33,8 @@ Text with no scope and no prefix searches several modules at the same time. The 
 | Section | Rows | Content |
 | --- | --- | --- |
 | Applications | 5 | Apps, matched on the name and the description |
-| Calculator | 1 | The answer, when the text is a sum such as `2+3*4` |
-| Settings | 3 | Config keys as `Section › Key`, with the value |
+| Calculator | 1 | The answer, when the text is a sum such as `2+3*4`. A date or a phone number (`2024-11-02`, `555-1234`) gives no answer |
+| Settings | 3 | Config keys as `Section › Key`, with the value. Matched on the name and the key |
 | Workspaces | 3 | Workspaces, matched on the window titles |
 | Clipboard | 3 | Clipboard entries. No section when the clipboard service is `off` |
 
@@ -52,7 +52,7 @@ When no section matches, the count shows `0 results`, the fallbacks are the only
 
 ## Launch history
 
-Each app that you open from the launcher goes to the start of the launch history in `state.toml`, next to `config.toml`. The shell writes this file, never `config.toml`. The history keeps the 30 last apps, each one time. An app that is no longer installed does not show. If `state.toml` is missing or does not parse, the history is empty.
+Each app that you open from the launcher goes to the start of the launch history in `state.toml`, next to `config.toml`, by its desktop file id (for example `org.gnome.Nautilus.desktop`). The shell writes this file, never `config.toml`, and changes only its own keys: other keys and comments stay. The history keeps the 30 last apps, each one time. An app that is no longer installed does not show. If `state.toml` is missing, the history is empty. If it does not parse, the history is empty, the shell logs a warning and does not write the file until the next start.
 
 The history gives the RECENT section, the time on each app row, the **Launched** fact in the app inspector and the time on the similar apps.
 

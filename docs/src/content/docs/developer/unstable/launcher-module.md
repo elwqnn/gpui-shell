@@ -158,7 +158,7 @@ All of these live in `launcher::content` and `launcher::action`.
 | Copy or open | `Action::copy(text)`, `Action::open(url_or_path)` |
 | Loading state, breadcrumb title, placeholder, count | `.loading(bool)`, `.title(..)`, `.placeholder(..)`, `.unit("provider")` or `.count(..)` |
 | Filter and order items yourself | `.filtering(false)`; `content` gets each new query |
-| A group in the universal search | `fn search(&mut self, query, cx) -> Option<Section>` on the page; the launcher ranks the items and cuts the section, unless it is `Section::exact()`. The launcher sets the order and the row limit of each module in `GROUPS` |
+| A group in the universal search | `fn search(&mut self, query, cx) -> Option<Section>` on the page; the launcher ranks the items and cuts the section, unless it is `Section::exact()`. A ranked section is kept until the page notifies, so it must not depend on the query. The launcher sets the order and the row limit of each module in `GROUPS` |
 | A live preview of the module row on the home | `ModuleDescriptor::new(meta, build).preview(fn)`, a `fn(&ModuleMeta, &App) -> Inspector` that reads service state; start from `meta.inspector()` |
 
 The renderer lives in `ui::patterns::launcher`: `LauncherFrame`, `IndexRow`,
