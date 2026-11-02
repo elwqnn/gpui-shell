@@ -1,5 +1,4 @@
-//! Shell parts - the shared pieces of the shell surfaces, one story each,
-//! drawn on a panel as the surfaces use them. Hover is live: point at a part.
+//! Shell parts, one story each, drawn on a panel. Hover is live: point at a part.
 
 use gpui::{AnyElement, div};
 use ui::patterns::{PanelSurface, surface_gap, surface_padding};
@@ -22,7 +21,6 @@ fn story(cx: &mut App, draw: Draw) -> AnyView {
     cx.new(|_| PartStory(draw)).into()
 }
 
-/// A panel of `width`, as the parts sit in the shell.
 fn stage(width: f32, cx: &App, content: impl IntoElement) -> AnyElement {
     v_flex()
         .w(px(width))
@@ -47,8 +45,6 @@ fn page(groups: Vec<AnyElement>) -> AnyElement {
 fn value(text: &'static str, color: Color) -> Label {
     Label::new(text).role(TextRole::DataSm).color(color)
 }
-
-// -------------------- List row --------------------
 
 pub fn list_row(_: &mut Window, cx: &mut App) -> AnyView {
     story(cx, |_, cx| {
@@ -100,8 +96,6 @@ pub fn list_row(_: &mut Window, cx: &mut App) -> AnyView {
         )])
     })
 }
-
-// -------------------- Menu row --------------------
 
 pub fn menu_row(_: &mut Window, cx: &mut App) -> AnyView {
     story(cx, |_, cx| {
@@ -166,7 +160,35 @@ pub fn menu_row(_: &mut Window, cx: &mut App) -> AnyView {
     })
 }
 
-// -------------------- Section label --------------------
+pub fn panel_header(_: &mut Window, cx: &mut App) -> AnyView {
+    story(cx, |_, cx| {
+        page(vec![group(
+            "shell/panel-header",
+            vec![
+                example(
+                    "title and trailing",
+                    stage(
+                        340.,
+                        cx,
+                        PanelHeader::new("Bluetooth")
+                            .child(IconButton::new("refresh", IconName::Refresh)),
+                    ),
+                ),
+                example(
+                    "glyph",
+                    stage(
+                        340.,
+                        cx,
+                        PanelHeader::new("Notifications")
+                            .glyph(IconName::GlyphRing)
+                            .child(IconButton::new("dnd", IconName::BellOff))
+                            .child(Button::new("clear", "Clear").style(ButtonStyle::Outlined)),
+                    ),
+                ),
+            ],
+        )])
+    })
+}
 
 pub fn section_label(_: &mut Window, cx: &mut App) -> AnyView {
     story(cx, |_, cx| {
@@ -182,8 +204,6 @@ pub fn section_label(_: &mut Window, cx: &mut App) -> AnyView {
         )])
     })
 }
-
-// -------------------- Icon button --------------------
 
 pub fn icon_button(_: &mut Window, cx: &mut App) -> AnyView {
     story(cx, |_, cx| {
@@ -230,8 +250,6 @@ pub fn icon_button(_: &mut Window, cx: &mut App) -> AnyView {
     })
 }
 
-// -------------------- Button --------------------
-
 pub fn button(_: &mut Window, cx: &mut App) -> AnyView {
     story(cx, |_, cx| {
         let outlined = |id: &'static str| Button::new(id, "Clear").style(ButtonStyle::Outlined);
@@ -272,8 +290,6 @@ pub fn primary_button(_: &mut Window, cx: &mut App) -> AnyView {
         )])
     })
 }
-
-// -------------------- Toggle tile --------------------
 
 pub fn toggle_tile(_: &mut Window, cx: &mut App) -> AnyView {
     story(cx, |_, cx| {
@@ -330,8 +346,6 @@ pub fn toggle_tile(_: &mut Window, cx: &mut App) -> AnyView {
     })
 }
 
-// -------------------- Slider --------------------
-
 pub fn slider(_: &mut Window, cx: &mut App) -> AnyView {
     story(cx, |_, cx| {
         let slider = |id: &'static str, icon: IconName, muted: bool| {
@@ -369,8 +383,6 @@ pub fn slider(_: &mut Window, cx: &mut App) -> AnyView {
         )])
     })
 }
-
-// -------------------- Track and meter --------------------
 
 const TONES: [(&str, ProgressTone); 4] = [
     ("accent", ProgressTone::Accent),
@@ -439,8 +451,6 @@ pub fn meter(_: &mut Window, cx: &mut App) -> AnyView {
         )])
     })
 }
-
-// -------------------- Text field --------------------
 
 pub fn text_field(_: &mut Window, cx: &mut App) -> AnyView {
     story(cx, |_, cx| {
@@ -518,8 +528,6 @@ pub fn text_field(_: &mut Window, cx: &mut App) -> AnyView {
         ])
     })
 }
-
-// -------------------- Feedback --------------------
 
 pub fn banner(_: &mut Window, cx: &mut App) -> AnyView {
     story(cx, |_, cx| {
@@ -600,8 +608,6 @@ pub fn divider(_: &mut Window, cx: &mut App) -> AnyView {
         )])
     })
 }
-
-// -------------------- Data --------------------
 
 pub fn avatar(_: &mut Window, cx: &mut App) -> AnyView {
     story(cx, |_, cx| {
@@ -701,8 +707,6 @@ pub fn dot(_: &mut Window, cx: &mut App) -> AnyView {
         )])
     })
 }
-
-// -------------------- Icons --------------------
 
 pub fn glyphs(_: &mut Window, cx: &mut App) -> AnyView {
     story(cx, |_, cx| {

@@ -61,7 +61,6 @@ pub enum StoryCategory {
     Feedback,
     Navigation,
     Layout,
-    /// The shared parts of the shell surfaces, drawn on a panel.
     #[strum(serialize = "Shell Parts")]
     ShellParts,
     /// Composite shell surfaces from `ui::patterns` - bespoke, not
@@ -331,6 +330,11 @@ pub static STORIES: &[StoryEntry] = &[
         name: "shell/menu-row",
         category: StoryCategory::ShellParts,
         build: stories::shell_parts::menu_row,
+    },
+    StoryEntry {
+        name: "shell/panel-header",
+        category: StoryCategory::ShellParts,
+        build: stories::shell_parts::panel_header,
     },
     StoryEntry {
         name: "shell/section-label",

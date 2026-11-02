@@ -80,7 +80,6 @@ impl RenderOnce for Scrollbar {
                     .w(self.thickness)
                     .h_full()
                     .relative()
-                    .bg(colors.element_background)
                     .rounded(Radius::Full.pixels())
                     .on_mouse_down(MouseButton::Left, move |event, _window, _cx| {
                         let bounds = click_handle.bounds();
@@ -102,7 +101,7 @@ impl RenderOnce for Scrollbar {
                             .left_0()
                             .w_full()
                             .h(thumb_height)
-                            .bg(colors.border)
+                            .bg(colors.text_disabled)
                             .rounded(Radius::Full.pixels()),
                     )
             }
@@ -127,7 +126,6 @@ impl RenderOnce for Scrollbar {
                     .h(self.thickness)
                     .w_full()
                     .relative()
-                    .bg(colors.element_background)
                     .rounded(Radius::Full.pixels())
                     .on_mouse_down(MouseButton::Left, move |event, _window, _cx| {
                         let bounds = click_handle.bounds();
@@ -149,7 +147,7 @@ impl RenderOnce for Scrollbar {
                             .left(thumb_left)
                             .h_full()
                             .w(thumb_width)
-                            .bg(colors.border)
+                            .bg(colors.text_disabled)
                             .rounded(Radius::Full.pixels()),
                     )
             }

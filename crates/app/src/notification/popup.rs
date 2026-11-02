@@ -76,7 +76,6 @@ impl NotificationPopupStack {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let theme = cx.theme();
         let clicked = notification.clone();
 
         div()
@@ -87,9 +86,7 @@ impl NotificationPopupStack {
             .flex()
             .flex_col()
             .gap(Spacing::Small.pixels())
-            .when(is_critical(notification), |el| {
-                el.border_color(theme.colors.status.error)
-            })
+            .when(is_critical(notification), |el| el.error_tone(cx))
             .when(notification.has_default_action(), |el| {
                 el.cursor_pointer()
                     .on_mouse_down(MouseButton::Left, move |_, _, cx| {

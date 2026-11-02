@@ -18,5 +18,6 @@ pub use frame::ScreenFrame;
 pub use launcher::{LauncherFrame, footer_hints};
 pub use osd::OsdIndicator;
 pub use surface::{
-    PanelSurface, card_radius, panel_fill, surface_gap, surface_padding, surface_radius,
+    PanelSurface, card_radius, panel_fill, panel_scrollbar, surface_gap, surface_padding,
+    surface_radius,
 };
