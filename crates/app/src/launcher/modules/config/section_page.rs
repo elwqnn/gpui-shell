@@ -189,6 +189,8 @@ pub fn search_items<S: Editable>(path: &ConfigPath<S>, cx: &App) -> Vec<Item> {
     let item = |field: &Field<S>| {
         let mut item = field_item(path, field, cx);
         item.title = format!("{} › {}", S::title(), field.label).into();
+        // Descriptions hold `;` and other prefix characters: match the key only.
+        item.keywords = Some(item.id.clone());
         item
     };
     S::fields()
