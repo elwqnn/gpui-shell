@@ -112,9 +112,12 @@ fn result_item(expression: &str, eval: &Evaluation) -> Item {
         .inspector(inspector(expression, eval))
 }
 
-/// A number and an operator, so a plain word or a lone number is no sum.
+/// A number and an operator, so a plain word or a lone number is no sum,
+/// and not only digit groups joined by `-`, as in a date or a phone number.
 fn is_arithmetic(text: &str) -> bool {
-    text.chars().any(|c| c.is_ascii_digit()) && text.chars().any(|c| "+-*/%^".contains(c))
+    text.chars().any(|c| c.is_ascii_digit())
+        && text.chars().any(|c| "+-*/%^".contains(c))
+        && !text.chars().all(|c| c.is_ascii_digit() || c == '-')
 }
 
 fn value_of(expression: &str) -> String {
@@ -208,5 +211,8 @@ mod tests {
         assert!(!is_arithmetic("term"));
         assert!(!is_arithmetic("2024"));
         assert!(!is_arithmetic("pi"));
+        assert!(!is_arithmetic("2024-11-02"));
+        assert!(!is_arithmetic("555-1234"));
+        assert!(is_arithmetic("10 - 3"));
     }
 }
