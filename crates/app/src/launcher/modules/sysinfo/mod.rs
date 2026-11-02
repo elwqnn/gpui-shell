@@ -1,9 +1,3 @@
-//! System info module - CPU, memory, swap, temperature, network and disks,
-//! each with a meter, following the sysinfo service live; the inspector
-//! charts the last 60 s.
-//!
-//! `;sys` opens it; so does clicking the bar's SysInfo widget.
-
 pub mod config;
 
 use gpui::Context;
@@ -37,36 +31,40 @@ pub fn descriptor(config: &SysInfoConfig) -> ModuleDescriptor {
 
 pub struct SysInfoModule {
     data: SysInfoData,
+    history: Vec<SysInfoSample>,
 }
 
 impl SysInfoModule {
     fn new(cx: &mut Context<Self>) -> Self {
         let subscriber = AppState::sysinfo(cx).clone();
-        let data = subscriber.get();
         watch(cx, subscriber.subscribe(), |this, data, cx| {
             this.data = data;
             cx.notify();
         });
-        Self { data }
+        watch(cx, subscriber.history_signal(), |this, history, cx| {
+            this.history = history;
+            cx.notify();
+        });
+        Self {
+            data: subscriber.get(),
+            history: subscriber.history(),
+        }
     }
 }
 
-/// One metric: how it reads now and over the last minute.
 struct Metric {
     id: &'static str,
     title: String,
     subtitle: &'static str,
-    /// From 0 to 1, for the meter and the ring; `None` draws no meter.
     level: Option<f32>,
     reading: String,
-    /// The sample value over time, oldest first.
     history: Vec<f32>,
     unit: &'static str,
     facts: Vec<(&'static str, String)>,
 }
 
-fn series(data: &SysInfoData, value: impl Fn(&SysInfoSample) -> f32) -> Vec<f32> {
-    data.history.iter().map(value).collect()
+fn series(history: &[SysInfoSample], value: impl Fn(&SysInfoSample) -> f32) -> Vec<f32> {
+    history.iter().map(value).collect()
 }
 
 fn peak_and_average(history: &[f32]) -> (f32, f32) {
@@ -97,7 +95,7 @@ fn percent(
     }
 }
 
-fn metrics(data: &SysInfoData) -> (Vec<Metric>, Vec<Metric>) {
+fn metrics(data: &SysInfoData, samples: &[SysInfoSample]) -> (Vec<Metric>, Vec<Metric>) {
     let temperature = data
         .temperature
         .map_or("n/a".to_string(), |t| format!("{t} °C"));
@@ -106,7 +104,7 @@ fn metrics(data: &SysInfoData) -> (Vec<Metric>, Vec<Metric>) {
         "CPU",
         "Processor load",
         data.cpu_usage,
-        series(data, |s| s.cpu_usage as f32),
+        series(samples, |s| s.cpu_usage as f32),
     );
     cpu.facts.push(("Load", format!("{} %", data.cpu_usage)));
     cpu.facts.push(("Package", temperature.clone()));
@@ -116,7 +114,7 @@ fn metrics(data: &SysInfoData) -> (Vec<Metric>, Vec<Metric>) {
         "Memory",
         "Memory in use",
         data.memory_usage,
-        series(data, |s| s.memory_usage as f32),
+        series(samples, |s| s.memory_usage as f32),
     );
     memory
         .facts
@@ -130,7 +128,7 @@ fn metrics(data: &SysInfoData) -> (Vec<Metric>, Vec<Metric>) {
         "Swap",
         "Swap memory in use",
         data.swap_usage,
-        series(data, |s| s.swap_usage as f32),
+        series(samples, |s| s.swap_usage as f32),
     );
     swap.facts.push(("Used", format!("{} %", data.swap_usage)));
 
@@ -140,7 +138,7 @@ fn metrics(data: &SysInfoData) -> (Vec<Metric>, Vec<Metric>) {
         subtitle: "CPU package",
         level: data.temperature.map(|t| t as f32 / 100.),
         reading: temperature.clone(),
-        history: series(data, |s| s.temperature.unwrap_or(0) as f32),
+        history: series(samples, |s| s.temperature.unwrap_or(0) as f32),
         unit: "°C",
         facts: vec![("Package", temperature)],
     };
@@ -152,7 +150,7 @@ fn metrics(data: &SysInfoData) -> (Vec<Metric>, Vec<Metric>) {
         subtitle: "Download and upload",
         level: None,
         reading: format!("{} / {} KB/s", net.download_speed, net.upload_speed),
-        history: series(data, |s| s.network as f32),
+        history: series(samples, |s| s.network as f32),
         unit: "KB/s",
         facts: vec![
             ("Down", net.download_str()),
@@ -241,7 +239,7 @@ impl LauncherPage for SysInfoModule {
         if let Some(ip) = &self.data.network.ip {
             actions = actions.action(Action::copy(ip.clone()).title("Copy IP"));
         }
-        let (metrics, disks) = metrics(&self.data);
+        let (metrics, disks) = metrics(&self.data, &self.history);
         List::new()
             .placeholder("Filter metrics…")
             .unit("metric")

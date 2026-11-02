@@ -58,14 +58,12 @@ impl DiskInfo {
     }
 }
 
-/// One poll's readings, for the history charts.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Sample {
     pub cpu_usage: u32,
     pub memory_usage: u32,
     pub swap_usage: u32,
     pub temperature: Option<i32>,
-    /// Download plus upload, in KB/s.
     pub network: u32,
 }
 
@@ -100,8 +98,6 @@ pub struct SysInfoData {
     pub disks: Vec<DiskInfo>,
     /// Network information.
     pub network: NetworkInfo,
-    /// The last [`HISTORY`] of samples, oldest first.
-    pub history: Vec<Sample>,
 }
 
 impl SysInfoData {
@@ -136,12 +132,14 @@ impl SysInfoData {
 #[derive(Debug, Clone, Default)]
 pub struct SysInfoSubscriber {
     data: Mutable<SysInfoData>,
+    /// Apart from `data`, so a new sample alone does not redraw the bar.
+    history: Mutable<Vec<Sample>>,
     lifecycle: Lifecycle,
 }
 
 impl SysInfoSubscriber {
     /// Create a new sysinfo subscriber. Polling starts with
-    /// [`ManagedService::start`], every [`POLL_INTERVAL`].
+    /// [`ManagedService::start`], every 5 seconds.
     pub fn new() -> Self {
         Self::default()
     }
@@ -154,6 +152,14 @@ impl SysInfoSubscriber {
     /// Get the current system info snapshot.
     pub fn get(&self) -> SysInfoData {
         self.data.get_cloned()
+    }
+
+    pub fn history(&self) -> Vec<Sample> {
+        self.history.get_cloned()
+    }
+
+    pub fn history_signal(&self) -> MutableSignalCloned<Vec<Sample>> {
+        self.history.signal_cloned()
     }
 }
 
@@ -175,26 +181,23 @@ impl ManagedService for SysInfoSubscriber {
                 .map(|disk| size_of::<DiskInfo>() + disk.mount_point.len())
                 .sum::<usize>()
             + data.network.ip.as_ref().map_or(0, String::len)
-            + data.history.len() * size_of::<Sample>()
+            + self.history.lock_ref().len() * size_of::<Sample>()
     }
 
     fn start(&self) {
-        let data = self.data.clone();
+        let (data, history) = (self.data.clone(), self.history.clone());
         self.lifecycle
             .begin()
-            .supervise_blocking("Sysinfo", move |token| poll(&data, token));
+            .supervise_blocking("Sysinfo", move |token| poll(&data, &history, token));
     }
 }
 
-/// Each poll walks /proc; the launcher's 60 s chart wants about 30 samples.
-pub const POLL_INTERVAL: Duration = Duration::from_secs(2);
+/// Bar readings don't need to be fresher than this, and each poll walks /proc.
+const POLL_INTERVAL: Duration = Duration::from_secs(5);
 
-/// How far back the history goes.
-pub const HISTORY: Duration = Duration::from_secs(60);
+/// 60 s at the 5 s poll.
+const HISTORY_LEN: usize = 12;
 
-const HISTORY_LEN: usize = (HISTORY.as_secs() / POLL_INTERVAL.as_secs()) as usize;
-
-/// Append `sample`, dropping the oldest past [`HISTORY_LEN`].
 fn record(history: &mut VecDeque<Sample>, sample: Sample) {
     history.push_back(sample);
     while history.len() > HISTORY_LEN {
@@ -212,7 +215,11 @@ fn format_speed(kb_per_sec: u32) -> String {
 }
 
 /// Poll until the run ends. Reads cannot fail, so this never retries.
-fn poll(data: &Mutable<SysInfoData>, token: &RunToken) -> anyhow::Result<()> {
+fn poll(
+    data: &Mutable<SysInfoData>,
+    history: &Mutable<Vec<Sample>>,
+    token: &RunToken,
+) -> anyhow::Result<()> {
     let mut system = System::new();
     let mut components = Components::new_with_refreshed_list();
     let mut disks = Disks::new_with_refreshed_list();
@@ -220,11 +227,11 @@ fn poll(data: &Mutable<SysInfoData>, token: &RunToken) -> anyhow::Result<()> {
     let mut last_check: Option<Instant> = None;
     let mut last_received: u64 = 0;
     let mut last_transmitted: u64 = 0;
-    let mut history = VecDeque::with_capacity(HISTORY_LEN + 1);
+    let mut samples = VecDeque::with_capacity(HISTORY_LEN + 1);
     token.active();
 
     loop {
-        let mut new_data = fetch_system_info(
+        let new_data = fetch_system_info(
             &mut system,
             &mut components,
             &mut disks,
@@ -233,8 +240,10 @@ fn poll(data: &Mutable<SysInfoData>, token: &RunToken) -> anyhow::Result<()> {
             &mut last_received,
             &mut last_transmitted,
         );
-        record(&mut history, Sample::of(&new_data));
-        new_data.history = history.iter().copied().collect();
+        record(&mut samples, Sample::of(&new_data));
+        token.write(history, |history| {
+            *history = samples.iter().copied().collect();
+        });
 
         // Only update if changed. Through the token: a stop can land during
         // the sleep, and this thread must not publish after it.
@@ -366,7 +375,6 @@ fn fetch_system_info(
             download_speed,
             upload_speed,
         },
-        history: Vec::new(),
     }
 }
 
@@ -388,6 +396,6 @@ mod tests {
         }
         assert_eq!(history.len(), HISTORY_LEN);
         assert_eq!(history.back().map(|s| s.cpu_usage), Some(99));
-        assert_eq!(HISTORY_LEN, 30);
+        assert_eq!(HISTORY_LEN, 12);
     }
 }
