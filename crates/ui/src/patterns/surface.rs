@@ -6,7 +6,7 @@ use crate::{ActiveTheme, Scrollbar, Spacing, StyledExt, nested_radius, radius_px
 
 /// The two surface levels the shell paints with.
 ///
-/// Neither sets padding: callers set theirs first, and this would override it.
+/// Neither sets padding.
 pub trait PanelSurface: Styled + Sized {
     /// A floating panel: the control center, a bar popup, a notification.
     /// Filled at the theme's surface opacity.

@@ -26,7 +26,6 @@ use std::borrow::Cow;
 pub struct Assets;
 
 impl Assets {
-    /// Register the embedded fonts with the text system. Call once at startup.
     pub fn load_fonts(&self, cx: &App) -> Result<()> {
         let fonts = Self::iter()
             .filter(|path| path.starts_with("fonts/"))
