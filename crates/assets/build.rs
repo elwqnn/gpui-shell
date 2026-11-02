@@ -7,9 +7,10 @@
 //! `could not find asset at path "icons/<new>.svg"` - the file is right
 //! there on disk, which makes it a confusing failure to chase.
 //!
-//! Watching the directory closes the gap: any add, remove or edit under
-//! `icons/` invalidates this crate.
+//! Watching the directories closes the gap: any add, remove or edit under
+//! `icons/` or `fonts/` invalidates this crate.
 
 fn main() {
     println!("cargo:rerun-if-changed=icons");
+    println!("cargo:rerun-if-changed=fonts");
 }

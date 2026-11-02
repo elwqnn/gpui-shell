@@ -2,7 +2,8 @@
 //!
 //! [`IconName`] is a curated set of ~140 icons, each mapping to an
 //! `icons/<snake_case>.svg` shipped in this crate. The SVGs come from
-//! [Lucide](https://lucide.dev) (ISC License - see `assets/icons/LICENSES`).
+//! [Lucide](https://lucide.dev) (ISC License - see `assets/icons/LICENSES`);
+//! the `Glyph*` shapes come from the shell's `glyph-curved` Figma set.
 //! Resolution goes through the [`AssetSource`](gpui::AssetSource) registered
 //! on the [`Application`], which must include [`crate::assets::Assets`].
 //!
@@ -54,6 +55,7 @@ pub enum IconName {
     ArrowUpLeft,
     ArrowUpRight,
     AtSign,
+    Ban,
     Bell,
     BellOff,
     BellRing,
@@ -80,6 +82,7 @@ pub enum IconName {
     Cloud,
     Code,
     Copy,
+    CornerDownLeft,
     Cpu,
     Dash,
     Database,
@@ -107,6 +110,17 @@ pub enum IconName {
     FolderPlus,
     FolderSearch,
     Gamepad,
+    GlyphArch,
+    GlyphCircle,
+    GlyphEllipse,
+    GlyphEye,
+    GlyphPie,
+    GlyphQuatrefoil,
+    GlyphRing,
+    GlyphRings,
+    GlyphSoftCross,
+    GlyphSquircle,
+    GlyphTarget,
     GitBranch,
     GitCommit,
     GitMerge,
@@ -124,6 +138,7 @@ pub enum IconName {
     Languages,
     Layers,
     Layout,
+    Leaf,
     Link,
     List,
     ListFilter,
@@ -132,6 +147,7 @@ pub enum IconName {
     ListTree,
     LoaderCircle,
     Lock,
+    LogOut,
     MagnifyingGlass,
     Mail,
     Maximize,
@@ -291,6 +307,7 @@ pub struct Icon {
     source: IconSource,
     size: IconSize,
     color: Color,
+    hover: Option<(SharedString, Color)>,
 }
 
 impl Icon {
@@ -302,6 +319,7 @@ impl Icon {
             source: source.into(),
             size: IconSize::default(),
             color: Color::default(),
+            hover: None,
         }
     }
 
@@ -319,6 +337,12 @@ impl Icon {
         self.color = color;
         self
     }
+
+    /// Take `color` while the parent `group` is hovered.
+    pub fn group_hover_color(mut self, group: impl Into<SharedString>, color: Color) -> Self {
+        self.hover = Some((group.into(), color));
+        self
+    }
 }
 
 impl RenderOnce for Icon {
@@ -326,12 +350,20 @@ impl RenderOnce for Icon {
         // Icons resolve against the `icon*` tokens, not the text tokens, so
         // `Color::Default` lands on `theme.colors.icon`.
         let colors = cx.theme().colors();
-        let hsla = match self.color {
+        let resolve = |color: Color| match color {
             Color::Default => colors.icon,
             Color::Muted => colors.icon_muted,
             Color::Disabled => colors.icon_disabled,
             Color::Accent => colors.icon_accent,
             other => other.hsla(colors),
+        };
+        let hsla = resolve(self.color);
+        let hover = self.hover.map(|(group, color)| (group, resolve(color)));
+        let tint = move |svg: gpui::Svg| {
+            svg.text_color(hsla)
+                .when_some(hover, |svg, (group, color)| {
+                    svg.group_hover(group, move |s| s.text_color(color))
+                })
         };
 
         // `Exact` is the one size authored in device pixels; everything else
@@ -343,26 +375,21 @@ impl RenderOnce for Icon {
         };
 
         match self.source {
-            IconSource::Embedded(name) => svg()
-                .size(size)
-                .flex_none()
-                .path(name.path())
-                .text_color(hsla)
-                .into_any_element(),
-            IconSource::ExternalSvg(path) => svg()
-                .size(size)
-                .flex_none()
-                .path(path)
-                .text_color(hsla)
-                .into_any_element(),
+            IconSource::Embedded(name) => {
+                tint(svg().size(size).flex_none().path(name.path())).into_any_element()
+            }
+            IconSource::ExternalSvg(path) => {
+                tint(svg().size(size).flex_none().path(path)).into_any_element()
+            }
             // An SVG on disk can't go through `img()` - that decodes raster
             // formats - so it takes gpui's direct-read path instead.
-            IconSource::External(path) if is_svg(&path) => svg()
-                .size(size)
-                .flex_none()
-                .external_path(path.to_string_lossy().into_owned())
-                .text_color(hsla)
-                .into_any_element(),
+            IconSource::External(path) if is_svg(&path) => tint(
+                svg()
+                    .size(size)
+                    .flex_none()
+                    .external_path(path.to_string_lossy().into_owned()),
+            )
+            .into_any_element(),
             IconSource::External(path) => img(path)
                 .size(size)
                 .flex_none()

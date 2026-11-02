@@ -8,6 +8,10 @@ the theme.
 Licensed under ISC — see [`LICENSE`](./LICENSE), which also carries the MIT
 notice for the subset Lucide derives from Feather.
 
+The `glyph_*.svg` files are not Lucide: they are the filled shapes of the
+`glyph-curved` set in the shell's Figma file (40x40, `fill="currentColor"`),
+exported without the tile background, with cut-outs as `evenodd` paths.
+
 ## Adding an icon
 
 1. Fetch it from upstream rather than hand-writing the path data:
