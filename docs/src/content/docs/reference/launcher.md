@@ -13,7 +13,48 @@ The launcher has three zones that never move:
 - **Inspect** (middle): the index on the left lists the items in sections, one line per item (a two-column grid for wallpapers, themes and clipboard images). The inspector on the right explains the selected item: a picture, the title, the facts, then related items or actions.
 - **Act** (bottom): `esc` and the path of open pages on the left, the second action and `Actions tab`, then the primary action as a button.
 
-A prefix that a longer prefix can still become waits for the next character: `;s` waits, because `;sys` can follow. Type a space or the query to scope to `;s`.
+A prefix that a longer prefix can still become waits for the next character: `;s` waits, because `;sys` can follow. While it waits, the launcher stays on the home and lists only the modules that the text can still become (`;s` lists Services and System Info). Type a space or the query to scope to `;s`, or press `Enter` on a module.
+
+## Home
+
+With no scope and an empty input, the launcher shows the home:
+
+- **RECENT**: the last 5 apps that you launched from the launcher, with the time since the launch.
+- **MODULES**: the 12 modules, each with its glyph and its prefix. The inspector shows a live preview of the module: the recent apps for Applications, the player for Media, CPU and memory for System Info, the last 3 clips for Clipboard, the running services for Services.
+
+`Enter` on a recent app opens it. `Enter` on a module enters its scope.
+
+Type `?` to show the home with only the modules. The Help module is removed.
+
+## Universal search
+
+Text with no scope and no prefix searches several modules at the same time. The index shows one section for each module that has a match, in this order and with this number of rows at most:
+
+| Section | Rows | Content |
+| --- | --- | --- |
+| Applications | 5 | Apps, matched on the name and the description |
+| Calculator | 1 | The answer, when the text is a sum such as `2+3*4` |
+| Settings | 3 | Config keys as `Section › Key`, with the value |
+| Workspaces | 3 | Workspaces, matched on the window titles |
+| Clipboard | 3 | Clipboard entries. No section when the clipboard service is `off` |
+
+Each item keeps the actions and the inspector of its module. The section header shows the number of rows.
+
+### Fallbacks
+
+The **FALLBACKS** section is always last:
+
+- **Search the web for “…”** with the default web provider. `Shift+Enter` runs the text in Shell.
+- **Run “…” in Shell**.
+- **Show all modules** (only when no other section has a match): opens the `?` home.
+
+When no section matches, the count shows `0 results`, the fallbacks are the only rows and the first one is selected.
+
+## Launch history
+
+Each app that you open from the launcher goes to the start of the launch history in `state.toml`, next to `config.toml`. The shell writes this file, never `config.toml`. The history keeps the 30 last apps, each one time. An app that is no longer installed does not show. If `state.toml` is missing or does not parse, the history is empty.
+
+The history gives the RECENT section, the time on each app row, the **Launched** fact in the app inspector and the time on the similar apps.
 
 ## Options
 
@@ -42,9 +83,11 @@ margin_top = 150.0
 
 The launcher is made of modules, each opened by a command prefix. Each module is configured in its `[launcher.modules.<module>]` section (`[launcher.views.<module>]` still works).
 
+The `[launcher.modules.help]` section is no longer used. A config that still has it loads, and the shell logs a warning.
+
 | Module | Prefix | Index | Inspector |
 | --- | --- | --- | --- |
-| Applications | `@` | Apps with their icon | Icon, command, desktop file, open windows. `Shift+Enter` opens the app page: actions and windows. |
+| Applications | `@` | Apps with their icon and the time since the last launch | Icon, command, desktop file, last launch, open windows, similar apps. `Shift+Enter` opens the app page: actions and windows. |
 | Shell | `$` | The typed command, then the commands run this session | The command, terminal and last run |
 | Web Search | `!` | The providers with their shebang | The query and the URL; other providers under "Try with" |
 | Workspaces | `;ws` | One section per monitor | A preview of the workspace and its windows |
@@ -134,7 +177,7 @@ The launcher supports vim-style navigation via Ctrl key combinations alongside s
 | `Shift+Enter`    |                        | Second action (e.g. run a shell command in the background) |
 | `Tab`            |                        | Open or close the action menu in the inspector; type to filter it |
 | `Left` / `Right` |                        | Change the facet while the query is empty (`~`, `;c`) |
-| `Escape`         |                        | Up one level: close the menu, clear the query, close the page, remove the scope, then close |
+| `Escape`         |                        | Up one level: close the menu, clear the query, close the page, remove the scope, leave the `?` home, then close |
 
 ### Editing
 

@@ -98,6 +98,13 @@ which overrides `pinned` here.
 - `"intelligent-hide"` (default): the dock hides when focus leaves its monitor and reappears at its edge.
 - `"dodge-windows"`: the dock hides only while a window on its monitor's current workspace covers it, and comes back when the pointer reaches its edge or nothing is in the way. On compositors without window geometry (Niri), any window on that workspace counts as covering it.
 
+## Removed keys
+
+A key that a new version no longer uses does not stop the load. The shell ignores it and logs a warning.
+
+- `[launcher.modules.help]`: the Help module is removed. Type `?` in the launcher to show the modules.
+- `launcher.modules.wallpaper.columns`: the wallpaper grid always has two columns.
+
 See the individual reference pages for details on each section:
 
 - [Bar](/gpui-shell/reference/bar/)

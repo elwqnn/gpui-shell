@@ -49,7 +49,9 @@ on the same item id. `content` must not notify.
 
 Modules are built the first time their prefix is typed, so a module that
 subscribes to a service in its constructor starts it only when someone opens
-the module.
+the module. The modules of the universal search (Applications, Calculator,
+Config, Workspaces, Clipboard, Web Search, Shell) are also built at the first
+text typed on the home.
 
 ## 1. Create the module
 
@@ -110,8 +112,6 @@ pub fn descriptor(config: &LinksConfig) -> ModuleDescriptor {
             name: "Links",
             icon: IconName::Link,
             description: "Open a saved link",
-            default: false,
-            in_help: true,
         },
         move |_cx| LinksModule { links: links.clone() },
     )
@@ -158,9 +158,11 @@ All of these live in `launcher::content` and `launcher::action`.
 | Copy or open | `Action::copy(text)`, `Action::open(url_or_path)` |
 | Loading state, breadcrumb title, placeholder, count | `.loading(bool)`, `.title(..)`, `.placeholder(..)`, `.unit("provider")` or `.count(..)` |
 | Filter and order items yourself | `.filtering(false)`; `content` gets each new query |
+| A group in the universal search | `fn search(&mut self, query, cx) -> Option<Section>` on the page; the launcher ranks the items and cuts the section, unless it is `Section::exact()`. The launcher sets the order and the row limit of each module in `GROUPS` |
+| A live preview of the module row on the home | `ModuleDescriptor::new(meta, build).preview(fn)`, a `fn(&ModuleMeta, &App) -> Inspector` that reads service state; start from `meta.inspector()` |
 
 The renderer lives in `ui::patterns::launcher`: `LauncherFrame`, `IndexRow`,
-`ThumbCell`, `Inspector` with `render_inspector`, the twelve `Hero` kinds and
+`ThumbCell`, `Inspector` with `render_inspector`, the thirteen `Hero` kinds and
 `ActionBar`. The "Launcher" stories in `cargo run -p story` draw each state
 from fixture data through it.
 
