@@ -450,14 +450,34 @@ pub static STORIES: &[StoryEntry] = &[
     },
     // Launcher
     StoryEntry {
+        name: "Launcher · 01 Home",
+        category: StoryCategory::Launcher,
+        build: stories::launcher_states::home,
+    },
+    StoryEntry {
+        name: "Launcher · 02 Applications",
+        category: StoryCategory::Launcher,
+        build: stories::launcher_states::applications,
+    },
+    StoryEntry {
         name: "Launcher · 03 App detail",
         category: StoryCategory::Launcher,
         build: stories::launcher_states::app_detail,
     },
     StoryEntry {
+        name: "Launcher · 04 Action menu",
+        category: StoryCategory::Launcher,
+        build: stories::launcher_states::action_menu,
+    },
+    StoryEntry {
         name: "Launcher · 05 Calculator",
         category: StoryCategory::Launcher,
         build: stories::launcher_states::calculator,
+    },
+    StoryEntry {
+        name: "Launcher · 06 Help",
+        category: StoryCategory::Launcher,
+        build: stories::launcher_states::help,
     },
     StoryEntry {
         name: "Launcher · 07 Shell",
@@ -525,9 +545,9 @@ pub static STORIES: &[StoryEntry] = &[
         build: stories::launcher_states::config_choice,
     },
     StoryEntry {
-        name: "Launcher · Action menu (scoped)",
+        name: "Launcher · 20 No results",
         category: StoryCategory::Launcher,
-        build: stories::launcher_states::action_menu,
+        build: stories::launcher_states::no_results,
     },
 ];
 

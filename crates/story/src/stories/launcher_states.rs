@@ -17,6 +17,7 @@ enum Line {
 struct Row {
     lead: Lead,
     title: &'static str,
+    title_matched: Vec<usize>,
     detail: Option<&'static str>,
     matched: Vec<usize>,
     meta: Meta,
@@ -80,7 +81,7 @@ impl Render for LauncherState {
         });
         let inspector = render_inspector(&state.inspector, menu, None, window, cx);
         div().w(px(LAUNCHER_WIDTH)).h(px(LAUNCHER_HEIGHT)).child(
-            LauncherFrame::new(ScopeChip::module(state.scope.0, state.scope.1), query)
+            LauncherFrame::new(scope_chip(state.scope), query)
                 .trailing(trailing)
                 .index(index)
                 .inspector(inspector)
@@ -89,11 +90,23 @@ impl Render for LauncherState {
     }
 }
 
+/// An empty name draws the no-scope chip.
+const HOME: (IconName, &str) = (IconName::GlyphRing, "");
+
+fn scope_chip((glyph, name): (IconName, &'static str)) -> ScopeChip {
+    if name.is_empty() {
+        ScopeChip::none()
+    } else {
+        ScopeChip::module(glyph, name)
+    }
+}
+
 fn render_line(ix: usize, line: Line) -> AnyElement {
     match line {
         Line::Header(name, count) => SectionLabel::new(name).count(count).into_any_element(),
         Line::Row(row) => IndexRow::new(("row", ix), row.title)
             .lead(row.lead)
+            .highlights(row.title_matched)
             .detail(row.detail.map(SharedString::from))
             .detail_highlights(row.matched)
             .meta(row.meta)
@@ -120,6 +133,7 @@ fn row(lead: impl Into<Lead>, title: &'static str, meta: &'static str) -> Line {
     Line::Row(Row {
         lead: lead.into(),
         title,
+        title_matched: Vec::new(),
         detail: None,
         matched: Vec::new(),
         meta: if meta.is_empty() {
@@ -135,6 +149,7 @@ fn row_with(lead: impl Into<Lead>, title: &'static str, meta: Meta) -> Line {
     Line::Row(Row {
         lead: lead.into(),
         title,
+        title_matched: Vec::new(),
         detail: None,
         matched: Vec::new(),
         meta,
@@ -156,6 +171,16 @@ fn matched(line: Line, chars: std::ops::Range<usize>) -> Line {
     match line {
         Line::Row(row) => Line::Row(Row {
             matched: chars.collect(),
+            ..row
+        }),
+        other => other,
+    }
+}
+
+fn title_matched(line: Line, chars: std::ops::Range<usize>) -> Line {
+    match line {
+        Line::Row(row) => Line::Row(Row {
+            title_matched: chars.collect(),
             ..row
         }),
         other => other,
@@ -258,6 +283,254 @@ fn ghostty() -> Lead {
     Lead::Icon(IconName::SquareTerminal.into())
 }
 
+const PLACEHOLDER: &str = "Search apps, modules and settings…";
+
+fn modules() -> Vec<Line> {
+    [
+        (IconName::GlyphQuatrefoil, "Applications", "@"),
+        (IconName::GlyphCorner, "Shell", "$"),
+        (IconName::GlyphEye, "Web Search", "!"),
+        (IconName::GlyphPills, "Workspaces", ";ws"),
+        (IconName::GlyphEllipse, "Wallpaper", ";wp"),
+        (IconName::GlyphRings, "Themes", "~"),
+        (IconName::GlyphDots, "Services", ";s"),
+        (IconName::GlyphPie, "System Info", ";sys"),
+        (IconName::GlyphCapsule, "Media", ";m"),
+        (IconName::GlyphSoftCross, "Calculator", "="),
+        (IconName::GlyphDash, "Clipboard", ";c"),
+        (IconName::GlyphHash, "Config", ";cfg"),
+    ]
+    .into_iter()
+    .map(|(glyph, name, prefix)| row(glyph, name, prefix))
+    .collect()
+}
+
+fn recent_apps() -> [(Lead, &'static str); 5] {
+    [
+        (ghostty(), "Ghostty"),
+        (Lead::Icon(IconName::Firefox.into()), "Firefox"),
+        (Lead::Icon(IconName::Zed.into()), "Zed"),
+        (Lead::Icon(IconName::Spotify.into()), "Spotify"),
+        (Lead::Icon(IconName::Diamond.into()), "Obsidian"),
+    ]
+}
+
+fn ghostty_card() -> Inspector {
+    Inspector::new("Ghostty")
+        .hero(Hero::App(ghostty()))
+        .subtitle("Fast, native, GPU-accelerated terminal emulator")
+        .fact("Command", "ghostty")
+        .fact("Desktop file", "com.mitchellh.ghostty.desktop")
+        .fact("Launched", "2 h ago")
+        .fact("Windows", "2 open")
+        .related(related(
+            "Windows",
+            vec![
+                related_row(ghostty(), "~/src/gpui-shell", "ws 3"),
+                related_row(ghostty(), "nix flake update", "ws 1"),
+            ],
+        ))
+}
+
+fn term_index() -> Vec<Line> {
+    vec![
+        Line::Header("Applications", "3"),
+        selected(matched(
+            detail(row(ghostty(), "Ghostty", "2 h"), "Terminal emulator"),
+            0..4,
+        )),
+        matched(
+            detail(row(IconName::Terminal, "kitty", "1 d"), "Terminal emulator"),
+            0..4,
+        ),
+        matched(
+            detail(
+                row(IconName::Alacritty, "Alacritty", "4 d"),
+                "OpenGL terminal emulator",
+            ),
+            7..11,
+        ),
+        Line::Header("Settings", "1"),
+        title_matched(
+            row(IconName::GlyphHash, "Shell › Terminal", "ghostty"),
+            10..14,
+        ),
+        Line::Header("Workspaces", "1"),
+        matched(
+            detail(
+                row(IconName::GlyphPills, "Workspace 2", "eDP-1"),
+                "Terminal · htop",
+            ),
+            0..4,
+        ),
+        Line::Header("Clipboard", "1"),
+        title_matched(
+            row(IconName::GlyphDash, "export TERM=xterm-256color", "1 h"),
+            7..11,
+        ),
+        Line::Header("Fallbacks", "2"),
+        row(IconName::GlyphEye, "Search the web for “term”", "!ddg"),
+        row(IconName::GlyphCorner, "Run “term” in Shell", "$"),
+    ]
+}
+
+pub fn home(_: &mut Window, cx: &mut App) -> AnyView {
+    build(cx, |_| State {
+        scope: HOME,
+        query: "",
+        placeholder: PLACEHOLDER,
+        trailing: Trailing::Count("17 items"),
+        index: std::iter::once(Line::Header("Recent", "5"))
+            .chain(
+                recent_apps()
+                    .into_iter()
+                    .zip(["2 h", "5 h", "1 d", "1 d", "2 d"])
+                    .enumerate()
+                    .map(|(ix, ((lead, name), age))| {
+                        let line = row(lead, name, age);
+                        if ix == 0 { selected(line) } else { line }
+                    }),
+            )
+            .chain([Line::Header("Modules", "12")])
+            .chain(modules())
+            .collect(),
+        inspector: ghostty_card(),
+        menu: None,
+        act: act(&["Home"], Some("Details"), "Open"),
+    })
+}
+
+pub fn applications(_: &mut Window, cx: &mut App) -> AnyView {
+    build(cx, |_| State {
+        scope: HOME,
+        query: "term",
+        placeholder: PLACEHOLDER,
+        trailing: Trailing::Count("8 results"),
+        index: term_index(),
+        inspector: ghostty_card(),
+        menu: None,
+        act: act(&["Home"], Some("Details"), "Open"),
+    })
+}
+
+pub fn action_menu(_: &mut Window, cx: &mut App) -> AnyView {
+    build(cx, |_| State {
+        scope: HOME,
+        query: "term",
+        placeholder: PLACEHOLDER,
+        trailing: Trailing::Count("8 results"),
+        index: term_index(),
+        inspector: Inspector::new("Ghostty")
+            .hero(Hero::App(ghostty()))
+            .subtitle("4 actions. Type to filter, enter runs the selected action."),
+        menu: Some(vec![
+            MenuEntry {
+                section: None,
+                icon: Some(IconName::ExternalLink),
+                title: "Open".into(),
+                keys: Some("enter".into()),
+            },
+            MenuEntry {
+                section: None,
+                icon: Some(IconName::Info),
+                title: "Show Details".into(),
+                keys: Some("ctrl I".into()),
+            },
+            MenuEntry {
+                section: Some("Copy".into()),
+                icon: Some(IconName::Copy),
+                title: "Copy Command".into(),
+                keys: Some("ctrl shift C".into()),
+            },
+            MenuEntry {
+                section: Some("Copy".into()),
+                icon: Some(IconName::Copy),
+                title: "Copy Desktop File Path".into(),
+                keys: None,
+            },
+        ]),
+        act: ActionBar::new(vec!["Home".into(), "Actions".into()])
+            .secondary(ActionHint::new("Close Menu", "tab"))
+            .primary(ActionHint::new("Run", "enter")),
+    })
+}
+
+pub fn help(_: &mut Window, cx: &mut App) -> AnyView {
+    build(cx, |_| {
+        let mut rows = modules();
+        let first = selected(rows.remove(0));
+        let index = [Line::Header("Modules", "12"), first]
+            .into_iter()
+            .chain(rows)
+            .collect();
+        State {
+            scope: HOME,
+            query: "",
+            placeholder: PLACEHOLDER,
+            trailing: Trailing::Count("12 modules"),
+            index,
+            inspector: Inspector::new("Applications")
+                .hero(Hero::Strip(
+                    recent_apps().into_iter().map(|(lead, _)| lead).collect(),
+                ))
+                .subtitle("Search and launch applications")
+                .fact("Prefix", "@")
+                .fact("Installed", "142 apps")
+                .fact("Default scope", "yes")
+                .fact("Recent", "5 apps")
+                .related(related(
+                    "Try",
+                    vec![
+                        related_row(IconName::GlyphQuatrefoil, "@ fire", "Firefox"),
+                        related_row(IconName::GlyphQuatrefoil, "@ term", "Ghostty"),
+                    ],
+                )),
+            menu: None,
+            act: ActionBar::new(vec!["Home".into()])
+                .secondary(ActionHint::new("Actions", "tab"))
+                .primary(ActionHint::new("Enter Scope", "enter")),
+        }
+    })
+}
+
+pub fn no_results(_: &mut Window, cx: &mut App) -> AnyView {
+    build(cx, |_| State {
+        scope: HOME,
+        query: "zzqx",
+        placeholder: PLACEHOLDER,
+        trailing: Trailing::Count("0 results"),
+        index: vec![
+            Line::Header("Fallbacks", "3"),
+            selected(row(IconName::GlyphEye, "Search the web for “zzqx”", "!ddg")),
+            row(IconName::GlyphCorner, "Run “zzqx” in Shell", "$"),
+            row(IconName::GlyphRing, "Show all modules", "?"),
+        ],
+        inspector: Inspector::new("Search the web for “zzqx”")
+            .hero(Hero::Provider {
+                icon: IconName::Duckduckgo.into(),
+                query: "zzqx".into(),
+                url: "duckduckgo.com/?q=".into(),
+                url_query: "zzqx".into(),
+                note: "Opens in Firefox".into(),
+            })
+            .subtitle("No app, module or setting matches. DuckDuckGo opens in Firefox.")
+            .fact("Provider", "DuckDuckGo")
+            .fact("Shebang", "!ddg")
+            .fact("Browser", "firefox")
+            .fact("URL", "duckduckgo.com/?q=zzqx")
+            .related(related(
+                "Other providers",
+                vec![
+                    related_row(Lead::Icon(IconName::Google.into()), "!g zzqx", "Google"),
+                    related_row(Lead::Icon(IconName::Github.into()), "!gh zzqx", "GitHub"),
+                    related_row(Lead::Icon(IconName::Nixos.into()), "!nix zzqx", "Nixpkgs"),
+                ],
+            )),
+        menu: None,
+        act: act(&["Home"], Some("Run in Shell"), "Search the Web"),
+    })
+}
+
 pub fn app_detail(_: &mut Window, cx: &mut App) -> AnyView {
     build(cx, |_| State {
         scope: (IconName::GlyphQuatrefoil, "Applications"),
@@ -291,65 +564,6 @@ pub fn app_detail(_: &mut Window, cx: &mut App) -> AnyView {
             )),
         menu: None,
         act: act(&["Applications", "Ghostty"], Some("Copy Command"), "Open"),
-    })
-}
-
-pub fn action_menu(_: &mut Window, cx: &mut App) -> AnyView {
-    build(cx, |_| State {
-        scope: (IconName::GlyphQuatrefoil, "Applications"),
-        query: "term",
-        placeholder: "Search applications…",
-        trailing: Trailing::Count("3 apps"),
-        index: vec![
-            Line::Header("Applications", "3"),
-            selected(matched(
-                detail(row(ghostty(), "Ghostty", ""), "Terminal emulator"),
-                0..4,
-            )),
-            matched(
-                detail(row(IconName::Terminal, "kitty", ""), "Terminal emulator"),
-                0..4,
-            ),
-            matched(
-                detail(
-                    row(IconName::SquareTerminal, "Alacritty", ""),
-                    "OpenGL terminal emulator",
-                ),
-                7..11,
-            ),
-        ],
-        inspector: Inspector::new("Ghostty")
-            .hero(Hero::App(ghostty()))
-            .subtitle("4 actions. Type to filter, enter runs the selected action."),
-        menu: Some(vec![
-            MenuEntry {
-                section: None,
-                icon: Some(IconName::ExternalLink),
-                title: "Open".into(),
-                keys: Some("enter".into()),
-            },
-            MenuEntry {
-                section: None,
-                icon: Some(IconName::Info),
-                title: "Show Details".into(),
-                keys: Some("ctrl I".into()),
-            },
-            MenuEntry {
-                section: Some("Copy".into()),
-                icon: Some(IconName::Copy),
-                title: "Copy Command".into(),
-                keys: Some("ctrl shift C".into()),
-            },
-            MenuEntry {
-                section: Some("Copy".into()),
-                icon: Some(IconName::Copy),
-                title: "Copy Desktop File Path".into(),
-                keys: None,
-            },
-        ]),
-        act: ActionBar::new(vec!["Applications".into(), "Actions".into()])
-            .secondary(ActionHint::new("Close Menu", "tab"))
-            .primary(ActionHint::new("Run", "enter")),
     })
 }
 
