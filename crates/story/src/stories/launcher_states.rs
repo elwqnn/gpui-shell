@@ -1,0 +1,1085 @@
+//! The launcher 03 states: fixture data equal to each Figma state, drawn by
+//! the renderer the app uses. Run one bare at 1:1 with
+//! `STORY_BARE=1 STORY_SIZE=880x576 STORY="Launcher · 03 App detail"`.
+
+use gpui::{AnyElement, Hsla, div, rgb};
+use ui::patterns::{
+    ActionBar, ActionHint, BarCorners, CELL_GAP, CELL_HEIGHT, Facets, Fact, Hero, IndexRow,
+    Inspector, LAUNCHER_HEIGHT, LAUNCHER_WIDTH, LauncherFrame, Lead, MediaControls, MenuEntry,
+    MenuView, Meta, Related, RelatedRow, ScopeChip, ThumbCell, render_inspector, scope_count,
+    theme_thumbnail,
+};
+
+use crate::prelude::*;
+
+enum Line {
+    Header(&'static str, &'static str),
+    Row(Row),
+    Cells(Vec<Cell>),
+}
+
+struct Row {
+    lead: Lead,
+    title: &'static str,
+    detail: Option<&'static str>,
+    meta: Meta,
+    selected: bool,
+}
+
+struct Cell {
+    picture: Lead,
+    name: &'static str,
+    meta: Option<&'static str>,
+    selected: bool,
+}
+
+enum Trailing {
+    Count(&'static str),
+    Facets(Vec<(&'static str, &'static str)>, usize),
+}
+
+struct State {
+    scope: (IconName, &'static str),
+    query: &'static str,
+    placeholder: &'static str,
+    trailing: Trailing,
+    index: Vec<Line>,
+    inspector: Inspector,
+    menu: Option<Vec<MenuEntry>>,
+    act: ActionBar,
+}
+
+type Build = fn(&App) -> State;
+
+pub struct LauncherState(Build);
+
+impl Render for LauncherState {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let state = (self.0)(cx);
+        let query = render_query_line(&InputBuffer::new(state.query), state.placeholder, cx);
+        let trailing = match state.trailing {
+            Trailing::Count(text) => scope_count(text),
+            Trailing::Facets(items, selected) => Facets::new(
+                items
+                    .into_iter()
+                    .map(|(label, count)| (label.into(), count.into()))
+                    .collect(),
+                selected,
+            )
+            .into_any_element(),
+        };
+        let index = div().flex().flex_col().children(
+            state
+                .index
+                .into_iter()
+                .enumerate()
+                .map(|(ix, line)| render_line(ix, line)),
+        );
+        let menu = state.menu.map(|entries| MenuView {
+            filter: "".into(),
+            entries,
+            selected: 0,
+            on_click: None,
+        });
+        let inspector = render_inspector(&state.inspector, menu, None, window, cx);
+        div().w(px(LAUNCHER_WIDTH)).h(px(LAUNCHER_HEIGHT)).child(
+            LauncherFrame::new(ScopeChip::module(state.scope.0, state.scope.1), query)
+                .trailing(trailing)
+                .index(index)
+                .inspector(inspector)
+                .act(state.act),
+        )
+    }
+}
+
+fn render_line(ix: usize, line: Line) -> AnyElement {
+    match line {
+        Line::Header(name, count) => SectionLabel::new(name).count(count).into_any_element(),
+        Line::Row(row) => IndexRow::new(("row", ix), row.title)
+            .lead(row.lead)
+            .detail(row.detail.map(SharedString::from))
+            .meta(row.meta)
+            .selected(row.selected)
+            .into_any_element(),
+        Line::Cells(cells) => div()
+            .flex()
+            .gap(CELL_GAP)
+            .h(CELL_HEIGHT + CELL_GAP)
+            .children(cells.into_iter().enumerate().map(|(cell_ix, cell)| {
+                ThumbCell::new(("cell", ix * 2 + cell_ix), cell.picture, cell.name)
+                    .meta(cell.meta.map(SharedString::from), false)
+                    .selected(cell.selected)
+            }))
+            .into_any_element(),
+    }
+}
+
+fn build(cx: &mut App, state: Build) -> AnyView {
+    cx.new(|_| LauncherState(state)).into()
+}
+
+fn row(lead: impl Into<Lead>, title: &'static str, meta: &'static str) -> Line {
+    Line::Row(Row {
+        lead: lead.into(),
+        title,
+        detail: None,
+        meta: if meta.is_empty() {
+            Meta::default()
+        } else {
+            Meta::text(meta)
+        },
+        selected: false,
+    })
+}
+
+fn row_with(lead: impl Into<Lead>, title: &'static str, meta: Meta) -> Line {
+    Line::Row(Row {
+        lead: lead.into(),
+        title,
+        detail: None,
+        meta,
+        selected: false,
+    })
+}
+
+fn detail(line: Line, detail: &'static str) -> Line {
+    match line {
+        Line::Row(row) => Line::Row(Row {
+            detail: Some(detail),
+            ..row
+        }),
+        other => other,
+    }
+}
+
+fn selected(line: Line) -> Line {
+    match line {
+        Line::Row(row) => Line::Row(Row {
+            selected: true,
+            ..row
+        }),
+        other => other,
+    }
+}
+
+fn cell(picture: Lead, name: &'static str, meta: Option<&'static str>, selected: bool) -> Cell {
+    Cell {
+        picture,
+        name,
+        meta,
+        selected,
+    }
+}
+
+fn related(title: &'static str, rows: Vec<RelatedRow<()>>) -> Related<()> {
+    Related::new(title).rows(rows)
+}
+
+fn related_row(lead: impl Into<Lead>, title: &'static str, meta: &'static str) -> RelatedRow<()> {
+    let row = RelatedRow::new(title).lead(lead);
+    if meta.is_empty() {
+        row
+    } else {
+        row.meta(Meta::text(meta))
+    }
+}
+
+fn act(
+    crumbs: &[&'static str],
+    secondary: Option<&'static str>,
+    primary: &'static str,
+) -> ActionBar {
+    let mut bar = ActionBar::new(crumbs.iter().map(|c| SharedString::from(*c)).collect());
+    if let Some(secondary) = secondary {
+        bar = bar
+            .secondary(ActionHint::new(secondary, "shift enter"))
+            .secondary(ActionHint::new("Actions", "tab"));
+    }
+    bar.primary(ActionHint::new(primary, "enter"))
+}
+
+fn palette(name: &str) -> Base16Palette {
+    builtin_schemes()
+        .into_iter()
+        .find(|scheme| scheme.name.as_ref() == name)
+        .map(|scheme| scheme.palette)
+        .unwrap_or_default()
+}
+
+/// A stand-in wallpaper: glyphs scattered on the palette's base00, laid out
+/// on the 148 × 84 cell; the hero shows it scaled to cover 512 × 144.
+fn wallpaper(scheme: &'static str, hero: bool) -> Lead {
+    Lead::picture(move |_, _| {
+        let p = palette(scheme);
+        let (x, y, side, radius) = if hero {
+            (512. / 148., 144. / 84., 1.6, 12.)
+        } else {
+            (1., 1., 1., 7.)
+        };
+        let shapes: [(IconName, Hsla, f32, f32, f32); 12] = [
+            (IconName::GlyphQuatrefoil, p.base0d, 119., 54., 25.),
+            (IconName::GlyphCapsule, p.base02, 114., 9., 17.),
+            (IconName::GlyphRing, p.base03, 5., 55., 22.),
+            (IconName::GlyphCircle, p.base09, 132., 35., 12.),
+            (IconName::GlyphArch, p.base09, 112., 36., 13.),
+            (IconName::GlyphEye, p.base0d, 13., 37., 9.),
+            (IconName::GlyphSquircle, p.base0f, 138., 4., 10.),
+            (IconName::GlyphSoftCross, p.base0f, 4., 14., 7.5),
+            (IconName::GlyphPills, p.base02, 98., 68., 11.),
+            (IconName::GlyphRings, p.base0d, 40., 66., 12.),
+            (IconName::GlyphPie, p.base0a, 63., 70., 10.),
+            (IconName::GlyphHash, p.base02, 24., 5., 10.),
+        ];
+        div()
+            .relative()
+            .size_full()
+            .rounded(px(radius))
+            .bg(p.base00)
+            .children(shapes.map(|(icon, color, left, top, size)| {
+                div().absolute().left(px(left * x)).top(px(top * y)).child(
+                    Icon::new(icon)
+                        .size(IconSize::Exact(size * side))
+                        .color(Color::Custom(color)),
+                )
+            }))
+            .into_any_element()
+    })
+}
+
+fn ghostty() -> Lead {
+    Lead::Icon(IconName::SquareTerminal.into())
+}
+
+pub fn app_detail(_: &mut Window, cx: &mut App) -> AnyView {
+    build(cx, |_| State {
+        scope: (IconName::GlyphQuatrefoil, "Applications"),
+        query: "",
+        placeholder: "Search...",
+        trailing: Trailing::Count("5 items"),
+        index: vec![
+            Line::Header("Actions", "3"),
+            selected(row(IconName::ExternalLink, "Open", "enter")),
+            row(IconName::Copy, "Copy Command", "ctrl shift C"),
+            row(IconName::Copy, "Copy Desktop File Path", ""),
+            Line::Header("Windows", "2"),
+            row(ghostty(), "~/src/gpui-shell", "ws 3"),
+            row(ghostty(), "nix flake update", "ws 1"),
+        ],
+        inspector: Inspector::new("Ghostty")
+            .hero(Hero::App(ghostty()))
+            .subtitle("Fast, native, GPU-accelerated terminal emulator")
+            .fact("Command", "ghostty")
+            .fact("Desktop file", "com.mitchellh.ghostty.desktop")
+            .fact("Categories", "System, TerminalEmulator")
+            .fact("Location", "/usr/share/applications")
+            .fact("Launched", "2 h ago")
+            .fact("Windows", "2 open")
+            .related(related(
+                "Similar",
+                vec![
+                    related_row(IconName::Terminal, "kitty", "1 d"),
+                    related_row(IconName::SquareTerminal, "Alacritty", "4 d"),
+                ],
+            )),
+        menu: None,
+        act: act(&["Applications", "Ghostty"], Some("Copy Command"), "Open"),
+    })
+}
+
+pub fn action_menu(_: &mut Window, cx: &mut App) -> AnyView {
+    build(cx, |_| State {
+        scope: (IconName::GlyphQuatrefoil, "Applications"),
+        query: "term",
+        placeholder: "Search applications…",
+        trailing: Trailing::Count("3 apps"),
+        index: vec![
+            Line::Header("Applications", "3"),
+            selected(detail(row(ghostty(), "Ghostty", ""), "Terminal emulator")),
+            detail(row(IconName::Terminal, "kitty", ""), "Terminal emulator"),
+            detail(
+                row(IconName::SquareTerminal, "Alacritty", ""),
+                "OpenGL terminal emulator",
+            ),
+        ],
+        inspector: Inspector::new("Ghostty")
+            .hero(Hero::App(ghostty()))
+            .subtitle("4 actions. Type to filter, enter runs the selected action."),
+        menu: Some(vec![
+            MenuEntry {
+                section: None,
+                icon: Some(IconName::ExternalLink),
+                title: "Open".into(),
+                keys: Some("enter".into()),
+            },
+            MenuEntry {
+                section: None,
+                icon: Some(IconName::Info),
+                title: "Show Details".into(),
+                keys: Some("ctrl I".into()),
+            },
+            MenuEntry {
+                section: Some("Copy".into()),
+                icon: Some(IconName::Copy),
+                title: "Copy Command".into(),
+                keys: Some("ctrl shift C".into()),
+            },
+            MenuEntry {
+                section: Some("Copy".into()),
+                icon: Some(IconName::Copy),
+                title: "Copy Desktop File Path".into(),
+                keys: None,
+            },
+        ]),
+        act: ActionBar::new(vec!["Applications".into(), "Actions".into()])
+            .secondary(ActionHint::new("Close Menu", "tab"))
+            .primary(ActionHint::new("Run", "enter")),
+    })
+}
+
+pub fn calculator(_: &mut Window, cx: &mut App) -> AnyView {
+    build(cx, |_| State {
+        scope: (IconName::GlyphSoftCross, "Calculator"),
+        query: "2*48+12",
+        placeholder: "",
+        trailing: Trailing::Count("1 result"),
+        index: vec![
+            Line::Header("Result", "1"),
+            selected(row(IconName::GlyphSoftCross, "2*48+12", "108")),
+            Line::Header("Steps", "2"),
+            row(IconName::GlyphCircle, "2 * 48", "96"),
+            row(IconName::GlyphCircle, "96 + 12", "108"),
+            Line::Header("History", "4"),
+            row(IconName::GlyphSoftCross, "1920 / 16", "120"),
+            row(IconName::GlyphSoftCross, "2 ^ 10", "1024"),
+            row(IconName::GlyphSoftCross, "(3 + 4) * 5", "35"),
+            row(IconName::GlyphSoftCross, "340 % 7", "4"),
+        ],
+        inspector: Inspector::new("108")
+            .hero(Hero::Number {
+                glyph: IconName::GlyphSoftCross,
+                expression: "2 × 48 + 12".into(),
+                steps: vec!["= 96 + 12".into()],
+                result: "108".into(),
+            })
+            .subtitle("Result of 2*48+12")
+            .fact("Expression", "2*48+12")
+            .fact("Steps", "2")
+            .fact("Result", "108")
+            .fact("Type", "integer")
+            .related(related(
+                "Actions",
+                vec![related_row(IconName::Copy, "Copy Result", "enter")],
+            )),
+        menu: None,
+        act: act(&["Calculator"], None, "Copy Result"),
+    })
+}
+
+pub fn shell(_: &mut Window, cx: &mut App) -> AnyView {
+    build(cx, |_| State {
+        scope: (IconName::GlyphCorner, "Shell"),
+        query: "systemctl --user status pipewire",
+        placeholder: "",
+        trailing: Trailing::Count("5 in history"),
+        index: vec![
+            Line::Header("Run", "1"),
+            selected(row(
+                IconName::GlyphCorner,
+                "systemctl --user status pipewire",
+                "4 m",
+            )),
+            Line::Header("History", "4"),
+            row(
+                IconName::GlyphCorner,
+                "systemctl --user restart pipewire",
+                "2 m",
+            ),
+            row(
+                IconName::GlyphCorner,
+                "journalctl --user -u pipewire -n 50",
+                "4 m",
+            ),
+            row(
+                IconName::GlyphCorner,
+                "cargo build --release -p app",
+                "18 m",
+            ),
+            row(IconName::GlyphCorner, "nix flake update", "1 h"),
+        ],
+        inspector: Inspector::new("systemctl --user status pipewire")
+            .hero(Hero::Code {
+                command: Some("systemctl --user status pipewire".into()),
+                lines: vec![
+                    "pipewire.service - PipeWire Multimedia Service".into(),
+                    "     Active: active (running) since Mon 14:32:07".into(),
+                    "   Main PID: 48213 (pipewire)".into(),
+                    "     Memory: 9.8M".into(),
+                ],
+            })
+            .subtitle("Runs in Ghostty. Last run 4 m ago, exit 0.")
+            .fact("Terminal", "ghostty")
+            .fact("Directory", "~")
+            .facts([Fact::new("Last exit", "0").dot(Color::Success)])
+            .fact("Last run", "4 m ago")
+            .related(related(
+                "Similar",
+                vec![
+                    related_row(
+                        IconName::GlyphCorner,
+                        "systemctl --user restart pipewire",
+                        "2 m",
+                    ),
+                    related_row(
+                        IconName::GlyphCorner,
+                        "journalctl --user -u pipewire -n 50",
+                        "4 m",
+                    ),
+                ],
+            )),
+        menu: None,
+        act: act(&["Shell"], Some("Run in Background"), "Run"),
+    })
+}
+
+pub fn web(_: &mut Window, cx: &mut App) -> AnyView {
+    build(cx, |_| State {
+        scope: (IconName::GlyphEye, "Web Search"),
+        query: "rust lifetimes",
+        placeholder: "",
+        trailing: Trailing::Count("8 providers"),
+        index: vec![
+            Line::Header("Providers", "8"),
+            selected(row(
+                Lead::Icon(IconName::Duckduckgo.into()),
+                "DuckDuckGo",
+                "!ddg",
+            )),
+            row(Lead::Icon(IconName::Google.into()), "Google", "!g"),
+            row(Lead::Icon(IconName::Youtube.into()), "YouTube", "!yt"),
+            row(Lead::Icon(IconName::Github.into()), "GitHub", "!gh"),
+            row(Lead::Icon(IconName::Nixos.into()), "Nixpkgs", "!nix"),
+            row(Lead::Icon(IconName::Wikipedia.into()), "Wikipedia", "!w"),
+            row(Lead::Icon(IconName::Rust.into()), "crates.io", "!rs"),
+            row(Lead::Icon(IconName::Reddit.into()), "Reddit", "!r"),
+        ],
+        inspector: Inspector::new("DuckDuckGo")
+            .hero(Hero::Provider {
+                icon: IconName::Duckduckgo.into(),
+                query: "rust lifetimes".into(),
+                url: "duckduckgo.com/?q=".into(),
+                url_query: "rust+lifetimes".into(),
+                note: "Opens in Firefox".into(),
+            })
+            .tag("default", ChipStyle::Default)
+            .subtitle("Searches “rust lifetimes” in Firefox")
+            .fact("Shebang", "!ddg")
+            .fact("Browser", "firefox")
+            .fact("URL", "duckduckgo.com/?q=rust+lifetimes")
+            .fact("Default", "yes")
+            .related(related(
+                "Try with",
+                vec![
+                    related_row(
+                        Lead::Icon(IconName::Google.into()),
+                        "!g rust lifetimes",
+                        "Google",
+                    ),
+                    related_row(
+                        Lead::Icon(IconName::Rust.into()),
+                        "!rs rust lifetimes",
+                        "crates.io",
+                    ),
+                    related_row(
+                        Lead::Icon(IconName::Github.into()),
+                        "!gh rust lifetimes",
+                        "GitHub",
+                    ),
+                ],
+            )),
+        menu: None,
+        act: act(&["Web Search"], Some("Copy URL"), "Search DuckDuckGo"),
+    })
+}
+
+pub fn workspaces(_: &mut Window, cx: &mut App) -> AnyView {
+    build(cx, |_| State {
+        scope: (IconName::GlyphPills, "Workspaces"),
+        query: "",
+        placeholder: "Filter workspaces...",
+        trailing: Trailing::Count("5 workspaces"),
+        index: vec![
+            Line::Header("eDP-1", "3"),
+            selected(row(IconName::GlyphPills, "Workspace 1", "2 windows")),
+            row(IconName::GlyphPills, "Workspace 2", "1 window"),
+            row_with(
+                IconName::GlyphPills,
+                "Workspace 3",
+                Meta::text("2 windows").dot(Color::Success),
+            ),
+            Line::Header("HDMI-A-1", "2"),
+            row(IconName::GlyphPills, "Workspace 4", "1 window"),
+            row(IconName::GlyphPills, "Workspace 5", "2 windows"),
+        ],
+        inspector: Inspector::new("Workspace 1")
+            .hero(Hero::Workspace {
+                windows: vec![
+                    (
+                        Lead::Icon(IconName::Firefox.into()),
+                        "Rust lifetimes — The Rust Programming Language".into(),
+                    ),
+                    (ghostty(), "nix flake update".into()),
+                ],
+            })
+            .subtitle("eDP-1 · 2 windows")
+            .fact("Monitor", "eDP-1")
+            .fact("Windows", "2")
+            .fact("Focused", "no")
+            .fact("ID", "1")
+            .related(related(
+                "Windows",
+                vec![
+                    related_row(
+                        Lead::Icon(IconName::Firefox.into()),
+                        "Rust lifetimes — The Rust Programming Language",
+                        "Firefox",
+                    ),
+                    related_row(ghostty(), "nix flake update", "Ghostty"),
+                ],
+            )),
+        menu: None,
+        act: act(&["Workspaces"], None, "Switch"),
+    })
+}
+
+pub fn wallpaper_state(_: &mut Window, cx: &mut App) -> AnyView {
+    build(cx, |_| State {
+        scope: (IconName::GlyphEllipse, "Wallpaper"),
+        query: "",
+        placeholder: "Filter wallpapers...",
+        trailing: Trailing::Count("6 images"),
+        index: vec![
+            Line::Header("Wallpapers", "6"),
+            Line::Cells(vec![
+                cell(
+                    wallpaper("Earthy", false),
+                    "field.png",
+                    Some("current"),
+                    true,
+                ),
+                cell(wallpaper("Warm", false), "dusk.png", None, false),
+            ]),
+            Line::Cells(vec![
+                cell(wallpaper("Gruvbox Dark", false), "ember.png", None, false),
+                cell(wallpaper("Rosé Pine", false), "tide.png", None, false),
+            ]),
+            Line::Cells(vec![
+                cell(
+                    wallpaper("Catppuccin Mocha", false),
+                    "lattice.png",
+                    None,
+                    false,
+                ),
+                cell(wallpaper("Nord", false), "night.png", None, false),
+            ]),
+        ],
+        inspector: Inspector::new("field.png")
+            .hero(Hero::Image(wallpaper("Earthy", true)))
+            .tag("current", ChipStyle::Accent)
+            .subtitle("Set on both screens")
+            .fact("Size", "2560 × 1440")
+            .fact("Format", "PNG")
+            .fact("Screens", "eDP-1, HDMI-A-1")
+            .fact("Folder", "~/Pictures/walls")
+            .related(related(
+                "Actions",
+                vec![
+                    related_row(IconName::Image, "Set Wallpaper", "enter"),
+                    related_row(IconName::Palette, "Theme from Wallpaper", ""),
+                    related_row(IconName::ExternalLink, "Open in Viewer", "shift enter"),
+                ],
+            )),
+        menu: None,
+        act: act(&["Wallpaper"], Some("Open in Viewer"), "Set Wallpaper"),
+    })
+}
+
+fn theme_cell(scheme: &'static str, name: &'static str, active: bool) -> Cell {
+    let p = palette(scheme);
+    cell(
+        Lead::picture(move |_, _| theme_thumbnail(&p)),
+        name,
+        active.then_some("Active"),
+        active,
+    )
+}
+
+pub fn themes(_: &mut Window, cx: &mut App) -> AnyView {
+    build(cx, |cx| State {
+        scope: (IconName::GlyphRings, "Themes"),
+        query: "",
+        placeholder: "Filter themes...",
+        trailing: Trailing::Facets(
+            vec![
+                ("All", "7"),
+                ("Built-in", "7"),
+                ("Tinted", "0"),
+                ("Wallpaper", "0"),
+            ],
+            0,
+        ),
+        index: vec![
+            Line::Header("Built-in", "7"),
+            Line::Cells(vec![
+                theme_cell("Earthy", "palette-v1", true),
+                theme_cell("Warm", "palette-v2", false),
+            ]),
+            Line::Cells(vec![
+                theme_cell("Gruvbox Dark", "gruvbox-dark", false),
+                theme_cell("Rosé Pine", "rose-pine", false),
+            ]),
+            Line::Cells(vec![
+                theme_cell("Catppuccin Mocha", "catppuccin-mocha", false),
+                theme_cell("Everforest Dark", "everforest-dark", false),
+            ]),
+            Line::Cells(vec![theme_cell("Nord", "nord", false)]),
+        ],
+        inspector: Inspector::new("palette-v1")
+            .hero(Hero::Theme(cx.theme().palette))
+            .tag("Active", ChipStyle::Accent)
+            .subtitle("Built-in · Dark")
+            .fact("Source", "built-in")
+            .fact("Variant", "dark")
+            .fact("Colours", "16")
+            .fact("Font size", "13 px")
+            .related(related(
+                "More",
+                vec![
+                    related_row(IconName::Sliders, "Appearance", "13 px · Default · 100%"),
+                    related_row(IconName::Download, "Download themes", ""),
+                ],
+            )),
+        menu: None,
+        act: act(&["Themes"], Some("Copy Name"), "Apply"),
+    })
+}
+
+fn service(name: &'static str, mode: &'static str, dot: Color) -> Line {
+    row_with(IconName::GlyphDots, name, Meta::text(mode).dot(dot))
+}
+
+fn status_hero() -> Hero {
+    Hero::Status {
+        glyph: IconName::GlyphDots,
+        color: Color::Success,
+        label: "Active".into(),
+        lines: vec!["since 09:02:11 · run 3".into(), "start mode eager".into()],
+    }
+}
+
+pub fn services(_: &mut Window, cx: &mut App) -> AnyView {
+    build(cx, |_| State {
+        scope: (IconName::GlyphDots, "Services"),
+        query: "",
+        placeholder: "Filter services...",
+        trailing: Trailing::Count("13 services"),
+        index: vec![
+            Line::Header("Services", "11/13 running"),
+            selected(service("Audio", "eager", Color::Success)),
+            service("Network", "eager", Color::Success),
+            service("Bluetooth", "eager", Color::Success),
+            service("UPower", "eager", Color::Success),
+            service("MPRIS", "eager", Color::Success),
+            service("Notifications", "eager", Color::Success),
+            service("Tray", "eager", Color::Success),
+            service("Sysinfo", "lazy", Color::Success),
+            service("Privacy", "eager", Color::Success),
+            service("Compositor", "eager", Color::Success),
+            service("Clipboard", "eager", Color::Success),
+            service("Wallpaper", "lazy", Color::Disabled),
+        ],
+        inspector: Inspector::new("Audio")
+            .hero(status_hero())
+            .tag("Active", ChipStyle::Success)
+            .subtitle("PipeWire and PulseAudio: devices and volume")
+            .facts([
+                Fact::new("Status", "Active").dot(Color::Success),
+                Fact::new("Start mode", "eager"),
+                Fact::new("Retained", "4 B"),
+                Fact::new("Controllable", "yes"),
+                Fact::new("All retained", "22.1 KB"),
+                Fact::new("Resident", "346.6 MB"),
+            ])
+            .related(related(
+                "Actions",
+                vec![
+                    related_row(IconName::Settings, "Manage", "enter"),
+                    related_row(IconName::Refresh, "Restart service", "shift enter"),
+                ],
+            )),
+        menu: None,
+        act: act(&["Services"], Some("Restart service"), "Manage"),
+    })
+}
+
+pub fn service_page(_: &mut Window, cx: &mut App) -> AnyView {
+    build(cx, |_| State {
+        scope: (IconName::GlyphDots, "Services"),
+        query: "",
+        placeholder: "Search actions...",
+        trailing: Trailing::Count("5 actions"),
+        index: vec![
+            Line::Header("Actions", "2"),
+            selected(row(IconName::Refresh, "Restart service", "enter")),
+            row(IconName::Square, "Stop service", ""),
+            Line::Header("Start mode", "3"),
+            detail(
+                row_with(
+                    Lead::Glyph(IconName::GlyphCircle, Some(Color::Accent)),
+                    "eager",
+                    Meta::text("current").accent(),
+                ),
+                "Start with the shell",
+            ),
+            detail(row(IconName::GlyphRing, "lazy", ""), "Start on first use"),
+            detail(row(IconName::GlyphRing, "off", ""), "Never start"),
+        ],
+        inspector: Inspector::new("Restart service")
+            .hero(status_hero())
+            .subtitle("Stop the current run of Audio and start a fresh one")
+            .facts([
+                Fact::new("Service", "Audio"),
+                Fact::new("Status", "Active").dot(Color::Success),
+                Fact::new("Start mode", "eager"),
+                Fact::new("Retained", "4 B"),
+            ])
+            .related(related(
+                "Runs",
+                vec![
+                    RelatedRow::new("Run 3")
+                        .lead(IconName::GlyphDots)
+                        .meta(Meta::text("since 09:02").dot(Color::Success)),
+                    RelatedRow::new("Run 2")
+                        .lead(IconName::GlyphDots)
+                        .meta(Meta::text("08:58 to 09:02").dot(Color::Disabled)),
+                ],
+            )),
+        menu: None,
+        act: act(&["Services", "Audio"], None, "Run"),
+    })
+}
+
+fn metric(title: &'static str, level: Option<f32>, value: &'static str) -> Line {
+    let meta = Meta::text(value);
+    row_with(
+        IconName::GlyphPie,
+        title,
+        match level {
+            Some(level) => meta.meter(level),
+            None => meta,
+        },
+    )
+}
+
+pub fn system_info(_: &mut Window, cx: &mut App) -> AnyView {
+    build(cx, |_| State {
+        scope: (IconName::GlyphPie, "System Info"),
+        query: "",
+        placeholder: "Filter metrics...",
+        trailing: Trailing::Count("7 metrics"),
+        index: vec![
+            Line::Header("Metrics", "5"),
+            selected(metric("CPU", Some(0.02), "2 %")),
+            metric("Memory", Some(0.6), "60 %"),
+            metric("Swap", Some(0.04), "4 %"),
+            metric("Temperature", Some(0.57), "57 °C"),
+            metric("Network", None, "0 / 3 KB/s"),
+            Line::Header("Disks", "2"),
+            metric("/", Some(0.65), "65 %"),
+            metric("/boot", Some(0.07), "7 %"),
+        ],
+        inspector: Inspector::new("CPU")
+            .hero(Hero::Metric {
+                level: 0.02,
+                reading: "2 %".into(),
+                summary: "peak 31 % · avg 6 %".into(),
+                history: [
+                    7., 5., 11., 21., 54., 32., 12., 9., 7., 5., 14., 25., 16., 9., 5., 4., 7.,
+                    11., 19., 12., 7., 5., 4., 9., 5., 4., 5., 4.,
+                ]
+                .map(|height: f32| height - 4.)
+                .to_vec(),
+            })
+            .subtitle("Processor load")
+            .fact("Load", "2 %")
+            .fact("Package", "57 °C")
+            .fact("Peak 60 s", "31 %")
+            .fact("Average 60 s", "6 %")
+            .related(related(
+                "Actions",
+                vec![related_row(IconName::Copy, "Copy IP", "enter")],
+            )),
+        menu: None,
+        act: act(&["System Info"], None, "Copy IP"),
+    })
+}
+
+fn noop() -> ui::patterns::Handler {
+    std::rc::Rc::new(|_, _| {})
+}
+
+pub fn media(_: &mut Window, cx: &mut App) -> AnyView {
+    build(cx, |_| State {
+        scope: (IconName::GlyphCapsule, "Media"),
+        query: "",
+        placeholder: "Filter players...",
+        trailing: Trailing::Count("2 players"),
+        index: vec![
+            Line::Header("Players", "2"),
+            selected(detail(
+                row_with(
+                    Lead::Icon(IconName::Spotify.into()),
+                    "Spotify",
+                    Meta::text("playing").dot(Color::Success),
+                ),
+                "Contact",
+            )),
+            detail(
+                row_with(
+                    Lead::Icon(IconName::Firefox.into()),
+                    "Firefox",
+                    Meta::text("paused").dot(Color::Accent),
+                ),
+                "YouTube",
+            ),
+        ],
+        inspector: Inspector::new("Contact")
+            .hero(Hero::Media {
+                cover: Lead::picture(|_, cx| {
+                    let p = cx.theme().palette;
+                    div()
+                        .size_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .bg(p.base09)
+                        .child(
+                            div()
+                                .size(px(64.))
+                                .rounded_full()
+                                .bg(p.base08)
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .child(div().size(px(12.)).rounded_full().bg(p.base00)),
+                        )
+                        .into_any_element()
+                }),
+                title: "Contact".into(),
+                subtitle: "Daft Punk · Random Access Memories".into(),
+                progress: Some((0.42, "2:41".into(), "6:21".into())),
+                playing: true,
+                controls: Some(MediaControls {
+                    previous: noop(),
+                    toggle: noop(),
+                    next: noop(),
+                }),
+            })
+            .subtitle("Daft Punk · Random Access Memories")
+            .fact("Player", "Spotify")
+            .facts([Fact::new("Status", "Playing").dot(Color::Success)])
+            .fact("Position", "2:41 / 6:21")
+            .fact("Volume", "100 %")
+            .related(related(
+                "Actions",
+                vec![
+                    related_row(IconName::Pause, "Pause", "enter"),
+                    related_row(IconName::SkipForward, "Next Track", "shift enter"),
+                    related_row(IconName::SkipBack, "Previous Track", ""),
+                ],
+            )),
+        menu: None,
+        act: act(&["Media"], Some("Next Track"), "Pause"),
+    })
+}
+
+pub fn clipboard(_: &mut Window, cx: &mut App) -> AnyView {
+    build(cx, |_| State {
+        scope: (IconName::GlyphDash, "Clipboard"),
+        query: "",
+        placeholder: "Search clipboard...",
+        trailing: Trailing::Facets(vec![("All", "24"), ("Text", "19"), ("Images", "5")], 0),
+        index: vec![
+            Line::Header("Today", "6"),
+            selected(row(
+                IconName::GlyphDash,
+                "cargo run --release -p app",
+                "now",
+            )),
+            detail(
+                row(IconName::GlyphEllipse, "field.png", "2 m"),
+                "2560 × 1440",
+            ),
+            row(
+                IconName::GlyphDash,
+                "github.com/andre-brandao/gpui-shell",
+                "8 m",
+            ),
+            row(Lead::Swatch(rgb(0x8a67bd).into()), "#8A67BD", "15 m"),
+            row(
+                IconName::GlyphDash,
+                "fn render(&mut self, window: &mut Window)",
+                "1 h",
+            ),
+            row(
+                IconName::GlyphDash,
+                "Meeting moved to Thursday 10:00",
+                "2 h",
+            ),
+            Line::Header("Yesterday", "18"),
+            row(
+                IconName::GlyphDash,
+                "nix develop --command cargo clippy",
+                "1 d",
+            ),
+            detail(
+                row(IconName::GlyphEllipse, "dusk.png", "1 d"),
+                "2560 × 1440",
+            ),
+        ],
+        inspector: Inspector::new("Text")
+            .hero(Hero::Code {
+                command: None,
+                lines: vec!["cargo run --release -p app".into()],
+            })
+            .subtitle("Copied just now")
+            .fact("Characters", "26")
+            .fact("Lines", "1")
+            .fact("Copied", "just now")
+            .fact("Type", "text")
+            .related(related(
+                "Actions",
+                vec![
+                    related_row(IconName::Copy, "Copy to Clipboard", "enter"),
+                    related_row(IconName::Trash, "Delete Entry", "shift enter"),
+                ],
+            )),
+        menu: None,
+        act: act(&["Clipboard"], Some("Delete Entry"), "Copy to Clipboard"),
+    })
+}
+
+fn option(label: &'static str, current: bool) -> RelatedRow<()> {
+    if current {
+        RelatedRow::new(label)
+            .lead(Lead::Glyph(IconName::GlyphCircle, Some(Color::Accent)))
+            .meta(Meta::text("current").accent())
+    } else {
+        RelatedRow::new(label)
+            .lead(IconName::GlyphRing)
+            .meta(Meta::text("Use"))
+    }
+}
+
+fn look_inspector(key: &'static str) -> Inspector {
+    Inspector::new("Look")
+        .hero(Hero::Bar(BarCorners::Pill))
+        .tag("floating", ChipStyle::Default)
+        .subtitle(
+            "Blocky, rounded or floating: one preset for the bar style, borders, chrome and \
+             corner radius",
+        )
+        .fact("Key", key)
+        .fact("Value", "floating")
+        .fact("Default", "floating")
+        .fact("File", "config.toml")
+        .related(Related::new("Value").rows([
+            option("Blocky", false),
+            option("Rounded", false),
+            option("Floating", true),
+        ]))
+}
+
+fn setting(title: &'static str, meta: &'static str) -> Line {
+    row(IconName::GlyphHash, title, meta)
+}
+
+pub fn config(_: &mut Window, cx: &mut App) -> AnyView {
+    build(cx, |_| State {
+        scope: (IconName::GlyphHash, "Config"),
+        query: "",
+        placeholder: "Search settings...",
+        trailing: Trailing::Count("8 sections"),
+        index: vec![
+            Line::Header("Sections", "8"),
+            selected(setting("Look", "floating")),
+            setting("Bar", "32 px"),
+            setting("Launcher", "1 setting"),
+            setting("Dock", "40 px"),
+            setting("Frame", "1 setting"),
+            setting("Notifications", "420 px"),
+            setting("Control center", "3 commands"),
+            setting("On-screen display", "1 setting"),
+        ],
+        inspector: look_inspector("look"),
+        menu: None,
+        act: act(&["Config"], Some("Reset to default"), "Choose"),
+    })
+}
+
+pub fn config_section(_: &mut Window, cx: &mut App) -> AnyView {
+    build(cx, |_| State {
+        scope: (IconName::GlyphHash, "Config"),
+        query: "",
+        placeholder: "Search settings...",
+        trailing: Trailing::Count("5 settings"),
+        index: vec![
+            Line::Header("Look", "1"),
+            selected(setting("Look", "floating")),
+            Line::Header("Widgets", "2"),
+            setting("Layout", "3 slots"),
+            setting("Widget settings", "8 settings"),
+            Line::Header("Placement", "2"),
+            setting("Position and style", "top"),
+            setting("Size", "32 px"),
+        ],
+        inspector: look_inspector("bar.look"),
+        menu: None,
+        act: act(&["Config", "Bar"], Some("Reset to default"), "Choose"),
+    })
+}
+
+pub fn config_choice(_: &mut Window, cx: &mut App) -> AnyView {
+    build(cx, |_| State {
+        scope: (IconName::GlyphHash, "Config"),
+        query: "",
+        placeholder: "Filter options...",
+        trailing: Trailing::Count("3 options"),
+        index: vec![
+            Line::Header("Options", "3"),
+            selected(row(IconName::GlyphRing, "Blocky", "")),
+            row(IconName::GlyphRing, "Rounded", ""),
+            row_with(
+                Lead::Glyph(IconName::GlyphCircle, Some(Color::Accent)),
+                "Floating",
+                Meta::text("current").accent(),
+            ),
+        ],
+        inspector: Inspector::new("Blocky")
+            .hero(Hero::Bar(BarCorners::Square))
+            .subtitle("Square corners, attached bar, flush full-height segments")
+            .fact("Corners", "0 px")
+            .fact("Bar", "attached")
+            .fact("Segments", "full height")
+            .fact("Key", "bar.look")
+            .related(related(
+                "Pending",
+                vec![related_row(
+                    IconName::GlyphHash,
+                    "bar.look = blocky",
+                    "not saved",
+                )],
+            )),
+        menu: None,
+        act: act(&["Config", "Bar", "Look"], Some("Save"), "Select"),
+    })
+}

@@ -68,6 +68,8 @@ pub enum StoryCategory {
     /// component set above it stays readable as a component set.
     #[strum(serialize = "Shell Patterns")]
     Patterns,
+    /// The launcher 03 states, one story per Figma state.
+    Launcher,
 }
 
 pub struct StoryEntry {
@@ -447,6 +449,87 @@ pub static STORIES: &[StoryEntry] = &[
         category: StoryCategory::Patterns,
         build: stories::osd::build,
     },
+    // Launcher
+    StoryEntry {
+        name: "Launcher · 03 App detail",
+        category: StoryCategory::Launcher,
+        build: stories::launcher_states::app_detail,
+    },
+    StoryEntry {
+        name: "Launcher · 05 Calculator",
+        category: StoryCategory::Launcher,
+        build: stories::launcher_states::calculator,
+    },
+    StoryEntry {
+        name: "Launcher · 07 Shell",
+        category: StoryCategory::Launcher,
+        build: stories::launcher_states::shell,
+    },
+    StoryEntry {
+        name: "Launcher · 08 Web",
+        category: StoryCategory::Launcher,
+        build: stories::launcher_states::web,
+    },
+    StoryEntry {
+        name: "Launcher · 09 Workspaces",
+        category: StoryCategory::Launcher,
+        build: stories::launcher_states::workspaces,
+    },
+    StoryEntry {
+        name: "Launcher · 10 Wallpaper",
+        category: StoryCategory::Launcher,
+        build: stories::launcher_states::wallpaper_state,
+    },
+    StoryEntry {
+        name: "Launcher · 11 Themes",
+        category: StoryCategory::Launcher,
+        build: stories::launcher_states::themes,
+    },
+    StoryEntry {
+        name: "Launcher · 12 Services",
+        category: StoryCategory::Launcher,
+        build: stories::launcher_states::services,
+    },
+    StoryEntry {
+        name: "Launcher · 13 Service page",
+        category: StoryCategory::Launcher,
+        build: stories::launcher_states::service_page,
+    },
+    StoryEntry {
+        name: "Launcher · 14 System Info",
+        category: StoryCategory::Launcher,
+        build: stories::launcher_states::system_info,
+    },
+    StoryEntry {
+        name: "Launcher · 15 Media",
+        category: StoryCategory::Launcher,
+        build: stories::launcher_states::media,
+    },
+    StoryEntry {
+        name: "Launcher · 16 Clipboard",
+        category: StoryCategory::Launcher,
+        build: stories::launcher_states::clipboard,
+    },
+    StoryEntry {
+        name: "Launcher · 17 Config",
+        category: StoryCategory::Launcher,
+        build: stories::launcher_states::config,
+    },
+    StoryEntry {
+        name: "Launcher · 18 Config section",
+        category: StoryCategory::Launcher,
+        build: stories::launcher_states::config_section,
+    },
+    StoryEntry {
+        name: "Launcher · 19 Config choice",
+        category: StoryCategory::Launcher,
+        build: stories::launcher_states::config_choice,
+    },
+    StoryEntry {
+        name: "Launcher · Action menu (scoped)",
+        category: StoryCategory::Launcher,
+        build: stories::launcher_states::action_menu,
+    },
 ];
 
 // ---------------------------------------------------------------------------
@@ -493,6 +576,14 @@ impl Render for Gallery {
         }
         let view = self.current_view.clone().unwrap();
         let colors = cx.theme().colors();
+        if std::env::var_os("STORY_BARE").is_some() {
+            return gpui::div()
+                .size_full()
+                .ui_font()
+                .bg(colors.background)
+                .child(view)
+                .into_any_element();
+        }
         let translucent = cx.theme().opacity < 1.0;
         let weak = cx.entity().downgrade();
         if let Some(offset) = self.scroll_to {
@@ -556,6 +647,7 @@ impl Render for Gallery {
                             .child(view),
                     ),
             )
+            .into_any_element()
     }
 }
 
