@@ -10,16 +10,18 @@
 //! replacing it, so a hand-written value stays live until the UI overrides it.
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use anyhow::Context as _;
 use gpui::{App, AppContext, Global};
 use serde::{Deserialize, Serialize};
 use services::ServiceMode;
+use toml_edit::DocumentMut;
 
-use super::persistence::{config_dir, parse_toml, write_toml};
+use super::persistence::{config_dir, parse_toml, write_atomic};
 use super::{ActiveConfig, ConfigSignals};
 
 /// State written by the shell itself.
@@ -33,6 +35,9 @@ pub struct State {
     services: BTreeMap<String, ServiceMode>,
     /// Most recent first.
     launches: Vec<Launch>,
+    /// `state.toml` did not parse: a save would overwrite what it holds.
+    #[serde(skip)]
+    read_only: bool,
 }
 
 /// `at` is in seconds since the epoch.
@@ -62,8 +67,14 @@ impl State {
     /// the config values it overrides still apply.
     pub(super) fn init(cx: &mut App) {
         let state = load().unwrap_or_else(|err| {
-            tracing::warn!("Failed to load state, using config values: {err:#}");
-            State::default()
+            tracing::warn!(
+                "Failed to load state, using config values and keeping changes in memory \
+                 until restart: {err:#}"
+            );
+            State {
+                read_only: true,
+                ..State::default()
+            }
         });
         cx.set_global(state);
     }
@@ -112,6 +123,9 @@ impl State {
 
     fn save(cx: &App) {
         let state = cx.global::<Self>().clone();
+        if state.read_only {
+            return;
+        }
         let generation = NEXT_SAVE.fetch_add(1, Ordering::Relaxed) + 1;
         cx.background_spawn(async move {
             let Ok(mut written) = WRITTEN_SAVE.lock() else {
@@ -120,7 +134,7 @@ impl State {
             if *written > generation {
                 return;
             }
-            match state_path().and_then(|path| write_toml(&path, &state)) {
+            match state_path().and_then(|path| write_state(&path, &state)) {
                 Ok(()) => *written = generation,
                 Err(err) => tracing::warn!("Failed to persist state: {err:#}"),
             }
@@ -163,6 +177,29 @@ fn load() -> anyhow::Result<State> {
     Ok(parse_toml(&state_path()?)?.unwrap_or_default())
 }
 
+fn write_state(path: &Path, state: &State) -> anyhow::Result<()> {
+    let raw = match std::fs::read_to_string(path) {
+        Ok(raw) => raw,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(err) => return Err(err).with_context(|| format!("Failed to read {}", path.display())),
+    };
+    write_atomic(path, &merge(&raw, state)?)
+}
+
+/// `raw` with the shell's own keys replaced, so other keys and comments stay.
+fn merge(raw: &str, state: &State) -> anyhow::Result<String> {
+    let mut doc: DocumentMut = raw
+        .parse()
+        .context("state.toml does not parse, so it is not written")?;
+    let fresh: DocumentMut = toml::to_string(state)
+        .context("Failed to encode the state")?
+        .parse()?;
+    for (key, item) in fresh.iter() {
+        doc.insert(key, item.clone());
+    }
+    Ok(doc.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -199,6 +236,7 @@ mod tests {
                 app: "/usr/share/applications/firefox.desktop".to_string(),
                 at: 42,
             }],
+            read_only: false,
         };
 
         let encoded = toml::to_string_pretty(&state).expect("state serializes");
@@ -210,6 +248,24 @@ mod tests {
         );
         assert_eq!(decoded.services.get("tray"), Some(&ServiceMode::Off));
         assert_eq!(decoded.launches, state.launches);
+    }
+
+    #[test]
+    fn a_save_keeps_unknown_keys_and_comments() {
+        let raw = "# written by hand\nmpris_player = \"spotify\"\n\n[services]\ntray = \"off\"\n";
+        let mut state: State = toml::from_str(raw).expect("parses");
+        push_launch(&mut state.launches, "kitty.desktop", 7);
+        let merged = merge(raw, &state).expect("merges");
+        assert!(merged.contains("# written by hand"));
+        assert!(merged.contains("mpris_player = \"spotify\""));
+        let back: State = toml::from_str(&merged).expect("parses back");
+        assert_eq!(back.services.get("tray"), Some(&ServiceMode::Off));
+        assert_eq!(back.launches, state.launches);
+    }
+
+    #[test]
+    fn a_file_that_does_not_parse_is_not_merged() {
+        assert!(merge("launches = [", &State::default()).is_err());
     }
 
     #[test]
