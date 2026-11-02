@@ -56,7 +56,7 @@ pub use notification::{
 pub use privacy::{ApplicationNode, Media, PrivacyData, PrivacySubscriber};
 pub use process::spawn_reaped;
 pub use status::ServiceStatus;
-pub use sysinfo::{DiskInfo, NetworkInfo, SysInfoData, SysInfoSubscriber};
+pub use sysinfo::{DiskInfo, NetworkInfo, Sample as SysInfoSample, SysInfoData, SysInfoSubscriber};
 pub use themes::{
     Base16Palette, Base16Scheme, PROVIDERS as THEME_PROVIDERS, ThemeProvider, ThemeRepository,
     load_stylix_scheme,

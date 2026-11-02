@@ -3,6 +3,7 @@
 //! This module provides a reactive subscriber for monitoring system resources
 //! using the sysinfo crate.
 
+use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
 use futures_signals::signal::{Mutable, MutableSignalCloned};
@@ -57,6 +58,29 @@ impl DiskInfo {
     }
 }
 
+/// One poll's readings, for the history charts.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Sample {
+    pub cpu_usage: u32,
+    pub memory_usage: u32,
+    pub swap_usage: u32,
+    pub temperature: Option<i32>,
+    /// Download plus upload, in KB/s.
+    pub network: u32,
+}
+
+impl Sample {
+    fn of(data: &SysInfoData) -> Self {
+        Self {
+            cpu_usage: data.cpu_usage,
+            memory_usage: data.memory_usage,
+            swap_usage: data.swap_usage,
+            temperature: data.temperature,
+            network: data.network.download_speed + data.network.upload_speed,
+        }
+    }
+}
+
 /// System information data.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct SysInfoData {
@@ -76,6 +100,8 @@ pub struct SysInfoData {
     pub disks: Vec<DiskInfo>,
     /// Network information.
     pub network: NetworkInfo,
+    /// The last [`HISTORY`] of samples, oldest first.
+    pub history: Vec<Sample>,
 }
 
 impl SysInfoData {
@@ -115,7 +141,7 @@ pub struct SysInfoSubscriber {
 
 impl SysInfoSubscriber {
     /// Create a new sysinfo subscriber. Polling starts with
-    /// [`ManagedService::start`], every 2 seconds.
+    /// [`ManagedService::start`], every [`POLL_INTERVAL`].
     pub fn new() -> Self {
         Self::default()
     }
@@ -149,6 +175,7 @@ impl ManagedService for SysInfoSubscriber {
                 .map(|disk| size_of::<DiskInfo>() + disk.mount_point.len())
                 .sum::<usize>()
             + data.network.ip.as_ref().map_or(0, String::len)
+            + data.history.len() * size_of::<Sample>()
     }
 
     fn start(&self) {
@@ -159,8 +186,21 @@ impl ManagedService for SysInfoSubscriber {
     }
 }
 
-/// Bar readings don't need to be fresher than this, and each poll walks /proc.
-const POLL_INTERVAL: Duration = Duration::from_secs(5);
+/// Each poll walks /proc; the launcher's 60 s chart wants about 30 samples.
+pub const POLL_INTERVAL: Duration = Duration::from_secs(2);
+
+/// How far back the history goes.
+pub const HISTORY: Duration = Duration::from_secs(60);
+
+const HISTORY_LEN: usize = (HISTORY.as_secs() / POLL_INTERVAL.as_secs()) as usize;
+
+/// Append `sample`, dropping the oldest past [`HISTORY_LEN`].
+fn record(history: &mut VecDeque<Sample>, sample: Sample) {
+    history.push_back(sample);
+    while history.len() > HISTORY_LEN {
+        history.pop_front();
+    }
+}
 
 /// Format speed in KB/s or MB/s.
 fn format_speed(kb_per_sec: u32) -> String {
@@ -180,10 +220,11 @@ fn poll(data: &Mutable<SysInfoData>, token: &RunToken) -> anyhow::Result<()> {
     let mut last_check: Option<Instant> = None;
     let mut last_received: u64 = 0;
     let mut last_transmitted: u64 = 0;
+    let mut history = VecDeque::with_capacity(HISTORY_LEN + 1);
     token.active();
 
     loop {
-        let new_data = fetch_system_info(
+        let mut new_data = fetch_system_info(
             &mut system,
             &mut components,
             &mut disks,
@@ -192,6 +233,8 @@ fn poll(data: &Mutable<SysInfoData>, token: &RunToken) -> anyhow::Result<()> {
             &mut last_received,
             &mut last_transmitted,
         );
+        record(&mut history, Sample::of(&new_data));
+        new_data.history = history.iter().copied().collect();
 
         // Only update if changed. Through the token: a stop can land during
         // the sleep, and this thread must not publish after it.
@@ -323,5 +366,28 @@ fn fetch_system_info(
             download_speed,
             upload_speed,
         },
+        history: Vec::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_history_keeps_the_last_minute() {
+        let mut history = VecDeque::new();
+        for cpu_usage in 0..100 {
+            record(
+                &mut history,
+                Sample {
+                    cpu_usage,
+                    ..Sample::default()
+                },
+            );
+        }
+        assert_eq!(history.len(), HISTORY_LEN);
+        assert_eq!(history.back().map(|s| s.cpu_usage), Some(99));
+        assert_eq!(HISTORY_LEN, 30);
     }
 }
