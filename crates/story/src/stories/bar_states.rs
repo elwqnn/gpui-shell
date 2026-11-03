@@ -40,7 +40,7 @@ const BUSY: Fixture = Fixture {
         IconName::Folder,
         IconName::Moon,
         IconName::HardDrive,
-        IconName::Bot,
+        IconName::Gamepad,
         IconName::Palette,
     ],
     privacy: &[IconName::Mic],
