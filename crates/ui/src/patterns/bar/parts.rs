@@ -294,11 +294,19 @@ pub fn bell(ctx: &BarCtx, name: impl Into<IconSource>, unread: usize) -> Div {
         .gap(ctx.metrics.bell_gap)
         .child(small_icon(ctx, name, ctx.ink.text))
         .child(
-            Label::new(unread.to_string())
+            Label::new(unread_count(unread))
                 .role(ctx.metrics.small_value)
                 .color(Color::Custom(ctx.ink.text))
                 .single_line(),
         )
+}
+
+fn unread_count(unread: usize) -> String {
+    if unread > 99 {
+        "99+".into()
+    } else {
+        unread.to_string()
+    }
 }
 
 /// A double space splits the date from the time.
@@ -486,4 +494,16 @@ fn island(
         children.push(member.element);
     }
     base.ends(start, end).children(children)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_unread_count_stops_at_99() {
+        assert_eq!(unread_count(3), "3");
+        assert_eq!(unread_count(99), "99");
+        assert_eq!(unread_count(100), "99+");
+    }
 }
