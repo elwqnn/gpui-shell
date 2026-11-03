@@ -36,6 +36,19 @@ impl BarConfig {
             inset: px(spacing.inset),
         };
         ctx.end_padding = px(self.padding.unwrap_or(spacing.inset).max(0.));
+        // The design margins around each part, kept in an island thinner than 36.
+        let fit = |size: Pixels, margin: f32| size.min(thickness - px(margin)).max(px(0.));
+        let metrics = &mut ctx.metrics;
+        metrics.launcher = thickness;
+        metrics.chip = fit(metrics.chip, 12.);
+        metrics.cover = fit(metrics.cover, 8.);
+        let cell = fit(metrics.cell.height, 8.);
+        metrics.cell = CellMetrics {
+            width: cell,
+            width_active: cell + metrics.cell.width_active - metrics.cell.width,
+            height: cell,
+            radius: cell / 2.,
+        };
         ctx
     }
 
@@ -201,6 +214,28 @@ mod tests {
         assert_eq!(
             floating.metrics.cell.radius,
             floating.chip.single.radius - floating.rhythm.unit
+        );
+    }
+
+    /// A thin island keeps the design margins around its parts.
+    #[test]
+    fn thin_islands_shrink_their_parts() {
+        let theme = Theme::default();
+        let stock = BarConfig::default().ctx(&theme);
+        assert_eq!(stock.metrics.chip, px(24.));
+        assert_eq!(stock.metrics.cell.width_active, px(34.));
+
+        let thin = BarConfig {
+            size: 32.,
+            ..Default::default()
+        }
+        .ctx(&theme);
+        assert_eq!(thin.metrics.launcher, px(32.));
+        assert_eq!(thin.metrics.chip, px(20.));
+        assert_eq!(thin.metrics.cover, px(24.));
+        assert_eq!(
+            (thin.metrics.cell.height, thin.metrics.cell.width_active),
+            (px(24.), px(30.))
         );
     }
 
