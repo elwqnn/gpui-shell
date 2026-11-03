@@ -63,7 +63,9 @@ use gpui::{AnyElement, Context, Window, prelude::*};
 use std::time::Duration;
 use ui::IconName;
 
-use super::{BarCtx, BarWidget, BarWidgetDescriptor, BarWidgetMeta, boxed, style};
+use ui::patterns::bar::parts;
+
+use super::{BarCtx, BarWidget, BarWidgetDescriptor, BarWidgetMeta, boxed};
 use crate::config::ActiveConfig;
 
 pub const fn descriptor() -> BarWidgetDescriptor {
@@ -127,7 +129,7 @@ impl BarWidget for Uptime {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let prefix = &cx.config().bar.modules.uptime.prefix;
-        style::label(ctx, format!("{prefix} {}", self.label())).into_any_element()
+        parts::value(ctx, format!("{prefix} {}", self.label()), ctx.ink.text).into_any_element()
     }
 
     fn render_vertical(
@@ -136,27 +138,32 @@ impl BarWidget for Uptime {
         _window: &mut Window,
         _cx: &mut Context<Self>,
     ) -> AnyElement {
-        style::text_line(ctx, style::label(ctx, self.label()))
+        parts::value(ctx, self.label(), ctx.ink.text).into_any_element()
     }
 }
 ```
 
-`style` has the shared building blocks: `stack` (a row or column for the
-orientation), `label` / `label_in`, `icon` / `icon_in`, `stat` (an icon and
-a value), `value` (a label placed the way the orientation wants) and
-`divider`. For a status colour past a threshold use `ctx.ink.status`; the
-rest of the time draw with `ctx.ink.text` and `ctx.ink.muted`.
+`ui::patterns::bar::parts` has the shared building blocks: `stack` (a row
+or column for the orientation), `icon`, `value`, `stat` (an icon and a
+value), `icon_row`, `chip` and the parts of the stock widgets. The stories
+draw the same parts, so a widget built from them can get a story with
+fixture data. For a status colour past a threshold use `ctx.ink.status`;
+the rest of the time draw with `ctx.ink.text` and `ctx.ink.muted`.
 
 Use `cx.background_executor().timer(..)` for timers, never
 `tokio::time::sleep`. GPUI tasks don't run on tokio.
 
 ### Chrome
 
-The bar wraps the content in its chip; the widget only says which kind.
-Override `shell()` to return `BarWidgetShell::Group` for a strip of items
-(workspaces, tray) or `BarWidgetShell::None` to draw nothing when there is
-nothing to show, and `is_interactive()` to get the hover style on a widget
-that opens something.
+The bar wraps the content in its island (or its chip in the `attached` and
+`floating` styles); the widget only says which kind. Override `shell()` to
+return `BarWidgetShell::Group` for a strip of items (workspaces, tray),
+`BarWidgetShell::Hidden` to take no island when there is nothing to show, or
+`BarWidgetShell::Bare` for a widget that draws its own shape.
+`is_interactive()` gives the hover style to a widget that opens something.
+`ends()` sets the island padding at the widget's two ends (`IslandEnds`),
+and `is_chip()` marks a widget drawn as a chip, which needs no divider when
+it shares an island.
 
 ### Data from a service
 

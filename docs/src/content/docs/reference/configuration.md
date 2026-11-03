@@ -14,11 +14,11 @@ If the file does not exist, it is created with defaults on startup. Changes are 
 
 ```toml
 [bar]
-size = 32.0
+size = 36.0
 position = "top"
 start = ["LauncherBtn", "Workspaces", "SysInfo"]
 center = ["ActiveWindow"]
-end = ["Clock", "Mpris", "Notifications", "Systray", "KeyboardLayout", "Settings"]
+end = ["Mpris", ["Systray", "KeyboardLayout"], "Settings", ["Clock", "Notifications"]]
 
 [launcher]
 width = 880.0
@@ -104,6 +104,8 @@ A key that a new version no longer uses does not stop the load. The shell ignore
 
 - `[launcher.modules.help]`: the Help module is removed. Type `?` in the launcher to show the modules.
 - `launcher.modules.wallpaper.columns`: the wallpaper grid always has two columns.
+- `bar.modules.workspaces.show_icons` and `bar.modules.workspaces.show_numbers`: workspaces show glyphs.
+- `bar.style = "rounded"`: the Rounded look is removed. The value loads as `"bubbles"`, the islands of the Floating look.
 
 See the individual reference pages for details on each section:
 
