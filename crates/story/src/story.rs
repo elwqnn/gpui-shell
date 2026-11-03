@@ -70,6 +70,8 @@ pub enum StoryCategory {
     Patterns,
     Launcher,
     Bar,
+    #[strum(serialize = "Control center")]
+    ControlCenter,
 }
 
 pub struct StoryEntry {
@@ -575,6 +577,62 @@ pub static STORIES: &[StoryEntry] = &[
         name: "Bar · Top · busy · color pairs",
         category: StoryCategory::Bar,
         build: stories::bar_states::top_busy_pairs,
+    },
+    // Control center
+    StoryEntry {
+        name: "Control center · 01 Default",
+        category: StoryCategory::ControlCenter,
+        build: stories::control_center_states::default,
+    },
+    StoryEntry {
+        name: "Control center · 02 Charging",
+        category: StoryCategory::ControlCenter,
+        build: stories::control_center_states::charging,
+    },
+    StoryEntry {
+        name: "Control center · 03 WiFi",
+        category: StoryCategory::ControlCenter,
+        build: stories::control_center_states::wifi_list,
+    },
+    StoryEntry {
+        name: "Control center · 04 WiFi connecting",
+        category: StoryCategory::ControlCenter,
+        build: stories::control_center_states::wifi_connecting,
+    },
+    StoryEntry {
+        name: "Control center · 05 WiFi password",
+        category: StoryCategory::ControlCenter,
+        build: stories::control_center_states::wifi_password,
+    },
+    StoryEntry {
+        name: "Control center · 06 Password error",
+        category: StoryCategory::ControlCenter,
+        build: stories::control_center_states::password_error,
+    },
+    StoryEntry {
+        name: "Control center · 07 Bluetooth",
+        category: StoryCategory::ControlCenter,
+        build: stories::control_center_states::bluetooth_list,
+    },
+    StoryEntry {
+        name: "Control center · 08 Bluetooth empty",
+        category: StoryCategory::ControlCenter,
+        build: stories::control_center_states::bluetooth_empty,
+    },
+    StoryEntry {
+        name: "Control center · 09 VPN",
+        category: StoryCategory::ControlCenter,
+        build: stories::control_center_states::vpn_list,
+    },
+    StoryEntry {
+        name: "Control center · 10 Power",
+        category: StoryCategory::ControlCenter,
+        build: stories::control_center_states::power_open,
+    },
+    StoryEntry {
+        name: "Control center · 11 Tooltip",
+        category: StoryCategory::ControlCenter,
+        build: stories::control_center_states::tooltip,
     },
 ];
 
