@@ -42,20 +42,25 @@ impl Look {
     /// Set the `[bar]` keys the look owns. Everything else - widgets,
     /// position, modules, and the size of a Blocky bar - stays as it is.
     pub fn apply(self, bar: &mut BarConfig) {
-        let (style, show_border, chrome, stretch, padding) = match self {
-            Look::Blocky => (BarStyle::Attached, false, false, true, Some(0.0)),
-            Look::Floating => (BarStyle::Bubbles, true, false, false, None),
-        };
-        bar.style = style;
-        bar.show_border = show_border;
-        bar.widget_background = chrome;
-        bar.widget_border = chrome;
-        bar.widget_stretch = stretch;
-        bar.padding = padding;
-        bar.segments = Default::default();
-        if self == Look::Floating {
-            bar.size = f32::from(ui::patterns::BarCtx::ISLAND);
+        match self {
+            Look::Blocky => {
+                bar.style = BarStyle::Attached;
+                bar.show_border = false;
+                bar.widget_background = false;
+                bar.widget_border = false;
+                bar.widget_stretch = true;
+                bar.padding = Some(0.0);
+            }
+            // Islands draw no chips, so the chip keys stay as they are.
+            Look::Floating => {
+                bar.style = BarStyle::Bubbles;
+                bar.show_border = true;
+                bar.widget_stretch = false;
+                bar.padding = None;
+                bar.size = f32::from(ui::patterns::BarCtx::ISLAND);
+            }
         }
+        bar.segments = Default::default();
     }
 
     /// Whether `bar` and `radius_scale` are exactly what [`apply`](Self::apply)
@@ -107,7 +112,7 @@ mod tests {
         Look::Floating.apply(&mut floating);
         assert_eq!(floating.style, BarStyle::Bubbles);
         assert_eq!(floating.size, 36.0);
-        assert!(!floating.widget_background && !floating.widget_border);
+        assert!(floating.widget_background && floating.widget_border);
         assert!(!floating.widget_stretch);
         assert_eq!(floating.padding, None);
     }
@@ -122,6 +127,13 @@ mod tests {
             Look::current(&bar, ui::Theme::DEFAULT_RADIUS_SCALE),
             Some(Look::Floating)
         );
+    }
+
+    /// An attached or floating bar written by hand keeps its chips.
+    #[test]
+    fn chip_styles_keep_their_chips() {
+        let bar: BarConfig = toml::from_str("style = \"floating\"\n").expect("parses");
+        assert!(bar.widget_background && bar.widget_border);
     }
 
     /// A bar the Rounded preset set up is now the Floating look.

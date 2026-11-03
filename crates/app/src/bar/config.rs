@@ -263,9 +263,9 @@ pub struct BarConfig {
     /// all around when floating, the inner outline when framed, around each
     /// pill with bubbles.
     pub show_border: bool,
-    /// Whether widgets render a resting background fill.
+    /// Whether widgets render a resting background fill. Islands draw no chips.
     pub widget_background: bool,
-    /// Whether widgets render a subtle border.
+    /// Whether widgets render a subtle border. Islands draw no chips.
     pub widget_border: bool,
     /// Whether widget chips and workspace cells fill their segment's full
     /// thickness with no margin, so they sit flush and square against each
@@ -310,8 +310,8 @@ impl Default for BarConfig {
             frame: BarFrameConfig::default(),
             segments: BarSegmentsConfig::default(),
             show_border: true,
-            widget_background: false,
-            widget_border: false,
+            widget_background: true,
+            widget_border: true,
             widget_stretch: false,
             start: vec!["LauncherBtn".into(), "Workspaces".into(), "SysInfo".into()],
             center: vec!["ActiveWindow".into()],

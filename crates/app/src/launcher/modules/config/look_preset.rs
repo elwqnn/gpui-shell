@@ -19,13 +19,15 @@ pub fn apply_look(look: Look, path: &ConfigPath<BarConfig>, cx: &mut App) {
     let mut bar = path.read(cx).clone();
     look.apply(&mut bar);
 
-    let set: [(&str, Value); 5] = [
+    let mut set: Vec<(&str, Value)> = vec![
         ("style", to_value(&bar.style)),
         ("show_border", to_value(&bar.show_border)),
-        ("widget_background", to_value(&bar.widget_background)),
-        ("widget_border", to_value(&bar.widget_border)),
         ("widget_stretch", to_value(&bar.widget_stretch)),
     ];
+    if look == Look::Blocky {
+        set.push(("widget_background", to_value(&bar.widget_background)));
+        set.push(("widget_border", to_value(&bar.widget_border)));
+    }
     for (key, value) in set {
         path.set_raw(path.keys_for(key), value, bar.clone(), cx);
     }
