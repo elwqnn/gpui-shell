@@ -13,8 +13,8 @@ use crate::{
     ActiveTheme, Banner, Button, ButtonCommon, ButtonSize, ButtonStyle, Chip, Clickable, Color,
     Disableable, Divider, EmptyState, F32Handler, Icon, IconButton, IconName, IconSize, Indicator,
     InputField, Label, LabelCommon, ListItem, PanelHeader, Radius, SectionLabel, Severity, Slider,
-    Spacing, Spinner, TextRole, ToggleTile, Toggleable, h_flex, tooltip_above, v_flex,
-    visible_on_row_hover,
+    Spacing, Spinner, TextRole, ToggleTile, Toggleable, h_flex, swap_on_row_hover, tooltip_above,
+    v_flex,
 };
 
 pub const PANEL_WIDTH: f32 = 340.;
@@ -416,7 +416,6 @@ fn scan_button(
         .into_any_element()
 }
 
-/// What a row shows after its label.
 struct RowParts {
     id: SharedString,
     icon: IconName,
@@ -426,26 +425,21 @@ struct RowParts {
     hovered: bool,
     on_click: Option<Handler>,
     trailing: Vec<AnyElement>,
-    on_hover: Vec<AnyElement>,
+    /// The trailing items while hovered, when the row has hover-only actions.
+    hover: Option<Vec<AnyElement>>,
 }
 
-/// `shell/list-row` for the sections. A hover-only action keeps its room
-/// left of the others, so the row never reflows; `hovered` pins it (stories).
+/// `shell/list-row` for the sections; `hovered` pins the hover (stories).
 fn row(parts: RowParts, cx: &App) -> AnyElement {
+    let items = |items: Vec<AnyElement>| h_flex().gap(Spacing::Small.pixels()).children(items);
+    let end = match parts.hover {
+        Some(hover) if parts.hovered => Some(items(hover).into_any_element()),
+        Some(hover) => {
+            Some(swap_on_row_hover(items(parts.trailing), items(hover)).into_any_element())
+        }
+        None => (!parts.trailing.is_empty()).then(|| items(parts.trailing).into_any_element()),
+    };
     let pinned = parts.hovered && !parts.selected;
-    let hovered = parts.hovered;
-    let trailing: Vec<AnyElement> = parts
-        .on_hover
-        .into_iter()
-        .map(|action| {
-            if hovered {
-                action
-            } else {
-                visible_on_row_hover(action).into_any_element()
-            }
-        })
-        .chain(parts.trailing)
-        .collect();
     let hover_fill = cx.theme().colors().element_hover;
 
     let item =
@@ -463,9 +457,7 @@ fn row(parts: RowParts, cx: &App) -> AnyElement {
             .when_some(parts.on_click, |item, handler| {
                 item.on_click(move |_, window, cx| handler(window, cx))
             })
-            .when(!trailing.is_empty(), |item| {
-                item.end_slot(h_flex().gap(Spacing::Small.pixels()).children(trailing))
-            });
+            .when_some(end, ListItem::end_slot);
 
     div()
         .w_full()
@@ -487,9 +479,9 @@ fn row_button(
     part: &str,
     icon: IconName,
     tooltip: &'static str,
-    handler: Option<Handler>,
+    handler: &Option<Handler>,
 ) -> Option<AnyElement> {
-    handler.map(|handler| {
+    handler.clone().map(|handler| {
         icon_button(
             format!("{id}-{part}"),
             icon,
@@ -501,7 +493,6 @@ fn row_button(
     })
 }
 
-/// The states of `control-center/wifi-row`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NetworkState {
     Connected,
@@ -533,50 +524,56 @@ impl RenderOnce for NetworkRow {
             NetworkState::Failed => Some("Connection failed".into()),
             _ => None,
         };
-        let trailing = match self.state {
-            NetworkState::Connected => row_button(
-                &self.id,
-                "disconnect",
-                IconName::Close,
-                "Disconnect",
-                self.on_disconnect,
-            ),
-            NetworkState::Saved => Some(Chip::new("Saved").into_any_element()),
-            NetworkState::Secured => Some(
-                Icon::new(IconName::Lock)
-                    .size(IconSize::design(14.))
-                    .color(Color::Muted)
-                    .into_any_element(),
-            ),
-            NetworkState::Open => None,
-            NetworkState::Connecting => Some(spinner()),
-            NetworkState::Failed => Some(Indicator::dot().color(Color::Error).into_any_element()),
+        let trailing = |hovered: bool| -> Vec<AnyElement> {
+            let item = match self.state {
+                NetworkState::Connected => row_button(
+                    &self.id,
+                    "disconnect",
+                    IconName::Close,
+                    "Disconnect",
+                    &self.on_disconnect,
+                ),
+                NetworkState::Saved => Some(Chip::new("Saved").into_any_element()),
+                NetworkState::Secured => Some(
+                    Icon::new(IconName::Lock)
+                        .size(IconSize::design(14.))
+                        .color(Color::Muted)
+                        .into_any_element(),
+                ),
+                NetworkState::Open => None,
+                NetworkState::Connecting => Some(spinner()),
+                NetworkState::Failed => {
+                    Some(Indicator::dot().color(Color::Error).into_any_element())
+                }
+            };
+            let forget = hovered
+                .then(|| {
+                    row_button(
+                        &self.id,
+                        "forget",
+                        IconName::Trash,
+                        "Forget network",
+                        &self.on_forget,
+                    )
+                })
+                .flatten();
+            item.into_iter().chain(forget).collect()
         };
-        let forget = row_button(
-            &self.id,
-            "forget",
-            IconName::Trash,
-            "Forget network",
-            self.on_forget,
-        );
-        row(
-            RowParts {
-                id: self.id,
-                icon: self.signal,
-                label: self.ssid,
-                sublabel,
-                selected: self.state == NetworkState::Connected,
-                hovered: self.hovered,
-                on_click: self.on_click,
-                trailing: trailing.into_iter().collect(),
-                on_hover: forget.into_iter().collect(),
-            },
-            cx,
-        )
+        let parts = RowParts {
+            id: self.id.clone(),
+            icon: self.signal,
+            label: self.ssid.clone(),
+            sublabel,
+            selected: self.state == NetworkState::Connected,
+            hovered: self.hovered,
+            on_click: self.on_click.clone(),
+            trailing: trailing(false),
+            hover: self.on_forget.is_some().then(|| trailing(true)),
+        };
+        row(parts, cx)
     }
 }
 
-/// `control-center/device-row`.
 #[derive(IntoElement)]
 pub struct DeviceRow {
     pub id: SharedString,
@@ -598,12 +595,13 @@ pub struct DeviceRow {
 
 impl RenderOnce for DeviceRow {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let id = self.id.clone();
-        let mut trailing = Vec::new();
-        let mut on_hover = Vec::new();
-        if self.busy.is_some() {
-            trailing.push(spinner());
-        } else {
+        let removable = self.busy.is_none() && self.paired && self.on_remove.is_some();
+        let trailing = |hovered: bool| -> Vec<AnyElement> {
+            let mut items = Vec::new();
+            if self.busy.is_some() {
+                items.push(spinner());
+                return items;
+            }
             if self.connected
                 && let Some((icon, level)) = self.battery
             {
@@ -612,7 +610,7 @@ impl RenderOnce for DeviceRow {
                     21..=40 => Color::Warning,
                     _ => Color::Muted,
                 };
-                trailing.push(
+                items.push(
                     h_flex()
                         .gap(Spacing::Small.pixels())
                         .child(Icon::new(icon).size(IconSize::design(14.)).color(color))
@@ -625,49 +623,49 @@ impl RenderOnce for DeviceRow {
                 );
             }
             if self.connected {
-                trailing.extend(row_button(
-                    &id,
+                items.extend(row_button(
+                    &self.id,
                     "disconnect",
                     IconName::Close,
                     "Disconnect",
-                    self.on_disconnect,
+                    &self.on_disconnect,
                 ));
             }
             if !self.paired {
-                trailing.extend(row_button(
-                    &id,
+                items.extend(row_button(
+                    &self.id,
                     "pair",
                     IconName::Plus,
                     "Pair",
-                    self.on_pair,
+                    &self.on_pair,
                 ));
             }
-            on_hover.extend(row_button(
-                &id,
-                "remove",
-                IconName::Trash,
-                "Remove device",
-                self.on_remove.filter(|_| self.paired),
-            ));
-        }
-        row(
-            RowParts {
-                id: self.id,
-                icon: self.icon,
-                label: self.name,
-                sublabel: self.busy,
-                selected: self.connected,
-                hovered: self.hovered,
-                on_click: self.on_click,
-                trailing,
-                on_hover,
-            },
-            cx,
-        )
+            if hovered && removable {
+                items.extend(row_button(
+                    &self.id,
+                    "remove",
+                    IconName::Trash,
+                    "Remove device",
+                    &self.on_remove,
+                ));
+            }
+            items
+        };
+        let parts = RowParts {
+            id: self.id.clone(),
+            icon: self.icon,
+            label: self.name.clone(),
+            sublabel: self.busy.clone(),
+            selected: self.connected,
+            hovered: self.hovered,
+            on_click: self.on_click.clone(),
+            trailing: trailing(false),
+            hover: removable.then(|| trailing(true)),
+        };
+        row(parts, cx)
     }
 }
 
-/// `control-center/vpn-row`.
 #[derive(IntoElement)]
 pub struct VpnRow {
     pub id: SharedString,
@@ -688,7 +686,7 @@ impl RenderOnce for VpnRow {
                 "disconnect",
                 IconName::Close,
                 "Disconnect",
-                self.on_disconnect,
+                &self.on_disconnect,
             )
         } else {
             None
@@ -703,7 +701,7 @@ impl RenderOnce for VpnRow {
                 hovered: false,
                 on_click: self.on_click,
                 trailing: trailing.into_iter().collect(),
-                on_hover: Vec::new(),
+                hover: None,
             },
             cx,
         )

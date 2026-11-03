@@ -43,7 +43,7 @@ pub enum EndSlotVisibility {
 }
 
 /// Group name attached to the inner row so [`EndSlotVisibility::OnHover`] and
-/// [`visible_on_row_hover`] can target it via `group_hover`.
+/// [`swap_on_row_hover`] can target it via `group_hover`.
 const HOVER_GROUP: &str = "ui_list_item";
 
 /// A single row inside a [`List`].
@@ -366,14 +366,31 @@ impl RenderOnce for ListItem {
     }
 }
 
-/// `child`, painted only while its [`ListItem`] is hovered. It keeps its room:
-/// gpui settles hover at paint, so a scroll under a still pointer is right.
-pub fn visible_on_row_hover(child: impl IntoElement) -> Div {
-    h_flex()
+/// `rest`, swapped for `hovered` while its [`ListItem`] is hovered. The slot
+/// keeps the room of `hovered`, and the swap happens at paint, so a scroll
+/// under a still pointer shows the right row.
+pub fn swap_on_row_hover(rest: impl IntoElement, hovered: impl IntoElement) -> Div {
+    div()
+        .relative()
         .flex_none()
-        .invisible()
-        .group_hover(HOVER_GROUP, |s| s.visible())
-        .child(child)
+        .child(
+            h_flex()
+                .id("row-hovered")
+                .invisible()
+                .group_hover(HOVER_GROUP, |s| s.visible())
+                .child(hovered),
+        )
+        .child(
+            h_flex()
+                .id("row-rest")
+                .absolute()
+                .top_0()
+                .bottom_0()
+                .right_0()
+                .justify_end()
+                .group_hover(HOVER_GROUP, |s| s.invisible())
+                .child(rest),
+        )
 }
 
 /// A vertical container for [`ListItem`]s with an optional header label and a
