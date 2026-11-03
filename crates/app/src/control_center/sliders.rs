@@ -10,7 +10,6 @@ use ui::patterns::control_center::{Level, levels_card};
 use crate::icons;
 use crate::state::AppState;
 
-/// The brightness row shows only with a backlight.
 pub fn levels(cx: &App) -> Div {
     let audio = AppState::audio(cx).get();
     let sink = AppState::audio(cx).clone();

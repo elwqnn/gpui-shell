@@ -89,7 +89,6 @@ fn activity(pending: &[BluetoothCommand], path: &OwnedObjectPath) -> Option<&'st
     })
 }
 
-/// The BlueZ icon first; the name hints only when BlueZ has none.
 fn device_icon(icon: Option<&str>, name: &str) -> IconName {
     let from_bluez = match icon {
         Some("audio-headset" | "audio-headphones") => Some(IconName::Headphones),

@@ -19,7 +19,7 @@ use gpui::{
 };
 use services::{ChargeLimit, UPowerCommand, UPowerData};
 use ui::Color;
-use ui::patterns::control_center::{ControlCenterPanel, Header, PANEL_MAX_HEIGHT, PANEL_WIDTH};
+use ui::patterns::control_center::{ControlCenterPanel, Header};
 
 use crate::config::{ActiveConfig, Config};
 use crate::icons;
@@ -30,10 +30,6 @@ use crate::windows::ShellWindows;
 pub use quick_toggles::ExpandedSection;
 use quick_toggles::ToggleSection;
 use wifi::WifiSection;
-
-pub const CONTROL_CENTER_PANEL_WIDTH: f32 = PANEL_WIDTH;
-/// Cap for an expanded section; the window host also clamps to the output.
-pub const CONTROL_CENTER_PANEL_MAX_HEIGHT: f32 = PANEL_MAX_HEIGHT;
 
 pub struct ControlCenter {
     expanded: ExpandedSection,

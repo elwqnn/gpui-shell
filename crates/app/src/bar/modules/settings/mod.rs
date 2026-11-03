@@ -11,6 +11,7 @@ use services::{
 };
 use ui::patterns::IslandEnds;
 use ui::patterns::bar::parts;
+use ui::patterns::control_center::{PANEL_MAX_HEIGHT, PANEL_WIDTH};
 use ui::{ButtonCommon, ButtonLike, ButtonStyle, Clickable, IconName};
 
 mod config;
@@ -18,9 +19,7 @@ pub use config::SettingsConfig;
 
 use super::{BarCtx, BarWidget, BarWidgetDescriptor, BarWidgetMeta, boxed, style};
 use crate::config::Config;
-use crate::control_center::{
-    CONTROL_CENTER_PANEL_MAX_HEIGHT, CONTROL_CENTER_PANEL_WIDTH, ControlCenter,
-};
+use crate::control_center::ControlCenter;
 use crate::state::{AppState, watch};
 use crate::windows::{PanelConfig, PanelSize, ShellWindows, panel_placement_from_event};
 
@@ -95,8 +94,8 @@ impl Settings {
         let at = self.bounds.get().map_or(at, |bounds| bounds.center());
         let config = Config::global(cx);
         let size = PanelSize::FitHeight {
-            width: CONTROL_CENTER_PANEL_WIDTH,
-            max_height: CONTROL_CENTER_PANEL_MAX_HEIGHT,
+            width: PANEL_WIDTH,
+            max_height: PANEL_MAX_HEIGHT,
         };
         let (anchor, margin) =
             panel_placement_from_event(config.bar.position, at, window, cx, size.initial());

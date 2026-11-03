@@ -71,7 +71,6 @@ impl RenderOnce for ControlCenterPanel {
     }
 }
 
-/// `shell/card`: one well inside the panel.
 pub fn card(cx: &App) -> Div {
     v_flex()
         .w_full()
@@ -92,7 +91,6 @@ fn on_click(
     })
 }
 
-/// `shell/icon-button` with its tooltip above it.
 pub fn icon_button(
     id: impl Into<SharedString>,
     icon: IconName,
@@ -157,7 +155,6 @@ impl RenderOnce for IconButtonSpec {
     }
 }
 
-/// `control-center/header`: battery, then the panel's own buttons.
 #[derive(IntoElement)]
 pub struct Header {
     pub battery_icon: IconName,
@@ -234,7 +231,6 @@ impl RenderOnce for Header {
     }
 }
 
-/// One `shell/slider` row of `control-center/levels`, with its step buttons.
 #[derive(IntoElement)]
 pub struct Level {
     pub id: SharedString,
@@ -303,12 +299,11 @@ impl RenderOnce for Level {
     }
 }
 
-/// `control-center/levels`: brightness only with a backlight.
 pub fn levels_card(levels: impl IntoIterator<Item = Level>, cx: &App) -> Div {
     card(cx).children(levels)
 }
 
-/// One quick toggle; `expanded: None` has no chevron zone.
+/// `expanded: None` has no chevron zone.
 pub struct Tile {
     pub status: SharedString,
     pub on: bool,
@@ -317,7 +312,6 @@ pub struct Tile {
     pub on_expand: Option<Handler>,
 }
 
-/// `control-center/toggles`; VPN only with a profile.
 pub struct Toggles {
     pub wifi: Tile,
     pub bluetooth: Tile,
@@ -429,7 +423,7 @@ struct RowParts {
     hover: Option<Vec<AnyElement>>,
 }
 
-/// `shell/list-row` for the sections; `hovered` pins the hover (stories).
+/// `hovered` pins the hover, for a story.
 fn row(parts: RowParts, cx: &App) -> AnyElement {
     let items = |items: Vec<AnyElement>| h_flex().gap(Spacing::Small.pixels()).children(items);
     let end = match parts.hover {
@@ -724,7 +718,6 @@ fn power_row(
         })
 }
 
-/// `control-center/password`, in place of the network list.
 #[derive(IntoElement)]
 pub struct PasswordPrompt {
     pub ssid: SharedString,
@@ -822,7 +815,6 @@ pub fn wifi_card(wifi: WifiCard, cx: &App) -> Div {
         })
 }
 
-/// The password view takes the place of the network list.
 pub fn password_card(prompt: PasswordPrompt, cx: &App) -> Div {
     card(cx).child(prompt)
 }
