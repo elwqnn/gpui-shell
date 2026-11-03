@@ -161,6 +161,15 @@ pub(crate) struct WidgetHost {
 }
 
 impl WidgetHost {
+    /// A chip style has no island to leave out, so a bare widget gets a chip there.
+    fn chrome(&self, cx: &App) -> Chrome {
+        let mut chrome = self.widget.chrome(cx);
+        if chrome.shell == BarWidgetShell::Bare && !self.ctx.islands {
+            chrome.shell = BarWidgetShell::Standard;
+        }
+        chrome
+    }
+
     fn set_ctx(&mut self, ctx: &BarCtx, cx: &mut Context<Self>) {
         if self.ctx != *ctx {
             self.ctx = ctx.clone();
@@ -174,7 +183,7 @@ impl gpui::Render for WidgetHost {
         let ctx = self.ctx.clone();
         let Chrome {
             shell, interactive, ..
-        } = self.widget.chrome(cx);
+        } = self.chrome(cx);
         if shell == BarWidgetShell::Hidden {
             return div().into_any_element();
         }
@@ -208,7 +217,7 @@ impl Widget {
     }
 
     pub(crate) fn chrome(&self, cx: &App) -> Chrome {
-        self.host.read(cx).widget.chrome(cx)
+        self.host.read(cx).chrome(cx)
     }
 
     /// Redraw `view` when this widget changes, as its island may come or go.
