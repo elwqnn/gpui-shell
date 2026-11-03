@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use crate::theme::{ActiveTheme, Color, Radius, Spacing, TextRole};
 use gpui::{
-    AnyElement, AnyView, App, ClickEvent, CursorStyle, ElementId, IntoElement, MouseButton,
+    AnyElement, AnyView, App, ClickEvent, CursorStyle, Div, ElementId, IntoElement, MouseButton,
     MouseDownEvent, ParentElement, Pixels, RenderOnce, SharedString, Window, div, prelude::*, px,
     relative,
 };
@@ -42,8 +42,8 @@ pub enum EndSlotVisibility {
     OnHover,
 }
 
-/// Group name attached to the inner row so [`EndSlotVisibility::OnHover`] can
-/// target it via `group_hover`.
+/// Group name attached to the inner row so [`EndSlotVisibility::OnHover`] and
+/// [`visible_on_row_hover`] can target it via `group_hover`.
 const HOVER_GROUP: &str = "ui_list_item";
 
 /// A single row inside a [`List`].
@@ -364,6 +364,16 @@ impl RenderOnce for ListItem {
             .when(self.inset && self.indent_level > 0, |this| this.ml(indent))
             .child(inner)
     }
+}
+
+/// `child`, painted only while its [`ListItem`] is hovered. It keeps its room:
+/// gpui settles hover at paint, so a scroll under a still pointer is right.
+pub fn visible_on_row_hover(child: impl IntoElement) -> Div {
+    h_flex()
+        .flex_none()
+        .invisible()
+        .group_hover(HOVER_GROUP, |s| s.visible())
+        .child(child)
 }
 
 /// A vertical container for [`ListItem`]s with an optional header label and a

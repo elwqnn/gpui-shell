@@ -13,7 +13,7 @@ use crate::{
     ActiveTheme, Banner, Button, ButtonCommon, ButtonSize, ButtonStyle, Chip, Clickable, Color,
     Disableable, Divider, F32Handler, Icon, IconButton, IconName, IconSize, Indicator, InputField,
     Label, LabelCommon, ListItem, Radius, Severity, Slider, Spacing, Spinner, TextRole, ToggleTile,
-    Toggleable, h_flex, tooltip_above, v_flex,
+    Toggleable, h_flex, tooltip_above, v_flex, visible_on_row_hover,
 };
 
 pub const PANEL_WIDTH: f32 = 340.;
@@ -364,20 +364,22 @@ struct RowParts {
     on_hover: Vec<AnyElement>,
 }
 
-/// `shell/list-row` for the sections. Each row keeps its own hover, so the
-/// hover-only actions take no room until then; `hovered` pins it (stories).
-fn row(parts: RowParts, window: &mut Window, cx: &mut App) -> AnyElement {
-    let hover = window.use_keyed_state(
-        SharedString::from(format!("{}-hover", parts.id)),
-        cx,
-        |_, _| false,
-    );
-    let hovered = parts.hovered || *hover.read(cx);
+/// `shell/list-row` for the sections. A hover-only action keeps its room
+/// left of the others, so the row never reflows; `hovered` pins it (stories).
+fn row(parts: RowParts, cx: &App) -> AnyElement {
     let pinned = parts.hovered && !parts.selected;
+    let hovered = parts.hovered;
     let trailing: Vec<AnyElement> = parts
-        .trailing
+        .on_hover
         .into_iter()
-        .chain(parts.on_hover.into_iter().filter(|_| hovered))
+        .map(|action| {
+            if hovered {
+                action
+            } else {
+                visible_on_row_hover(action).into_any_element()
+            }
+        })
+        .chain(parts.trailing)
         .collect();
     let hover_fill = cx.theme().colors().element_hover;
 
@@ -393,14 +395,6 @@ fn row(parts: RowParts, window: &mut Window, cx: &mut App) -> AnyElement {
             .label(parts.label)
             .when_some(parts.sublabel, ListItem::sublabel)
             .toggle_state(parts.selected)
-            .on_hover(move |hovered, _, cx| {
-                hover.update(cx, |state, cx| {
-                    if *state != *hovered {
-                        *state = *hovered;
-                        cx.notify();
-                    }
-                })
-            })
             .when_some(parts.on_click, |item, handler| {
                 item.on_click(move |_, window, cx| handler(window, cx))
             })
@@ -468,7 +462,7 @@ pub struct NetworkRow {
 }
 
 impl RenderOnce for NetworkRow {
-    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let sublabel = match self.state {
             NetworkState::Connecting => Some("Connecting...".into()),
             NetworkState::Failed => Some("Connection failed".into()),
@@ -512,7 +506,6 @@ impl RenderOnce for NetworkRow {
                 trailing: trailing.into_iter().collect(),
                 on_hover: forget.into_iter().collect(),
             },
-            window,
             cx,
         )
     }
@@ -539,7 +532,7 @@ pub struct DeviceRow {
 }
 
 impl RenderOnce for DeviceRow {
-    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let id = self.id.clone();
         let mut trailing = Vec::new();
         let mut on_hover = Vec::new();
@@ -604,7 +597,6 @@ impl RenderOnce for DeviceRow {
                 trailing,
                 on_hover,
             },
-            window,
             cx,
         )
     }
@@ -622,7 +614,7 @@ pub struct VpnRow {
 }
 
 impl RenderOnce for VpnRow {
-    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let trailing = if self.busy.is_some() {
             Some(spinner())
         } else if self.active {
@@ -648,7 +640,6 @@ impl RenderOnce for VpnRow {
                 trailing: trailing.into_iter().collect(),
                 on_hover: Vec::new(),
             },
-            window,
             cx,
         )
     }

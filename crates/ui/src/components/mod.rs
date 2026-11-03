@@ -83,7 +83,7 @@ pub use keybinding_hint::KeybindingHint;
 pub use label::{
     Headline, HeadlineSize, HighlightedLabel, Label, LabelCommon, LabelLike, LineHeightStyle,
 };
-pub use list::{EndSlotVisibility, List, ListItem, ListItemSpacing};
+pub use list::{EndSlotVisibility, List, ListItem, ListItemSpacing, visible_on_row_hover};
 pub use menu::{Menu, MenuCheck, MenuItem, MenuRow};
 pub use modal::{Modal, modal_overlay};
 pub use navigable::{Navigable, NavigableEntry};
