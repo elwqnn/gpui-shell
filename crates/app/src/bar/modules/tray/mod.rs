@@ -6,7 +6,7 @@ pub use config::TrayConfig;
 use crate::windows::ShellPanel;
 use crate::windows::{PanelConfig, PanelSize, ShellWindows, panel_placement_from_event};
 use gpui::{
-    AnyElement, App, ClickEvent, Context, ElementId, Pixels, Point, Render, RenderImage,
+    AnyElement, App, ClickEvent, Context, ElementId, Hsla, Pixels, Point, Render, RenderImage,
     SharedString, Window, div, img, prelude::*, px,
 };
 use image::{Frame, RgbaImage};
@@ -18,7 +18,10 @@ use ui::{
     Icon, IconName, IconSize, Label, LabelCommon, List, ListItem, Spacing, TextSize,
 };
 
-use super::{BarCtx, BarWidget, BarWidgetDescriptor, BarWidgetMeta, BarWidgetShell, boxed, style};
+use ui::patterns::IslandEnds;
+use ui::patterns::bar::parts;
+
+use super::{BarCtx, BarWidget, BarWidgetDescriptor, BarWidgetMeta, BarWidgetShell, boxed};
 use crate::config::{ActiveConfig, Config};
 use crate::state::AppState;
 use crate::state::watch;
@@ -196,6 +199,7 @@ impl Tray {
         item: TrayItem,
         icon_size: f32,
         item_size: f32,
+        color: Hsla,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let aux_item_name = item.name.clone();
@@ -217,7 +221,7 @@ impl Tray {
                 // No name, or a pixmap that would not decode.
                 _ => get_icon_name("", item.id.as_deref()),
             };
-            render_icon_name(name, icon_size)
+            render_icon_name(name, icon_size, color)
         };
 
         // `item_size` is the hit target; the icon is drawn at `icon_size`, so
@@ -254,25 +258,24 @@ impl Tray {
 
     fn render_strip(&mut self, ctx: &BarCtx, cx: &mut Context<Self>) -> AnyElement {
         let items: Vec<_> = self.data.items.clone();
-        // Tray icons are the bar's icon size unless the config says otherwise;
-        // the hit target keeps a unit of padding around whichever it is.
         let icon_size = cx
             .config()
             .bar
             .modules
             .tray
             .icon_size
-            .unwrap_or_else(|| f32::from(ctx.rhythm.icon()));
-        let item_size = icon_size + f32::from(ctx.rhythm.unit) * 2.;
+            .unwrap_or(TrayConfig::ICON_SIZE);
+        // The hit target pads each icon; the gap shrinks so the icons stay `item_gap` apart.
+        let pad = f32::from(ctx.rhythm.unit);
+        let item_size = icon_size + pad * 2.;
 
-        style::stack(ctx)
+        parts::icon_row(ctx)
             .id("systray")
-            .justify_center()
-            .gap(ctx.metrics.tray_gap)
+            .gap((ctx.metrics.item_gap - px(pad * 2.)).max(px(0.)))
             .children(
-                items
-                    .into_iter()
-                    .map(|item| self.render_tray_item(item, icon_size, item_size, cx)),
+                items.into_iter().map(|item| {
+                    self.render_tray_item(item, icon_size, item_size, ctx.ink.muted, cx)
+                }),
             )
             .into_any_element()
     }
@@ -280,7 +283,15 @@ impl Tray {
 
 impl BarWidget for Tray {
     fn shell(&self) -> BarWidgetShell {
-        BarWidgetShell::Group
+        if self.data.items.is_empty() {
+            BarWidgetShell::Hidden
+        } else {
+            BarWidgetShell::Group
+        }
+    }
+
+    fn ends(&self) -> IslandEnds {
+        IslandEnds::ICONS
     }
 
     fn render_vertical(
@@ -550,13 +561,13 @@ impl Render for TrayMenuPanel {
 
 /// Render a tray item that gave us no pixmap, using the closest icon from
 /// the embedded set.
-fn render_icon_name(name: IconName, icon_size: f32) -> AnyElement {
+fn render_icon_name(name: IconName, icon_size: f32, color: Hsla) -> AnyElement {
     // Sized in device pixels rather than rems: these icons sit inline with
     // raster pixmaps drawn at `px(icon_size)`, so a rem-scaled fallback
     // would be the odd one out at any font scale but 1.0.
     Icon::new(name)
         .size(IconSize::Exact(icon_size))
-        .color(Color::Default)
+        .color(Color::Custom(color))
         .into_any_element()
 }
 

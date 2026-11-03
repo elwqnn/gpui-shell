@@ -3,9 +3,11 @@
 mod config;
 pub use config::ActiveWindowConfig;
 
-use gpui::{AnyElement, Context, Window, div, prelude::*};
+use gpui::{AnyElement, Context, Window, prelude::*};
 use services::CompositorState;
-use ui::{IconName, LabelCommon};
+use ui::IconName;
+use ui::patterns::IslandEnds;
+use ui::patterns::bar::parts;
 
 use super::{BarCtx, BarWidget, BarWidgetDescriptor, BarWidgetMeta, BarWidgetShell, boxed, style};
 use crate::config::ActiveConfig;
@@ -32,11 +34,6 @@ pub struct ActiveWindow {
 }
 
 impl ActiveWindow {
-    const VERTICAL_LINE_WIDTH: usize = 3;
-    const VERTICAL_MAX_LINES: usize = 5;
-    /// Characters a vertical stack keeps before it marks the overflow.
-    const VERTICAL_MAX_CHARS: usize = 15;
-
     /// Create a new active window widget.
     pub fn new(cx: &mut Context<Self>) -> Self {
         let compositor = AppState::compositor(cx).clone();
@@ -66,15 +63,13 @@ impl ActiveWindow {
         window.class.trim()
     }
 
-    /// The title cut at a word boundary: at `max_length` characters from the
-    /// config, or at what the bar's title width holds when that is 0.
-    fn display_title(&self, max_length: usize, fit: usize) -> String {
-        let limit = if max_length == 0 {
-            fit
-        } else {
-            max_length.min(fit)
-        };
-        style::fit_words(self.window_text(), limit)
+    /// `com.mitchellh.ghostty` reads as `Ghostty`.
+    fn app_name(&self) -> Option<String> {
+        let class = self.state.active_window.as_ref()?.class.trim();
+        let last = class.rsplit('.').next().filter(|last| !last.is_empty())?;
+        let mut chars = last.chars();
+        let first = chars.next()?;
+        Some(first.to_uppercase().chain(chars).collect())
     }
 
     /// Substring to icon, in match order.
@@ -103,8 +98,10 @@ impl ActiveWindow {
         // and "analyzed", which any editor could have in a window title.
         ("dev.zed", IconName::Zed),
         ("code", IconName::VisualStudioCode),
-        ("kitty", IconName::Terminal),
-        ("terminal", IconName::Terminal),
+        ("kitty", IconName::SquareTerminal),
+        ("ghostty", IconName::SquareTerminal),
+        ("foot", IconName::SquareTerminal),
+        ("terminal", IconName::SquareTerminal),
         ("nautilus", IconName::Folder),
         ("thunar", IconName::Folder),
         ("dolphin", IconName::Folder),
@@ -126,97 +123,8 @@ impl ActiveWindow {
             Self::WINDOW_ICON_HINTS
                 .iter()
                 .find(|(needle, _)| haystack.contains(needle))
-                .map_or(IconName::Layout, |&(_, icon)| icon),
+                .map_or(IconName::Globe, |&(_, icon)| icon),
         )
-    }
-
-    fn vertical_lines(&self, max_length: usize) -> Vec<String> {
-        let source = self.window_text();
-        if source.is_empty() {
-            return Vec::new();
-        }
-        let max_length = if max_length == 0 {
-            usize::MAX
-        } else {
-            max_length
-        };
-        let max_lines = Self::VERTICAL_MAX_LINES;
-        let line_width = Self::VERTICAL_LINE_WIDTH;
-
-        let filtered: String = source
-            .chars()
-            .filter(|ch| *ch != '\n' && *ch != '\r')
-            .take(max_length)
-            .collect();
-        let was_truncated = source
-            .chars()
-            .filter(|ch| *ch != '\n' && *ch != '\r')
-            .count()
-            > filtered.chars().count();
-
-        let tokens: Vec<String> = filtered
-            .split(|ch: char| !ch.is_alphanumeric())
-            .filter(|segment| !segment.is_empty())
-            .map(|segment| Self::vertical_segment(segment, line_width))
-            .filter(|segment| !segment.is_empty())
-            .collect();
-
-        let mut lines = if tokens.len() > 1 {
-            tokens
-        } else {
-            let condensed: String = filtered.chars().filter(|ch| ch.is_alphanumeric()).collect();
-            Self::chunk_vertical_text(&condensed, line_width)
-        };
-
-        if lines.is_empty() {
-            lines = Self::chunk_vertical_text(&filtered, line_width);
-        }
-
-        let clipped = lines.len() > max_lines;
-        lines.truncate(max_lines);
-
-        if was_truncated || clipped {
-            Self::mark_vertical_overflow(&mut lines);
-        }
-
-        lines
-    }
-
-    fn vertical_segment(segment: &str, width: usize) -> String {
-        segment
-            .chars()
-            .take(width)
-            .collect::<String>()
-            .to_uppercase()
-    }
-
-    fn chunk_vertical_text(source: &str, width: usize) -> Vec<String> {
-        let chars: Vec<char> = source.chars().collect();
-        chars
-            .chunks(width)
-            .map(|chunk| chunk.iter().collect::<String>().to_uppercase())
-            .collect()
-    }
-
-    fn mark_vertical_overflow(lines: &mut [String]) {
-        let Some(last) = lines.last_mut() else {
-            return;
-        };
-
-        let mut chars: Vec<char> = last.chars().collect();
-        if chars.is_empty() {
-            *last = "…".to_string();
-            return;
-        }
-
-        if chars.len() >= 3 {
-            chars.truncate(chars.len() - 1);
-        } else {
-            chars.truncate(1);
-        }
-
-        chars.push('…');
-        *last = chars.into_iter().collect();
     }
 
     fn has_window_content(&self) -> bool {
@@ -229,29 +137,21 @@ impl BarWidget for ActiveWindow {
         if self.has_window_content() {
             BarWidgetShell::Standard
         } else {
-            BarWidgetShell::None
+            BarWidgetShell::Hidden
         }
+    }
+
+    fn ends(&self) -> IslandEnds {
+        IslandEnds::TITLE
     }
 
     fn render_vertical(
         &mut self,
         ctx: &BarCtx,
         _window: &mut Window,
-        _cx: &mut Context<Self>,
+        cx: &mut Context<Self>,
     ) -> AnyElement {
-        if !self.has_window_content() {
-            return div().id("active-window").into_any_element();
-        }
-
-        style::stack(ctx)
-            .id("active-window")
-            .gap(ctx.metrics.line_gap)
-            .children(
-                self.vertical_lines(Self::VERTICAL_MAX_CHARS)
-                    .into_iter()
-                    .map(|line| style::text_line(ctx, style::label(ctx, line))),
-            )
-            .into_any_element()
+        self.render(ctx, cx)
     }
 
     fn render_horizontal(
@@ -260,22 +160,24 @@ impl BarWidget for ActiveWindow {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        if !self.has_window_content() {
-            return div().id("active-window").into_any_element();
-        }
+        self.render(ctx, cx)
+    }
+}
 
+impl ActiveWindow {
+    fn render(&self, ctx: &BarCtx, cx: &mut Context<Self>) -> AnyElement {
         let config = &cx.config().bar.modules.active_window;
-        let title = self.display_title(config.max_length, ctx.metrics.title_chars);
-        let icon = config.show_app_icon.then(|| self.window_icon()).flatten();
-
-        style::stack(ctx)
+        let app = self.app_name();
+        let title = match config.max_length {
+            0 => self.window_text().to_string(),
+            max => style::fit_words(self.window_text(), max),
+        };
+        // A vertical bar shows the icon alone, so it always shows it.
+        let icon = (config.show_app_icon || ctx.vertical)
+            .then(|| self.window_icon())
+            .flatten();
+        parts::window_title(ctx, icon, app.map(Into::into), title.into())
             .id("active-window")
-            .justify_center()
-            .gap(ctx.metrics.gap)
-            .max_w(ctx.metrics.title_width)
-            .overflow_hidden()
-            .children(icon.map(|icon| style::icon(ctx, icon)))
-            .child(style::label(ctx, title).truncate())
             .into_any_element()
     }
 }

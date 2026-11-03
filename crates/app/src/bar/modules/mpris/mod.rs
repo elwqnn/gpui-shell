@@ -5,9 +5,11 @@ pub use config::MprisConfig;
 
 use gpui::{AnyElement, App, ClickEvent, Context, Pixels, Point, Window, prelude::*, px};
 use services::{MprisData, PlaybackStatus};
-use ui::{ButtonCommon, ButtonLike, ButtonStyle, Clickable, IconName, LabelCommon};
+use ui::patterns::IslandEnds;
+use ui::patterns::bar::parts;
+use ui::{ButtonCommon, ButtonLike, ButtonStyle, Clickable, IconName};
 
-use super::{BarCtx, BarWidget, BarWidgetDescriptor, BarWidgetMeta, boxed, style};
+use super::{BarCtx, BarWidget, BarWidgetDescriptor, BarWidgetMeta, BarWidgetShell, boxed};
 use crate::config::{ActiveConfig, Config};
 use crate::state::AppState;
 use crate::state::watch;
@@ -110,47 +112,23 @@ impl Mpris {
         (player.name(), None)
     }
 
-    /// A vertical bar has no room for a title, so it shows the state alone.
     fn render(&self, ctx: &BarCtx, cx: &mut Context<Self>) -> AnyElement {
-        let max_width = cx.config().bar.modules.mpris.max_width;
-        // Roughly how many characters the configured width holds, so the cut
-        // lands on a word; `truncate` still guards the pixels.
-        let chars = (max_width / f32::from(ctx.rhythm.icon()) * 2.) as usize;
-        let label = (!ctx.vertical).then(|| self.label());
+        let config = &cx.config().bar.modules.mpris;
+        let (title, artist) = self.label();
 
         ButtonLike::new("mpris-widget")
             .style(ButtonStyle::Transparent)
             .on_click(cx.listener(|this, event: &ClickEvent, window, cx| {
                 this.toggle_panel(event.position(), window, cx);
             }))
-            .child(
-                style::stack(ctx)
-                    .justify_center()
-                    .gap(ctx.metrics.gap)
-                    .max_w(px(max_width))
-                    .overflow_hidden()
-                    .child(style::icon(ctx, self.icon()))
-                    .when_some(label, |el, (title, artist)| {
-                        let title_chars = if artist.is_some() {
-                            chars * 2 / 3
-                        } else {
-                            chars
-                        };
-                        el.child(
-                            style::label(ctx, style::fit_words(&title, title_chars)).truncate(),
-                        )
-                        .when_some(artist, |el, artist| {
-                            el.child(
-                                style::label_in(
-                                    ctx,
-                                    style::fit_words(&artist, chars - title_chars),
-                                    ctx.ink.muted,
-                                )
-                                .truncate(),
-                            )
-                        })
-                    }),
-            )
+            .child(parts::media(
+                ctx,
+                config.show_cover,
+                Some(title.into()),
+                artist.map(Into::into),
+                self.icon(),
+                px(config.max_width),
+            ))
             .into_any_element()
     }
 }
@@ -158,6 +136,18 @@ impl Mpris {
 impl BarWidget for Mpris {
     fn is_interactive(&self) -> bool {
         true
+    }
+
+    fn shell(&self) -> BarWidgetShell {
+        if self.data.players.is_empty() {
+            BarWidgetShell::Hidden
+        } else {
+            BarWidgetShell::Standard
+        }
+    }
+
+    fn ends(&self) -> IslandEnds {
+        IslandEnds::MEDIA
     }
 
     fn render_vertical(

@@ -19,7 +19,7 @@ use crate::bar::look::Look;
 use crate::bar::modules::{
     self as bar_widgets, ActiveWindowConfig, BarWidgetMeta, BatteryConfig, ClockConfig,
     KeyboardLayoutConfig, MprisConfig as BarMprisConfig, SysInfoConfig as BarSysInfoConfig,
-    TrayConfig, WorkspacesConfig as BarWorkspacesConfig,
+    TrayConfig,
 };
 use crate::config::ActiveConfig;
 use crate::config::{Config, FrameConfig};
@@ -152,7 +152,7 @@ impl Editable for Config {
 }
 
 /// The Look preset row, for any section `S` that can reach the bar config:
-/// Blocky / Rounded / Floating buttons, "Custom" when none matches, a
+/// Blocky / Floating buttons, "Custom" when none matches, a
 /// miniature of each in the detail pane.
 fn look_field<S: Editable>(
     get: fn(&S) -> &BarConfig,
@@ -176,7 +176,7 @@ fn look_field<S: Editable>(
     )
     .icon(IconName::Sparkles)
     .describe(
-        "Blocky, rounded or floating: one preset for the bar's style, borders, chrome and \
+        "Blocky or floating: one preset for the bar's style, borders, chrome and \
          corner radius. Widgets and their order are kept",
     )
     .notes(|ix| Look::ALL.get(ix).map_or("", |look| look.description()))
@@ -343,8 +343,8 @@ impl Editable for BarSegmentsConfig {
     }
 
     fn fields() -> Vec<Field<Self>> {
-        const PER_STYLE: &str = "Unset: 6 / 3 / 4 px with bubbles, 0 with every other style. Reset to default to \
-             follow the style again";
+        const PER_STYLE: &str = "Unset: 8 / 12 px and each widget's own padding with bubbles, 0 with every \
+             other style. Reset to default to follow the style again";
         vec![
             Field::number("gap", "Gap", lens!(gap or 0.0))
                 .range(0.0, 32.0)
@@ -353,7 +353,7 @@ impl Editable for BarSegmentsConfig {
             Field::number("inset", "Inset", lens!(inset or 0.0))
                 .range(0.0, 16.0)
                 .unit("px")
-                .describe("Space between a segment and the bar's long edges"),
+                .describe("Space between a segment and the bar's long edges; with bubbles, between an island and the screen"),
             Field::number("padding", "Padding", lens!(padding or 0.0))
                 .range(0.0, 32.0)
                 .unit("px")
@@ -411,12 +411,6 @@ fn widget_field(widget: &BarWidgetMeta) -> Option<Field<crate::bar::config::Modu
             label,
             |m: &M| &m.battery,
             |m: &mut M| &mut m.battery,
-        ),
-        "Workspaces" => Field::nested(
-            "workspaces",
-            label,
-            |m: &M| &m.workspaces,
-            |m: &mut M| &mut m.workspaces,
         ),
         "Systray" => Field::nested("tray", label, |m: &M| &m.tray, |m: &mut M| &mut m.tray),
         "SysInfo" => Field::nested(
@@ -487,19 +481,6 @@ impl Editable for BatteryConfig {
     }
 }
 
-impl Editable for BarWorkspacesConfig {
-    fn title() -> &'static str {
-        "Workspaces"
-    }
-
-    fn fields() -> Vec<Field<Self>> {
-        vec![
-            Field::toggle("show_icons", "Window icons", lens!(show_icons)),
-            Field::toggle("show_numbers", "Workspace numbers", lens!(show_numbers)),
-        ]
-    }
-}
-
 impl Editable for TrayConfig {
     fn title() -> &'static str {
         "System tray"
@@ -507,7 +488,7 @@ impl Editable for TrayConfig {
 
     fn fields() -> Vec<Field<Self>> {
         vec![
-            Field::number("icon_size", "Icon size", lens!(icon_size or 16.0))
+            Field::number("icon_size", "Icon size", lens!(icon_size or 15.0))
                 .range(8.0, 48.0)
                 .unit("px")
                 .describe("Unset, tray icons match the bar's other icons. Reset to default to follow them again"),
@@ -552,9 +533,9 @@ impl Editable for ActiveWindowConfig {
     fn fields() -> Vec<Field<Self>> {
         vec![
             Field::integer("max_length", "Title length", lens!(max_length as f64))
-                .range(8.0, 256.0)
+                .range(0.0, 256.0)
                 .unit("chars")
-                .describe("Longer titles are cut with an ellipsis"),
+                .describe("Longer titles are cut with an ellipsis; 0 cuts at the island width"),
             Field::toggle("show_app_icon", "App icon", lens!(show_app_icon)),
         ]
     }
@@ -1110,7 +1091,6 @@ mod tests {
         keys_resolve::<crate::bar::config::ModulesConfig>();
         keys_resolve::<ClockConfig>();
         keys_resolve::<BatteryConfig>();
-        keys_resolve::<BarWorkspacesConfig>();
         keys_resolve::<TrayConfig>();
         keys_resolve::<BarSysInfoConfig>();
         keys_resolve::<BarMprisConfig>();

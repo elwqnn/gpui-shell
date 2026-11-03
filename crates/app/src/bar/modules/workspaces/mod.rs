@@ -5,15 +5,16 @@ pub use config::WorkspacesConfig;
 
 use gpui::{AnyElement, Context, Pixels, Window, prelude::*, px};
 use services::{CompositorCommand, CompositorState};
-use ui::{IconName, h_flex};
+use ui::IconName;
+use ui::patterns::IslandEnds;
+use ui::patterns::bar::parts;
 
 /// What one scroll-wheel line counts as, and the jitter a trackpad may
 /// send without switching workspace. Input thresholds, not layout.
 const SCROLL_LINE: Pixels = px(1.0);
 const SCROLL_DEADZONE: Pixels = px(0.5);
 
-use super::{BarCtx, BarWidget, BarWidgetDescriptor, BarWidgetMeta, BarWidgetShell, boxed, style};
-use crate::config::ActiveConfig;
+use super::{BarCtx, BarWidget, BarWidgetDescriptor, BarWidgetMeta, BarWidgetShell, boxed};
 use crate::state::AppState;
 use crate::state::watch;
 
@@ -84,106 +85,27 @@ impl Workspaces {
             .dispatch(CompositorCommand::ScrollWorkspace(direction));
     }
 
-    fn workspace_label(ws: &services::Workspace, show_numbers: bool, show_icons: bool) -> String {
-        if !show_numbers && !show_icons {
-            return String::new();
-        }
-
-        let name = ws.name.trim();
-        let is_numeric_name = !name.is_empty() && name.chars().all(|ch| ch.is_ascii_digit());
-
-        if show_icons && !show_numbers {
-            if name.is_empty() || is_numeric_name {
-                return String::new();
-            }
-            return name.chars().take(3).collect::<String>().to_uppercase();
-        }
-
-        if show_numbers && !show_icons {
-            return ws.id.to_string();
-        }
-
-        if name.is_empty() {
-            return ws.id.to_string();
-        }
-
-        // The same label at both orientations: a vertical cell is as wide as
-        // a horizontal one is tall, so three letters still fit.
-        if is_numeric_name {
-            name.to_string()
-        } else {
-            name.chars().take(3).collect::<String>().to_uppercase()
-        }
-    }
-
     fn render_cell(
         &self,
         ws: &services::Workspace,
         active_workspace_id: Option<i32>,
         ctx: &BarCtx,
-        config: &WorkspacesConfig,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let ink = ctx.ink;
-        let cell = ctx.metrics.cell;
         let workspace_id = ws.id;
-        let is_active = active_workspace_id == Some(ws.id);
-        let has_windows = ws.windows > 0;
-        let is_urgent = ws.has_urgent && !is_active;
-        let label = Self::workspace_label(ws, config.show_numbers, config.show_icons);
-
-        // Not a `ButtonLike`: the cell carries three background states
-        // (active / has windows / empty) plus an urgent border, and
-        // `ButtonStyle` has no per-state palette to express them.
-        h_flex()
+        let active = active_workspace_id == Some(ws.id);
+        let hover = ctx.ink.hover;
+        parts::workspace_cell(ctx, ws.index, active, ws.has_urgent && !active)
             .id(format!("workspace-{}", ws.id))
-            .justify_center()
-            // A cell is at least its square (a pill when active) and grows
-            // with a named workspace, padded so the fill holds the text.
-            .min_w(if is_active {
-                cell.width_active
-            } else {
-                cell.width
-            })
-            .px(ctx.rhythm.unit)
-            .h(cell.height)
-            .rounded(cell.radius)
             .cursor_pointer()
-            .bg(if is_active {
-                ink.accent
-            } else if has_windows {
-                ink.occupied
-            } else {
-                gpui::transparent_black()
-            })
-            .when(is_urgent, |s| s.border_1().border_color(ink.status.error))
-            .hover(move |s| {
-                if is_active {
-                    s.bg(ink.accent)
-                } else {
-                    s.bg(ink.hover)
-                }
-            })
+            .when(!active, |el| el.hover(move |s| s.bg(hover)))
             .on_click(cx.listener(move |this, _, _, _| {
                 this.focus_workspace(workspace_id);
             }))
-            .when(!label.is_empty(), |this| {
-                let color = if is_active {
-                    ink.on_accent
-                } else if is_urgent {
-                    ink.status.error
-                } else if has_windows {
-                    ink.text
-                } else {
-                    ink.muted
-                };
-                this.child(style::label_in(ctx, label, color))
-            })
             .into_any_element()
     }
 
     fn render(&self, ctx: &BarCtx, window: &Window, cx: &mut Context<Self>) -> AnyElement {
-        let config = cx.config().bar.modules.workspaces.clone();
         let monitor_name = self.current_monitor_name(window, cx);
 
         // Prefer this monitor's own active tag over the compositor-wide
@@ -198,10 +120,8 @@ impl Workspaces {
             .filter(|&id| id >= 0)
             .or(self.state.active_workspace_id);
 
-        style::stack(ctx)
+        parts::workspace_strip(ctx)
             .id("workspaces")
-            .justify_center()
-            .gap(ctx.metrics.group_gap)
             .on_scroll(
                 cx.listener(|this, event: &gpui::ScrollEvent, _window, _cx| {
                     let delta = event.delta.pixel_delta(SCROLL_LINE);
@@ -221,7 +141,7 @@ impl Workspaces {
                             .as_deref()
                             .is_none_or(|name| ws.monitor == name)
                     })
-                    .map(|ws| self.render_cell(ws, active_workspace_id, ctx, &config, cx)),
+                    .map(|ws| self.render_cell(ws, active_workspace_id, ctx, cx)),
             )
             .into_any_element()
     }
@@ -230,6 +150,10 @@ impl Workspaces {
 impl BarWidget for Workspaces {
     fn shell(&self) -> BarWidgetShell {
         BarWidgetShell::Group
+    }
+
+    fn ends(&self) -> IslandEnds {
+        IslandEnds::WORKSPACES
     }
 
     fn render_vertical(

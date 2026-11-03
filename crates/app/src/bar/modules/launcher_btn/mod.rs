@@ -5,9 +5,10 @@ pub use config::LauncherBtnConfig;
 
 use crate::launcher;
 use gpui::{AnyElement, Context, Window, prelude::*};
+use ui::patterns::bar::parts;
 use ui::{ButtonCommon, ButtonLike, ButtonStyle, Clickable, IconName};
 
-use super::{BarCtx, BarWidget, BarWidgetDescriptor, BarWidgetMeta, boxed, style};
+use super::{BarCtx, BarWidget, BarWidgetDescriptor, BarWidgetMeta, BarWidgetShell, boxed};
 use crate::config::ActiveConfig;
 
 pub const fn descriptor() -> BarWidgetDescriptor {
@@ -26,7 +27,7 @@ pub const fn descriptor() -> BarWidgetDescriptor {
 /// A button widget that opens the launcher when clicked.
 pub struct LauncherBtn;
 
-const LAUNCHER_ICON: IconName = IconName::Layers;
+const LAUNCHER_ICON: IconName = IconName::GlyphQuatrefoil;
 
 impl LauncherBtn {
     /// Create a new launcher button.
@@ -38,14 +39,12 @@ impl LauncherBtn {
         let config = &cx.config().bar.modules.launcher_btn;
         let icon = crate::icons::source_or(config.icon.as_ref(), LAUNCHER_ICON);
 
-        // The chip around this button already paints the hover and owns the
-        // padding, so the button itself stays transparent and unpadded.
         ButtonLike::new("launcher-btn")
             .style(ButtonStyle::Transparent)
             .on_click(cx.listener(move |_, _, _, cx| {
                 launcher::toggle(None, cx);
             }))
-            .child(style::icon(ctx, icon))
+            .child(parts::launcher_button(ctx, icon))
             .into_any_element()
     }
 }
@@ -53,6 +52,10 @@ impl LauncherBtn {
 impl BarWidget for LauncherBtn {
     fn is_interactive(&self) -> bool {
         true
+    }
+
+    fn shell(&self) -> BarWidgetShell {
+        BarWidgetShell::Bare
     }
 
     fn render_vertical(

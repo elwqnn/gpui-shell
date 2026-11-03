@@ -9,7 +9,10 @@ use std::fmt::Write as _;
 use std::time::Duration;
 use ui::IconName;
 
-use super::{BarCtx, BarWidget, BarWidgetDescriptor, BarWidgetMeta, boxed, style};
+use ui::patterns::IslandEnds;
+use ui::patterns::bar::parts;
+
+use super::{BarCtx, BarWidget, BarWidgetDescriptor, BarWidgetMeta, boxed};
 use crate::config::ActiveConfig;
 
 pub const fn descriptor() -> BarWidgetDescriptor {
@@ -100,6 +103,10 @@ impl Clock {
 }
 
 impl BarWidget for Clock {
+    fn ends(&self) -> IslandEnds {
+        IslandEnds::CLOCK
+    }
+
     fn render_vertical(
         &mut self,
         ctx: &BarCtx,
@@ -108,17 +115,7 @@ impl BarWidget for Clock {
     ) -> AnyElement {
         let config = &cx.config().bar.modules.clock;
         let lines = Self::lines(&config.format_vertical, &config.format_horizontal);
-
-        style::stack(ctx)
-            .id("clock")
-            .gap(ctx.metrics.gap)
-            .children(lines.into_iter().enumerate().map(|(idx, line)| {
-                // Hours and minutes carry the time; anything after (seconds,
-                // a date) is secondary and muted.
-                let color = if idx < 2 { ctx.ink.text } else { ctx.ink.muted };
-                style::text_line(ctx, style::label_in(ctx, line, color))
-            }))
-            .into_any_element()
+        parts::clock(ctx, &lines).id("clock").into_any_element()
     }
 
     fn render_horizontal(
@@ -128,15 +125,8 @@ impl BarWidget for Clock {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let config = &cx.config().bar.modules.clock;
-
-        style::stack(ctx)
-            .id("clock")
-            .gap(ctx.metrics.gap)
-            .child(style::label(
-                ctx,
-                Self::formatted(&config.format_horizontal),
-            ))
-            .into_any_element()
+        let text = vec![Self::formatted(&config.format_horizontal)];
+        parts::clock(ctx, &text).id("clock").into_any_element()
     }
 }
 

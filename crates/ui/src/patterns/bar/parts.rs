@@ -1,0 +1,437 @@
+//! Bar widget content from plain data, shared by the shell and the stories.
+
+use gpui::{
+    AnyElement, Div, FontStyle, FontWeight, Hsla, IntoElement, Pixels, SharedString, StyledText,
+    TextRun, div, font, prelude::*, px,
+};
+
+use super::{BarCtx, BarSegment, IslandEnds};
+use crate::{
+    Color, FontFamily, Icon, IconName, IconSource, Label, LabelCommon, StyledExt, TextRole, h_flex,
+    v_flex,
+};
+
+pub const WORKSPACE_GLYPHS: [IconName; 10] = [
+    IconName::GlyphCircle,
+    IconName::GlyphSquircle,
+    IconName::GlyphPie,
+    IconName::GlyphSoftCross,
+    IconName::GlyphRing,
+    IconName::GlyphEye,
+    IconName::GlyphArch,
+    IconName::GlyphTarget,
+    IconName::GlyphEllipse,
+    IconName::GlyphRings,
+];
+
+pub fn workspace_glyph(n: i32) -> IconName {
+    WORKSPACE_GLYPHS[(n - 1).rem_euclid(WORKSPACE_GLYPHS.len() as i32) as usize]
+}
+
+pub fn stack(ctx: &BarCtx) -> Div {
+    if ctx.vertical {
+        v_flex().items_center().justify_center()
+    } else {
+        h_flex().justify_center()
+    }
+}
+
+pub fn icon(ctx: &BarCtx, icon: impl Into<IconSource>, color: Hsla) -> Icon {
+    Icon::new(icon)
+        .size(ctx.metrics.icon)
+        .color(Color::Custom(color))
+}
+
+fn small_icon(ctx: &BarCtx, icon: impl Into<IconSource>, color: Hsla) -> Icon {
+    Icon::new(icon)
+        .size(ctx.metrics.small_icon)
+        .color(Color::Custom(color))
+}
+
+pub fn value(ctx: &BarCtx, text: impl Into<SharedString>, color: Hsla) -> Label {
+    Label::new(text)
+        .role(ctx.metrics.value)
+        .color(Color::Custom(color))
+        .single_line()
+}
+
+pub fn launcher_button(ctx: &BarCtx, logo: impl Into<IconSource>) -> Div {
+    let logo = Icon::new(logo)
+        .size(ctx.metrics.logo)
+        .color(Color::Custom(ctx.ink.text));
+    if !ctx.islands {
+        return div().flex().child(logo);
+    }
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(ctx.metrics.launcher)
+        .rounded(ctx.metrics.launcher / 2.)
+        .bg(ctx.ink.launcher)
+        .child(logo)
+}
+
+pub fn workspace_strip(ctx: &BarCtx) -> Div {
+    stack(ctx).gap(ctx.metrics.cell_gap)
+}
+
+pub fn workspace_cell(ctx: &BarCtx, n: i32, active: bool, urgent: bool) -> Div {
+    let cell = ctx.metrics.cell;
+    let ink = ctx.ink;
+    let (width, height) = match (active, ctx.vertical) {
+        (true, false) => (cell.width_active, cell.height),
+        (true, true) => (cell.height, cell.width_active),
+        (false, _) => (cell.width, cell.height),
+    };
+    let glyph = if active {
+        ink.on_accent
+    } else if urgent {
+        ink.status.error
+    } else {
+        ink.muted
+    };
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .w(width)
+        .h(height)
+        .rounded(cell.radius)
+        .when(active, |el| el.bg(ink.workspace(n)))
+        .child(
+            Icon::new(workspace_glyph(n))
+                .size(ctx.metrics.glyph)
+                .color(Color::Custom(glyph)),
+        )
+}
+
+pub fn stats(ctx: &BarCtx) -> Div {
+    stack(ctx).gap(ctx.metrics.stats_gap)
+}
+
+pub fn stat(
+    ctx: &BarCtx,
+    name: impl Into<IconSource>,
+    text: impl Into<SharedString>,
+    attention: Option<Hsla>,
+) -> Div {
+    stack(ctx)
+        .gap(ctx.metrics.stat_gap)
+        .child(icon(ctx, name, attention.unwrap_or(ctx.ink.muted)))
+        .child(value(ctx, text, attention.unwrap_or(ctx.ink.text)))
+}
+
+pub fn window_title(
+    ctx: &BarCtx,
+    name: Option<IconName>,
+    app: Option<SharedString>,
+    title: SharedString,
+) -> Div {
+    let el = stack(ctx)
+        .gap(ctx.metrics.title_gap)
+        .children(name.map(|name| icon(ctx, name, ctx.ink.accent)));
+    if ctx.vertical {
+        return el;
+    }
+    el.min_w_0()
+        .children(app.map(|app| {
+            Label::new(app)
+                .role(TextRole::ModuleStrong)
+                .color(Color::Custom(ctx.ink.text))
+                .single_line()
+        }))
+        .child(
+            div().min_w_0().max_w(ctx.metrics.title_width).child(
+                Label::new(title)
+                    .role(TextRole::Module)
+                    .color(Color::Custom(ctx.ink.muted))
+                    .truncate(),
+            ),
+        )
+}
+
+pub fn media_cover(ctx: &BarCtx) -> Div {
+    let side = ctx.metrics.cover;
+    div()
+        .flex()
+        .flex_none()
+        .size(side)
+        .rounded(side / 2.)
+        .overflow_hidden()
+        .bg(ctx.ink.cover)
+        .child(
+            Icon::new(IconName::GlyphRings)
+                .size(crate::IconSize::Exact(f32::from(side)))
+                .color(Color::Custom(ctx.ink.cover_glyph)),
+        )
+}
+
+pub fn media(
+    ctx: &BarCtx,
+    cover: bool,
+    title: Option<SharedString>,
+    artist: Option<SharedString>,
+    state: IconName,
+    max_width: Pixels,
+) -> Div {
+    let text = (!ctx.vertical).then(|| {
+        h_flex()
+            .min_w_0()
+            .max_w(max_width)
+            .gap(ctx.metrics.media_gap)
+            .children(title.map(|title| {
+                Label::new(title)
+                    .role(TextRole::ModuleStrong)
+                    .color(Color::Custom(ctx.ink.text))
+                    .truncate()
+            }))
+            .children(artist.map(|artist| {
+                Label::new(artist)
+                    .role(TextRole::Module)
+                    .color(Color::Custom(ctx.ink.muted))
+                    .truncate()
+            }))
+    });
+    stack(ctx)
+        .gap(ctx.metrics.media_gap)
+        .when(cover, |el| el.child(media_cover(ctx)))
+        .children(text)
+        .child(small_icon(ctx, state, ctx.ink.text))
+}
+
+pub fn icon_row(ctx: &BarCtx) -> Div {
+    stack(ctx).gap(ctx.metrics.item_gap)
+}
+
+pub fn layout_code(ctx: &BarCtx, code: impl Into<SharedString>) -> Label {
+    Label::new(code)
+        .role(ctx.metrics.small_value)
+        .color(Color::Custom(ctx.ink.text))
+        .single_line()
+}
+
+pub fn divider(ctx: &BarCtx) -> Div {
+    let line = div().flex_none().bg(ctx.divider_color());
+    if ctx.vertical {
+        line.w(ctx.metrics.divider).h(px(1.))
+    } else {
+        line.w(px(1.)).h(ctx.metrics.divider)
+    }
+}
+
+pub fn chip(ctx: &BarCtx, fill: Hsla, round: bool) -> Div {
+    let side = ctx.metrics.chip;
+    let (start, end) = ctx.metrics.chip_ends;
+    let el = stack(ctx).flex_none().rounded(side / 2.).bg(fill);
+    match (round, ctx.vertical) {
+        (true, _) => el.size(side),
+        (false, false) => el.h(side).pl(start).pr(end),
+        (false, true) => el.w(side).pt(start).pb(end),
+    }
+}
+
+pub fn privacy_chip(ctx: &BarCtx, name: impl Into<IconSource>) -> Div {
+    chip(ctx, ctx.ink.accent, true).child(small_icon(ctx, name, ctx.ink.on_chip))
+}
+
+pub fn status(ctx: &BarCtx, privacy: &[IconName], icons: &[IconName], battery: Option<Div>) -> Div {
+    icon_row(ctx)
+        .children(privacy.iter().map(|name| privacy_chip(ctx, *name)))
+        .children(icons.iter().map(|name| icon(ctx, *name, ctx.ink.text)))
+        .children(battery)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BatteryTone {
+    Normal,
+    Low,
+    Critical,
+}
+
+pub fn battery(
+    ctx: &BarCtx,
+    profile: Option<IconName>,
+    name: Option<IconName>,
+    charge: Option<SharedString>,
+    tone: BatteryTone,
+) -> Div {
+    let fill = match tone {
+        BatteryTone::Normal => None,
+        BatteryTone::Low => Some(ctx.ink.status.warning),
+        BatteryTone::Critical => Some(ctx.ink.status.error),
+    };
+    let (icons, text) = match fill {
+        Some(_) => (ctx.ink.on_chip, ctx.ink.on_accent),
+        None => (ctx.ink.text, ctx.ink.text),
+    };
+    let role = match fill {
+        Some(_) => ctx.metrics.small_value,
+        None => ctx.metrics.value,
+    };
+    let base = match fill {
+        Some(fill) => chip(ctx, fill, false),
+        None => stack(ctx),
+    };
+    base.gap(ctx.metrics.battery_gap)
+        .children(profile.map(|profile| icon(ctx, profile, icons)))
+        .children(name.map(|name| icon(ctx, name, icons)))
+        .children(charge.map(|charge| {
+            Label::new(charge)
+                .role(role)
+                .color(Color::Custom(text))
+                .single_line()
+        }))
+}
+
+pub fn bell(ctx: &BarCtx, name: impl Into<IconSource>, unread: usize) -> Div {
+    if unread == 0 {
+        return chip(ctx, ctx.ink.chip, true).child(small_icon(ctx, name, ctx.ink.muted));
+    }
+    chip(ctx, ctx.ink.status.error, false)
+        .gap(ctx.metrics.bell_gap)
+        .child(small_icon(ctx, name, ctx.ink.text))
+        .child(
+            Label::new(unread.to_string())
+                .role(ctx.metrics.small_value)
+                .color(Color::Custom(ctx.ink.text))
+                .single_line(),
+        )
+}
+
+/// A double space splits the date from the time.
+pub fn clock(ctx: &BarCtx, lines: &[String]) -> Div {
+    if ctx.vertical {
+        return v_flex()
+            .items_center()
+            .text_role(TextRole::ClockStacked)
+            .whitespace_nowrap()
+            .children(lines.iter().enumerate().map(|(ix, line)| {
+                let color = if ix < 2 { ctx.ink.text } else { ctx.ink.muted };
+                div().text_color(color).child(line.clone())
+            }));
+    }
+    let text = lines.first().map(String::as_str).unwrap_or_default();
+    let (date, time) = match text.rsplit_once("  ") {
+        Some((date, time)) => (Some(date.trim()), time.trim()),
+        None => (None, text.trim()),
+    };
+    h_flex()
+        .gap(ctx.metrics.clock_gap)
+        .whitespace_nowrap()
+        .children(date.filter(|date| !date.is_empty()).map(|date| {
+            div()
+                .text_role(TextRole::Module)
+                .text_color(ctx.ink.muted)
+                .child(mono_digits(date, ctx.ink.muted))
+        }))
+        .child(
+            div()
+                .text_role(TextRole::Clock)
+                .text_color(ctx.ink.text)
+                .child(time.to_string()),
+        )
+}
+
+/// Digits in DM Mono so a date keeps its width.
+fn mono_digits(text: &str, color: Hsla) -> StyledText {
+    let font = |digit: bool| {
+        let family = if digit {
+            FontFamily::Mono
+        } else {
+            FontFamily::Sans
+        };
+        gpui::Font {
+            features: family.features(),
+            weight: FontWeight::MEDIUM,
+            style: FontStyle::Normal,
+            ..font(family.name())
+        }
+    };
+    let mut runs: Vec<TextRun> = Vec::new();
+    for ch in text.chars() {
+        let font = font(ch.is_ascii_digit());
+        match runs.last_mut() {
+            Some(run) if run.font == font => run.len += ch.len_utf8(),
+            _ => runs.push(TextRun {
+                len: ch.len_utf8(),
+                font,
+                color,
+                background_color: None,
+                underline: None,
+                strikethrough: None,
+            }),
+        }
+    }
+    StyledText::new(text.to_string()).with_runs(runs)
+}
+
+pub struct IslandMember {
+    pub element: AnyElement,
+    pub ends: IslandEnds,
+    pub chip: bool,
+}
+
+impl IslandMember {
+    pub fn new(element: impl IntoElement, ends: IslandEnds) -> Self {
+        Self {
+            element: element.into_any_element(),
+            ends,
+            chip: false,
+        }
+    }
+
+    pub fn chip(mut self) -> Self {
+        self.chip = true;
+        self
+    }
+}
+
+pub fn island(ctx: &BarCtx, members: Vec<IslandMember>, hover: Option<Hsla>) -> BarSegment {
+    let segment = &ctx.segment;
+    let base = BarSegment::new(ctx.vertical)
+        .fill(segment.fill)
+        .border(segment.border)
+        .radius(segment.radius)
+        .thickness(Some(segment.thickness))
+        .hover(hover);
+    if !ctx.islands {
+        let padding = segment.padding.unwrap_or_default();
+        return base
+            .ends(padding, padding)
+            .children(members.into_iter().map(|member| member.element));
+    }
+    let ends = |member: Option<&IslandMember>, start: bool| {
+        let (first, last) = member.map_or((px(0.), px(0.)), |m| m.ends.get(ctx.vertical));
+        segment.padding.unwrap_or(if start { first } else { last })
+    };
+    let start = ends(members.first(), true);
+    let end = ends(members.last(), false);
+    let spacer = |length: Pixels| {
+        let el = div().flex_none();
+        if ctx.vertical {
+            el.h(length)
+        } else {
+            el.w(length)
+        }
+        .into_any_element()
+    };
+    let mut children = Vec::new();
+    let mut previous_chip: Option<bool> = None;
+    for member in members {
+        if let Some(previous_chip) = previous_chip {
+            if previous_chip || member.chip {
+                children.push(spacer(ctx.metrics.chip_gap));
+            } else {
+                children.push(spacer(ctx.metrics.item_gap));
+                children.push(divider(ctx).into_any_element());
+                children.push(spacer(ctx.metrics.item_gap));
+            }
+        }
+        previous_chip = Some(member.chip);
+        children.push(member.element);
+    }
+    base.ends(start, end).children(children)
+}

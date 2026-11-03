@@ -3,9 +3,11 @@
 
 use gpui::{AnyElement, App, ClickEvent, Context, Pixels, Point, Window, prelude::*};
 use services::{NotificationCommand, NotificationData, NotificationSubscriber};
-use ui::{ButtonCommon, ButtonLike, ButtonStyle, Clickable, IconName, LabelCommon, TextSize};
+use ui::patterns::IslandEnds;
+use ui::patterns::bar::parts;
+use ui::{ButtonCommon, ButtonLike, ButtonStyle, Clickable, IconName};
 
-use crate::bar::modules::{BarCtx, BarWidget, BarWidgetDescriptor, BarWidgetMeta, boxed, style};
+use crate::bar::modules::{BarCtx, BarWidget, BarWidgetDescriptor, BarWidgetMeta, boxed};
 use crate::config::{ActiveConfig, Config};
 use crate::state::{AppState, watch};
 use crate::windows::{PanelConfig, PanelSize, ShellWindows, panel_placement_from_event};
@@ -75,39 +77,26 @@ impl NotificationWidget {
         } else {
             config.icons.bell()
         };
-        let unread = self.data.unread_count;
-
         ButtonLike::new("notification-widget")
             .style(ButtonStyle::Transparent)
             .on_click(cx.listener(|this, event: &ClickEvent, window, cx| {
                 this.toggle_center(event.position(), window, cx)
             }))
-            .child(
-                style::stack(ctx)
-                    .justify_center()
-                    .gap(ctx.metrics.gap)
-                    .child(style::icon_in(
-                        ctx,
-                        icon,
-                        if self.data.dnd {
-                            ctx.ink.muted
-                        } else {
-                            ctx.ink.text
-                        },
-                    ))
-                    .when(unread > 0, |el| {
-                        el.child(
-                            style::label_in(ctx, unread.to_string(), ctx.ink.accent)
-                                .size(TextSize::XSmall),
-                        )
-                    }),
-            )
+            .child(parts::bell(ctx, icon, self.data.unread_count))
             .into_any_element()
     }
 }
 
 impl BarWidget for NotificationWidget {
     fn is_interactive(&self) -> bool {
+        true
+    }
+
+    fn ends(&self) -> IslandEnds {
+        IslandEnds::CHIP
+    }
+
+    fn is_chip(&self) -> bool {
         true
     }
 

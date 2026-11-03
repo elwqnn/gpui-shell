@@ -7,6 +7,10 @@ use serde::{Deserialize, Serialize};
 #[serde(default)]
 pub struct TrayConfig {
     /// Size in px of each tray icon. Unset, tray icons are as big as the
-    /// bar's other icons, which follows `bar.size`.
+    /// bar's other icons.
     pub icon_size: Option<f32>,
+}
+
+impl TrayConfig {
+    pub const ICON_SIZE: f32 = 15.0;
 }

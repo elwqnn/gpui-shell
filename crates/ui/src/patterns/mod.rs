@@ -13,7 +13,10 @@ pub mod launcher;
 pub mod osd;
 pub mod surface;
 
-pub use bar::{BarChip, BarEdge, BarRhythm, BarSegment, BarShape, BarSurface, ChipGeometry};
+pub use bar::{
+    BarChip, BarChipStyle, BarCtx, BarEdge, BarInk, BarMetrics, BarRhythm, BarSegment, BarShape,
+    BarSurface, BatteryTone, CellMetrics, ChipGeometry, IslandEnds, IslandMember, SegmentStyle,
+};
 pub use frame::ScreenFrame;
 pub use launcher::{
     ActionBar, ActionHint, BarCorners, CELL_GAP, CELL_HEIGHT, ElementBuilder, Facets, Fact,

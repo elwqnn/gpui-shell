@@ -145,13 +145,13 @@ fn look_row<V: 'static>(cx: &Context<V>) -> Item {
         .prefix
         .clone();
     Item::new("appearance:look", "Bar look")
-        .subtitle("Blocky, rounded or floating - a preset for bar and corners")
+        .subtitle("Blocky or floating - a preset for bar and corners")
         .icon(IconName::Sparkles)
-        .keywords("look preset blocky rounded floating bar style")
+        .keywords("look preset blocky floating islands bar style")
         .meta(Meta::text(current))
         .inspector(knob_inspector(
             "Bar look",
-            "Blocky, rounded or floating",
+            "Blocky or floating",
             current.to_string(),
         ))
         .action(

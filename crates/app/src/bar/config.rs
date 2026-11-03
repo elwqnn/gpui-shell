@@ -58,16 +58,28 @@ impl BarPosition {
 pub enum BarStyle {
     /// Flush against the screen edge.
     Attached,
-    /// Inset from the screen edges with rounded corners (see `bar.floating`);
-    /// the stock look.
-    #[default]
+    /// Inset from the screen edges with rounded corners (see `bar.floating`).
     Floating,
     /// The old spelling of an attached bar with `[frame]` enabled, its
     /// geometry under `bar.frame`. Still read; not offered.
     Frame,
-    /// A transparent bar where each entry of `start`, `center` and `end` is
-    /// its own pill. A nested list (`["Clock", "Notifications"]`) shares one.
+    /// No bar: each entry of `start`, `center` and `end` is its own island,
+    /// `size` thick. A nested list (`["Clock", "Notifications"]`) shares one.
+    /// The stock look.
+    #[default]
     Bubbles,
+}
+
+/// The retired Rounded look was a bubbles bar, so `rounded` still loads as one.
+fn style_or_rounded<'de, D: serde::Deserializer<'de>>(d: D) -> Result<BarStyle, D::Error> {
+    let name = String::deserialize(d)?;
+    if name == "rounded" {
+        tracing::warn!(
+            "config.toml: `bar.style = \"rounded\"` is no longer used; using \"bubbles\""
+        );
+        return Ok(BarStyle::Bubbles);
+    }
+    BarStyle::deserialize(serde::de::value::StrDeserializer::<D::Error>::new(&name))
 }
 
 impl BarStyle {
@@ -149,14 +161,15 @@ fn explicit_or_token(explicit: Option<f32>, token: Radius) -> Pixels {
 
 /// Geometry of the segments widgets sit in: one per entry of `start`,
 /// `center` and `end`. Each knob is optional and defaults from `bar.style`:
-/// `bubbles` gets `gap = 6`, `inset = 3`, `padding = 4`; every other style
-/// gets `0`, so segments are invisible unless you ask for room.
+/// `bubbles` gets `gap = 8`, `inset = 12` and each widget's own padding;
+/// every other style gets `0`, so segments are invisible unless you ask for room.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct BarSegmentsConfig {
     /// Space in px between neighbouring segments.
     pub gap: Option<f32>,
-    /// Space in px between a segment and the bar's long edges.
+    /// Space in px between a segment and the bar's long edges; with
+    /// `bubbles`, between an island and the screen.
     pub inset: Option<f32>,
     /// Space in px inside a segment's two ends.
     pub padding: Option<f32>,
@@ -171,11 +184,11 @@ pub struct SegmentSpacing {
 }
 
 impl BarSegmentsConfig {
-    /// What `bubbles` gets when nothing is set.
+    /// What `bubbles` gets when nothing is set; `padding` is each widget's own.
     pub const BUBBLES: SegmentSpacing = SegmentSpacing {
-        gap: 6.0,
-        inset: 3.0,
-        padding: 4.0,
+        gap: 8.0,
+        inset: 12.0,
+        padding: 0.0,
     };
     pub const FLUSH: SegmentSpacing = SegmentSpacing {
         gap: 0.0,
@@ -223,7 +236,7 @@ impl From<&str> for BarItem {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct BarConfig {
-    /// Main axis thickness in px (height for horizontal, width for vertical).
+    /// Thickness in px of the bar, or of each island with `bubbles`.
     pub size: f32,
     /// Padding in px at the bar's two ends, before the first and after the
     /// last widget. Unset, the first chip sits as far from the end as chips
@@ -232,7 +245,8 @@ pub struct BarConfig {
     pub padding: Option<f32>,
     /// Screen edge where the bar is placed.
     pub position: BarPosition,
-    /// `attached`, `floating`, `frame` or `bubbles`.
+    /// `bubbles`, `attached`, `floating` or `frame`.
+    #[serde(deserialize_with = "style_or_rounded")]
     pub style: BarStyle,
     /// Opacity of the bar (and frame) background, from 0.0 (transparent) to
     /// 1.0. Unset, it follows `opacity` in `theme.toml`. `background` is
@@ -287,7 +301,7 @@ pub struct ModulesConfig {
 impl Default for BarConfig {
     fn default() -> Self {
         Self {
-            size: 32.0,
+            size: 36.0,
             padding: None,
             position: BarPosition::default(),
             style: BarStyle::default(),
@@ -296,18 +310,16 @@ impl Default for BarConfig {
             frame: BarFrameConfig::default(),
             segments: BarSegmentsConfig::default(),
             show_border: true,
-            widget_background: true,
-            widget_border: true,
+            widget_background: false,
+            widget_border: false,
             widget_stretch: false,
             start: vec!["LauncherBtn".into(), "Workspaces".into(), "SysInfo".into()],
             center: vec!["ActiveWindow".into()],
             end: vec![
-                "Clock".into(),
                 "Mpris".into(),
-                "Notifications".into(),
-                "Systray".into(),
-                "KeyboardLayout".into(),
+                BarItem::Group(vec!["Systray".into(), "KeyboardLayout".into()]),
                 "Settings".into(),
+                BarItem::Group(vec!["Clock".into(), "Notifications".into()]),
             ],
             modules: ModulesConfig::default(),
         }
@@ -325,7 +337,8 @@ impl BarConfig {
     pub fn depth(&self) -> f32 {
         match self.style {
             BarStyle::Floating => self.floating.gap + self.size,
-            BarStyle::Attached | BarStyle::Frame | BarStyle::Bubbles => self.size,
+            BarStyle::Bubbles => self.size + self.segment_spacing().inset * 2.,
+            BarStyle::Attached | BarStyle::Frame => self.size,
         }
     }
 
@@ -364,6 +377,9 @@ impl BarConfig {
     /// stretched chip or a square workspace cell is exact rather than
     /// "fill whatever is left".
     pub fn segment_thickness(&self) -> f32 {
+        if self.style == BarStyle::Bubbles {
+            return self.size.max(0.);
+        }
         (self.content_thickness() - self.segment_spacing().inset * 2.).max(0.)
     }
 
@@ -462,13 +478,13 @@ mod tests {
     #[test]
     fn segment_spacing_defaults_per_style() {
         let bar = BarConfig::default();
-        assert_eq!(bar.segment_spacing(), BarSegmentsConfig::FLUSH);
+        assert_eq!(bar.segment_spacing(), BarSegmentsConfig::BUBBLES);
 
         let bar = BarConfig {
-            style: BarStyle::Bubbles,
+            style: BarStyle::Floating,
             ..Default::default()
         };
-        assert_eq!(bar.segment_spacing(), BarSegmentsConfig::BUBBLES);
+        assert_eq!(bar.segment_spacing(), BarSegmentsConfig::FLUSH);
 
         let bar: BarConfig = toml::from_str("style = \"bubbles\"\n[segments]\ngap = 12\n")
             .expect("bar config parses");
@@ -503,17 +519,41 @@ mod tests {
         };
         assert_eq!(floating.segment_thickness(), 30.0);
 
+        // Islands are `size` thick; the margin sits outside them.
         let bubbles = BarConfig {
             style: BarStyle::Bubbles,
             ..attached.clone()
         };
-        assert_eq!(bubbles.segment_thickness(), 32.0 - 2.0 * 3.0);
+        assert_eq!(bubbles.segment_thickness(), 32.0);
+        assert_eq!(bubbles.depth(), 32.0 + 2.0 * 12.0);
 
         let vertical = BarConfig {
             position: BarPosition::Left,
             ..attached
         };
         assert_eq!(vertical.segment_thickness(), 32.0 - 1.0 - 2.0);
+    }
+
+    /// The stock bar is the islands of the bar states: 36 px islands in a
+    /// 60 px layer, with the default layout of the proposal.
+    #[test]
+    fn the_stock_bar_is_the_islands() {
+        let bar = BarConfig::default();
+        assert_eq!(bar.style, BarStyle::Bubbles);
+        assert_eq!(bar.segment_thickness(), 36.0);
+        assert_eq!(bar.depth(), 60.0);
+        let names = |items: &[BarItem]| -> Vec<Vec<String>> {
+            items.iter().map(|item| item.names().to_vec()).collect()
+        };
+        assert_eq!(
+            names(&bar.end),
+            [
+                vec!["Mpris".to_string()],
+                vec!["Systray".to_string(), "KeyboardLayout".to_string()],
+                vec!["Settings".to_string()],
+                vec!["Clock".to_string(), "Notifications".to_string()],
+            ]
+        );
     }
 
     /// The two reference bars from the spec parse as written.

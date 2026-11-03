@@ -50,7 +50,6 @@ pub fn apply_look(look: Look, path: &ConfigPath<BarConfig>, cx: &mut App) {
 pub fn corners(look: Look) -> BarCorners {
     match look {
         Look::Blocky => BarCorners::Square,
-        Look::Rounded => BarCorners::Round,
         Look::Floating => BarCorners::Pill,
     }
 }

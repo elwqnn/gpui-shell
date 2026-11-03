@@ -1,7 +1,6 @@
 //! Presets for the bar's overall look: one choice that sets the handful of
 //! `[bar]` keys and the theme's `radius_scale` that together make the
-//! shell blocky, rounded or floating. Widgets and their order are left
-//! alone.
+//! shell blocky or floating. Widgets and their order are left alone.
 
 use super::config::{BarConfig, BarStyle};
 
@@ -10,19 +9,17 @@ pub enum Look {
     /// Square corners everywhere; an attached bar whose chips and
     /// workspace cells sit flush and full height.
     Blocky,
-    /// A transparent bar where every entry is a pill, chips bare inside.
-    Rounded,
-    /// The stock look: a floating bar with outlined, filled chips.
+    /// The stock look: floating islands, one per entry, chips bare inside.
+    /// It takes the place of the Rounded look, whose keys it shares.
     Floating,
 }
 
 impl Look {
-    pub const ALL: [Look; 3] = [Look::Blocky, Look::Rounded, Look::Floating];
+    pub const ALL: [Look; 2] = [Look::Blocky, Look::Floating];
 
     pub fn label(self) -> &'static str {
         match self {
             Look::Blocky => "Blocky",
-            Look::Rounded => "Rounded",
             Look::Floating => "Floating",
         }
     }
@@ -30,8 +27,7 @@ impl Look {
     pub fn description(self) -> &'static str {
         match self {
             Look::Blocky => "Square corners, attached bar, flush full-height segments",
-            Look::Rounded => "Transparent bar, each entry a pill, square-free",
-            Look::Floating => "Floating bar with outlined chips, the stock look",
+            Look::Floating => "Floating islands, one per entry, the stock look",
         }
     }
 
@@ -39,7 +35,7 @@ impl Look {
     pub fn radius_scale(self) -> f32 {
         match self {
             Look::Blocky => 0.0,
-            Look::Rounded | Look::Floating => 1.0,
+            Look::Floating => 1.0,
         }
     }
 
@@ -48,8 +44,7 @@ impl Look {
     pub fn apply(self, bar: &mut BarConfig) {
         let (style, show_border, chrome, stretch, padding) = match self {
             Look::Blocky => (BarStyle::Attached, false, false, true, Some(0.0)),
-            Look::Rounded => (BarStyle::Bubbles, true, false, false, None),
-            Look::Floating => (BarStyle::Floating, true, true, false, None),
+            Look::Floating => (BarStyle::Bubbles, true, false, false, None),
         };
         bar.style = style;
         bar.show_border = show_border;
@@ -93,7 +88,7 @@ mod tests {
         }
     }
 
-    /// Blocky is the spec's reference A; rounded its reference B.
+    /// Blocky is an attached flush bar; Floating gives the islands.
     #[test]
     fn presets_are_the_reference_configs() {
         let mut blocky = BarConfig::default();
@@ -102,11 +97,12 @@ mod tests {
         assert!(blocky.widget_stretch && !blocky.show_border && !blocky.widget_border);
         assert_eq!(blocky.padding, Some(0.0));
 
-        let mut rounded = BarConfig::default();
-        Look::Rounded.apply(&mut rounded);
-        assert_eq!(rounded.style, BarStyle::Bubbles);
-        assert!(!rounded.widget_background && !rounded.widget_border && !rounded.widget_stretch);
-        assert_eq!(rounded.padding, None);
+        let mut floating = BarConfig::default();
+        Look::Floating.apply(&mut floating);
+        assert_eq!(floating.style, BarStyle::Bubbles);
+        assert!(!floating.widget_background && !floating.widget_border);
+        assert!(!floating.widget_stretch);
+        assert_eq!(floating.padding, None);
     }
 
     /// Out of the box the shell is in the floating look, so the chooser
@@ -114,11 +110,29 @@ mod tests {
     #[test]
     fn the_default_config_is_the_floating_look() {
         let bar = BarConfig::default();
-        assert_eq!(bar.style, BarStyle::Floating);
+        assert_eq!(bar.style, BarStyle::Bubbles);
         assert_eq!(
             Look::current(&bar, ui::Theme::DEFAULT_RADIUS_SCALE),
             Some(Look::Floating)
         );
+    }
+
+    /// A bar the Rounded preset set up is now the Floating look.
+    #[test]
+    fn the_rounded_keys_are_the_floating_look() {
+        let rounded: BarConfig = toml::from_str(concat!(
+            "style = \"bubbles\"\n",
+            "show_border = true\n",
+            "widget_background = false\n",
+            "widget_border = false\n",
+            "widget_stretch = false\n",
+        ))
+        .expect("parses");
+        assert_eq!(Look::current(&rounded, 1.0), Some(Look::Floating));
+
+        let named: BarConfig = toml::from_str("style = \"rounded\"\n").expect("parses");
+        assert_eq!(named.style, BarStyle::Bubbles);
+        assert_eq!(Look::current(&named, 1.0), Some(Look::Floating));
     }
 
     /// A preset never touches what the user placed in the bar.

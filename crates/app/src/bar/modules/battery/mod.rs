@@ -3,11 +3,12 @@
 mod config;
 pub use config::BatteryConfig;
 
-use gpui::{AnyElement, Context, Window, prelude::*};
+use gpui::{AnyElement, Context, Window, div, prelude::*};
 use services::UPowerData;
 use ui::IconName;
+use ui::patterns::IslandEnds;
 
-use super::{BarCtx, BarWidget, BarWidgetDescriptor, BarWidgetMeta, boxed, style};
+use super::{BarCtx, BarWidget, BarWidgetDescriptor, BarWidgetMeta, BarWidgetShell, boxed, style};
 use crate::config::ActiveConfig;
 use crate::state::AppState;
 use crate::state::watch;
@@ -45,29 +46,31 @@ impl Battery {
     }
 
     fn render(&self, ctx: &BarCtx, config: &BatteryConfig) -> AnyElement {
-        let (icon_color, text_color) = style::battery_ink(ctx, self.data.battery.as_ref());
-        let text = match &self.data.battery {
-            Some(battery) if config.show_percentage => {
-                style::compact_percent(ctx, battery.percentage.into())
-            }
-            _ => String::new(),
-        };
-
-        style::stack(ctx)
-            .id("battery-widget")
-            .gap(ctx.metrics.gap)
-            .when(config.show_icon, |el| {
-                let icon = crate::icons::battery_data_icon(self.data.battery.as_ref());
-                el.child(style::icon_in(ctx, icon, icon_color))
-            })
-            .when(!text.is_empty(), |el| {
-                el.child(style::value(ctx, style::label_in(ctx, text, text_color)))
-            })
-            .into_any_element()
+        match style::battery(ctx, &self.data, config.show_icon, config.show_percentage) {
+            Some(block) => block.id("battery-widget").into_any_element(),
+            None => div().into_any_element(),
+        }
     }
 }
 
 impl BarWidget for Battery {
+    fn shell(&self) -> BarWidgetShell {
+        if self.data.battery.is_some() {
+            BarWidgetShell::Standard
+        } else {
+            BarWidgetShell::Hidden
+        }
+    }
+
+    fn ends(&self) -> IslandEnds {
+        let chip = self
+            .data
+            .battery
+            .as_ref()
+            .is_some_and(|battery| battery.is_low());
+        IslandEnds::STATUS.with_chips(chip, chip)
+    }
+
     fn render_vertical(
         &mut self,
         ctx: &BarCtx,

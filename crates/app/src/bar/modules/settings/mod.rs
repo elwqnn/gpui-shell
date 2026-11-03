@@ -1,20 +1,13 @@
-//! Settings widget showing status icons that opens the control center panel.
-//!
-//! This widget displays:
-//! - Privacy indicators (mic, webcam, screenshare) when active
-//! - Volume icon
-//! - WiFi/Network icon
-//! - Bluetooth icon (when connected)
-//! - Power profile icon
-//! - Battery icon + percentage
-//!
-//! Clicking opens the Control Center panel.
+//! The status island: privacy chips, network, volume, Bluetooth and the
+//! battery. Clicking opens the Control Center panel.
 
 use gpui::{AnyElement, Context, Pixels, Point, Window, prelude::*};
 use services::{
     ActiveConnectionInfo, AudioData, BluetoothData, BluetoothState, NetworkData, PrivacyData,
     UPowerData,
 };
+use ui::patterns::IslandEnds;
+use ui::patterns::bar::parts;
 use ui::{ButtonCommon, ButtonLike, ButtonStyle, Clickable, IconName};
 
 mod config;
@@ -112,26 +105,17 @@ impl Settings {
         });
     }
 
-    /// Privacy indicator icons, only while something is being accessed. A
-    /// horizontal bar shows the most serious one to avoid icon crowding.
-    fn privacy_icons(&self, is_vertical: bool) -> Vec<IconName> {
-        let all = [
+    /// One chip per source in use: screen, camera, microphone.
+    fn privacy_icons(&self) -> Vec<IconName> {
+        [
             (self.privacy.screenshare_access(), IconName::ScreenShare),
             (self.privacy.webcam_access(), IconName::Camera),
             (self.privacy.microphone_access(), IconName::Mic),
-        ];
-        let mut icons: Vec<IconName> = all
-            .into_iter()
-            .filter(|(active, _)| *active)
-            .map(|(_, icon)| icon)
-            .collect();
-        if is_vertical {
-            // Vertical bars list them in the order they were reported.
-            icons.reverse();
-        } else {
-            icons.truncate(1);
-        }
-        icons
+        ]
+        .into_iter()
+        .filter(|(active, _)| *active)
+        .map(|(_, icon)| icon)
+        .collect()
     }
 
     /// Get the network icon based on current state.
@@ -166,73 +150,30 @@ impl Settings {
         if self.bluetooth.state == BluetoothState::Active
             && self.bluetooth.devices.iter().any(|d| d.connected)
         {
-            Some(IconName::BluetoothConnected)
+            Some(IconName::Bluetooth)
         } else {
             None
         }
     }
 
-    fn render_battery_block(&self, ctx: &BarCtx) -> AnyElement {
-        let (icon_color, text_color) = style::battery_ink(ctx, self.upower.battery.as_ref());
-        let text = self
-            .upower
-            .battery
-            .as_ref()
-            .map(|battery| style::compact_percent(ctx, battery.percentage.into()))
-            .unwrap_or_default();
-
-        style::stack(ctx)
-            .justify_center()
-            .gap(ctx.metrics.gap)
-            .child(style::icon_in(
-                ctx,
-                icons::battery_data_icon(self.upower.battery.as_ref()),
-                icon_color,
-            ))
-            .when(!text.is_empty(), |el| {
-                el.child(style::value(ctx, style::label_in(ctx, text, text_color)))
-            })
-            .into_any_element()
-    }
-
     fn render(&self, ctx: &BarCtx, cx: &mut Context<Self>) -> AnyElement {
-        let privacy_icons = self.privacy_icons(ctx.vertical);
         let volume_icon = icons::volume_icon(self.audio.sink_volume, self.audio.sink_muted);
-        let power_profile_icon = icons::power_profile_icon(self.upower.power_profile);
-        // A horizontal bar separates the privacy and battery blocks with
-        // hairlines; a vertical one just stacks, and spaces every item alike.
-        let gap = if ctx.vertical {
-            ctx.metrics.gap
-        } else {
-            ctx.metrics.icon_gap
-        };
+        let battery = style::battery(ctx, &self.upower, true, true);
+        let icons: Vec<IconName> = [
+            Some(self.network_icon()),
+            Some(volume_icon),
+            self.bluetooth_icon(),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
 
         ButtonLike::new("settings-widget")
             .style(ButtonStyle::Transparent)
             .on_click(cx.listener(|this, event: &gpui::ClickEvent, window, cx| {
                 this.toggle_panel(event.position(), window, cx);
             }))
-            .child(
-                style::stack(ctx)
-                    .justify_center()
-                    .gap(gap)
-                    .children(
-                        privacy_icons
-                            .iter()
-                            .map(|icon| style::icon_in(ctx, *icon, ctx.ink.status.error)),
-                    )
-                    .when(!ctx.vertical && !privacy_icons.is_empty(), |el| {
-                        el.child(style::divider(ctx))
-                    })
-                    .child(style::icon(ctx, volume_icon))
-                    .child(style::icon(ctx, self.network_icon()))
-                    .children(self.bluetooth_icon().map(|icon| style::icon(ctx, icon)))
-                    .when(ctx.vertical, |el| {
-                        el.child(style::icon(ctx, power_profile_icon))
-                    })
-                    .when(!ctx.vertical, |el| el.child(style::divider(ctx)))
-                    .child(self.render_battery_block(ctx)),
-            )
+            .child(parts::status(ctx, &self.privacy_icons(), &icons, battery))
             .into_any_element()
     }
 }
@@ -240,6 +181,15 @@ impl Settings {
 impl BarWidget for Settings {
     fn is_interactive(&self) -> bool {
         true
+    }
+
+    fn ends(&self) -> IslandEnds {
+        let battery_chip = self
+            .upower
+            .battery
+            .as_ref()
+            .is_some_and(|battery| battery.is_low());
+        IslandEnds::STATUS.with_chips(!self.privacy_icons().is_empty(), battery_chip)
     }
 
     fn render_vertical(

@@ -9,10 +9,11 @@ use gpui::{
     WindowBounds, WindowKind, WindowOptions, layer_shell::*, point, prelude::*, px,
 };
 use ui::ActiveTheme;
-use ui::patterns::{BarSegment, BarShape, BarSurface};
+use ui::patterns::bar::parts;
+use ui::patterns::{BarShape, BarSurface, IslandMember};
 
 use super::config::{BarItem, BarPosition, BarStyle};
-use super::modules::{self, BarCtx, Widget};
+use super::modules::{self, BarCtx, BarWidgetShell, Widget};
 use crate::config::{ActiveConfig, ConfigSignals};
 use crate::state::watch;
 
@@ -25,13 +26,17 @@ struct Section {
 
 impl Section {
     fn new(items: &[BarItem], ctx: &BarCtx, cx: &mut Context<Bar>) -> Self {
+        let groups: Vec<Vec<Widget>> = items
+            .iter()
+            .map(|item| modules::build_many(item.names(), ctx, cx))
+            .filter(|group| !group.is_empty())
+            .collect();
+        for widget in groups.iter().flatten() {
+            widget.observe_in(cx);
+        }
         Self {
             items: items.to_vec(),
-            groups: items
-                .iter()
-                .map(|item| modules::build_many(item.names(), ctx, cx))
-                .filter(|group| !group.is_empty())
-                .collect(),
+            groups,
         }
     }
 
@@ -50,20 +55,33 @@ impl Section {
     }
 
     /// One segment per entry, in every style; the style only decides what
-    /// the segment paints.
-    fn render(&self, ctx: &BarCtx) -> Vec<AnyElement> {
-        let segment = ctx.segment;
+    /// the segment paints. An entry with nothing to show takes no room.
+    fn render(&self, ctx: &BarCtx, cx: &App) -> Vec<AnyElement> {
         self.groups
             .iter()
-            .map(|group| {
-                BarSegment::new(ctx.vertical)
-                    .fill(segment.fill)
-                    .border(segment.border)
-                    .radius(segment.radius)
-                    .thickness(Some(segment.thickness))
-                    .padding(segment.padding)
-                    .children(group.iter().map(Widget::render))
-                    .into_any_element()
+            .filter_map(|group| {
+                let shown: Vec<_> = group
+                    .iter()
+                    .map(|widget| (widget, widget.chrome(cx)))
+                    .filter(|(_, chrome)| chrome.shell != BarWidgetShell::Hidden)
+                    .collect();
+                if let [(widget, chrome)] = shown.as_slice()
+                    && chrome.shell == BarWidgetShell::Bare
+                {
+                    return Some(widget.render());
+                }
+                let hover = match shown.as_slice() {
+                    [(_, chrome)] if ctx.islands && chrome.interactive => Some(ctx.ink.chip),
+                    _ => None,
+                };
+                let members: Vec<_> = shown
+                    .into_iter()
+                    .map(|(widget, chrome)| {
+                        let member = IslandMember::new(widget.render(), chrome.ends);
+                        if chrome.chip { member.chip() } else { member }
+                    })
+                    .collect();
+                (!members.is_empty()).then(|| parts::island(ctx, members, hover).into_any_element())
             })
             .collect()
     }
@@ -81,10 +99,10 @@ impl Bar {
     /// Create a bar with configuration.
     fn new(cx: &mut Context<Self>) -> Self {
         let config = cx.config().bar.clone();
-        let ctx = BarCtx::new(&config, cx.theme());
+        let ctx = config.ctx(cx.theme());
         let bar = ConfigSignals::global(cx).bar.signal_cloned();
         watch(cx, bar, |this, bar, cx| {
-            let ctx = BarCtx::new(&bar, cx.theme());
+            let ctx = bar.ctx(cx.theme());
             this.start.sync(&bar.start, &ctx, cx);
             this.center.sync(&bar.center, &ctx, cx);
             this.end.sync(&bar.end, &ctx, cx);
@@ -106,7 +124,7 @@ impl Render for Bar {
 
         // Config and theme changes both land here, so this is where every
         // widget learns about its new placement.
-        let ctx = BarCtx::new(&cx.config().bar, cx.theme());
+        let ctx = cx.config().bar.ctx(cx.theme());
         for section in [&self.start, &self.center, &self.end] {
             section.place(&ctx, cx);
         }
@@ -117,30 +135,23 @@ impl Render for Bar {
         let framed = cx.config().screen_frame().is_some() && cx.config().bar_is_frame_side();
         let shape = match bar.style {
             BarStyle::Attached | BarStyle::Frame if framed => BarShape::Framed,
-            BarStyle::Attached | BarStyle::Bubbles | BarStyle::Frame => BarShape::Attached,
+            BarStyle::Attached | BarStyle::Frame => BarShape::Attached,
+            BarStyle::Bubbles => BarShape::Islands,
             BarStyle::Floating => BarShape::Floating {
                 radius: bar.floating.radius(),
             },
         };
 
-        // With bubbles the fill and border move onto the segments.
-        let bubbles = bar.style == BarStyle::Bubbles;
-        let fill = if bubbles {
-            gpui::transparent_black()
-        } else {
-            bar.background_color(cx.theme())
-        };
-
         BarSurface::new(self.position.edge())
             .shape(shape)
-            .background(fill)
-            .border(bar.show_border && !bubbles)
+            .background(bar.background_color(cx.theme()))
+            .border(bar.show_border)
             .padding(ctx.end_padding)
             .inset(ctx.segment.inset)
             .segment_gap(ctx.segment.gap)
-            .start(self.start.render(&ctx))
-            .center(self.center.render(&ctx))
-            .end(self.end.render(&ctx))
+            .start(self.start.render(&ctx, cx))
+            .center(self.center.render(&ctx, cx))
+            .end(self.end.render(&ctx, cx))
     }
 }
 
@@ -168,22 +179,27 @@ pub fn window_options(
         BarStyle::Floating => config.bar.floating.gap.max(0.),
         BarStyle::Attached | BarStyle::Frame | BarStyle::Bubbles => 0.,
     };
+    // Islands carry their margin inside a transparent window.
+    let thickness = px(match config.bar.style {
+        BarStyle::Bubbles => config.bar.depth(),
+        BarStyle::Attached | BarStyle::Frame | BarStyle::Floating => config.bar.size,
+    });
     let length = |extent: gpui::Pixels| (extent - px(gap * 2.)).max(px(1.));
     let (window_size, anchor) = match config.bar.position {
         BarPosition::Left => (
-            Size::new(px(config.bar.size), length(display_size.height)),
+            Size::new(thickness, length(display_size.height)),
             Anchor::LEFT | Anchor::TOP | Anchor::BOTTOM,
         ),
         BarPosition::Right => (
-            Size::new(px(config.bar.size), length(display_size.height)),
+            Size::new(thickness, length(display_size.height)),
             Anchor::RIGHT | Anchor::TOP | Anchor::BOTTOM,
         ),
         BarPosition::Top => (
-            Size::new(length(display_size.width), px(config.bar.size)),
+            Size::new(length(display_size.width), thickness),
             Anchor::LEFT | Anchor::RIGHT | Anchor::TOP,
         ),
         BarPosition::Bottom => (
-            Size::new(length(display_size.width), px(config.bar.size)),
+            Size::new(length(display_size.width), thickness),
             Anchor::LEFT | Anchor::RIGHT | Anchor::BOTTOM,
         ),
     };
@@ -202,7 +218,7 @@ pub fn window_options(
             layer: Layer::Top,
             anchor,
             // Compositors add the margin on the anchored edge to this zone.
-            exclusive_zone: Some(px(config.bar.size)),
+            exclusive_zone: Some(thickness),
             margin: (gap > 0.).then(|| (px(gap), px(gap), px(gap), px(gap))),
             keyboard_interactivity: KeyboardInteractivity::None,
             ..Default::default()
@@ -219,7 +235,7 @@ pub fn init(cx: &mut App) {
         .bar
         .signal_ref(|bar| {
             let gap = (bar.style == BarStyle::Floating).then_some(bar.floating.gap);
-            (bar.position, bar.size, gap)
+            (bar.position, bar.size, bar.depth(), gap)
         })
         .dedupe()
         .to_stream();

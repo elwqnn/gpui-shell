@@ -1,5 +1,11 @@
 //! Status bar chrome: the edge-anchored surface and the chip each widget sits in.
 
+mod ctx;
+pub mod parts;
+
+pub use ctx::{BarChipStyle, BarCtx, BarInk, BarMetrics, CellMetrics, IslandEnds, SegmentStyle};
+pub use parts::{BatteryTone, IslandMember};
+
 use gpui::{
     AnyElement, App, FontWeight, Hsla, IntoElement, Pixels, RenderOnce, Window, div, prelude::*, px,
 };
@@ -31,6 +37,8 @@ pub enum BarShape {
     /// One side of a [`ScreenFrame`](super::ScreenFrame), which draws the
     /// border, so the bar draws none.
     Framed,
+    /// No surface: the segments are the islands, `inset` from the screen.
+    Islands,
 }
 
 /// Where a section sits along the bar's long axis.
@@ -137,6 +145,7 @@ impl RenderOnce for BarSurface {
         // A floating bar's border runs all around; only an attached one has an edge hairline.
         let border = self.border && self.shape == BarShape::Attached;
 
+        let islands = self.shape == BarShape::Islands;
         let root = div()
             .size_full()
             .flex()
@@ -144,17 +153,29 @@ impl RenderOnce for BarSurface {
             .text_size(TextSize::Small.rems())
             .font_weight(FontWeight::MEDIUM)
             .text_color(colors.text)
-            .bg(self.background.unwrap_or_else(|| theme.surface(None)))
+            .when(!islands, |el| {
+                el.bg(self.background.unwrap_or_else(|| theme.surface(None)))
+            })
             .border_color(colors.border)
             .when_some(
                 match self.shape {
                     BarShape::Floating { radius } => Some(radius),
-                    BarShape::Attached | BarShape::Framed => None,
+                    BarShape::Attached | BarShape::Framed | BarShape::Islands => None,
                 },
                 |el, radius| el.rounded(radius).when(self.border, |el| el.border_1()),
             );
 
-        let root = if vertical {
+        let root = if islands {
+            root.when(vertical, |el| el.flex_col())
+                .items_center()
+                .map(|el| {
+                    if vertical {
+                        el.px(self.inset).py(self.padding)
+                    } else {
+                        el.px(self.padding).py(self.inset)
+                    }
+                })
+        } else if vertical {
             root.flex_col()
                 .items_center()
                 .px(Self::VERTICAL_EDGE_PADDING + self.inset)
@@ -170,18 +191,40 @@ impl RenderOnce for BarSurface {
         };
 
         let gap = self.segment_gap;
-        root.child(section(vertical, Align::Start, gap, self.start))
-            .child(section(vertical, Align::Center, gap, self.center))
-            .child(section(vertical, Align::End, gap, self.end))
+        root.child(section(vertical, islands, Align::Start, gap, self.start))
+            .child(section(vertical, islands, Align::Center, gap, self.center))
+            .child(section(vertical, islands, Align::End, gap, self.end))
     }
 }
 
 fn section(
     vertical: bool,
+    islands: bool,
     align: Align,
     gap: Pixels,
     segments: Vec<AnyElement>,
-) -> impl IntoElement {
+) -> AnyElement {
+    if islands {
+        // Start and end share what the centre leaves, so the centre sits on the
+        // screen's centre until one side outgrows its half.
+        let el = div().flex().items_center().gap(gap);
+        let el = if vertical {
+            el.flex_col().w_full()
+        } else {
+            el.h_full()
+        };
+        return el
+            .map(|el| match align {
+                Align::Start => el.flex_1().justify_start(),
+                Align::Center => {
+                    let el = el.flex_initial().justify_center().overflow_hidden();
+                    if vertical { el.min_h_0() } else { el.min_w_0() }
+                }
+                Align::End => el.flex_1().justify_end(),
+            })
+            .children(segments)
+            .into_any_element();
+    }
     if vertical {
         // A vertical bar sizes to its widgets, so only the centre section
         // claims the leftover space; start and end stay at their content
@@ -198,6 +241,7 @@ fn section(
                 Align::End => el.justify_end(),
             })
             .children(segments)
+            .into_any_element()
     } else {
         div()
             .flex()
@@ -211,6 +255,7 @@ fn section(
                 Align::End => el.justify_end(),
             })
             .children(segments)
+            .into_any_element()
     }
 }
 
@@ -225,9 +270,10 @@ pub struct BarSegment {
     vertical: bool,
     fill: Option<Hsla>,
     border: Option<Hsla>,
+    hover: Option<Hsla>,
     radius: Pixels,
     thickness: Option<Pixels>,
-    padding: Pixels,
+    ends: (Pixels, Pixels),
     children: Vec<AnyElement>,
 }
 
@@ -237,9 +283,10 @@ impl BarSegment {
             vertical,
             fill: None,
             border: None,
+            hover: None,
             radius: px(0.),
             thickness: None,
-            padding: px(0.),
+            ends: (px(0.), px(0.)),
             children: Vec::new(),
         }
     }
@@ -251,6 +298,11 @@ impl BarSegment {
 
     pub fn border(mut self, border: Option<Hsla>) -> Self {
         self.border = border;
+        self
+    }
+
+    pub fn hover(mut self, hover: Option<Hsla>) -> Self {
+        self.hover = hover;
         self
     }
 
@@ -267,7 +319,12 @@ impl BarSegment {
 
     /// Room inside the segment's two ends.
     pub fn padding(mut self, padding: Pixels) -> Self {
-        self.padding = padding;
+        self.ends = (padding, padding);
+        self
+    }
+
+    pub fn ends(mut self, start: Pixels, end: Pixels) -> Self {
+        self.ends = (start, end);
         self
     }
 }
@@ -280,28 +337,40 @@ impl ParentElement for BarSegment {
 
 impl RenderOnce for BarSegment {
     fn render(self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
+        let (start, end) = self.ends;
+        // A painted pill never shrinks, and is never shorter than it is thick.
+        let min_length = self.thickness.filter(|_| self.fill.is_some());
         div()
             .flex()
             .items_center()
             .justify_center()
+            .when(min_length.is_some(), |el| el.flex_none())
             .map(|el| {
                 if self.vertical {
                     el.flex_col()
-                        .py(self.padding)
+                        .pt(start)
+                        .pb(end)
+                        .when_some(min_length, |el, length| el.min_h(length))
                         .map(|el| match self.thickness {
                             Some(thickness) => el.w(thickness),
                             None => el.w_full(),
                         })
                 } else {
-                    el.px(self.padding).map(|el| match self.thickness {
-                        Some(thickness) => el.h(thickness),
-                        None => el.h_full(),
-                    })
+                    el.pl(start)
+                        .pr(end)
+                        .when_some(min_length, |el, length| el.min_w(length))
+                        .map(|el| match self.thickness {
+                            Some(thickness) => el.h(thickness),
+                            None => el.h_full(),
+                        })
                 }
             })
             .rounded(self.radius)
             .when_some(self.fill, |el, fill| el.bg(fill))
             .when_some(self.border, |el, color| el.border_1().border_color(color))
+            .when_some(self.hover, |el, color| {
+                el.cursor_pointer().hover(move |style| style.bg(color))
+            })
             .children(self.children)
     }
 }

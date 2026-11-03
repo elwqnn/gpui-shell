@@ -4,6 +4,8 @@
 
 use gpui::{AnyElement, Context, Hsla, Window, prelude::*};
 use services::SysInfoData;
+use ui::patterns::IslandEnds;
+use ui::patterns::bar::parts;
 use ui::{ButtonCommon, ButtonLike, ButtonStyle, Clickable, IconName};
 
 mod config;
@@ -36,7 +38,7 @@ pub struct SysInfo {
 struct SysInfoStat {
     icon: IconName,
     text: String,
-    color: Hsla,
+    attention: Option<Hsla>,
 }
 
 impl SysInfo {
@@ -72,20 +74,14 @@ impl SysInfo {
     fn stats(&self, ctx: &BarCtx, config: &SysInfoConfig) -> Vec<SysInfoStat> {
         let mut stats = Vec::new();
 
-        // Neutral until a reading deserves attention, like the battery.
-        let usage_ink = |usage: u32| {
-            ctx.ink
-                .status
-                .usage_attention(usage)
-                .unwrap_or(ctx.ink.text)
-        };
+        let usage_ink = |usage: u32| ctx.ink.status.usage_attention(usage);
 
         if config.show_cpu {
             let cpu_usage = self.data.cpu_usage;
             stats.push(SysInfoStat {
                 icon: self.cpu_icon(),
                 text: style::compact_percent(ctx, cpu_usage),
-                color: usage_ink(cpu_usage),
+                attention: usage_ink(cpu_usage),
             });
         }
 
@@ -94,7 +90,7 @@ impl SysInfo {
             stats.push(SysInfoStat {
                 icon: self.memory_icon(),
                 text: style::compact_percent(ctx, memory_usage),
-                color: usage_ink(memory_usage),
+                attention: usage_ink(memory_usage),
             });
         }
 
@@ -112,11 +108,7 @@ impl SysInfo {
                 } else {
                     format!("{temp}°C")
                 },
-                color: ctx
-                    .ink
-                    .status
-                    .temperature_attention(temp)
-                    .unwrap_or(ctx.ink.text),
+                attention: ctx.ink.status.temperature_attention(temp),
             });
         }
 
@@ -133,14 +125,11 @@ impl SysInfo {
                 launcher::toggle(Some(prefix), cx);
             }))
             .child(
-                style::stack(ctx)
-                    .justify_center()
-                    .gap(ctx.metrics.gap)
-                    .children(
-                        stats
-                            .into_iter()
-                            .map(|stat| style::stat(ctx, stat.icon, stat.text, stat.color)),
-                    ),
+                parts::stats(ctx).children(
+                    stats
+                        .into_iter()
+                        .map(|stat| parts::stat(ctx, stat.icon, stat.text, stat.attention)),
+                ),
             )
             .into_any_element()
     }
@@ -149,6 +138,10 @@ impl SysInfo {
 impl BarWidget for SysInfo {
     fn is_interactive(&self) -> bool {
         true
+    }
+
+    fn ends(&self) -> IslandEnds {
+        IslandEnds::STATS
     }
 
     fn render_vertical(

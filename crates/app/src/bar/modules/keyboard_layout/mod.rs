@@ -5,14 +5,14 @@ pub use config::KeyboardLayoutConfig;
 
 use gpui::{AnyElement, Context, Window, prelude::*};
 use services::{CompositorCommand, CompositorState};
+use ui::patterns::IslandEnds;
+use ui::patterns::bar::parts;
 use ui::{ButtonCommon, ButtonLike, ButtonStyle, Clickable, IconName, LabelLike};
 
-use super::{BarCtx, BarWidget, BarWidgetDescriptor, BarWidgetMeta, boxed, style};
+use super::{BarCtx, BarWidget, BarWidgetDescriptor, BarWidgetMeta, boxed};
 use crate::config::ActiveConfig;
 use crate::state::AppState;
 use crate::state::watch;
-
-const KEYBOARD_ICON: IconName = IconName::Keyboard;
 
 pub const fn descriptor() -> BarWidgetDescriptor {
     BarWidgetDescriptor::new(
@@ -146,8 +146,7 @@ impl KeyboardLayout {
         }
     }
 
-    /// `flag` is a country emoji when the user asked for one and we know it;
-    /// otherwise the widget falls back to the keyboard icon.
+    /// The layout code, after a country emoji when the user asked for one.
     fn render(&self, ctx: &BarCtx, cx: &mut Context<Self>) -> AnyElement {
         let config = &cx.config().bar.modules.keyboard_layout;
         let short_name = self.short_layout_name();
@@ -159,20 +158,15 @@ impl KeyboardLayout {
                 this.next_layout();
             }))
             .child(
-                style::stack(ctx)
-                    .justify_center()
-                    .gap(ctx.metrics.gap)
-                    .map(|el| match flag {
-                        // A country emoji is a glyph, not an icon asset, so it
-                        // is sized as text - at the icon's rem size.
-                        Some(flag) => el.child(
-                            LabelLike::new()
-                                .size_rems(ctx.metrics.icon.rems())
-                                .child(flag),
-                        ),
-                        None => el.child(style::icon(ctx, KEYBOARD_ICON)),
-                    })
-                    .child(style::value(ctx, style::label(ctx, short_name))),
+                parts::stack(ctx)
+                    .gap(ctx.metrics.stat_gap)
+                    .children(flag.map(|flag| {
+                        // A country emoji is a glyph, not an icon asset, so it is sized as text.
+                        LabelLike::new()
+                            .size_rems(ctx.metrics.icon.rems())
+                            .child(flag)
+                    }))
+                    .child(parts::layout_code(ctx, short_name)),
             )
             .into_any_element()
     }
@@ -181,6 +175,10 @@ impl KeyboardLayout {
 impl BarWidget for KeyboardLayout {
     fn is_interactive(&self) -> bool {
         true
+    }
+
+    fn ends(&self) -> IslandEnds {
+        IslandEnds::ICONS
     }
 
     fn render_vertical(
