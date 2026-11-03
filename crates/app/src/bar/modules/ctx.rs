@@ -4,7 +4,7 @@ use gpui::{Pixels, px};
 use ui::patterns::{
     BarChipStyle, BarCtx, BarInk, BarMetrics, BarRhythm, CellMetrics, ChipGeometry, SegmentStyle,
 };
-use ui::{Radius, Theme, inset_radius};
+use ui::{IconSize, Radius, Theme, inset_radius};
 
 use crate::bar::config::{BarConfig, BarStyle};
 
@@ -41,6 +41,7 @@ impl BarConfig {
         let metrics = &mut ctx.metrics;
         metrics.launcher = thickness;
         metrics.chip = fit(metrics.chip, 12.);
+        metrics.small_icon = IconSize::Exact(13f32.min(f32::from(metrics.chip)));
         metrics.cover = fit(metrics.cover, 8.);
         let cell = fit(metrics.cell.height, 8.);
         metrics.cell = CellMetrics {
