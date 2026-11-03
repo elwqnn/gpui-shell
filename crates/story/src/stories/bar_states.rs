@@ -192,7 +192,7 @@ impl Render for BarState {
             (width, f32::from(viewport.width))
         };
         let slices = (length / room.max(1.)).ceil().max(1.) as usize;
-        let step = length / slices as f32;
+        let step = (length / slices as f32).ceil();
         let slice = |ix: usize| {
             let offset = px(-(step * ix as f32));
             let whole = div()
