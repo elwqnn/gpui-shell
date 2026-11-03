@@ -40,7 +40,7 @@ impl Look {
     }
 
     /// Set the `[bar]` keys the look owns. Everything else - widgets,
-    /// size, position, modules - stays as it is.
+    /// position, modules, and the size of a Blocky bar - stays as it is.
     pub fn apply(self, bar: &mut BarConfig) {
         let (style, show_border, chrome, stretch, padding) = match self {
             Look::Blocky => (BarStyle::Attached, false, false, true, Some(0.0)),
@@ -53,6 +53,9 @@ impl Look {
         bar.widget_stretch = stretch;
         bar.padding = padding;
         bar.segments = Default::default();
+        if self == Look::Floating {
+            bar.size = f32::from(ui::patterns::BarCtx::ISLAND);
+        }
     }
 
     /// Whether `bar` and `radius_scale` are exactly what [`apply`](Self::apply)
@@ -97,9 +100,13 @@ mod tests {
         assert!(blocky.widget_stretch && !blocky.show_border && !blocky.widget_border);
         assert_eq!(blocky.padding, Some(0.0));
 
-        let mut floating = BarConfig::default();
+        let mut floating = BarConfig {
+            size: 32.0,
+            ..Default::default()
+        };
         Look::Floating.apply(&mut floating);
         assert_eq!(floating.style, BarStyle::Bubbles);
+        assert_eq!(floating.size, 36.0);
         assert!(!floating.widget_background && !floating.widget_border);
         assert!(!floating.widget_stretch);
         assert_eq!(floating.padding, None);

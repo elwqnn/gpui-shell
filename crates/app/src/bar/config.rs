@@ -301,7 +301,7 @@ pub struct ModulesConfig {
 impl Default for BarConfig {
     fn default() -> Self {
         Self {
-            size: 36.0,
+            size: f32::from(ui::patterns::BarCtx::ISLAND),
             padding: None,
             position: BarPosition::default(),
             style: BarStyle::default(),

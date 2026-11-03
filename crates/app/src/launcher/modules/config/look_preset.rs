@@ -41,6 +41,10 @@ pub fn apply_look(look: Look, path: &ConfigPath<BarConfig>, cx: &mut App) {
     for key in ["segments.gap", "segments.inset", "segments.padding"] {
         path.remove_raw(path.keys_for(key), bar.clone(), cx);
     }
+    // The islands are drawn at the default size.
+    if look == Look::Floating {
+        path.remove_raw(path.keys_for("size"), bar.clone(), cx);
+    }
 
     let mut theme = cx.theme().clone();
     theme.set_radius_scale(look.radius_scale());
