@@ -110,12 +110,17 @@ pub fn panel_placement_from_event(
         });
     // The panel keeps the bar's own gap from the bar and the screen edges,
     // so it reads as part of the same layout rather than stuck to a corner.
-    let gap = px(crate::config::Config::global(cx).bar.panel_gap());
+    let bar = &crate::config::Config::global(cx).bar;
+    let mut gap = gpui::Edges::all(px(bar.panel_gap()));
+    *ui::patterns::frame::edge_mut(&mut gap, bar_position.edge()) = px(bar.panel_drop());
     let usable_bounds = Bounds {
-        origin: point(usable_bounds.origin.x + gap, usable_bounds.origin.y + gap),
+        origin: point(
+            usable_bounds.origin.x + gap.left,
+            usable_bounds.origin.y + gap.top,
+        ),
         size: size(
-            (usable_bounds.size.width - gap * 2.).max(px(0.)),
-            (usable_bounds.size.height - gap * 2.).max(px(0.)),
+            (usable_bounds.size.width - gap.left - gap.right).max(px(0.)),
+            (usable_bounds.size.height - gap.top - gap.bottom).max(px(0.)),
         ),
     };
     let click = point(

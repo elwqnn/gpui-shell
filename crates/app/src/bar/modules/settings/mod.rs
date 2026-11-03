@@ -1,7 +1,10 @@
 //! The status island: privacy chips, network, volume, Bluetooth and the
 //! battery. Clicking opens the Control Center panel.
 
-use gpui::{AnyElement, Context, Pixels, Point, Window, prelude::*};
+use std::cell::Cell;
+use std::rc::Rc;
+
+use gpui::{AnyElement, Bounds, Context, Pixels, Point, Window, canvas, prelude::*};
 use services::{
     ActiveConnectionInfo, AudioData, BluetoothData, BluetoothState, NetworkData, PrivacyData,
     UPowerData,
@@ -43,6 +46,8 @@ pub struct Settings {
     network: NetworkData,
     privacy: PrivacyData,
     upower: UPowerData,
+    /// The island content, so the panel opens centred on it.
+    bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
 }
 
 impl Settings {
@@ -81,11 +86,13 @@ impl Settings {
             network,
             privacy,
             upower,
+            bounds: Rc::default(),
         }
     }
 
     /// Toggle the control center panel.
     fn toggle_panel(&self, at: Point<Pixels>, window: &Window, cx: &mut gpui::App) {
+        let at = self.bounds.get().map_or(at, |bounds| bounds.center());
         let config = Config::global(cx);
         let size = PanelSize::FitHeight {
             width: CONTROL_CENTER_PANEL_WIDTH,
@@ -174,6 +181,12 @@ impl Settings {
                 this.toggle_panel(event.position(), window, cx);
             }))
             .child(parts::status(ctx, &self.privacy_icons(), &icons, battery))
+            .child({
+                let bounds = self.bounds.clone();
+                canvas(move |b, _, _| bounds.set(Some(b)), |_, _, _, _| {})
+                    .absolute()
+                    .size_full()
+            })
             .into_any_element()
     }
 }

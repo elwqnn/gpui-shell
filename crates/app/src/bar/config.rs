@@ -401,13 +401,22 @@ impl BarConfig {
     }
 
     /// How far a panel opened from the bar sits from it and from the screen
-    /// edges: a floating bar's gap, otherwise one breath of the bar's rhythm.
+    /// edges: a floating bar's gap, 12 px from an island, otherwise one
+    /// breath of the bar's rhythm.
     pub fn panel_gap(&self) -> f32 {
         match self.style {
             BarStyle::Floating => self.floating.gap.max(0.),
-            BarStyle::Attached | BarStyle::Frame | BarStyle::Bubbles => {
-                f32::from(self.rhythm().breath)
-            }
+            BarStyle::Bubbles => 12.,
+            BarStyle::Attached | BarStyle::Frame => f32::from(self.rhythm().breath),
+        }
+    }
+
+    /// The part of [`Self::panel_gap`] past the bar layer, which already
+    /// holds the inset under the islands.
+    pub fn panel_drop(&self) -> f32 {
+        match self.style {
+            BarStyle::Bubbles => (self.panel_gap() - self.segment_spacing().inset).max(0.),
+            BarStyle::Attached | BarStyle::Floating | BarStyle::Frame => self.panel_gap(),
         }
     }
 }
@@ -445,6 +454,18 @@ mod tests {
 
     /// `background` was the opacity's name before the theme got one; a
     /// config that still uses it keeps its bar.
+    #[test]
+    fn a_panel_opens_12_px_under_an_island() {
+        let islands = BarConfig::default();
+        assert_eq!(islands.panel_gap(), 12.);
+        assert_eq!(islands.panel_drop(), 0.);
+        let attached = BarConfig {
+            style: BarStyle::Attached,
+            ..BarConfig::default()
+        };
+        assert_eq!(attached.panel_drop(), attached.panel_gap());
+    }
+
     #[test]
     fn background_is_an_alias_for_opacity() {
         let bar: BarConfig = toml::from_str("background = 0.8\n").expect("bar config parses");
