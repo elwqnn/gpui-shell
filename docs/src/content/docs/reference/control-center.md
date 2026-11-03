@@ -3,7 +3,31 @@ title: Control Center
 description: Control center configuration reference.
 ---
 
-The `[control_center]` section configures the control center panel.
+The `[control_center]` section configures the control center panel. The
+`Settings` bar widget opens it.
+
+## Layout
+
+The panel is 340 px wide. It opens 12 px under the Settings island, centred
+on it, and stays on the monitor. Its height follows the content up to 900 px,
+then the content scrolls. Other panels opened from an island keep the same
+12 px.
+
+- **Header**: battery level and status, then the charge limit (only when the
+  battery supports one), the power profile (gauge, zap, moon), the config
+  editor and the Power section.
+- **Levels**: volume and brightness in one card. Brightness shows only with a
+  backlight. The icon mutes the volume; `−` and `+` step by 5 %.
+- **Toggles**: WiFi and Bluetooth, then Mic and VPN. VPN shows only with a
+  saved VPN profile. The chevron of a tile opens its section.
+- **Section**: one card under the tiles, one section at a time.
+  - WiFi: the networks, connected first. A saved network shows "Saved" and a
+    forget button on hover. A lock marks a secured network without a saved
+    password. A secured network asks for its password in the card.
+  - Bluetooth: the devices under PAIRED and NEARBY. A paired device shows a
+    remove button on hover; a nearby device shows a pair button.
+  - VPN: the saved profiles. Click a profile to connect it.
+  - Power: Sleep, Reboot and Power off.
 
 ## Power actions
 
@@ -15,7 +39,8 @@ The `[control_center.power_actions]` table sets the commands for power operation
 | `reboot`   | `string` | `"systemctl reboot"`   | Command to run for reboot.       |
 | `poweroff` | `string` | `"systemctl poweroff"` | Command to run for power off.    |
 
-Commands run via `sh -c`. Set a command to an empty string to disable it.
+Commands run via `sh -c`. Set a command to an empty string to disable it: its
+row in the Power section shows as disabled.
 
 ## Example
 
