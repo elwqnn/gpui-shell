@@ -389,14 +389,20 @@ impl IslandMember {
     }
 }
 
-pub fn island(ctx: &BarCtx, members: Vec<IslandMember>, hover: Option<Hsla>) -> BarSegment {
+pub fn island(
+    ctx: &BarCtx,
+    members: Vec<IslandMember>,
+    hover: Option<Hsla>,
+    shrink: bool,
+) -> BarSegment {
     let segment = &ctx.segment;
     let base = BarSegment::new(ctx.vertical)
         .fill(segment.fill)
         .border(segment.border)
         .radius(segment.radius)
         .thickness(Some(segment.thickness))
-        .hover(hover);
+        .hover(hover)
+        .shrink(shrink);
     if !ctx.islands {
         let padding = segment.padding.unwrap_or_default();
         return base

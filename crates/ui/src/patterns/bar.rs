@@ -271,6 +271,7 @@ pub struct BarSegment {
     fill: Option<Hsla>,
     border: Option<Hsla>,
     hover: Option<Hsla>,
+    shrink: bool,
     radius: Pixels,
     thickness: Option<Pixels>,
     ends: (Pixels, Pixels),
@@ -284,6 +285,7 @@ impl BarSegment {
             fill: None,
             border: None,
             hover: None,
+            shrink: false,
             radius: px(0.),
             thickness: None,
             ends: (px(0.), px(0.)),
@@ -303,6 +305,12 @@ impl BarSegment {
 
     pub fn hover(mut self, hover: Option<Hsla>) -> Self {
         self.hover = hover;
+        self
+    }
+
+    /// Let a painted pill shrink, so a truncating label in it shows its ellipsis.
+    pub fn shrink(mut self, shrink: bool) -> Self {
+        self.shrink = shrink;
         self
     }
 
@@ -344,7 +352,7 @@ impl RenderOnce for BarSegment {
             .flex()
             .items_center()
             .justify_center()
-            .when(min_length.is_some(), |el| el.flex_none())
+            .when(min_length.is_some() && !self.shrink, |el| el.flex_none())
             .map(|el| {
                 if self.vertical {
                     el.flex_col()

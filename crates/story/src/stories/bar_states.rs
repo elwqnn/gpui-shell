@@ -59,7 +59,8 @@ const PAIRS: Fixture = Fixture { active: 2, ..BUSY };
 fn bar(fixture: &Fixture, vertical: bool, cx: &App) -> BarSurface {
     let ctx = BarCtx::islands(vertical, cx.theme());
     let ctx = &ctx;
-    let island = |members: Vec<IslandMember>| parts::island(ctx, members, None).into_any_element();
+    let island =
+        |members: Vec<IslandMember>| parts::island(ctx, members, None, false).into_any_element();
     let percent = |value: u32| {
         if vertical {
             value.to_string()
@@ -129,7 +130,13 @@ fn bar(fixture: &Fixture, vertical: bool, cx: &App) -> BarSurface {
         island(vec![IslandMember::new(workspaces, IslandEnds::WORKSPACES)]),
         island(vec![IslandMember::new(stats, IslandEnds::STATS)]),
     ])
-    .center([island(vec![IslandMember::new(window, IslandEnds::TITLE)])])
+    .center([parts::island(
+        ctx,
+        vec![IslandMember::new(window, IslandEnds::TITLE)],
+        None,
+        true,
+    )
+    .into_any_element()])
     .end(media.into_iter().chain([
         island(vec![
             IslandMember::new(tray, IslandEnds::ICONS),

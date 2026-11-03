@@ -56,7 +56,7 @@ impl Section {
 
     /// One segment per entry, in every style; the style only decides what
     /// the segment paints. An entry with nothing to show takes no room.
-    fn render(&self, ctx: &BarCtx, cx: &App) -> Vec<AnyElement> {
+    fn render(&self, ctx: &BarCtx, shrink: bool, cx: &App) -> Vec<AnyElement> {
         self.groups
             .iter()
             .filter_map(|group| {
@@ -81,7 +81,8 @@ impl Section {
                         if chrome.chip { member.chip() } else { member }
                     })
                     .collect();
-                (!members.is_empty()).then(|| parts::island(ctx, members, hover).into_any_element())
+                (!members.is_empty())
+                    .then(|| parts::island(ctx, members, hover, shrink).into_any_element())
             })
             .collect()
     }
@@ -149,9 +150,9 @@ impl Render for Bar {
             .padding(ctx.end_padding)
             .inset(ctx.segment.inset)
             .segment_gap(ctx.segment.gap)
-            .start(self.start.render(&ctx, cx))
-            .center(self.center.render(&ctx, cx))
-            .end(self.end.render(&ctx, cx))
+            .start(self.start.render(&ctx, false, cx))
+            .center(self.center.render(&ctx, true, cx))
+            .end(self.end.render(&ctx, false, cx))
     }
 }
 
