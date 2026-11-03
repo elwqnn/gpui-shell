@@ -105,7 +105,7 @@ pub use switch::{Switch, SwitchSize};
 pub use tab::{Tab, TabBar};
 pub use text_field::{TextField, TextFieldSubmitEvent, text_field};
 pub use toggle_tile::ToggleTile;
-pub use tooltip::{Tooltip, tooltip_above, tooltip_origin};
+pub use tooltip::{Tooltip, tooltip_above};
 pub use tree_view_item::TreeViewItem;
 pub use variable_list::{VariableList, VariableListAlignment, VariableListScrollHandle};
 pub use virtual_list::{ScrollStrategy, VirtualList, VirtualListScrollHandle};

@@ -2,45 +2,41 @@
 
 use std::rc::Rc;
 
-use gpui::{App, Div, prelude::*};
+use gpui::{App, Div};
 use services::NetworkCommand;
 use ui::patterns::Handler;
-use ui::patterns::control_center::{VpnRow, card};
-use ui::{EmptyState, PanelHeader, v_flex};
+use ui::patterns::control_center::{VpnRow, vpn_card};
 use zbus::zvariant::OwnedObjectPath;
 
 use crate::state::AppState;
 
 pub fn section(cx: &App) -> Div {
     let service = AppState::network(cx);
-    let profiles = service.get().vpn_profiles;
     let pending = service.pending();
     let command = |command: NetworkCommand| -> Handler {
         let service = service.clone();
         Rc::new(move |_, _| service.dispatch(command.clone()))
     };
-
-    card(cx)
-        .child(PanelHeader::new("VPN"))
-        .when(profiles.is_empty(), |card| {
-            card.child(EmptyState::new("No VPN profiles"))
+    let profiles = service
+        .get()
+        .vpn_profiles
+        .into_iter()
+        .map(|vpn| {
+            let busy = activity(&pending, &vpn.path);
+            let idle = busy.is_none();
+            VpnRow {
+                id: format!("vpn-{}", vpn.path.as_str()).into(),
+                name: vpn.name.into(),
+                active: vpn.active,
+                busy: busy.map(Into::into),
+                on_click: (idle && !vpn.active)
+                    .then(|| command(NetworkCommand::ConnectVpn(vpn.path.clone()))),
+                on_disconnect: (idle && vpn.active)
+                    .then(|| command(NetworkCommand::DisconnectVpn(vpn.path.clone()))),
+            }
         })
-        .when(!profiles.is_empty(), |card| {
-            card.child(v_flex().children(profiles.into_iter().map(|vpn| {
-                let busy = activity(&pending, &vpn.path);
-                let idle = busy.is_none();
-                VpnRow {
-                    id: format!("vpn-{}", vpn.path.as_str()).into(),
-                    name: vpn.name.into(),
-                    active: vpn.active,
-                    busy: busy.map(Into::into),
-                    on_click: (idle && !vpn.active)
-                        .then(|| command(NetworkCommand::ConnectVpn(vpn.path.clone()))),
-                    on_disconnect: (idle && vpn.active)
-                        .then(|| command(NetworkCommand::DisconnectVpn(vpn.path.clone()))),
-                }
-            })))
-        })
+        .collect();
+    vpn_card(profiles, cx)
 }
 
 /// What the queue is doing to a profile right now.

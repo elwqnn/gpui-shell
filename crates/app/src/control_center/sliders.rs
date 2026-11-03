@@ -2,10 +2,10 @@
 
 use std::rc::Rc;
 
-use gpui::{App, Div, prelude::*};
+use gpui::{App, Div};
 use services::{AudioCommand, BrightnessCommand};
 use ui::IconName;
-use ui::patterns::control_center::{Level, card};
+use ui::patterns::control_center::{Level, levels_card};
 
 use crate::icons;
 use crate::state::AppState;
@@ -59,5 +59,5 @@ pub fn levels(cx: &App) -> Div {
         }
     });
 
-    card(cx).child(volume).children(screen)
+    levels_card([Some(volume), screen].into_iter().flatten(), cx)
 }

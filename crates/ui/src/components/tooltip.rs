@@ -23,6 +23,7 @@ pub struct Tooltip {
     meta: Option<SharedString>,
     /// The control in window coordinates, and the pointer when the tooltip opened.
     anchor: Option<(Bounds<Pixels>, Point<Pixels>)>,
+    area: Option<Bounds<Pixels>>,
 }
 
 impl Tooltip {
@@ -31,6 +32,7 @@ impl Tooltip {
             title: title.into(),
             meta: None,
             anchor: None,
+            area: None,
         }
     }
 
@@ -42,6 +44,12 @@ impl Tooltip {
     /// Opens at [`tooltip_origin`] for `control`, not at the pointer.
     pub fn above(mut self, control: Bounds<Pixels>, pointer: Point<Pixels>) -> Self {
         self.anchor = Some((control, pointer));
+        self
+    }
+
+    /// Keeps an anchored tooltip inside `area` rather than the window.
+    pub fn inside(mut self, area: Bounds<Pixels>) -> Self {
+        self.area = Some(area);
         self
     }
 
@@ -67,8 +75,7 @@ impl Tooltip {
         }
     }
 
-    /// The chip alone, for a tooltip drawn in place (a story).
-    pub fn chip(&self, cx: &App) -> Div {
+    fn chip(&self, cx: &App) -> Div {
         let colors = cx.theme().colors();
         v_flex()
             .ui_font()
@@ -99,7 +106,7 @@ impl Tooltip {
     }
 
     /// What [`Self::chip`] measures, without a layout pass.
-    pub fn chip_size(&self, window: &Window) -> Size<Pixels> {
+    fn chip_size(&self, window: &Window) -> Size<Pixels> {
         let role = TextRole::Tag;
         let rem = window.rem_size();
         let mut tag = font(role.family().name());
@@ -133,22 +140,22 @@ impl Tooltip {
     }
 }
 
-/// A tooltip of `size` for `control`: 6 px above it, or below when the
-/// window has no room above, centred on it and 4 px inside `viewport`.
+/// A tooltip of `size` for `control`: 6 px above it, or below when `area`
+/// has no room above, centred on it and 4 px inside `area`.
 pub fn tooltip_origin(
     control: Bounds<Pixels>,
     size: Size<Pixels>,
-    viewport: Size<Pixels>,
+    area: Bounds<Pixels>,
 ) -> Point<Pixels> {
     let above = control.top() - ANCHOR_GAP - size.height;
-    let y = if above >= px(0.) {
+    let y = if above >= area.top() {
         above
     } else {
         control.bottom() + ANCHOR_GAP
     };
     let x = (control.center().x - size.width / 2.)
-        .min(viewport.width - WINDOW_EDGE - size.width)
-        .max(WINDOW_EDGE);
+        .min(area.right() - WINDOW_EDGE - size.width)
+        .max(area.left() + WINDOW_EDGE);
     point(x, y)
 }
 
@@ -196,7 +203,10 @@ impl Render for Tooltip {
         };
         // gpui lays a tooltip out at the pointer + 1; a zero-size root keeps
         // it from flipping, and the chip moves to its own origin.
-        let at = tooltip_origin(control, self.chip_size(window), window.viewport_size())
+        let area = self
+            .area
+            .unwrap_or_else(|| Bounds::new(Point::default(), window.viewport_size()));
+        let at = tooltip_origin(control, self.chip_size(window), area)
             - (pointer + point(px(1.), px(1.)));
         let placed: AnyElement = div()
             .absolute()
@@ -218,7 +228,7 @@ mod tests {
 
     #[test]
     fn opens_above_centred_and_inside_the_window() {
-        let viewport = size(px(340.), px(482.));
+        let viewport = bounds(0., 0., 340., 482.);
         let chip = size(px(102.), px(24.));
         let middle = tooltip_origin(bounds(100., 356., 22., 22.), chip, viewport);
         assert_eq!(middle, point(px(60.), px(326.)));

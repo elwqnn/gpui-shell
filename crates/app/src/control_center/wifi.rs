@@ -6,13 +6,13 @@
 
 use std::rc::Rc;
 
-use gpui::{AnyElement, Context, FocusHandle, KeyDownEvent, Window, prelude::*};
+use gpui::{AnyElement, Context, FocusHandle, KeyDownEvent, Window, div, prelude::*};
 use services::{AccessPoint, NetworkCommand, NetworkData, WifiAttempt, WifiAttemptStatus};
 use ui::patterns::Handler;
 use ui::patterns::control_center::{
-    NetworkRow, NetworkState, PasswordPrompt, Scan, card, scan_button,
+    NetworkRow, NetworkState, PasswordPrompt, WifiCard, password_card, wifi_card,
 };
-use ui::{EmptyState, InputBuffer, PanelHeader, render_masked_input_line, v_flex};
+use ui::{InputBuffer, render_masked_input_line};
 
 use crate::icons;
 use crate::keybinds::{
@@ -242,23 +242,16 @@ impl Render for WifiSection {
             })
             .collect();
 
-        let refresh = scan_button(
-            "wifi-refresh",
-            if network.scanning {
-                Scan::Spinning
-            } else {
-                Scan::Idle
+        wifi_card(
+            WifiCard {
+                enabled: network.wifi_enabled,
+                scanning: network.scanning,
+                on_scan: Some(command(NetworkCommand::RequestScan)),
+                networks: rows,
             },
-            Some(command(NetworkCommand::RequestScan)),
-        );
-        card(cx)
-            .child(PanelHeader::new("WiFi").child(refresh))
-            .map(|card| match (network.wifi_enabled, rows.is_empty()) {
-                (false, _) => card.child(EmptyState::new("WiFi is off")),
-                (true, true) => card.child(EmptyState::new("No networks found")),
-                (true, false) => card.child(v_flex().children(rows)),
-            })
-            .into_any_element()
+            cx,
+        )
+        .into_any_element()
     }
 }
 
@@ -266,7 +259,7 @@ impl WifiSection {
     /// Password view, shown in place of the network list.
     fn render_prompt(&self, network: &NetworkData, cx: &mut Context<Self>) -> AnyElement {
         let Some(prompt) = &self.prompt else {
-            return card(cx).into_any_element();
+            return div().into_any_element();
         };
         let attempt = network
             .wifi_attempt
@@ -299,8 +292,20 @@ impl WifiSection {
             })
         };
 
-        card(cx)
-            .id("wifi-password")
+        let card = password_card(
+            PasswordPrompt {
+                ssid: prompt.ssid.clone().into(),
+                detail: detail.into(),
+                field: render_masked_input_line(&prompt.input, "Password", '•', cx),
+                error: error.map(Into::into),
+                connecting,
+                can_submit: !connecting && !prompt.input.is_empty(),
+                on_cancel: Some(on(Self::cancel_prompt)),
+                on_connect: Some(on(Self::submit)),
+            },
+            cx,
+        );
+        card.id("wifi-password")
             .track_focus(&self.focus_handle)
             .key_context("WifiPassword")
             .on_action(
@@ -343,16 +348,6 @@ impl WifiSection {
             .on_key_down(
                 cx.listener(|this, event: &KeyDownEvent, _, cx| this.on_key_down(event, cx)),
             )
-            .child(PasswordPrompt {
-                ssid: prompt.ssid.clone().into(),
-                detail: detail.into(),
-                field: render_masked_input_line(&prompt.input, "Password", '•', cx),
-                error: error.map(Into::into),
-                connecting,
-                can_submit: !connecting && !prompt.input.is_empty(),
-                on_cancel: Some(on(Self::cancel_prompt)),
-                on_connect: Some(on(Self::submit)),
-            })
             .into_any_element()
     }
 }

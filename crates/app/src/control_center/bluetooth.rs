@@ -2,11 +2,11 @@
 
 use std::rc::Rc;
 
-use gpui::{App, Div, prelude::*};
+use gpui::{App, Div};
 use services::{BluetoothCommand, BluetoothDevice};
+use ui::IconName;
 use ui::patterns::Handler;
-use ui::patterns::control_center::{DeviceRow, Scan, card, scan_button};
-use ui::{EmptyState, IconName, PanelHeader, SectionLabel, v_flex};
+use ui::patterns::control_center::{BluetoothCard, DeviceRow, bluetooth_card};
 use zbus::zvariant::OwnedObjectPath;
 
 use crate::icons;
@@ -53,39 +53,19 @@ pub fn section(cx: &App) -> Div {
             paired: device.paired,
         }
     };
-    let group = |name: &'static str, devices: Vec<BluetoothDevice>| {
-        (!devices.is_empty()).then(|| {
-            [
-                SectionLabel::new(name)
-                    .count(devices.len().to_string())
-                    .into_any_element(),
-                v_flex()
-                    .children(devices.into_iter().map(row))
-                    .into_any_element(),
-            ]
-        })
-    };
-    let empty = paired.is_empty() && nearby.is_empty();
-
-    card(cx)
-        .child(PanelHeader::new("Bluetooth").child(scan_button(
-            "bt-scan",
-            if discovering {
-                Scan::Active
-            } else {
-                Scan::Idle
-            },
-            Some(command(if discovering {
+    bluetooth_card(
+        BluetoothCard {
+            discovering,
+            on_scan: Some(command(if discovering {
                 BluetoothCommand::StopDiscovery
             } else {
                 BluetoothCommand::StartDiscovery
             })),
-        )))
-        .when(empty, |card| {
-            card.child(EmptyState::new("No paired devices"))
-        })
-        .children(group("Paired", paired).into_iter().flatten())
-        .children(group("Nearby", nearby).into_iter().flatten())
+            paired: paired.into_iter().map(row).collect(),
+            nearby: nearby.into_iter().map(row).collect(),
+        },
+        cx,
+    )
 }
 
 fn rank(device: &BluetoothDevice) -> u8 {

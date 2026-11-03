@@ -1,7 +1,11 @@
-use gpui::{AnyElement, Bounds, Div, ScrollHandle, div, point, size};
+use std::rc::Rc;
+
+use gpui::{AnyElement, Bounds, Div, Entity, ScrollHandle, div, point, size};
+use ui::patterns::Handler;
 use ui::patterns::control_center::{
-    ControlCenterPanel, DeviceRow, Header, Level, NetworkRow, NetworkState, PANEL_WIDTH,
-    PasswordPrompt, Scan, VpnRow, card, power_row, scan_button, tile_grid,
+    BluetoothCard, ControlCenterPanel, DeviceRow, Header, Level, NetworkRow, NetworkState,
+    PANEL_WIDTH, PasswordPrompt, PowerActions, Tile, Toggles, VpnRow, WifiCard, bluetooth_card,
+    levels_card, password_card, power_card, toggles, vpn_card, wifi_card,
 };
 
 use crate::prelude::*;
@@ -35,6 +39,10 @@ const fn state(section: Section) -> Fixture {
 
 /// The forget button of the hovered row in state 11, from the Figma frame.
 const FORGET: (f32, f32, f32) = (283., 356., 22.);
+
+fn noop() -> Option<Handler> {
+    Some(Rc::new(|_, _| {}))
+}
 
 fn header(fixture: Fixture) -> Header {
     let (icon, color, level, status, profile) = if fixture.charging {
@@ -83,57 +91,53 @@ fn level(id: &str, icon: IconName, value: u8, muted: bool) -> Level {
     }
 }
 
+fn levels(fixture: Fixture, cx: &App) -> Div {
+    let volume = if fixture.charging {
+        level("volume", IconName::VolumeOff, 72, true)
+    } else {
+        level("volume", IconName::Volume, 72, false)
+    };
+    let brightness = (!fixture.charging).then(|| level("brightness", IconName::Sun, 60, false));
+    levels_card([Some(volume), brightness].into_iter().flatten(), cx)
+}
+
+fn tile(status: &str, on: bool, expanded: Option<bool>) -> Tile {
+    Tile {
+        status: status.to_string().into(),
+        on,
+        expanded,
+        on_click: None,
+        on_expand: None,
+    }
+}
+
 fn tiles(fixture: Fixture) -> Div {
     let section = fixture.section;
     let wifi_open = matches!(
         section,
         Section::Wifi | Section::WifiConnecting | Section::Password { .. } | Section::Tooltip
     );
-    let bt_open = matches!(section, Section::Bluetooth { .. });
     let bt_status = if section == (Section::Bluetooth { empty: true }) {
         "On"
     } else {
         "1 conn"
     };
-    let mic = if fixture.mic_on {
-        ToggleTile::new("mic", IconName::Mic, "Mic")
-            .status("On")
-            .toggle_state(true)
-    } else {
-        ToggleTile::new("mic", IconName::MicOff, "Mic").status("Muted")
-    };
     let vpn_on = section == Section::Vpn;
-    let vpn = (!fixture.charging).then(|| {
-        ToggleTile::new("vpn", IconName::Shield, "VPN")
-            .status(if vpn_on { "wg-home" } else { "Off" })
-            .toggle_state(vpn_on)
-            .expanded(vpn_on)
-    });
-    tile_grid(
-        [
-            Some(
-                ToggleTile::new("wifi", IconName::Wifi, "WiFi")
-                    .status("Studio 5G")
-                    .toggle_state(true)
-                    .expanded(wifi_open),
-            ),
-            Some(
-                ToggleTile::new("bt", IconName::Bluetooth, "Bluetooth")
-                    .status(bt_status)
-                    .toggle_state(true)
-                    .expanded(bt_open),
-            ),
-            Some(mic),
-            vpn,
-        ]
-        .into_iter()
-        .flatten()
-        .collect(),
-    )
-}
-
-fn noop() -> Option<ui::patterns::Handler> {
-    Some(std::rc::Rc::new(|_, _| {}))
+    toggles(Toggles {
+        wifi: tile("Studio 5G", true, Some(wifi_open)),
+        bluetooth: tile(
+            bt_status,
+            true,
+            Some(matches!(section, Section::Bluetooth { .. })),
+        ),
+        mic: tile(
+            if fixture.mic_on { "On" } else { "Muted" },
+            fixture.mic_on,
+            None,
+        ),
+        vpn: (!fixture.charging)
+            .then(|| tile(if vpn_on { "wg-home" } else { "Off" }, vpn_on, Some(vpn_on))),
+    })
 }
 
 fn network(ssid: &str, signal: IconName, state: NetworkState, hovered: bool) -> NetworkRow {
@@ -149,8 +153,8 @@ fn network(ssid: &str, signal: IconName, state: NetworkState, hovered: bool) -> 
     }
 }
 
-fn wifi(fixture: Fixture, cx: &App) -> AnyElement {
-    let rows = if fixture.section == Section::WifiConnecting {
+fn wifi(fixture: Fixture, cx: &App) -> Div {
+    let networks = if fixture.section == Section::WifiConnecting {
         vec![
             network("Studio 5G", IconName::Wifi, NetworkState::Connected, false),
             network(
@@ -191,15 +195,20 @@ fn wifi(fixture: Fixture, cx: &App) -> AnyElement {
             network("Café Public", IconName::WifiZero, NetworkState::Open, false),
         ]
     };
-    card(cx)
-        .child(PanelHeader::new("WiFi").child(scan_button("wifi-refresh", Scan::Idle, None)))
-        .child(v_flex().children(rows))
-        .into_any_element()
+    wifi_card(
+        WifiCard {
+            enabled: true,
+            scanning: false,
+            on_scan: None,
+            networks,
+        },
+        cx,
+    )
 }
 
-fn password(error: bool, cx: &App) -> AnyElement {
-    card(cx)
-        .child(PasswordPrompt {
+fn password(error: bool, cx: &App) -> Div {
+    password_card(
+        PasswordPrompt {
             ssid: "Atelier 3F".into(),
             detail: "Secured · signal 64%".into(),
             field: render_masked_input_line(&InputBuffer::new("hunter22"), "Password", '•', cx),
@@ -208,8 +217,9 @@ fn password(error: bool, cx: &App) -> AnyElement {
             can_submit: true,
             on_cancel: None,
             on_connect: None,
-        })
-        .into_any_element()
+        },
+        cx,
+    )
 }
 
 fn device(
@@ -235,38 +245,36 @@ fn device(
     }
 }
 
-fn bluetooth(empty: bool, cx: &App) -> AnyElement {
-    let header = PanelHeader::new("Bluetooth").child(scan_button(
-        "bt-scan",
-        if empty { Scan::Idle } else { Scan::Active },
-        None,
-    ));
-    if empty {
-        return card(cx)
-            .child(header)
-            .child(EmptyState::new("No paired devices"))
-            .into_any_element();
-    }
-    card(cx)
-        .child(header)
-        .child(SectionLabel::new("Paired").count("2"))
-        .child(
-            v_flex()
-                .child(device("WH-1000XM4", IconName::Headphones, true, true, None))
-                .child(device("MX Master 3", IconName::Mouse, false, true, None)),
+fn bluetooth(empty: bool, cx: &App) -> Div {
+    let (paired, nearby) = if empty {
+        (Vec::new(), Vec::new())
+    } else {
+        (
+            vec![
+                device("WH-1000XM4", IconName::Headphones, true, true, None),
+                device("MX Master 3", IconName::Mouse, false, true, None),
+            ],
+            vec![device(
+                "Keychron K2",
+                IconName::Keyboard,
+                false,
+                false,
+                Some("Pairing..."),
+            )],
         )
-        .child(SectionLabel::new("Nearby").count("1"))
-        .child(v_flex().child(device(
-            "Keychron K2",
-            IconName::Keyboard,
-            false,
-            false,
-            Some("Pairing..."),
-        )))
-        .into_any_element()
+    };
+    bluetooth_card(
+        BluetoothCard {
+            discovering: !empty,
+            on_scan: None,
+            paired,
+            nearby,
+        },
+        cx,
+    )
 }
 
-fn vpn(cx: &App) -> AnyElement {
+fn vpn(cx: &App) -> Div {
     let row = |name: &str, active: bool| VpnRow {
         id: name.to_string().into(),
         name: name.to_string().into(),
@@ -275,72 +283,48 @@ fn vpn(cx: &App) -> AnyElement {
         on_click: None,
         on_disconnect: noop(),
     };
-    card(cx)
-        .child(PanelHeader::new("VPN"))
-        .child(
-            v_flex()
-                .child(row("wg-home", true))
-                .child(row("Office", false)),
-        )
-        .into_any_element()
+    vpn_card(vec![row("wg-home", true), row("Office", false)], cx)
 }
 
-fn power(cx: &App) -> AnyElement {
-    card(cx)
-        .child(PanelHeader::new("Power"))
-        .child(
-            v_flex()
-                .child(power_row("sleep", IconName::Moon, "Sleep", noop()))
-                .child(power_row("reboot", IconName::Refresh, "Reboot", noop()))
-                .child(power_row("poweroff", IconName::Power, "Power off", noop())),
-        )
-        .into_any_element()
+fn power(cx: &App) -> Div {
+    power_card(
+        PowerActions {
+            sleep: noop(),
+            reboot: noop(),
+            poweroff: noop(),
+        },
+        cx,
+    )
 }
 
 /// One Figma state, drawn at 1:1 from the top left.
 pub struct ControlCenterState {
     fixture: Fixture,
     scroll: ScrollHandle,
+    tooltip: Option<Entity<Tooltip>>,
 }
 
 impl Render for ControlCenterState {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let fixture = self.fixture;
-        let section = match fixture.section {
+        let section: Option<AnyElement> = match fixture.section {
             Section::None => None,
-            Section::Wifi | Section::WifiConnecting | Section::Tooltip => Some(wifi(fixture, cx)),
-            Section::Password { error } => Some(password(error, cx)),
-            Section::Bluetooth { empty } => Some(bluetooth(empty, cx)),
-            Section::Vpn => Some(vpn(cx)),
-            Section::Power => Some(power(cx)),
+            Section::Wifi | Section::WifiConnecting | Section::Tooltip => {
+                Some(wifi(fixture, cx).into_any_element())
+            }
+            Section::Password { error } => Some(password(error, cx).into_any_element()),
+            Section::Bluetooth { empty } => Some(bluetooth(empty, cx).into_any_element()),
+            Section::Vpn => Some(vpn(cx).into_any_element()),
+            Section::Power => Some(power(cx).into_any_element()),
         };
-        let levels = card(cx)
-            .child(level(
-                "volume",
-                if fixture.charging {
-                    IconName::VolumeOff
-                } else {
-                    IconName::Volume
-                },
-                72,
-                fixture.charging,
-            ))
-            .when(!fixture.charging, |card| {
-                card.child(level("brightness", IconName::Sun, 60, false))
-            });
-        let tooltip = (fixture.section == Section::Tooltip).then(|| {
-            let tooltip = Tooltip::new("Forget network");
+        // gpui draws a tooltip at the pointer + 1.
+        let tooltip = self.tooltip.clone().map(|tooltip| {
             let (x, y, side) = FORGET;
-            let at = tooltip_origin(
-                Bounds::new(point(px(x), px(y)), size(px(side), px(side))),
-                tooltip.chip_size(window),
-                size(px(PANEL_WIDTH), window.viewport_size().height),
-            );
             div()
                 .absolute()
-                .left(at.x)
-                .top(at.y)
-                .child(tooltip.chip(cx))
+                .left(px(x + side / 2. + 1.))
+                .top(px(y + side / 2. + 1.))
+                .child(tooltip)
         });
 
         div()
@@ -350,7 +334,7 @@ impl Render for ControlCenterState {
             .child(
                 ControlCenterPanel::new(&self.scroll)
                     .child(header(fixture))
-                    .child(levels)
+                    .child(levels(fixture, cx))
                     .child(tiles(fixture))
                     .children(section),
             )
@@ -359,9 +343,20 @@ impl Render for ControlCenterState {
 }
 
 fn view(fixture: Fixture, cx: &mut App) -> AnyView {
+    let tooltip = (fixture.section == Section::Tooltip).then(|| {
+        let (x, y, side) = FORGET;
+        let forget = Bounds::new(point(px(x), px(y)), size(px(side), px(side)));
+        let panel = Bounds::new(point(px(0.), px(0.)), size(px(PANEL_WIDTH), px(482.)));
+        cx.new(|_| {
+            Tooltip::new("Forget network")
+                .above(forget, forget.center())
+                .inside(panel)
+        })
+    });
     cx.new(|_| ControlCenterState {
         fixture,
         scroll: ScrollHandle::new(),
+        tooltip,
     })
     .into()
 }

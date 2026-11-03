@@ -11,9 +11,10 @@ use super::launcher::Handler;
 use super::{PanelSurface, panel_scrollbar, surface_gap, surface_padding};
 use crate::{
     ActiveTheme, Banner, Button, ButtonCommon, ButtonSize, ButtonStyle, Chip, Clickable, Color,
-    Disableable, Divider, F32Handler, Icon, IconButton, IconName, IconSize, Indicator, InputField,
-    Label, LabelCommon, ListItem, Radius, Severity, Slider, Spacing, Spinner, TextRole, ToggleTile,
-    Toggleable, h_flex, tooltip_above, v_flex, visible_on_row_hover,
+    Disableable, Divider, EmptyState, F32Handler, Icon, IconButton, IconName, IconSize, Indicator,
+    InputField, Label, LabelCommon, ListItem, PanelHeader, Radius, SectionLabel, Severity, Slider,
+    Spacing, Spinner, TextRole, ToggleTile, Toggleable, h_flex, tooltip_above, v_flex,
+    visible_on_row_hover,
 };
 
 pub const PANEL_WIDTH: f32 = 340.;
@@ -302,8 +303,76 @@ impl RenderOnce for Level {
     }
 }
 
-/// `control-center/toggles`: two tiles a row; a lone tile keeps half the row.
-pub fn tile_grid(tiles: Vec<ToggleTile>) -> Div {
+/// `control-center/levels`: brightness only with a backlight.
+pub fn levels_card(levels: impl IntoIterator<Item = Level>, cx: &App) -> Div {
+    card(cx).children(levels)
+}
+
+/// One quick toggle; `expanded: None` has no chevron zone.
+pub struct Tile {
+    pub status: SharedString,
+    pub on: bool,
+    pub expanded: Option<bool>,
+    pub on_click: Option<Handler>,
+    pub on_expand: Option<Handler>,
+}
+
+/// `control-center/toggles`; VPN only with a profile.
+pub struct Toggles {
+    pub wifi: Tile,
+    pub bluetooth: Tile,
+    pub mic: Tile,
+    pub vpn: Option<Tile>,
+}
+
+pub fn toggles(toggles: Toggles) -> Div {
+    let tile = |id: &'static str, icon: IconName, label: &'static str, tile: Tile| {
+        ToggleTile::new(id, icon, label)
+            .status(tile.status)
+            .toggle_state(tile.on)
+            .when_some(tile.expanded, ToggleTile::expanded)
+            .when_some(tile.on_click, |this, handler| {
+                this.on_click(move |_, window, cx| handler(window, cx))
+            })
+            .when_some(tile.on_expand, |this, handler| {
+                this.on_expand(move |_, window, cx| handler(window, cx))
+            })
+    };
+    let Toggles {
+        wifi,
+        bluetooth,
+        mic,
+        vpn,
+    } = toggles;
+    let wifi_icon = if wifi.on {
+        IconName::Wifi
+    } else {
+        IconName::WifiOff
+    };
+    let bluetooth_icon = if bluetooth.on {
+        IconName::Bluetooth
+    } else {
+        IconName::BluetoothOff
+    };
+    let mic_icon = if mic.on {
+        IconName::Mic
+    } else {
+        IconName::MicOff
+    };
+    tile_grid(
+        [
+            Some(tile("wifi-toggle", wifi_icon, "WiFi", wifi)),
+            Some(tile("bt-toggle", bluetooth_icon, "Bluetooth", bluetooth)),
+            Some(tile("mic-toggle", mic_icon, "Mic", mic)),
+            vpn.map(|vpn| tile("vpn-toggle", IconName::Shield, "VPN", vpn)),
+        ]
+        .into_iter()
+        .flatten(),
+    )
+}
+
+/// A lone tile keeps half the row.
+fn tile_grid(tiles: impl IntoIterator<Item = ToggleTile>) -> Div {
     let mut grid = v_flex().w_full().gap(Spacing::Medium.pixels());
     let mut tiles = tiles.into_iter();
     while let Some(first) = tiles.next() {
@@ -322,18 +391,14 @@ pub fn tile_grid(tiles: Vec<ToggleTile>) -> Div {
     grid
 }
 
-/// How a section's rescan button looks.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Scan {
-    Idle,
-    /// WiFi: the button spins and takes no click.
-    Spinning,
-    /// Bluetooth: the button stays on while it discovers.
-    Active,
-}
-
-pub fn scan_button(id: &'static str, scan: Scan, handler: Option<Handler>) -> AnyElement {
-    if scan == Scan::Spinning {
+/// WiFi spins while it scans; Bluetooth stays on while it discovers.
+fn scan_button(
+    id: &'static str,
+    spinning: bool,
+    active: bool,
+    handler: Option<Handler>,
+) -> AnyElement {
+    if spinning {
         return h_flex()
             .flex_none()
             .size(px(28.))
@@ -347,7 +412,7 @@ pub fn scan_button(id: &'static str, scan: Scan, handler: Option<Handler>) -> An
             .into_any_element();
     }
     icon_button(id, IconName::Refresh, "Scan", ButtonSize::Default, handler)
-        .active(scan == Scan::Active)
+        .active(active)
         .into_any_element()
 }
 
@@ -645,8 +710,8 @@ impl RenderOnce for VpnRow {
     }
 }
 
-/// A row of `control-center/power`; no handler shows it disabled.
-pub fn power_row(
+/// No handler shows the row disabled.
+fn power_row(
     id: &'static str,
     icon: IconName,
     label: &'static str,
@@ -734,4 +799,112 @@ impl RenderOnce for PasswordPrompt {
                 ),
             )
     }
+}
+
+pub struct WifiCard {
+    pub enabled: bool,
+    pub scanning: bool,
+    pub on_scan: Option<Handler>,
+    pub networks: Vec<NetworkRow>,
+}
+
+pub fn wifi_card(wifi: WifiCard, cx: &App) -> Div {
+    let header = PanelHeader::new("WiFi").child(scan_button(
+        "wifi-refresh",
+        wifi.scanning,
+        false,
+        wifi.on_scan,
+    ));
+    card(cx)
+        .child(header)
+        .map(|card| match (wifi.enabled, wifi.networks.is_empty()) {
+            (false, _) => card.child(EmptyState::new("WiFi is off")),
+            (true, true) => card.child(EmptyState::new("No networks found")),
+            (true, false) => card.child(v_flex().children(wifi.networks)),
+        })
+}
+
+/// The password view takes the place of the network list.
+pub fn password_card(prompt: PasswordPrompt, cx: &App) -> Div {
+    card(cx).child(prompt)
+}
+
+pub struct BluetoothCard {
+    pub discovering: bool,
+    pub on_scan: Option<Handler>,
+    pub paired: Vec<DeviceRow>,
+    pub nearby: Vec<DeviceRow>,
+}
+
+pub fn bluetooth_card(bluetooth: BluetoothCard, cx: &App) -> Div {
+    let BluetoothCard {
+        discovering,
+        on_scan,
+        paired,
+        nearby,
+    } = bluetooth;
+    let empty = paired.is_empty() && nearby.is_empty();
+    let group = |name: &'static str, devices: Vec<DeviceRow>| {
+        (!devices.is_empty()).then(|| {
+            [
+                SectionLabel::new(name)
+                    .count(devices.len().to_string())
+                    .into_any_element(),
+                v_flex().children(devices).into_any_element(),
+            ]
+        })
+    };
+    card(cx)
+        .child(PanelHeader::new("Bluetooth").child(scan_button(
+            "bt-scan",
+            false,
+            discovering,
+            on_scan,
+        )))
+        .when(empty, |card| {
+            card.child(EmptyState::new("No paired devices"))
+        })
+        .children(group("Paired", paired).into_iter().flatten())
+        .children(group("Nearby", nearby).into_iter().flatten())
+}
+
+pub fn vpn_card(profiles: Vec<VpnRow>, cx: &App) -> Div {
+    card(cx).child(PanelHeader::new("VPN")).map(|card| {
+        if profiles.is_empty() {
+            card.child(EmptyState::new("No VPN profiles"))
+        } else {
+            card.child(v_flex().children(profiles))
+        }
+    })
+}
+
+/// No handler shows that action disabled.
+pub struct PowerActions {
+    pub sleep: Option<Handler>,
+    pub reboot: Option<Handler>,
+    pub poweroff: Option<Handler>,
+}
+
+pub fn power_card(actions: PowerActions, cx: &App) -> Div {
+    card(cx).child(PanelHeader::new("Power")).child(
+        v_flex()
+            .child(power_row(
+                "power-sleep",
+                IconName::Moon,
+                "Sleep",
+                actions.sleep,
+            ))
+            .child(power_row(
+                "power-reboot",
+                IconName::Refresh,
+                "Reboot",
+                actions.reboot,
+            ))
+            .child(power_row(
+                "power-poweroff",
+                IconName::Power,
+                "Power off",
+                actions.poweroff,
+            )),
+    )
 }

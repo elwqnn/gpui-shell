@@ -2,36 +2,26 @@
 
 use std::rc::Rc;
 
-use gpui::{App, Div, prelude::*};
-use ui::patterns::control_center::{card, power_row};
-use ui::{IconName, PanelHeader, v_flex};
+use gpui::{App, Div};
+use ui::patterns::Handler;
+use ui::patterns::control_center::{PowerActions, power_card};
 
 use crate::config::ActiveConfig;
 
 pub fn section(cx: &App) -> Div {
     let actions = &cx.config().control_center.power_actions;
-    let row = |id, icon, label, command: &str| {
+    let action = |command: &str| {
         let command = command.trim().to_string();
-        let handler = (!command.is_empty()).then(|| -> ui::patterns::Handler {
-            Rc::new(move |_, _| run_power_command(command.clone()))
-        });
-        power_row(id, icon, label, handler)
+        (!command.is_empty())
+            .then(|| -> Handler { Rc::new(move |_, _| run_power_command(command.clone())) })
     };
-    card(cx).child(PanelHeader::new("Power")).child(
-        v_flex()
-            .child(row("power-sleep", IconName::Moon, "Sleep", &actions.sleep))
-            .child(row(
-                "power-reboot",
-                IconName::Refresh,
-                "Reboot",
-                &actions.reboot,
-            ))
-            .child(row(
-                "power-poweroff",
-                IconName::Power,
-                "Power off",
-                &actions.poweroff,
-            )),
+    power_card(
+        PowerActions {
+            sleep: action(&actions.sleep),
+            reboot: action(&actions.reboot),
+            poweroff: action(&actions.poweroff),
+        },
+        cx,
     )
 }
 
