@@ -227,6 +227,7 @@ pub enum IconName {
     BluetoothConnected,
     BluetoothOff,
     BookOpen,
+    Bot,
     ChartPie,
     Ethernet,
     Gauge,

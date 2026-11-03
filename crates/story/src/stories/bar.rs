@@ -3,9 +3,8 @@
 //!
 //! Shown at both orientations, because that is where bar work goes wrong:
 //! the same widget has to read as a pill on a horizontal bar and as a stack
-//! on a vertical one. The last two examples are the spec's reference bars:
-//! blocky (square, flush, full-height) and rounded (pills with gaps) - one
-//! model, two configs.
+//! on a vertical one. The last two examples are the two looks: blocky
+//! (square, flush, full-height) and the floating islands.
 
 use gpui::{AnyElement, Bounds, Edges, Hsla, Pixels, div, point, size};
 use ui::patterns::{
@@ -147,45 +146,6 @@ fn floating_bar(cx: &App) -> AnyElement {
                 .padding(BarRhythm::derive(ChipGeometry::STANDARD_THICKNESS).unit)
                 .start([chip(IconName::Layout, "1", false, cx)])
                 .end([chip(IconName::Clock, "09:41", false, cx)]),
-        )
-        .into_any_element()
-}
-
-/// A bubbles bar with the spec's default segment knobs: gap 6, inset 3,
-/// padding 4, pill radius.
-fn bubbles_bar(cx: &App) -> AnyElement {
-    let colors = cx.theme().colors();
-    let inset = px(3.);
-    let bubble = || {
-        BarSegment::new(false)
-            .fill(Some(cx.theme().surface(None)))
-            .border(Some(colors.border))
-            .radius(Radius::Full.pixels())
-            .thickness(Some(BAR - inset * 2.))
-            .padding(px(4.))
-    };
-    div()
-        .w_full()
-        .h(BAR)
-        .bg(colors.surface_background)
-        .child(
-            BarSurface::new(BarEdge::Top)
-                .background(gpui::transparent_black())
-                .padding(px(8.))
-                .inset(inset)
-                .segment_gap(px(6.))
-                .start([
-                    bubble()
-                        .child(chip(IconName::Layout, "1", false, cx))
-                        .into_any_element(),
-                    bubble()
-                        .child(chip(IconName::Cpu, "12%", false, cx))
-                        .child(chip(IconName::MemoryStick, "38%", false, cx))
-                        .into_any_element(),
-                ])
-                .end([bubble()
-                    .child(chip(IconName::Clock, "09:41", false, cx))
-                    .into_any_element()]),
         )
         .into_any_element()
 }
@@ -366,142 +326,6 @@ fn blocky_bar(cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-/// Reference B: a bubbles bar with bare chips at `radius_scale = 1`. Each
-/// entry is a pill, groups share one, and the launcher is an accent disc.
-fn rounded_bar(cx: &App) -> AnyElement {
-    let colors = cx.theme().colors();
-    let inset = px(3.);
-    let thickness = BAR - inset * 2.;
-    let pill = || {
-        BarSegment::new(false)
-            .fill(Some(cx.theme().surface(None)))
-            .radius(Radius::Full.pixels())
-            .thickness(Some(thickness))
-            .padding(px(4.))
-    };
-    let bare = |content: AnyElement| BarChip::new(content).into_any_element();
-    let dot = |active: bool| {
-        div()
-            .flex()
-            .items_center()
-            .justify_center()
-            .h(px(18.))
-            .w(if active { px(30.) } else { px(18.) })
-            .rounded(Radius::Full.pixels())
-            .bg(if active {
-                colors.accent
-            } else {
-                colors.elevated_surface_background
-            })
-            .when(active, |el| {
-                el.child(
-                    Label::new("3")
-                        .size(TextSize::XSmall)
-                        .color(Color::Custom(colors.background)),
-                )
-            })
-    };
-    let icons = |names: &[IconName]| {
-        h_flex()
-            .gap(px(8.))
-            .children(
-                names
-                    .iter()
-                    .map(|name| Icon::new(*name).size(IconSize::Small)),
-            )
-            .into_any_element()
-    };
-
-    div()
-        .w_full()
-        .h(BAR)
-        .bg(colors.surface_background)
-        .child(
-            BarSurface::new(BarEdge::Top)
-                .background(gpui::transparent_black())
-                .padding(px(8.))
-                .inset(inset)
-                .segment_gap(px(6.))
-                .start([
-                    BarSegment::new(false)
-                        .fill(Some(colors.accent))
-                        .radius(Radius::Full.pixels())
-                        .thickness(Some(thickness))
-                        .padding(px(6.))
-                        .child(
-                            Icon::new(IconName::Layers)
-                                .size(IconSize::Small)
-                                .color(Color::Custom(colors.background)),
-                        )
-                        .into_any_element(),
-                    pill()
-                        .child(bare(
-                            h_flex()
-                                .gap(px(4.))
-                                .child(dot(false))
-                                .child(dot(false))
-                                .child(dot(true))
-                                .child(dot(false))
-                                .into_any_element(),
-                        ))
-                        .into_any_element(),
-                    pill()
-                        .child(bare(content(IconName::Cpu, "12%", false)))
-                        .child(bare(content(IconName::MemoryStick, "38%", false)))
-                        .into_any_element(),
-                ])
-                .center([pill()
-                    .child(bare(content(
-                        IconName::Terminal,
-                        "Ghostty  ~/src/gpui-shell",
-                        false,
-                    )))
-                    .into_any_element()])
-                .end([
-                    pill()
-                        .child(bare(icons(&[
-                            IconName::Inbox,
-                            IconName::Folder,
-                            IconName::Moon,
-                        ])))
-                        .child(bare(
-                            Label::new("US").size(TextSize::Small).into_any_element(),
-                        ))
-                        .into_any_element(),
-                    pill()
-                        .child(bare(icons(&[
-                            IconName::Wifi,
-                            IconName::Volume,
-                            IconName::Bluetooth,
-                        ])))
-                        .child(bare(content(IconName::Battery, "99%", false)))
-                        .into_any_element(),
-                    pill()
-                        .child(bare(content(
-                            IconName::Calendar,
-                            "Mon 19 Oct  14:32",
-                            false,
-                        )))
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .size(px(20.))
-                                .rounded(Radius::Full.pixels())
-                                .bg(colors.status.error)
-                                .child(
-                                    Icon::new(IconName::Bell)
-                                        .size(IconSize::XSmall)
-                                        .color(Color::Custom(colors.background)),
-                                ),
-                        )
-                        .into_any_element(),
-                ]),
-        )
-        .into_any_element()
-}
-
 pub struct BarStory;
 
 impl Render for BarStory {
@@ -518,9 +342,6 @@ impl Render for BarStory {
                         .description("Chips stack, radii tighten, labels drop a size."),
                     example("Floating", floating_bar(cx))
                         .description("Inset from the edges, rounded and bordered all around."),
-                    example("Bubbles", bubbles_bar(cx)).description(
-                        "A transparent bar; each entry is a pill segment, groups share one.",
-                    ),
                     example("Frame", framed_screen(cx)).description(
                         "The bar carried around the screen, with rounded inner corners.",
                     ),
@@ -536,9 +357,9 @@ impl Render for BarStory {
                         "attached, no border, widget_stretch, radius_scale 0: flush full-height \
                          segments and square cells. Set Radius to 0 in the sidebar.",
                     ),
-                    example("Rounded (reference B)", rounded_bar(cx)).description(
-                        "bubbles, bare chips, radius_scale 1: pills with gaps and a small inset \
-                         from the bar's edges.",
+                    example("Islands", super::bar_states::sample(cx)).description(
+                        "bubbles, the stock look: one island per entry, shared islands for \
+                         nested lists. The Bar group has one story per Figma state.",
                     ),
                 ],
             ))

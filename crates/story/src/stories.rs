@@ -2,6 +2,7 @@ pub mod accordion;
 pub mod avatar;
 pub mod banner;
 pub mod bar;
+pub mod bar_states;
 pub mod breadcrumb;
 pub mod button;
 pub mod button_link;

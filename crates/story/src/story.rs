@@ -69,6 +69,7 @@ pub enum StoryCategory {
     #[strum(serialize = "Shell Patterns")]
     Patterns,
     Launcher,
+    Bar,
 }
 
 pub struct StoryEntry {
@@ -548,6 +549,32 @@ pub static STORIES: &[StoryEntry] = &[
         name: "Launcher · 20 No results",
         category: StoryCategory::Launcher,
         build: stories::launcher_states::no_results,
+    },
+    // Bar
+    StoryEntry {
+        name: "Bar · Top · default",
+        category: StoryCategory::Bar,
+        build: stories::bar_states::top_default,
+    },
+    StoryEntry {
+        name: "Bar · Top · busy",
+        category: StoryCategory::Bar,
+        build: stories::bar_states::top_busy,
+    },
+    StoryEntry {
+        name: "Bar · Left · default",
+        category: StoryCategory::Bar,
+        build: stories::bar_states::left_default,
+    },
+    StoryEntry {
+        name: "Bar · Left · busy",
+        category: StoryCategory::Bar,
+        build: stories::bar_states::left_busy,
+    },
+    StoryEntry {
+        name: "Bar · Top · busy · color pairs",
+        category: StoryCategory::Bar,
+        build: stories::bar_states::top_busy_pairs,
     },
 ];
 
