@@ -452,8 +452,6 @@ mod tests {
         assert_eq!(bar.depth(), bar.size + bar.floating.gap);
     }
 
-    /// `background` was the opacity's name before the theme got one; a
-    /// config that still uses it keeps its bar.
     #[test]
     fn a_panel_opens_12_px_under_an_island() {
         let islands = BarConfig::default();
@@ -466,6 +464,8 @@ mod tests {
         assert_eq!(attached.panel_drop(), attached.panel_gap());
     }
 
+    /// `background` was the opacity's name before the theme got one; a
+    /// config that still uses it keeps its bar.
     #[test]
     fn background_is_an_alias_for_opacity() {
         let bar: BarConfig = toml::from_str("background = 0.8\n").expect("bar config parses");
