@@ -45,6 +45,11 @@ The `;cfg` Look presets are **Floating** (the islands, the stock look) and
 is removed: its keys are the Floating keys, and `style = "rounded"` loads as
 `bubbles` with a warning.
 
+The Floating preset now means the islands (`style = "bubbles"`, `size = 36`),
+not `style = "floating"`. A config with the keys of the old Floating preset
+keeps its floating bar and shows as Custom. Islands draw no chips, so they
+ignore `widget_background` and `widget_border`.
+
 ## Example
 
 ```toml
