@@ -18,7 +18,7 @@ use anyhow::Context as _;
 use futures_signals::signal::Mutable;
 use futures_util::StreamExt;
 use futures_util::stream::select_all;
-use tracing::{debug, info};
+use tracing::{debug, info, warn};
 use zbus::Connection;
 
 use self::dbus::access_point::AccessPointProxy;
@@ -187,7 +187,12 @@ impl NetworkSubscriber {
         let follow = async move {
             let outcome = await_activation(&conn, &activation).await;
             if let Err(status) = &outcome {
-                debug!("Connecting to {ssid} failed: {status:?}");
+                match status {
+                    WifiAttemptStatus::Failed(reason) => {
+                        warn!("Connecting to {ssid} failed: {reason}")
+                    }
+                    _ => debug!("Connecting to {ssid} failed: {status:?}"),
+                }
                 // Keep a rejected key from turning the network into a
                 // "known" one that fails the same way next time.
                 if let Some(profile) = &activation.created
