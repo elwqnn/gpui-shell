@@ -368,10 +368,16 @@ fn mono_digits(text: &str, color: Hsla) -> StyledText {
     StyledText::new(text.to_string()).with_runs(runs)
 }
 
+/// One widget of a section entry, as the bar sees it.
 pub struct IslandMember {
     pub element: AnyElement,
     pub ends: IslandEnds,
+    /// Drawn as a chip, so it needs no divider beside it.
     pub chip: bool,
+    /// Draws its own shape, so alone it gets no island.
+    pub bare: bool,
+    pub interactive: bool,
+    pub hidden: bool,
 }
 
 impl IslandMember {
@@ -380,6 +386,9 @@ impl IslandMember {
             element: element.into_any_element(),
             ends,
             chip: false,
+            bare: false,
+            interactive: false,
+            hidden: false,
         }
     }
 
@@ -387,9 +396,46 @@ impl IslandMember {
         self.chip = true;
         self
     }
+
+    pub fn bare(mut self) -> Self {
+        self.bare = true;
+        self
+    }
+
+    pub fn interactive(mut self) -> Self {
+        self.interactive = true;
+        self
+    }
+
+    pub fn hidden(mut self, hidden: bool) -> Self {
+        self.hidden = hidden;
+        self
+    }
 }
 
-pub fn island(
+/// One element per entry with something to show; `shrink` for the centre.
+pub fn section(ctx: &BarCtx, entries: Vec<Vec<IslandMember>>, shrink: bool) -> Vec<AnyElement> {
+    entries
+        .into_iter()
+        .filter_map(|members| entry(ctx, members, shrink))
+        .collect()
+}
+
+fn entry(ctx: &BarCtx, members: Vec<IslandMember>, shrink: bool) -> Option<AnyElement> {
+    let mut members: Vec<_> = members.into_iter().filter(|m| !m.hidden).collect();
+    if let [member] = members.as_slice()
+        && member.bare
+    {
+        return members.pop().map(|member| member.element);
+    }
+    let hover = match members.as_slice() {
+        [member] if ctx.islands && member.interactive => Some(ctx.ink.chip),
+        _ => None,
+    };
+    (!members.is_empty()).then(|| island(ctx, members, hover, shrink).into_any_element())
+}
+
+fn island(
     ctx: &BarCtx,
     members: Vec<IslandMember>,
     hover: Option<Hsla>,

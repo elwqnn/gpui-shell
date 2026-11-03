@@ -55,12 +55,11 @@ const BUSY: Fixture = Fixture {
 
 const PAIRS: Fixture = Fixture { active: 2, ..BUSY };
 
-/// The bar as `Bar::render` lays it out, from fixture data in place of the services.
+/// The bar as `Bar::render` lays it out: the stock layout through the
+/// same `parts::section`, from fixture data in place of the services.
 fn bar(fixture: &Fixture, vertical: bool, cx: &App) -> BarSurface {
     let ctx = BarCtx::islands(vertical, cx.theme());
     let ctx = &ctx;
-    let island =
-        |members: Vec<IslandMember>| parts::island(ctx, members, None, false).into_any_element();
     let percent = |value: u32| {
         if vertical {
             value.to_string()
@@ -69,6 +68,7 @@ fn bar(fixture: &Fixture, vertical: bool, cx: &App) -> BarSurface {
         }
     };
 
+    let launcher = parts::launcher_button(ctx, IconName::GlyphQuatrefoil);
     let workspaces = (1..=fixture.workspaces).fold(parts::workspace_strip(ctx), |strip, n| {
         strip.child(parts::workspace_cell(ctx, n, n == fixture.active, false))
     });
@@ -77,20 +77,15 @@ fn bar(fixture: &Fixture, vertical: bool, cx: &App) -> BarSurface {
         .child(parts::stat(ctx, IconName::MemoryStick, percent(38), None));
     let (icon, app, title) = fixture.window;
     let window = parts::window_title(ctx, Some(icon), Some(app.into()), title.into());
-
-    let media = fixture.media.map(|(title, artist)| {
-        island(vec![IslandMember::new(
-            parts::media(
-                ctx,
-                true,
-                Some(title.into()),
-                Some(artist.into()),
-                IconName::Play,
-                px(220.),
-            ),
-            IslandEnds::MEDIA,
-        )])
-    });
+    let (track, artist) = fixture.media.unwrap_or_default();
+    let media = parts::media(
+        ctx,
+        true,
+        Some(track.into()),
+        Some(artist.into()),
+        IconName::Play,
+        px(220.),
+    );
     let tray = fixture.tray.iter().fold(parts::icon_row(ctx), |row, name| {
         row.child(parts::icon(ctx, *name, ctx.ink.muted))
     });
@@ -115,6 +110,7 @@ fn bar(fixture: &Fixture, vertical: bool, cx: &App) -> BarSurface {
     } else {
         vec!["Mon 19 Oct  14:32".into()]
     };
+    let bell = parts::bell(ctx, IconName::Bell, fixture.unread);
 
     BarSurface::new(if vertical {
         BarEdge::Left
@@ -125,33 +121,46 @@ fn bar(fixture: &Fixture, vertical: bool, cx: &App) -> BarSurface {
     .padding(ctx.end_padding)
     .inset(ctx.segment.inset)
     .segment_gap(ctx.segment.gap)
-    .start([
-        parts::launcher_button(ctx, IconName::GlyphQuatrefoil).into_any_element(),
-        island(vec![IslandMember::new(workspaces, IslandEnds::WORKSPACES)]),
-        island(vec![IslandMember::new(stats, IslandEnds::STATS)]),
-    ])
-    .center([parts::island(
+    .start(parts::section(
         ctx,
-        vec![IslandMember::new(window, IslandEnds::TITLE)],
-        None,
+        vec![
+            vec![
+                IslandMember::new(launcher, IslandEnds::STATUS)
+                    .bare()
+                    .interactive(),
+            ],
+            vec![IslandMember::new(workspaces, IslandEnds::WORKSPACES)],
+            vec![IslandMember::new(stats, IslandEnds::STATS).interactive()],
+        ],
+        false,
+    ))
+    .center(parts::section(
+        ctx,
+        vec![vec![IslandMember::new(window, IslandEnds::TITLE)]],
         true,
-    )
-    .into_any_element()])
-    .end(media.into_iter().chain([
-        island(vec![
-            IslandMember::new(tray, IslandEnds::ICONS),
-            IslandMember::new(parts::layout_code(ctx, "US"), IslandEnds::ICONS),
-        ]),
-        island(vec![IslandMember::new(status, status_ends)]),
-        island(vec![
+    ))
+    .end(parts::section(
+        ctx,
+        vec![
+            vec![
+                IslandMember::new(media, IslandEnds::MEDIA)
+                    .interactive()
+                    .hidden(fixture.media.is_none()),
+            ],
+            vec![
+                IslandMember::new(tray, IslandEnds::ICONS),
+                IslandMember::new(parts::layout_code(ctx, "US"), IslandEnds::ICONS).interactive(),
+            ],
+            vec![IslandMember::new(status, status_ends).interactive()],
+            vec![
                 IslandMember::new(parts::clock(ctx, &clock), IslandEnds::CLOCK),
-                IslandMember::new(
-                    parts::bell(ctx, IconName::Bell, fixture.unread),
-                    IslandEnds::CHIP,
-                )
-                .chip(),
-            ]),
-    ]))
+                IslandMember::new(bell, IslandEnds::CHIP)
+                    .chip()
+                    .interactive(),
+            ],
+        ],
+        false,
+    ))
 }
 
 const TOP: (f32, f32) = (2560., 60.);

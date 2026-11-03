@@ -10,10 +10,10 @@ use gpui::{
 };
 use ui::ActiveTheme;
 use ui::patterns::bar::parts;
-use ui::patterns::{BarShape, BarSurface, IslandMember};
+use ui::patterns::{BarShape, BarSurface};
 
 use super::config::{BarItem, BarPosition, BarStyle};
-use super::modules::{self, BarCtx, BarWidgetShell, Widget};
+use super::modules::{self, BarCtx, Widget};
 use crate::config::{ActiveConfig, ConfigSignals};
 use crate::state::watch;
 
@@ -55,36 +55,14 @@ impl Section {
     }
 
     /// One segment per entry, in every style; the style only decides what
-    /// the segment paints. An entry with nothing to show takes no room.
+    /// the segment paints.
     fn render(&self, ctx: &BarCtx, shrink: bool, cx: &App) -> Vec<AnyElement> {
-        self.groups
+        let entries = self
+            .groups
             .iter()
-            .filter_map(|group| {
-                let shown: Vec<_> = group
-                    .iter()
-                    .map(|widget| (widget, widget.chrome(cx)))
-                    .filter(|(_, chrome)| chrome.shell != BarWidgetShell::Hidden)
-                    .collect();
-                if let [(widget, chrome)] = shown.as_slice()
-                    && chrome.shell == BarWidgetShell::Bare
-                {
-                    return Some(widget.render());
-                }
-                let hover = match shown.as_slice() {
-                    [(_, chrome)] if ctx.islands && chrome.interactive => Some(ctx.ink.chip),
-                    _ => None,
-                };
-                let members: Vec<_> = shown
-                    .into_iter()
-                    .map(|(widget, chrome)| {
-                        let member = IslandMember::new(widget.render(), chrome.ends);
-                        if chrome.chip { member.chip() } else { member }
-                    })
-                    .collect();
-                (!members.is_empty())
-                    .then(|| parts::island(ctx, members, hover, shrink).into_any_element())
-            })
-            .collect()
+            .map(|group| group.iter().map(|widget| widget.member(cx)).collect())
+            .collect();
+        parts::section(ctx, entries, shrink)
     }
 }
 

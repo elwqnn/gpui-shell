@@ -8,7 +8,7 @@
 
 use gpui::{AnyElement, App, AppContext, Context, Entity, IntoElement, Window, div};
 use ui::IconName;
-use ui::patterns::{BarChip, BarCtx, IslandEnds};
+use ui::patterns::{BarChip, BarCtx, IslandEnds, IslandMember};
 
 /// The chip a widget asks for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -216,8 +216,16 @@ impl Widget {
         self.host.clone().into_any_element()
     }
 
-    pub(crate) fn chrome(&self, cx: &App) -> Chrome {
-        self.host.read(cx).chrome(cx)
+    pub(crate) fn member(&self, cx: &App) -> IslandMember {
+        let chrome = self.host.read(cx).chrome(cx);
+        IslandMember {
+            element: self.render(),
+            ends: chrome.ends,
+            chip: chrome.chip,
+            bare: chrome.shell == BarWidgetShell::Bare,
+            interactive: chrome.interactive,
+            hidden: chrome.shell == BarWidgetShell::Hidden,
+        }
     }
 
     /// Redraw `view` when this widget changes, as its island may come or go.
