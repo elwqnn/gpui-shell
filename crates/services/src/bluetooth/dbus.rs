@@ -118,6 +118,8 @@ impl BluetoothDbus<'_> {
             let name = device.alias().await?;
             let connected = device.connected().await?;
             let paired = device.paired().await?;
+            // BlueZ leaves `Icon` out when the device class is unknown.
+            let icon = device.icon().await.ok();
 
             let battery = if connected && has_battery {
                 let battery_proxy = BatteryProxy::builder(self.bluez.inner().connection())
@@ -135,6 +137,7 @@ impl BluetoothDbus<'_> {
                 path: device_path,
                 connected,
                 paired,
+                icon,
             });
         }
 
@@ -247,6 +250,10 @@ pub trait Device {
     /// Whether the device is paired.
     #[zbus(property)]
     fn paired(&self) -> zbus::Result<bool>;
+
+    /// Freedesktop icon name for the device class.
+    #[zbus(property)]
+    fn icon(&self) -> zbus::Result<String>;
 
     /// Pair with the device.
     fn pair(&self) -> zbus::Result<()>;

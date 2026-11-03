@@ -27,6 +27,8 @@ pub struct BluetoothDevice {
     pub connected: bool,
     /// Whether the device is paired.
     pub paired: bool,
+    /// The BlueZ icon name, such as `audio-headset`.
+    pub icon: Option<String>,
 }
 
 /// Bluetooth service data.

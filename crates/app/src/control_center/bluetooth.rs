@@ -32,7 +32,7 @@ pub fn section(cx: &App) -> Div {
         let path = device.path.clone();
         DeviceRow {
             id: format!("bt-{}", path.as_str()).into(),
-            icon: device_icon(&device),
+            icon: device_icon(device.icon.as_deref(), &device.name),
             battery: device
                 .battery
                 .map(|level| (icons::battery_icon(level, false), level)),
@@ -89,9 +89,21 @@ fn activity(pending: &[BluetoothCommand], path: &OwnedObjectPath) -> Option<&'st
     })
 }
 
-/// A device icon from hints in its name.
-fn device_icon(device: &BluetoothDevice) -> IconName {
-    let name = device.name.to_lowercase();
+/// The BlueZ icon first; the name hints only when BlueZ has none.
+fn device_icon(icon: Option<&str>, name: &str) -> IconName {
+    let from_bluez = match icon {
+        Some("audio-headset" | "audio-headphones") => Some(IconName::Headphones),
+        Some("audio-card" | "audio-speakers") => Some(IconName::Volume),
+        Some("input-mouse") => Some(IconName::Mouse),
+        Some("input-keyboard") => Some(IconName::Keyboard),
+        Some("input-gaming") => Some(IconName::Gamepad),
+        Some("phone") => Some(IconName::Phone),
+        _ => None,
+    };
+    if let Some(icon) = from_bluez {
+        return icon;
+    }
+    let name = name.to_lowercase();
     let has = |words: &[&str]| words.iter().any(|word| name.contains(word));
     if has(&["airpod", "headphone", "buds"]) {
         IconName::Headphones
@@ -109,5 +121,24 @@ fn device_icon(device: &BluetoothDevice) -> IconName {
         IconName::Gamepad
     } else {
         IconName::Bluetooth
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_bluez_icon_wins_over_the_name() {
+        assert_eq!(
+            device_icon(Some("audio-headset"), "WH-1000XM4"),
+            IconName::Headphones
+        );
+        assert_eq!(
+            device_icon(Some("input-keyboard"), "Studio Mouse"),
+            IconName::Keyboard
+        );
+        assert_eq!(device_icon(None, "MX Master Mouse"), IconName::Mouse);
+        assert_eq!(device_icon(Some("computer"), "Desk"), IconName::Bluetooth);
     }
 }
