@@ -1,7 +1,3 @@
-//! Notifications: the card body, the center card and panel, the popup, its
-//! peeks and the popup stack. The app fills them from the service, the
-//! stories from fixtures.
-
 use gpui::{
     AnyElement, App, Div, ImageSource, IntoElement, ParentElement, RenderOnce, ScrollHandle,
     SharedString, Stateful, Window, div, prelude::*, px, size,
@@ -27,12 +23,10 @@ pub const POPUP_WIDTH: f32 = 360.;
 /// A popup at rest, as the config preview draws it.
 pub const POPUP_REST_HEIGHT: f32 = 104.;
 
-/// One notification, as the card and the popup show it.
 pub struct NotificationItem {
     pub id: u32,
     pub app_name: SharedString,
     pub app_icon: Option<ImageSource>,
-    /// What the avatar shows when there is no app icon.
     pub initials: SharedString,
     pub time: SharedString,
     pub summary: SharedString,
@@ -45,7 +39,6 @@ pub struct NotificationItem {
     pub on_click: Option<Handler>,
 }
 
-/// Compact: one line each of summary and body, no actions.
 fn body(item: NotificationItem, compact: bool, window: &mut Window, cx: &mut App) -> Div {
     let avatar = match item.app_icon {
         Some(icon) => Avatar::new(item.initials).image(icon),
@@ -165,7 +158,6 @@ fn clickable(element: Stateful<Div>, handler: Option<Handler>) -> Stateful<Div> 
     }
 }
 
-/// A notification in the center's list.
 #[derive(IntoElement)]
 pub struct NotificationCard(pub NotificationItem);
 
@@ -180,7 +172,7 @@ impl RenderOnce for NotificationCard {
     }
 }
 
-/// A notification popup. `expiry` is the share of its time left.
+/// `expiry` is the share of its time left.
 #[derive(IntoElement)]
 pub struct NotificationPopup {
     pub item: NotificationItem,
@@ -208,7 +200,6 @@ impl RenderOnce for NotificationPopup {
     }
 }
 
-/// The edge of a popup under the top one, `depth` levels down.
 pub fn peek(depth: usize, opacity: Option<f32>, cx: &App) -> Div {
     div()
         .h(px(PEEK_HEIGHT))
@@ -220,7 +211,6 @@ pub fn peek(depth: usize, opacity: Option<f32>, cx: &App) -> Div {
         .rounded_b(PEEK_RADIUS.pixels())
 }
 
-/// The popups, newest first, then the peeks. Taller than its window, it scrolls.
 pub fn popup_stack(
     popups: impl IntoIterator<Item = NotificationPopup>,
     peeks: usize,
@@ -242,7 +232,6 @@ pub fn popup_stack(
         .children((0..peeks).map(|depth| peek(depth, opacity, cx)))
 }
 
-/// The notification center. The list scrolls once the window stops growing.
 #[derive(IntoElement)]
 pub struct NotificationCenterPanel {
     pub scroll: ScrollHandle,
