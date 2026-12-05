@@ -329,6 +329,20 @@ mod tests {
         assert_eq!(align_to_island(-100., island(40., 200.), 420., range), 40.);
         assert_eq!(align_to_island(700., island(800., 900.), 420., range), 700.);
         assert_eq!(align_to_island(1600., None, 420., range), range.1);
+        assert_eq!(
+            align_to_island(range.1, island(1700., 1840.), 420., range),
+            range.1
+        );
+        assert_eq!(
+            align_to_island(range.0, island(40., 200.), 420., range),
+            range.0
+        );
+
+        let vertical = (12., 1080. - 12. - 540.);
+        assert_eq!(
+            align_to_island(680., island(900., 1000.), 540., vertical),
+            460.
+        );
     }
 }
 
