@@ -2,7 +2,7 @@ use std::rc::Rc;
 
 use gpui::{
     AnyElement, App, Div, ElementId, ImageSource, IntoElement, Pixels, RenderOnce, SharedString,
-    Size, Stateful, Styled, Window, div, img, prelude::*, px, relative, size, transparent_black,
+    Size, Stateful, Styled, Window, div, img, prelude::*, px, relative, size,
 };
 
 use serde::{Deserialize, Serialize};
@@ -226,7 +226,11 @@ impl DockCell {
                 .inset_0()
                 .rounded(radius)
                 .border_2()
-                .border_color(if hovered { accent } else { transparent_black() })
+                .border_color(if hovered {
+                    accent
+                } else {
+                    colors.border_transparent
+                })
                 .when(!hovered, |ring| {
                     ring.group_hover(GROUP, move |style| style.border_color(accent))
                 })
