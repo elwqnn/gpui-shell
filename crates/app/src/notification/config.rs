@@ -45,14 +45,18 @@ pub struct NotificationConfig {
     /// Maximum height of the popup stack at rest; it is as tall as its
     /// notifications. Hovered, it fans out up to the screen height.
     pub popup_height: f32,
+    /// Margins past the gap the popups keep from the bar and the screen
+    /// edges. Only the margins on the anchored sides apply.
     pub popup_margin_top: f32,
     pub popup_margin_right: f32,
     pub popup_margin_bottom: f32,
     pub popup_margin_left: f32,
     /// Most popups shown at once; older ones stay in the notification center.
     pub popup_stack_limit: usize,
-    pub popup_card_collapsed_height: f32,
-    pub popup_card_expanded_height: f32,
+    #[serde(skip_serializing, deserialize_with = "removed_collapsed")]
+    pub popup_card_collapsed_height: Option<()>,
+    #[serde(skip_serializing, deserialize_with = "removed_expanded")]
+    pub popup_card_expanded_height: Option<()>,
     /// Opacity of popup cards, from 0.0 to 1.0. Unset, it follows `opacity`
     /// in `theme.toml`. The notification center is a panel and follows
     /// `[panels] opacity`.
@@ -73,12 +77,20 @@ impl Default for NotificationConfig {
             popup_margin_bottom: 0.0,
             popup_margin_left: 0.0,
             popup_stack_limit: 16,
-            popup_card_collapsed_height: 92.0,
-            popup_card_expanded_height: 170.0,
+            popup_card_collapsed_height: None,
+            popup_card_expanded_height: None,
             opacity: None,
             icons: NotificationIcons::default(),
         }
     }
+}
+
+fn removed_collapsed<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<()>, D::Error> {
+    crate::config::removed_key(d, "notification.popup_card_collapsed_height")
+}
+
+fn removed_expanded<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<()>, D::Error> {
+    crate::config::removed_key(d, "notification.popup_card_expanded_height")
 }
 
 /// Notification icons. Each is either a name from the embedded set (`bell =
@@ -128,5 +140,20 @@ mod icon_field {
             Some(icon) => serializer.serialize_some(icon),
             None => serializer.serialize_none(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_removed_card_heights_still_parse() {
+        let config: NotificationConfig = toml::from_str(
+            "popup_card_collapsed_height = 92.0\npopup_card_expanded_height = 170.0\n",
+        )
+        .expect("parses");
+        assert_eq!(config.popup_card_collapsed_height, None);
+        assert_eq!(config.popup_card_expanded_height, None);
     }
 }

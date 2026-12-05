@@ -869,23 +869,7 @@ impl Editable for NotificationConfig {
             ),
             Group::new(
                 "Cards",
-                vec![
-                    Field::number(
-                        "popup_card_collapsed_height",
-                        "Collapsed height",
-                        lens!(popup_card_collapsed_height as f64),
-                    )
-                    .range(40.0, 400.0)
-                    .unit("px"),
-                    Field::number(
-                        "popup_card_expanded_height",
-                        "Expanded height",
-                        lens!(popup_card_expanded_height as f64),
-                    )
-                    .range(40.0, 600.0)
-                    .unit("px"),
-                    opacity_field("Popup opacity", lens!(opacity or 1.0)),
-                ],
+                vec![opacity_field("Popup opacity", lens!(opacity or 1.0))],
             ),
             Group::new(
                 "Notification center",

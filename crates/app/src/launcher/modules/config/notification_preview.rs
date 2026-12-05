@@ -13,6 +13,8 @@ use crate::notification::{NotificationConfig, NotificationPopupPosition};
 const CARD_GAP: f32 = 2.;
 /// More cards than this read as noise at thumbnail size.
 const MAX_CARDS: usize = 3;
+/// A popup at rest.
+const CARD_HEIGHT: f32 = 104.;
 
 pub fn notification_preview(path: &ConfigPath<NotificationConfig>, cx: &App) -> AnyElement {
     let config = path.read(cx).clone();
@@ -22,7 +24,7 @@ pub fn notification_preview(path: &ConfigPath<NotificationConfig>, cx: &App) -> 
     let mut screen = screen(cx).child(center_panel(&config, cx));
 
     let card_width = scale(config.popup_width, 24., 100.);
-    let card_height = scale(config.popup_card_collapsed_height, 6., 20.);
+    let card_height = scale(CARD_HEIGHT, 6., 20.);
     let stack_height = scale(config.popup_height, 10., 110.);
     // As many cards as the stack height holds, within the stack limit.
     let fits = ((f32::from(stack_height) + CARD_GAP) / (f32::from(card_height) + CARD_GAP)).floor()
