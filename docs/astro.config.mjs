@@ -33,6 +33,7 @@ export default defineConfig({
             { label: 'Launcher', slug: 'reference/launcher' },
             { label: 'OSD', slug: 'reference/osd' },
             { label: 'Control Center', slug: 'reference/control-center' },
+            { label: 'Notifications', slug: 'reference/notifications' },
             { label: 'Theme', slug: 'reference/theme' },
           ],
         },
