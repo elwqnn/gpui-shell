@@ -1,0 +1,340 @@
+use std::path::PathBuf;
+use std::rc::Rc;
+
+use gpui::{Div, div};
+use ui::patterns::dock::{
+    CellContent, ChromeStyle, DockCell, DockHover, DockMenu, DockMenuWindow, MENU_WIDTH,
+    chrome_length, chrome_thickness, dock_chrome, dock_padding, hidden_strip,
+};
+use ui::patterns::{BarEdge, Handler, surface_gap};
+
+use crate::prelude::*;
+
+const ICON: f32 = 40.;
+const HOVERED: usize = 2;
+const SCREEN: f32 = 2560.;
+const SLICES: usize = 3;
+
+fn noop() -> Handler {
+    Rc::new(|_, _| {})
+}
+
+fn demo(file: &str) -> PathBuf {
+    PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/demo")).join(file)
+}
+
+/// Name, icon file, and one entry per window: whether it has focus.
+fn apps(godot: bool) -> Vec<(&'static str, Option<&'static str>, Vec<bool>)> {
+    let mut apps = vec![
+        ("Firefox", Some("app_firefox.svg"), vec![false; 3]),
+        ("Ghostty", Some("app_ghostty.svg"), vec![true]),
+        ("Zed", Some("app_zed.svg"), Vec::new()),
+        ("Nautilus", Some("app_nautilus.svg"), Vec::new()),
+        ("Spotify", Some("app_spotify.svg"), vec![false]),
+        ("Obsidian", Some("app_obsidian.svg"), Vec::new()),
+    ];
+    if godot {
+        apps.push(("Godot", None, vec![false]));
+    }
+    apps
+}
+
+#[derive(Clone, Copy)]
+struct DockState {
+    edge: BarEdge,
+    attached: bool,
+    stretch: bool,
+    hover: DockHover,
+    launcher: bool,
+    godot: bool,
+}
+
+impl Default for DockState {
+    fn default() -> Self {
+        Self {
+            edge: BarEdge::Bottom,
+            attached: false,
+            stretch: false,
+            hover: DockHover::None,
+            launcher: false,
+            godot: false,
+        }
+    }
+}
+
+fn dock(state: DockState, cx: &App) -> Div {
+    let edge = state.edge;
+    let cell = |content, windows, hovered| DockCell {
+        edge,
+        icon_size: ICON,
+        hover: state.hover,
+        hovered,
+        content,
+        windows,
+    };
+    let launcher = state.launcher.then(|| {
+        cell(
+            CellContent::Glyph(IconName::Layers.into()),
+            Vec::new(),
+            false,
+        )
+        .render("dock-launcher", cx)
+    });
+    let items = apps(state.godot)
+        .into_iter()
+        .enumerate()
+        .map(|(index, (name, icon, windows))| {
+            let content = match icon {
+                Some(file) => CellContent::Image(demo(file).into()),
+                None => CellContent::Letter(name[..1].to_string().into()),
+            };
+            let hovered = state.hover != DockHover::None && index == HOVERED;
+            cell(content, windows, hovered).render(("dock-item", index), cx)
+        });
+    dock_chrome(
+        ChromeStyle {
+            edge,
+            attached: state.attached,
+            stretch: state.stretch,
+        },
+        None,
+        cx,
+    )
+    .when(state.stretch, |chrome| {
+        chrome.w(px(SCREEN)).justify_center()
+    })
+    .children(launcher)
+    .children(items)
+}
+
+impl Render for DockState {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.stretch {
+            return stretched(*self, cx).into_any_element();
+        }
+        div()
+            .size_full()
+            .p(px(16.))
+            .flex()
+            .items_start()
+            .child(dock(*self, cx))
+            .into_any_element()
+    }
+}
+
+/// A screen-wide dock does not fit the window, so it shows in slices.
+fn stretched(state: DockState, cx: &App) -> Div {
+    let step = (SCREEN / SLICES as f32).ceil();
+    let height = px(chrome_thickness(ICON));
+    v_flex()
+        .p(px(16.))
+        .gap(px(16.))
+        .children((0..SLICES).map(|ix| {
+            div()
+                .relative()
+                .flex_none()
+                .overflow_hidden()
+                .w(px(step))
+                .h(height)
+                .child(
+                    div()
+                        .absolute()
+                        .w(px(SCREEN))
+                        .left(px(-(step * ix as f32)))
+                        .child(dock(state, cx)),
+                )
+        }))
+}
+
+fn view(state: DockState, cx: &mut App) -> AnyView {
+    cx.new(|_| state).into()
+}
+
+pub fn floating_bottom(_: &mut Window, cx: &mut App) -> AnyView {
+    view(DockState::default(), cx)
+}
+
+pub fn hover_lift(_: &mut Window, cx: &mut App) -> AnyView {
+    view(
+        DockState {
+            hover: DockHover::Lift,
+            ..Default::default()
+        },
+        cx,
+    )
+}
+
+pub fn hover_magnify(_: &mut Window, cx: &mut App) -> AnyView {
+    view(
+        DockState {
+            hover: DockHover::Magnify,
+            ..Default::default()
+        },
+        cx,
+    )
+}
+
+pub fn attached(_: &mut Window, cx: &mut App) -> AnyView {
+    view(
+        DockState {
+            attached: true,
+            ..Default::default()
+        },
+        cx,
+    )
+}
+
+pub fn attached_stretched(_: &mut Window, cx: &mut App) -> AnyView {
+    view(
+        DockState {
+            attached: true,
+            stretch: true,
+            ..Default::default()
+        },
+        cx,
+    )
+}
+
+pub fn left(_: &mut Window, cx: &mut App) -> AnyView {
+    view(
+        DockState {
+            edge: BarEdge::Left,
+            ..Default::default()
+        },
+        cx,
+    )
+}
+
+pub fn launcher_cell(_: &mut Window, cx: &mut App) -> AnyView {
+    view(
+        DockState {
+            launcher: true,
+            ..Default::default()
+        },
+        cx,
+    )
+}
+
+pub fn app_without_icon(_: &mut Window, cx: &mut App) -> AnyView {
+    view(
+        DockState {
+            godot: true,
+            ..Default::default()
+        },
+        cx,
+    )
+}
+
+struct HiddenState;
+
+impl Render for HiddenState {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        div().p(px(16.)).child(hidden_strip(
+            BarEdge::Bottom,
+            px(chrome_length(ICON, apps(false).len())),
+            cx,
+        ))
+    }
+}
+
+pub fn hidden(_: &mut Window, cx: &mut App) -> AnyView {
+    cx.new(|_| HiddenState).into()
+}
+
+struct MenuState {
+    name: &'static str,
+    icon: &'static str,
+    windows: fn() -> Vec<DockMenuWindow>,
+    /// The item the menu opens from, to show the dock under it.
+    over: Option<usize>,
+}
+
+impl Render for MenuState {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let menu = DockMenu {
+            name: self.name.into(),
+            icon: Some(demo(self.icon).into()),
+            windows: (self.windows)(),
+            launchable: true,
+            pinned: Some(true),
+            opacity: None,
+            on_launch: noop(),
+            on_focus: Rc::new(|_, _, _| {}),
+            on_pin: noop(),
+            on_close: noop(),
+        };
+        let gap = surface_gap();
+        let indent = self.over.map(|index| {
+            dock_padding() + (px(ICON) + gap) * index as f32 + px(ICON / 2. - MENU_WIDTH / 2.)
+        });
+        v_flex()
+            .p(px(16.))
+            .gap(gap)
+            .child(
+                div()
+                    .when_some(indent, |row, indent| row.pl(indent))
+                    .child(menu),
+            )
+            .children(
+                self.over
+                    .map(|_| div().flex().child(dock(DockState::default(), cx))),
+            )
+    }
+}
+
+fn menu(
+    name: &'static str,
+    icon: &'static str,
+    windows: fn() -> Vec<DockMenuWindow>,
+    over: Option<usize>,
+    cx: &mut App,
+) -> AnyView {
+    cx.new(|_| MenuState {
+        name,
+        icon,
+        windows,
+        over,
+    })
+    .into()
+}
+
+pub fn menu_not_running(_: &mut Window, cx: &mut App) -> AnyView {
+    menu("Zed", "app_zed.svg", Vec::new, Some(HOVERED), cx)
+}
+
+pub fn menu_one_window(_: &mut Window, cx: &mut App) -> AnyView {
+    menu(
+        "Spotify",
+        "app_spotify.svg",
+        || {
+            vec![DockMenuWindow {
+                title: "Spotify Premium".into(),
+                focused: false,
+            }]
+        },
+        None,
+        cx,
+    )
+}
+
+pub fn menu_three_windows(_: &mut Window, cx: &mut App) -> AnyView {
+    menu(
+        "Firefox",
+        "app_firefox.svg",
+        || {
+            [
+                ("GPUI docs — Mozilla Firefox", true),
+                ("Hyprland Wiki — Mozilla Firefox", false),
+                ("Lucide icons — Mozilla Firefox", false),
+            ]
+            .into_iter()
+            .map(|(title, focused)| DockMenuWindow {
+                title: title.into(),
+                focused,
+            })
+            .collect()
+        },
+        None,
+        cx,
+    )
+}

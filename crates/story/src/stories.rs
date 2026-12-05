@@ -15,6 +15,7 @@ pub mod decorated_icon;
 pub mod description_list;
 pub mod disclosure;
 pub mod divider;
+pub mod dock_states;
 pub mod dropdown_menu;
 pub mod gradient_fade;
 pub mod headline;

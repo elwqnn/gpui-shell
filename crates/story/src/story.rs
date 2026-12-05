@@ -73,6 +73,7 @@ pub enum StoryCategory {
     #[strum(serialize = "Control center")]
     ControlCenter,
     Notifications,
+    Dock,
 }
 
 pub struct StoryEntry {
@@ -664,6 +665,66 @@ pub static STORIES: &[StoryEntry] = &[
         name: "Notification popups · 06 Critical",
         category: StoryCategory::Notifications,
         build: stories::notification_states::critical,
+    },
+    StoryEntry {
+        name: "Dock · 01 Floating bottom",
+        category: StoryCategory::Dock,
+        build: stories::dock_states::floating_bottom,
+    },
+    StoryEntry {
+        name: "Dock · 02 Hover lift",
+        category: StoryCategory::Dock,
+        build: stories::dock_states::hover_lift,
+    },
+    StoryEntry {
+        name: "Dock · 03 Hover magnify",
+        category: StoryCategory::Dock,
+        build: stories::dock_states::hover_magnify,
+    },
+    StoryEntry {
+        name: "Dock · 04 Attached",
+        category: StoryCategory::Dock,
+        build: stories::dock_states::attached,
+    },
+    StoryEntry {
+        name: "Dock · 05 Attached and stretched",
+        category: StoryCategory::Dock,
+        build: stories::dock_states::attached_stretched,
+    },
+    StoryEntry {
+        name: "Dock · 06 Left",
+        category: StoryCategory::Dock,
+        build: stories::dock_states::left,
+    },
+    StoryEntry {
+        name: "Dock · 07 With launcher cell",
+        category: StoryCategory::Dock,
+        build: stories::dock_states::launcher_cell,
+    },
+    StoryEntry {
+        name: "Dock · 08 App without icon",
+        category: StoryCategory::Dock,
+        build: stories::dock_states::app_without_icon,
+    },
+    StoryEntry {
+        name: "Dock · 09 Hidden strip",
+        category: StoryCategory::Dock,
+        build: stories::dock_states::hidden,
+    },
+    StoryEntry {
+        name: "Dock context menu · 10 Pinned, not running",
+        category: StoryCategory::Dock,
+        build: stories::dock_states::menu_not_running,
+    },
+    StoryEntry {
+        name: "Dock context menu · 11 One window",
+        category: StoryCategory::Dock,
+        build: stories::dock_states::menu_one_window,
+    },
+    StoryEntry {
+        name: "Dock context menu · 12 Three windows",
+        category: StoryCategory::Dock,
+        build: stories::dock_states::menu_three_windows,
     },
 ];
 
