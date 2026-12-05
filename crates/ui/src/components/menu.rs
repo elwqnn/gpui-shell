@@ -383,6 +383,9 @@ pub enum MenuCheck {
     Off,
 }
 
+/// The inset of a menu row's content; dividers between rows align to it.
+pub const MENU_ROW_INSET: f32 = 10.;
+
 #[derive(IntoElement)]
 #[must_use = "MenuRow does nothing unless rendered"]
 pub struct MenuRow {
@@ -479,7 +482,7 @@ impl RenderOnce for MenuRow {
             .w_full()
             .h(px(32.))
             .gap(Spacing::Medium.pixels())
-            .px(px(10.))
+            .px(px(MENU_ROW_INSET))
             .rounded(Radius::Large.pixels())
             .when(self.selected, |this| this.bg(colors.element_hover))
             .when(!disabled, |this| {

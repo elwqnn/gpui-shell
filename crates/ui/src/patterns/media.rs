@@ -17,6 +17,7 @@ use crate::{
 pub const PANEL_WIDTH: f32 = 380.;
 pub const PANEL_MAX_HEIGHT: f32 = 600.;
 const COVER_SIZE: f32 = 56.;
+const COVER_ICON_SIZE: f32 = 18.;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum PlayerStatus {
@@ -100,7 +101,7 @@ fn cover(source: Option<ImageSource>, cx: &App) -> impl IntoElement {
         Some(source) => well.child(img(source).size_full().object_fit(ObjectFit::Cover)),
         None => well.child(
             Icon::new(IconName::Music)
-                .size(IconSize::design(18.))
+                .size(IconSize::design(COVER_ICON_SIZE))
                 .color(Color::Muted),
         ),
     }

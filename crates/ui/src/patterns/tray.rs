@@ -4,12 +4,11 @@ use gpui::{App, IntoElement, RenderOnce, ScrollHandle, SharedString, Window, div
 
 use super::launcher::Handler;
 use super::surface::PanelFrame;
-use crate::{Divider, EmptyState, MenuCheck, MenuRow, Spacing, v_flex};
+use crate::{Divider, EmptyState, MENU_ROW_INSET, MenuCheck, MenuRow, Spacing, v_flex};
 
 pub const PANEL_WIDTH: f32 = 260.;
 pub const PANEL_MAX_HEIGHT: f32 = 520.;
 const SUBMENU_INDENT: f32 = 12.;
-const ROW_INSET: f32 = 10.;
 
 /// The mark of a DBusMenu `toggle-type` and `toggle-state`.
 pub fn menu_check(toggle_type: Option<&str>, toggle_state: Option<i32>) -> MenuCheck {
@@ -77,7 +76,7 @@ impl RenderOnce for TrayMenu {
         panel.child(v_flex().children(self.rows.into_iter().map(|kind| {
             match kind {
                 TrayRow::Separator => div()
-                    .px(px(ROW_INSET))
+                    .px(px(MENU_ROW_INSET))
                     .py(Spacing::XSmall.pixels())
                     .child(Divider::horizontal())
                     .into_any_element(),
