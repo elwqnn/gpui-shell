@@ -31,6 +31,7 @@ pub mod launcher_states;
 pub mod list;
 pub mod menu;
 pub mod modal;
+pub mod notification_states;
 pub mod osd;
 pub mod pagination;
 pub mod panel;

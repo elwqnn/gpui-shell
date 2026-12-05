@@ -72,6 +72,7 @@ pub enum StoryCategory {
     Bar,
     #[strum(serialize = "Control center")]
     ControlCenter,
+    Notifications,
 }
 
 pub struct StoryEntry {
@@ -633,6 +634,36 @@ pub static STORIES: &[StoryEntry] = &[
         name: "Control center · 11 Tooltip",
         category: StoryCategory::ControlCenter,
         build: stories::control_center_states::tooltip,
+    },
+    StoryEntry {
+        name: "Notification center · 01 List",
+        category: StoryCategory::Notifications,
+        build: stories::notification_states::list,
+    },
+    StoryEntry {
+        name: "Notification center · 02 Do not disturb",
+        category: StoryCategory::Notifications,
+        build: stories::notification_states::do_not_disturb,
+    },
+    StoryEntry {
+        name: "Notification center · 03 Empty",
+        category: StoryCategory::Notifications,
+        build: stories::notification_states::empty,
+    },
+    StoryEntry {
+        name: "Notification popups · 04 At rest",
+        category: StoryCategory::Notifications,
+        build: stories::notification_states::at_rest,
+    },
+    StoryEntry {
+        name: "Notification popups · 05 Hovered",
+        category: StoryCategory::Notifications,
+        build: stories::notification_states::hovered,
+    },
+    StoryEntry {
+        name: "Notification popups · 06 Critical",
+        category: StoryCategory::Notifications,
+        build: stories::notification_states::critical,
     },
 ];
 
