@@ -1,4 +1,4 @@
-use gpui::div;
+use gpui::{Div, div};
 use ui::patterns::OsdIndicator;
 
 use crate::prelude::*;
@@ -13,20 +13,28 @@ struct OsdState {
     vertical: bool,
 }
 
+/// The OSD pill at its design size.
+pub fn pill(icon: IconName, level: u8, muted: bool, vertical: bool) -> Div {
+    let (width, height) = if vertical {
+        (SHORT, LONG)
+    } else {
+        (LONG, SHORT)
+    };
+    div().w(px(width)).h(px(height)).child(
+        OsdIndicator::new(icon, level)
+            .vertical(vertical)
+            .muted(muted),
+    )
+}
+
 impl Render for OsdState {
     fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
-        let (width, height) = if self.vertical {
-            (SHORT, LONG)
-        } else {
-            (LONG, SHORT)
-        };
-        div().p(Spacing::XLarge.pixels()).child(
-            div().w(px(width)).h(px(height)).child(
-                OsdIndicator::new(self.icon, self.level)
-                    .vertical(self.vertical)
-                    .muted(self.muted),
-            ),
-        )
+        div().p(Spacing::XLarge.pixels()).child(pill(
+            self.icon,
+            self.level,
+            self.muted,
+            self.vertical,
+        ))
     }
 }
 
