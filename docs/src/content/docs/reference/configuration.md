@@ -88,8 +88,8 @@ true` and `reserve_space = true` is a taskbar: a strip along the edge that
 windows tile against, apps from the left, launcher first. The default is a
 floating card that fits its icons and hides when it is in the way.
 
-Each icon has a row under it on the edge side: a dot for one window, segments
-for more, the focused window in the accent colour.
+The dock draws a row on the edge side of each icon: a short pill for one
+window, segments for more, the focused window in the accent colour.
 
 Right-click an icon for its menu: the app name with "Not running" or "1
 window", "Open" (or "New window" when the app runs), the open windows to jump
