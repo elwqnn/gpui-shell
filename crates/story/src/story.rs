@@ -74,6 +74,10 @@ pub enum StoryCategory {
     ControlCenter,
     Notifications,
     Dock,
+    #[strum(serialize = "Media panel")]
+    MediaPanel,
+    #[strum(serialize = "Tray menu")]
+    TrayMenu,
 }
 
 pub struct StoryEntry {
@@ -725,6 +729,36 @@ pub static STORIES: &[StoryEntry] = &[
         name: "Dock context menu · 12 Three windows",
         category: StoryCategory::Dock,
         build: stories::dock_states::menu_three_windows,
+    },
+    StoryEntry {
+        name: "Media panel · 01 Two players",
+        category: StoryCategory::MediaPanel,
+        build: stories::media_states::two_players_story,
+    },
+    StoryEntry {
+        name: "Media panel · 02 Player without controls",
+        category: StoryCategory::MediaPanel,
+        build: stories::media_states::no_controls_story,
+    },
+    StoryEntry {
+        name: "Media panel · 03 Empty",
+        category: StoryCategory::MediaPanel,
+        build: stories::media_states::empty,
+    },
+    StoryEntry {
+        name: "Tray menu · 04 Menu",
+        category: StoryCategory::TrayMenu,
+        build: stories::tray_states::menu_story,
+    },
+    StoryEntry {
+        name: "Tray menu · 05 Submenu expanded",
+        category: StoryCategory::TrayMenu,
+        build: stories::tray_states::submenu_story,
+    },
+    StoryEntry {
+        name: "Tray menu · 06 Empty",
+        category: StoryCategory::TrayMenu,
+        build: stories::tray_states::empty,
     },
 ];
 
