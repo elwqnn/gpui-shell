@@ -411,9 +411,7 @@ impl TrayMenuPanel {
                 id: menu_id,
                 label: label.into(),
                 check: menu_check(props.toggle_type.as_deref(), props.toggle_state),
-                // Opening a submenu is the panel's own action, so a disabled
-                // submenu still opens.
-                disabled: !props.enabled.unwrap_or(true) && !has_submenu,
+                disabled: !props.enabled.unwrap_or(true),
                 submenu: has_submenu.then_some(expanded),
                 depth,
                 selected: false,

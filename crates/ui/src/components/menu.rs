@@ -393,6 +393,7 @@ pub struct MenuRow {
     shortcut: Option<SharedString>,
     submenu: Option<bool>,
     disabled: bool,
+    dimmed: bool,
     selected: bool,
     on_click: Option<ClickHandler>,
 }
@@ -407,6 +408,7 @@ impl MenuRow {
             shortcut: None,
             submenu: None,
             disabled: false,
+            dimmed: false,
             selected: false,
             on_click: None,
         }
@@ -438,6 +440,12 @@ impl MenuRow {
         self
     }
 
+    /// The disabled tone on a row that still takes clicks.
+    pub fn dimmed(mut self, dimmed: bool) -> Self {
+        self.dimmed = dimmed;
+        self
+    }
+
     pub fn selected(mut self, selected: bool) -> Self {
         self.selected = selected;
         self
@@ -456,7 +464,8 @@ impl RenderOnce for MenuRow {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let colors = cx.theme().colors();
         let disabled = self.disabled;
-        let tone = |color: Color| if disabled { Color::Disabled } else { color };
+        let dimmed = disabled || self.dimmed;
+        let tone = |color: Color| if dimmed { Color::Disabled } else { color };
         let mark = match self.check {
             MenuCheck::None => None,
             MenuCheck::Check => Some((IconName::Check, Color::Accent)),

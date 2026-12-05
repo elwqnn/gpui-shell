@@ -47,11 +47,17 @@ pub struct TrayMenu {
     pub rows: Vec<TrayRow>,
 }
 
+/// Opening a submenu is the panel's own action, so a disabled submenu still opens.
+fn clickable(disabled: bool, submenu: Option<bool>) -> bool {
+    !disabled || submenu.is_some()
+}
+
 fn row(item: TrayMenuItem) -> impl IntoElement {
     let on_click = item.on_click;
     let row = MenuRow::new(("tray-menu-row", item.id as u64), item.label)
         .check(item.check)
-        .disabled(item.disabled)
+        .disabled(!clickable(item.disabled, item.submenu))
+        .dimmed(item.disabled)
         .selected(item.selected)
         .on_click(move |_, window, cx| on_click(window, cx));
     div()
@@ -92,5 +98,12 @@ mod tests {
         assert_eq!(menu_check(Some("radio"), Some(1)), MenuCheck::Radio);
         assert_eq!(menu_check(Some("radio"), None), MenuCheck::RadioOff);
         assert_eq!(menu_check(None, Some(1)), MenuCheck::None);
+    }
+
+    #[test]
+    fn a_disabled_submenu_still_opens() {
+        assert!(clickable(true, Some(false)));
+        assert!(!clickable(true, None));
+        assert!(clickable(false, None));
     }
 }
