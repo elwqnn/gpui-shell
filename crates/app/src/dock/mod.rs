@@ -154,6 +154,42 @@ fn dock_extent(
     }
 }
 
+fn grow_across(
+    position: crate::bar::config::BarPosition,
+    size: Size<gpui::Pixels>,
+    delta: gpui::Pixels,
+) -> Size<gpui::Pixels> {
+    if position.is_vertical() {
+        Size::new(size.width + delta, size.height)
+    } else {
+        Size::new(size.width, size.height + delta)
+    }
+}
+
+/// The edge gap is inside the window, so the hidden strip can sit on the edge.
+fn dock_window_extent(
+    config: &DockConfig,
+    item_count: usize,
+    display: Size<gpui::Pixels>,
+) -> Size<gpui::Pixels> {
+    let size = dock_extent(config, item_count, display);
+    grow_across(config.position, size, px(config.edge_gap()))
+}
+
+/// Top, right, bottom, left.
+fn dock_margin(config: &DockConfig) -> (gpui::Pixels, gpui::Pixels, gpui::Pixels, gpui::Pixels) {
+    use crate::bar::config::BarPosition;
+    let gap = px(config.edge_gap());
+    let mut margin = (gap, gap, gap, gap);
+    match config.position {
+        BarPosition::Top => margin.0 = px(0.),
+        BarPosition::Right => margin.1 = px(0.),
+        BarPosition::Bottom => margin.2 = px(0.),
+        BarPosition::Left => margin.3 = px(0.),
+    }
+    margin
+}
+
 /// The dock's extent across its edge: what it reserves when asked to.
 fn dock_thickness(config: &DockConfig, size: Size<gpui::Pixels>) -> gpui::Pixels {
     if config.position.is_vertical() {
@@ -477,13 +513,14 @@ impl Dock {
                 let item = item.clone();
                 cx.listener(move |_this, event: &gpui::MouseDownEvent, window, cx| {
                     let dock = &cx.config().dock;
-                    let viewport = window.viewport_size();
+                    let body =
+                        grow_across(dock.position, window.viewport_size(), -px(dock.edge_gap()));
                     let anchor = menu_anchor(
                         dock.position,
                         dock.icon_size,
                         bounds.get(),
                         event.position,
-                        viewport,
+                        body,
                     );
                     let menu_size = dock_context_menu_size(context_menu::row_count(&item));
                     let placement = dock_panel_placement_from_event(
@@ -491,7 +528,7 @@ impl Dock {
                         anchor,
                         window,
                         cx,
-                        viewport,
+                        body,
                         menu_size,
                     );
                     let panel_config = crate::windows::PanelConfig {
@@ -586,7 +623,7 @@ impl Render for Dock {
                 .into_any_element();
         }
 
-        let (style, stretch, align, launcher, opacity) = {
+        let (style, stretch, align, launcher, opacity, gap) = {
             let dock = &cx.config().dock;
             (
                 dock.style,
@@ -594,6 +631,7 @@ impl Render for Dock {
                 dock.align,
                 dock.launcher,
                 dock.opacity,
+                px(dock.edge_gap()),
             )
         };
         // A stretched dock's length is the compositor's to set between the
@@ -608,6 +646,7 @@ impl Render for Dock {
         } else {
             dock_size
         };
+        let wanted = grow_across(position, wanted, gap);
         if window.viewport_size() != wanted {
             window.resize(wanted);
         }
@@ -642,10 +681,10 @@ impl Render for Dock {
             .flex()
             .ui_font()
             .map(|root| match position {
-                BarPosition::Bottom => root.flex_col().justify_end(),
-                BarPosition::Top => root.flex_col(),
-                BarPosition::Left => root,
-                BarPosition::Right => root.justify_end(),
+                BarPosition::Bottom => root.flex_col().justify_end().pb(gap),
+                BarPosition::Top => root.flex_col().pt(gap),
+                BarPosition::Left => root.pl(gap),
+                BarPosition::Right => root.justify_end().pr(gap),
             })
             // gpui reports a hover at the window origin on first paint, before any
             // pointer entered; only a real pointer counts, and a move fills in the enter.
@@ -674,11 +713,11 @@ mod tests {
     use super::{
         DockHideBehavior, DockHoverEffect, InitialHideAction, activation_index,
         dock_bounds_in_compositor_space, dock_context_menu_size, dock_extent,
-        dock_item_can_be_pinned, dock_item_count, dock_panel_placement_from_dock_click,
-        dock_thickness, dock_window_size, dodge_windows_hide_behavior,
-        focused_window_is_on_other_monitor, geometry_overlaps_dock, hidden_strip_size,
-        initial_hide_action, menu_anchor, revealed_after_visibility_update, toggled_pins,
-        windows_for_monitor,
+        dock_item_can_be_pinned, dock_item_count, dock_margin,
+        dock_panel_placement_from_dock_click, dock_thickness, dock_window_extent, dock_window_size,
+        dodge_windows_hide_behavior, focused_window_is_on_other_monitor, geometry_overlaps_dock,
+        hidden_strip_size, initial_hide_action, menu_anchor, revealed_after_visibility_update,
+        toggled_pins, windows_for_monitor,
     };
     use crate::bar::config::BarPosition;
     use gpui::{Bounds, Size, layer_shell::Anchor, point, px};
@@ -1076,6 +1115,42 @@ mod tests {
         assert_eq!(start.origin, point(px(8.0), px(1011.0)));
         let end = dock_bounds_in_compositor_space(aligned(DockAlign::End), DOCK, &monitor());
         assert_eq!(end.origin, point(px(1712.0), px(1011.0)));
+    }
+
+    #[test]
+    fn the_dock_window_has_no_margin_on_its_edge() {
+        let display = Size::new(px(1920.0), px(1080.0));
+        let floating = DockConfig {
+            hover_effect: DockHoverEffect::None,
+            ..Default::default()
+        };
+        let (gap, zero) = (px(12.0), px(0.0));
+        assert_eq!(dock_margin(&floating), (gap, gap, zero, gap));
+        let size = dock_window_extent(&floating, 2, display);
+        assert_eq!(size, Size::new(px(104.0), px(73.0)));
+        assert_eq!(dock_thickness(&floating, size), px(73.0));
+
+        let left = DockConfig {
+            position: BarPosition::Left,
+            ..floating.clone()
+        };
+        assert_eq!(dock_margin(&left), (gap, gap, gap, zero));
+        let top = DockConfig {
+            position: BarPosition::Top,
+            ..floating.clone()
+        };
+        assert_eq!(dock_margin(&top), (zero, gap, gap, gap));
+
+        let attached = DockConfig {
+            style: DockStyle::Attached,
+            position: BarPosition::Right,
+            ..floating
+        };
+        assert_eq!(dock_margin(&attached), (zero, zero, zero, zero));
+        assert_eq!(
+            dock_window_extent(&attached, 2, display),
+            Size::new(px(61.0), px(104.0))
+        );
     }
 
     /// The launcher button takes an icon slot of its own.

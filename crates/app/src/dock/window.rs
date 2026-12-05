@@ -10,7 +10,8 @@ use crate::config::{ActiveConfig, ConfigSignals, State};
 use crate::state::{AppState, record_window_display};
 
 use super::{
-    Dock, DockMonitors, dock_extent, dock_item_count, dock_thickness, monitor_name_for_display,
+    Dock, DockMonitors, dock_item_count, dock_margin, dock_thickness, dock_window_extent,
+    monitor_name_for_display,
 };
 
 fn window_options(display_id: Option<DisplayId>, cx: &App) -> WindowOptions {
@@ -22,7 +23,7 @@ fn window_options(display_id: Option<DisplayId>, cx: &App) -> WindowOptions {
         State::pinned(cx),
         monitor_name_for_display(display_id, &compositor_state, cx).as_deref(),
     );
-    let window_size = dock_extent(
+    let window_size = dock_window_extent(
         config,
         item_count,
         crate::state::display_extent(display_id, cx),
@@ -45,7 +46,6 @@ fn window_options(display_id: Option<DisplayId>, cx: &App) -> WindowOptions {
             super::config::DockAlign::End => edge | end,
         }
     };
-    let gap = px(config.edge_gap());
 
     WindowOptions {
         display_id,
@@ -60,12 +60,10 @@ fn window_options(display_id: Option<DisplayId>, cx: &App) -> WindowOptions {
             namespace: "dock".to_string(),
             layer: Layer::Top,
             anchor,
-            // Compositors add the margin on the anchored edge to this zone,
-            // so it is the thickness alone, as for the bar.
             exclusive_zone: config
                 .reserve_space
                 .then(|| dock_thickness(config, window_size)),
-            margin: (gap > px(0.)).then_some((gap, gap, gap, gap)),
+            margin: Some(dock_margin(config)),
             keyboard_interactivity: KeyboardInteractivity::None,
             ..Default::default()
         }),
