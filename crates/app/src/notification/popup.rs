@@ -90,19 +90,16 @@ impl NotificationPopupStack {
             })
             .collect();
 
-        div()
+        popup_stack(popups, peeks, config.opacity, cx)
             .p(surface_padding())
-            .child(
-                popup_stack(popups, peeks, config.opacity, cx)
-                    // gpui reports a hover at the window origin on first paint, before any
-                    // pointer entered; only a real pointer counts, and a move fills in the enter.
-                    .on_hover(cx.listener(|this, hovered: &bool, window, cx| {
-                        this.set_hovered(*hovered && window.is_window_hovered(), cx);
-                    }))
-                    .on_mouse_move(cx.listener(|this, _event, _window, cx| {
-                        this.set_hovered(true, cx);
-                    })),
-            )
+            // gpui reports a hover at the window origin on first paint, before any
+            // pointer entered; only a real pointer counts, and a move fills in the enter.
+            .on_hover(cx.listener(|this, hovered: &bool, window, cx| {
+                this.set_hovered(*hovered && window.is_window_hovered(), cx);
+            }))
+            .on_mouse_move(cx.listener(|this, _event, _window, cx| {
+                this.set_hovered(true, cx);
+            }))
             .into_any_element()
     }
 }
