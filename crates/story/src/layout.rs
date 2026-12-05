@@ -4,8 +4,8 @@
 //! `component` crate, adapted to the shell's theme tokens.
 
 use gpui::{
-    AnyElement, App, IntoElement, ParentElement, RenderOnce, SharedString, Styled, Window, div,
-    prelude::FluentBuilder, px,
+    AnyElement, AnyView, App, AppContext, Context, IntoElement, ParentElement, Render, RenderOnce,
+    ScrollHandle, SharedString, Styled, Window, div, prelude::FluentBuilder, px,
 };
 use ui::*;
 
@@ -107,4 +107,36 @@ pub fn example_group(
     examples: Vec<StoryExample>,
 ) -> StoryExampleGroup {
     StoryExampleGroup::new(title, examples)
+}
+
+struct PanelStory {
+    scroll: ScrollHandle,
+    width: f32,
+    height: Option<f32>,
+    panel: Box<dyn Fn(&ScrollHandle) -> AnyElement>,
+}
+
+impl Render for PanelStory {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .w(px(self.width))
+            .when_some(self.height, |this, height| this.h(px(height)))
+            .child((self.panel)(&self.scroll))
+    }
+}
+
+/// A shell panel at its window size, rebuilt from fixtures on each render.
+pub fn panel_story<E: IntoElement>(
+    width: f32,
+    height: Option<f32>,
+    panel: impl Fn(&ScrollHandle) -> E + 'static,
+    cx: &mut App,
+) -> AnyView {
+    cx.new(|_| PanelStory {
+        scroll: ScrollHandle::new(),
+        width,
+        height,
+        panel: Box::new(move |scroll| panel(scroll).into_any_element()),
+    })
+    .into()
 }

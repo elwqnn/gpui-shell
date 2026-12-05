@@ -1,6 +1,5 @@
 use std::rc::Rc;
 
-use gpui::{ScrollHandle, div};
 use ui::patterns::tray::{PANEL_WIDTH, TrayMenu, TrayMenuItem, TrayRow};
 
 use crate::prelude::*;
@@ -70,27 +69,17 @@ fn submenu() -> Vec<TrayRow> {
     ]
 }
 
-struct TrayState {
-    scroll: ScrollHandle,
-    rows: fn() -> Vec<TrayRow>,
-}
-
-impl Render for TrayState {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
-        div().w(px(PANEL_WIDTH)).child(TrayMenu {
-            scroll: self.scroll.clone(),
-            opacity: None,
-            rows: (self.rows)(),
-        })
-    }
-}
-
 fn tray(rows: fn() -> Vec<TrayRow>, cx: &mut App) -> AnyView {
-    cx.new(|_| TrayState {
-        scroll: ScrollHandle::new(),
-        rows,
-    })
-    .into()
+    panel_story(
+        PANEL_WIDTH,
+        None,
+        move |scroll| TrayMenu {
+            scroll: scroll.clone(),
+            opacity: None,
+            rows: rows(),
+        },
+        cx,
+    )
 }
 
 pub fn menu_story(_: &mut Window, cx: &mut App) -> AnyView {

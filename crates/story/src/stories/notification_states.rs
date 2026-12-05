@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use gpui::{ScrollHandle, div};
+use gpui::div;
 use ui::patterns::notification::{
     CENTER_HEIGHT, CENTER_WIDTH, NotificationCenterPanel, NotificationItem, NotificationPopup,
     PEEK_COUNT, POPUP_WIDTH, popup_stack,
@@ -107,36 +107,21 @@ fn steam() -> NotificationItem {
     )
 }
 
-struct CenterState {
-    scroll: ScrollHandle,
-    dnd: bool,
-    items: fn() -> Vec<NotificationItem>,
-}
-
-impl Render for CenterState {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .w(px(CENTER_WIDTH))
-            .h(px(CENTER_HEIGHT))
-            .child(NotificationCenterPanel {
-                scroll: self.scroll.clone(),
-                opacity: None,
-                dnd: self.dnd,
-                dnd_icon: IconName::BellOff.into(),
-                on_dnd: Some(noop()),
-                on_clear: Some(noop()),
-                items: (self.items)(),
-            })
-    }
-}
-
 fn center(dnd: bool, items: fn() -> Vec<NotificationItem>, cx: &mut App) -> AnyView {
-    cx.new(|_| CenterState {
-        scroll: ScrollHandle::new(),
-        dnd,
-        items,
-    })
-    .into()
+    panel_story(
+        CENTER_WIDTH,
+        Some(CENTER_HEIGHT),
+        move |scroll| NotificationCenterPanel {
+            scroll: scroll.clone(),
+            opacity: None,
+            dnd,
+            dnd_icon: IconName::BellOff.into(),
+            on_dnd: Some(noop()),
+            on_clear: Some(noop()),
+            items: items(),
+        },
+        cx,
+    )
 }
 
 pub fn list(_: &mut Window, cx: &mut App) -> AnyView {

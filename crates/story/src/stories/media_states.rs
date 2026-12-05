@@ -1,7 +1,6 @@
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use gpui::{ScrollHandle, div};
 use ui::patterns::Handler;
 use ui::patterns::media::{MediaPanel, MediaPlayer, PANEL_WIDTH, PlayerControls, PlayerStatus};
 
@@ -86,27 +85,17 @@ fn no_controls() -> Vec<MediaPlayer> {
     }]
 }
 
-struct MediaState {
-    scroll: ScrollHandle,
-    players: fn() -> Vec<MediaPlayer>,
-}
-
-impl Render for MediaState {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
-        div().w(px(PANEL_WIDTH)).child(MediaPanel {
-            scroll: self.scroll.clone(),
-            opacity: None,
-            players: (self.players)(),
-        })
-    }
-}
-
 fn media(players: fn() -> Vec<MediaPlayer>, cx: &mut App) -> AnyView {
-    cx.new(|_| MediaState {
-        scroll: ScrollHandle::new(),
-        players,
-    })
-    .into()
+    panel_story(
+        PANEL_WIDTH,
+        None,
+        move |scroll| MediaPanel {
+            scroll: scroll.clone(),
+            opacity: None,
+            players: players(),
+        },
+        cx,
+    )
 }
 
 pub fn two_players_story(_: &mut Window, cx: &mut App) -> AnyView {

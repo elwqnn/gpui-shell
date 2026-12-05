@@ -34,7 +34,7 @@ pub mod prelude {
     };
     pub use ui::*;
 
-    pub use crate::layout::{example, example_group};
+    pub use crate::layout::{example, example_group, panel_story};
 }
 
 use std::ops::DerefMut;
