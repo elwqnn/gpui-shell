@@ -8,7 +8,7 @@ use crate::config::{ActiveConfig, Config};
 use crate::state::watch;
 use crate::windows::ShellWindows;
 
-use super::card::notification_item;
+use super::card::{notification_item, send};
 
 pub(super) struct NotificationCenter {
     subscriber: NotificationSubscriber,
@@ -36,10 +36,6 @@ impl Render for NotificationCenter {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let owner = cx.entity_id();
         let dnd = self.data.dnd;
-        let send = |command: NotificationCommand| -> ui::patterns::Handler {
-            let subscriber = self.subscriber.clone();
-            Rc::new(move |_, _| subscriber.dispatch(command.clone()))
-        };
         let items = self
             .data
             .notifications
@@ -62,8 +58,8 @@ impl Render for NotificationCenter {
             opacity: Config::global(cx).panels.opacity,
             dnd,
             dnd_icon: cx.config().notification.icons.dnd(),
-            on_dnd: Some(send(NotificationCommand::SetDnd(!dnd))),
-            on_clear: Some(send(NotificationCommand::DismissAll)),
+            on_dnd: Some(send(&self.subscriber, NotificationCommand::SetDnd(!dnd))),
+            on_clear: Some(send(&self.subscriber, NotificationCommand::DismissAll)),
             items,
         }
     }

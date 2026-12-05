@@ -4,8 +4,8 @@ use std::rc::Rc;
 
 use gpui::{App, EntityId};
 use services::{CompositorCommand, Notification, NotificationCommand, NotificationSubscriber};
-use ui::patterns::Lead;
 use ui::patterns::notification::NotificationItem;
+use ui::patterns::{Handler, Lead};
 use ui::thumbnail;
 
 use crate::config::ActiveConfig;
@@ -22,6 +22,11 @@ pub(super) fn activate_notification(notification: &Notification, cx: &mut App) {
         compositor.dispatch(CompositorCommand::FocusWindow(window.id.clone()));
     }
     AppState::notification(cx).dispatch(NotificationCommand::Activate(notification.id));
+}
+
+pub(super) fn send(subscriber: &NotificationSubscriber, command: NotificationCommand) -> Handler {
+    let subscriber = subscriber.clone();
+    Rc::new(move |_, _| subscriber.dispatch(command.clone()))
 }
 
 /// `compact` joins the body on one line: each line break would take a row.
@@ -53,10 +58,6 @@ pub(super) fn notification_item(
             Lead::Image(path.into())
         }
     });
-    let send = |command: NotificationCommand| -> ui::patterns::Handler {
-        let subscriber = subscriber.clone();
-        Rc::new(move |_, _| subscriber.dispatch(command.clone()))
-    };
     let clicked = notification.clone();
 
     NotificationItem {
@@ -74,18 +75,19 @@ pub(super) fn notification_item(
             .map(|(key, label)| {
                 (
                     label.clone().into(),
-                    send(NotificationCommand::InvokeAction(id, key.clone())),
+                    send(
+                        subscriber,
+                        NotificationCommand::InvokeAction(id, key.clone()),
+                    ),
                 )
             })
             .collect(),
         critical: notification.urgency == 2,
         close_icon: cx.config().notification.icons.close(),
-        on_dismiss: Some(send(NotificationCommand::Dismiss(id))),
+        on_dismiss: Some(send(subscriber, NotificationCommand::Dismiss(id))),
         on_click: notification
             .has_default_action()
-            .then(|| -> ui::patterns::Handler {
-                Rc::new(move |_, cx| activate_notification(&clicked, cx))
-            }),
+            .then(|| -> Handler { Rc::new(move |_, cx| activate_notification(&clicked, cx)) }),
     }
 }
 
