@@ -46,6 +46,8 @@ pub fn frame_preview(path: &ConfigPath<FrameConfig>, cx: &App) -> AnyElement {
         .absolute()
         .rounded(scale(f32::from(edited.radius()), 0., 12.))
         .bg(colors.background)
+        .border_1()
+        .border_color(colors.border)
         .top(depth(BarPosition::Top))
         .right(depth(BarPosition::Right))
         .bottom(depth(BarPosition::Bottom))

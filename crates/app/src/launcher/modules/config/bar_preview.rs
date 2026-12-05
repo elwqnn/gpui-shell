@@ -21,12 +21,26 @@ pub fn bar_preview(path: &ConfigPath<BarConfig>, cx: &App) -> AnyElement {
 
     let mut screen = screen(cx);
     screen = match bar.style {
-        BarStyle::Attached => screen.child(bar_strip(&bar, thickness, px(0.), px(0.), bar_color)),
+        BarStyle::Attached => screen.child(bar_strip(
+            &bar,
+            thickness,
+            px(0.),
+            px(0.),
+            bar_color,
+            colors.border,
+        )),
         BarStyle::Floating => {
             let radius = scale(f32::from(bar.floating.radius()), 0., 12.);
-            screen.child(bar_strip(&bar, thickness, gap, radius, bar_color))
+            screen.child(bar_strip(
+                &bar,
+                thickness,
+                gap,
+                radius,
+                bar_color,
+                colors.border,
+            ))
         }
-        BarStyle::Bubbles => screen.child(bubbles(&bar, thickness, bar_color)),
+        BarStyle::Bubbles => screen.child(bubbles(&bar, thickness, bar_color, colors.border)),
         // The frame is the screen itself; the content shows as a hole.
         BarStyle::Frame => {
             let radius = scale(f32::from(bar.frame.radius()), 0., 12.);
@@ -35,6 +49,8 @@ pub fn bar_preview(path: &ConfigPath<BarConfig>, cx: &App) -> AnyElement {
                 .absolute()
                 .rounded(radius)
                 .bg(colors.background)
+                .border_1()
+                .border_color(colors.border)
                 .map(|hole| match bar.position {
                     BarPosition::Left => hole.top(f).right(f).bottom(f).left(thickness),
                     BarPosition::Right => hole.top(f).left(f).bottom(f).right(thickness),
@@ -80,11 +96,14 @@ fn bar_strip(
     gap: Pixels,
     radius: Pixels,
     color: Hsla,
+    border: Hsla,
 ) -> impl IntoElement {
     div()
         .absolute()
         .rounded(radius)
         .bg(color)
+        .border_1()
+        .border_color(border)
         .map(|strip| match bar.position {
             BarPosition::Left => strip.top(gap).bottom(gap).left(gap).w(thickness),
             BarPosition::Right => strip.top(gap).bottom(gap).right(gap).w(thickness),
@@ -94,17 +113,22 @@ fn bar_strip(
 }
 
 /// Three chips along the edge, the way bubbles group widgets.
-fn bubbles(bar: &BarConfig, thickness: Pixels, color: Hsla) -> impl IntoElement {
+fn bubbles(bar: &BarConfig, thickness: Pixels, color: Hsla, border: Hsla) -> impl IntoElement {
     let inset = px(4.);
     let vertical = bar.is_vertical();
     let chip = |weight: f32| {
-        div().rounded(Radius::Full.pixels()).bg(color).map(|chip| {
-            if vertical {
-                chip.w(thickness).h(px(SCREEN_HEIGHT * weight))
-            } else {
-                chip.h(thickness).w(px(SCREEN_WIDTH * weight))
-            }
-        })
+        div()
+            .rounded(Radius::Full.pixels())
+            .bg(color)
+            .border_1()
+            .border_color(border)
+            .map(|chip| {
+                if vertical {
+                    chip.w(thickness).h(px(SCREEN_HEIGHT * weight))
+                } else {
+                    chip.h(thickness).w(px(SCREEN_WIDTH * weight))
+                }
+            })
     };
     div()
         .absolute()
