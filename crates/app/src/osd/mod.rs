@@ -19,7 +19,7 @@ use gpui::{
     prelude::*, px,
 };
 use ui::patterns::OsdIndicator;
-use ui::{ActiveTheme, IconName, Spacing};
+use ui::{ActiveTheme, Spacing};
 
 use crate::config::Config;
 use crate::icons;
@@ -83,7 +83,7 @@ impl OsdView {
     fn icon_and_level(&self) -> (ui::IconName, u8, bool) {
         match self.kind {
             OsdKind::Volume { level, muted } => (icons::volume_icon(level, muted), level, muted),
-            OsdKind::Brightness { level } => (IconName::Sun, level, false),
+            OsdKind::Brightness { level } => (icons::brightness_icon(level), level, false),
         }
     }
 }
@@ -92,31 +92,15 @@ impl Render for OsdView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         window.set_rem_size(cx.theme().font_size);
 
-        let theme = cx.theme();
         let (icon, level, muted) = self.icon_and_level();
-
-        // What the colour says is ours to decide; the pill just paints it.
-        let fill = if muted {
-            theme.colors.status.error
-        } else if level > 100 {
-            theme.colors.status.warning
-        } else {
-            theme.colors.accent
-        };
-        let icon_color = if muted {
-            theme.colors.status.error
-        } else {
-            theme.colors.text
-        };
 
         // The inset all round is what the window's long/short extent leaves
         // the pill.
         div().size_full().p(Spacing::Medium.pixels()).child(
             OsdIndicator::new(icon, level)
                 .vertical(self.position.is_vertical())
-                .background(theme.surface(Config::global(cx).osd.opacity))
-                .fill(fill)
-                .icon_color(icon_color),
+                .muted(muted)
+                .background(cx.theme().surface(Config::global(cx).osd.opacity)),
         )
     }
 }

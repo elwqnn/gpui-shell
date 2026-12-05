@@ -100,6 +100,22 @@ pub fn service_status_icon(status: &ServiceStatus) -> IconName {
 mod tests {
     use super::*;
 
+    #[test]
+    fn brightness_icon_thresholds() {
+        let at = [0, 25, 26, 50, 51, 100].map(brightness_icon);
+        assert_eq!(
+            at,
+            [
+                IconName::SunDim,
+                IconName::SunDim,
+                IconName::SunMedium,
+                IconName::SunMedium,
+                IconName::Sun,
+                IconName::Sun,
+            ]
+        );
+    }
+
     /// Each ramp has to actually change icon across its range - one that
     /// returns the same icon everywhere is a constant, not a ramp.
     #[test]

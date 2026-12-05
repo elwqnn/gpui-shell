@@ -1,25 +1,24 @@
 //! On-screen display: the pill that flashes up on a volume or brightness change.
 
-use gpui::{App, Hsla, IntoElement, RenderOnce, Window, div, prelude::*, relative, rems};
+use gpui::{App, Hsla, IntoElement, RenderOnce, Window, div, prelude::*, px};
 
-use super::surface_radius;
-use crate::{ActiveTheme, Color, Icon, IconName, IconSize, Radius, Spacing, StyledExt, TextSize};
+use crate::{
+    ActiveTheme, Color, Icon, IconName, IconSize, ProgressBar, ProgressTone, Radius, Spacing,
+    StyledExt, TextRole,
+};
 
-/// Thickness of the level track.
-const TRACK: Spacing = Spacing::Small;
 /// Room for the widest value (`100%`), so the pill does not twitch between
 /// 9% and 100%.
-const VALUE_WIDTH: f32 = 2.8;
+const VALUE_WIDTH: f32 = 36.;
 
-/// A level readout: icon, filled track, percentage.
+/// A level readout: icon, track, percentage.
 #[derive(IntoElement)]
 #[must_use = "OsdIndicator does nothing unless rendered"]
 pub struct OsdIndicator {
     icon: IconName,
     level: u8,
+    muted: bool,
     vertical: bool,
-    fill: Option<Hsla>,
-    icon_color: Option<Hsla>,
     background: Option<Hsla>,
 }
 
@@ -28,9 +27,8 @@ impl OsdIndicator {
         Self {
             icon,
             level,
+            muted: false,
             vertical: false,
-            fill: None,
-            icon_color: None,
             background: None,
         }
     }
@@ -46,15 +44,20 @@ impl OsdIndicator {
         self
     }
 
-    /// Track colour.
-    pub fn fill(mut self, fill: Hsla) -> Self {
-        self.fill = Some(fill);
+    pub fn muted(mut self, muted: bool) -> Self {
+        self.muted = muted;
         self
     }
+}
 
-    pub fn icon_color(mut self, color: Hsla) -> Self {
-        self.icon_color = Some(color);
-        self
+/// The track tone and the icon colour for a level.
+fn tones(level: u8, muted: bool) -> (ProgressTone, Color) {
+    if muted {
+        (ProgressTone::Error, Color::Error)
+    } else if level > 100 {
+        (ProgressTone::Warning, Color::Default)
+    } else {
+        (ProgressTone::Accent, Color::Default)
     }
 }
 
@@ -63,65 +66,60 @@ impl RenderOnce for OsdIndicator {
         let theme = cx.theme();
         let colors = theme.colors();
         let background = self.background.unwrap_or_else(|| theme.surface(None));
-        let fill = self.fill.unwrap_or(colors.accent);
-        let icon_color = self.icon_color.unwrap_or(colors.text);
-        let track_bg = colors.elevated_surface_background;
-        let text = colors.text;
+        let (tone, icon_color) = tones(self.level, self.muted);
         let vertical = self.vertical;
-        let filled = (self.level as f32 / 100.0).min(1.0);
 
         let icon = Icon::new(self.icon)
-            .size(IconSize::Large)
-            .color(Color::Custom(icon_color));
+            .size(IconSize::design(18.))
+            .color(icon_color);
 
         let value = div()
-            .text_size(TextSize::Small.rems())
-            .text_color(text)
+            .flex_none()
+            .text_role(TextRole::DataMd)
+            .text_color(colors.text)
             .child(format!("{}%", self.level));
 
-        let track = div()
-            .flex_1()
-            .bg(track_bg)
-            .rounded(Radius::Full.pixels())
-            .overflow_hidden()
-            .map(|el| {
-                let bar = div().bg(fill).rounded(Radius::Full.pixels());
-                if vertical {
-                    // Grows upward, so the fill has to sit at the bottom of the track.
-                    el.w(TRACK.pixels())
-                        .flex()
-                        .flex_col()
-                        .justify_end()
-                        .child(bar.w_full().h(relative(filled)))
-                } else {
-                    el.h(TRACK.pixels()).child(bar.h_full().w(relative(filled)))
-                }
-            });
+        // Clamped so the tone above, not the bar's own overflow rule, decides the colour.
+        let track = ProgressBar::new(f32::from(self.level.min(100)), 100.)
+            .tone(tone)
+            .thickness(Spacing::XSmall.pixels());
 
         div()
             .size_full()
             .flex()
             .justify_center()
             .items_center()
-            .ui_font()
             .gap(Spacing::Large.pixels())
             .bg(background)
             .border_1()
             .border_color(colors.border)
-            .rounded(surface_radius())
+            .rounded(Radius::Full.pixels())
             .map(|el| {
                 if vertical {
                     el.flex_col()
                         .py(Spacing::Large.pixels())
-                        .child(value)
-                        .child(track)
+                        .child(value.w(px(40.)).text_center())
+                        .child(div().flex_1().min_h(px(0.)).child(track.vertical()))
                         .child(icon)
                 } else {
                     el.px(Spacing::Large.pixels())
                         .child(icon)
-                        .child(track)
-                        .child(div().w(rems(VALUE_WIDTH)).text_right().child(value))
+                        .child(div().flex_1().min_w(px(0.)).child(track))
+                        .child(value.w(px(VALUE_WIDTH)).text_right())
                 }
             })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn muted_wins_over_the_overflow_tone() {
+        assert_eq!(tones(64, false), (ProgressTone::Accent, Color::Default));
+        assert_eq!(tones(125, false), (ProgressTone::Warning, Color::Default));
+        assert_eq!(tones(64, true), (ProgressTone::Error, Color::Error));
+        assert_eq!(tones(125, true), (ProgressTone::Error, Color::Error));
     }
 }

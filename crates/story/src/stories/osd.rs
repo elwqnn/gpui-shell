@@ -11,39 +11,28 @@ const VOLUME: IconName = IconName::Volume;
 const MUTED: IconName = IconName::VolumeOff;
 const BRIGHT: IconName = IconName::Sun;
 
-fn horizontal(icon: IconName, level: u8, fill: Option<gpui::Hsla>) -> AnyElement {
+fn horizontal(icon: IconName, level: u8, muted: bool) -> AnyElement {
     div()
         .w(px(264.))
         .h(px(40.))
-        .child({
-            let osd = OsdIndicator::new(icon, level);
-            match fill {
-                Some(color) => osd.fill(color).icon_color(color),
-                None => osd,
-            }
-        })
+        .child(OsdIndicator::new(icon, level).muted(muted))
         .into_any_element()
 }
 
 pub struct OsdStory;
 
 impl Render for OsdStory {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let status = cx.theme().colors().status;
-
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
         v_flex().gap(Spacing::XLarge.pixels()).child(example_group(
             "OSD",
             vec![
-                example("Volume", horizontal(VOLUME, 62, None)),
-                example("Brightness", horizontal(BRIGHT, 35, None)),
-                example("Muted", horizontal(MUTED, 0, Some(status.error))).description(
-                    "The caller picks the colour - the pill has no idea what muted means.",
+                example("Volume", horizontal(VOLUME, 62, false)),
+                example("Brightness", horizontal(BRIGHT, 35, false)),
+                example("Muted", horizontal(MUTED, 64, true))
+                    .description("Icon and track take the error colour; the level stays."),
+                example("Overamplified", horizontal(VOLUME, 130, false)).description(
+                    "The track is full and takes the warning colour; the number does not clamp.",
                 ),
-                example(
-                    "Overamplified",
-                    horizontal(VOLUME, 130, Some(status.warning)),
-                )
-                .description("Track clamps at 100%, the number does not."),
                 example(
                     "Vertical",
                     div()
