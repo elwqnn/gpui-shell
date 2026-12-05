@@ -1,0 +1,291 @@
+//! Notifications: the card body, the center card and panel, the popup, its
+//! peeks and the popup stack. The app fills them from the service, the
+//! stories from fixtures.
+
+use gpui::{
+    AnyElement, App, Div, ImageSource, IntoElement, ParentElement, RenderOnce, ScrollHandle,
+    SharedString, Stateful, Window, div, prelude::*, px, size,
+};
+
+use super::control_center::on_click;
+use super::launcher::{Handler, Lead, render_picture};
+use super::{PanelSurface, panel_fill, panel_scrollbar, surface_gap, surface_padding};
+use crate::{
+    ActiveTheme, Avatar, AvatarSize, Button, ButtonCommon, ButtonSize, ButtonStyle, Clickable,
+    Color, EmptyState, IconButton, IconSource, Label, LabelCommon, PanelHeader, ProgressBar,
+    StyledExt, TextRole, Toggleable, h_flex, tooltip_above, v_flex,
+};
+
+const IMAGE_SIZE: f32 = 56.;
+const PEEK_HEIGHT: f32 = 6.;
+const PEEK_INSET: f32 = 10.;
+pub const PEEK_COUNT: usize = 2;
+
+/// One notification, as the card and the popup show it.
+pub struct NotificationItem {
+    pub id: u32,
+    pub app_name: SharedString,
+    pub app_icon: Option<ImageSource>,
+    /// What the avatar shows when there is no app icon.
+    pub initials: SharedString,
+    pub time: SharedString,
+    pub summary: SharedString,
+    pub body: SharedString,
+    pub image: Option<Lead>,
+    pub actions: Vec<(SharedString, Handler)>,
+    pub critical: bool,
+    pub close_icon: IconSource,
+    pub on_dismiss: Option<Handler>,
+    pub on_click: Option<Handler>,
+}
+
+/// Compact: one line each of summary and body, no actions.
+fn body(item: NotificationItem, compact: bool, window: &mut Window, cx: &mut App) -> Div {
+    let avatar = match item.app_icon {
+        Some(icon) => Avatar::new(item.initials).image(icon),
+        None => Avatar::new(item.initials),
+    }
+    .size(AvatarSize::XSmall);
+    let header = h_flex()
+        .w_full()
+        .h(px(22.))
+        .gap(surface_gap())
+        .child(avatar)
+        .child(
+            div().flex_1().min_w_0().child(
+                Label::new(item.app_name)
+                    .role(TextRole::Tag)
+                    .color(if item.critical {
+                        Color::Error
+                    } else {
+                        Color::Muted
+                    })
+                    .truncate(),
+            ),
+        )
+        .child(
+            Label::new(item.time)
+                .role(TextRole::DataSm)
+                .color(Color::Muted),
+        )
+        .child(
+            IconButton::new(("notification-dismiss", item.id), item.close_icon)
+                .size(ButtonSize::Compact)
+                .when_some(on_click(item.on_dismiss), Clickable::on_click),
+        );
+
+    let colors = cx.theme().colors();
+    let text = v_flex()
+        .flex_1()
+        .min_w_0()
+        .gap(px(2.))
+        .child(
+            div()
+                .text_role(TextRole::Action)
+                .text_color(colors.text)
+                .text_ellipsis()
+                .line_clamp(if compact { 1 } else { 2 })
+                .child(item.summary),
+        )
+        .when(!item.body.is_empty(), |text| {
+            text.child(
+                div()
+                    .text_role(TextRole::Body)
+                    .text_color(colors.text_muted)
+                    .text_ellipsis()
+                    .line_clamp(if compact { 1 } else { 8 })
+                    .child(item.body),
+            )
+        });
+    let image = item.image.map(|lead| {
+        let radius = px(8.);
+        div()
+            .flex_none()
+            .size(px(IMAGE_SIZE))
+            .rounded(radius)
+            .overflow_hidden()
+            .child(render_picture(
+                &lead,
+                size(px(IMAGE_SIZE), px(IMAGE_SIZE)),
+                radius,
+                window,
+                cx,
+            ))
+    });
+
+    v_flex()
+        .w_full()
+        .gap(surface_gap())
+        .child(header)
+        .child(
+            h_flex()
+                .w_full()
+                .items_start()
+                .gap(surface_padding())
+                .child(text)
+                .children(image),
+        )
+        .when(!compact && !item.actions.is_empty(), |body| {
+            body.child(
+                h_flex().flex_wrap().gap(px(6.)).children(
+                    item.actions
+                        .into_iter()
+                        .enumerate()
+                        .map(|(index, (label, handler))| {
+                            Button::new(("notification-action", index), label)
+                                .style(ButtonStyle::Outlined)
+                                .size(ButtonSize::Default)
+                                .when_some(on_click(Some(handler)), Clickable::on_click)
+                        }),
+                ),
+            )
+        })
+}
+
+fn clickable(element: Stateful<Div>, handler: Option<Handler>) -> Stateful<Div> {
+    match handler {
+        Some(handler) => element
+            .cursor_pointer()
+            .on_click(move |_, window, cx| handler(window, cx)),
+        None => element,
+    }
+}
+
+/// A notification in the center's list.
+#[derive(IntoElement)]
+pub struct NotificationCard(pub NotificationItem);
+
+impl RenderOnce for NotificationCard {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let item = self.0;
+        let card = v_flex()
+            .id(("notification-card", item.id))
+            .w_full()
+            .p(surface_padding())
+            .panel_card(cx)
+            .when(item.critical, |card| card.error_tone(cx));
+        let on_click = item.on_click.clone();
+        clickable(card, on_click).child(body(item, false, window, cx))
+    }
+}
+
+/// A notification popup. `expiry` is the share of its time left.
+#[derive(IntoElement)]
+pub struct NotificationPopup {
+    pub item: NotificationItem,
+    pub compact: bool,
+    pub expiry: Option<f32>,
+    pub opacity: Option<f32>,
+}
+
+impl RenderOnce for NotificationPopup {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let item = self.item;
+        let popup = v_flex()
+            .id(("notification-popup", item.id))
+            .w_full()
+            .p(surface_padding())
+            .gap(surface_gap())
+            .panel_surface_with(self.opacity, cx)
+            .when(item.critical, |popup| popup.error_tone(cx));
+        let on_click = item.on_click.clone();
+        clickable(popup, on_click)
+            .child(body(item, self.compact, window, cx))
+            .when_some(self.expiry, |popup, left| {
+                popup.child(ProgressBar::new(left, 1.).thickness(px(2.)))
+            })
+    }
+}
+
+/// The edge of a popup under the top one, `depth` levels down.
+pub fn peek(depth: usize, opacity: Option<f32>, cx: &App) -> Div {
+    div()
+        .h(px(PEEK_HEIGHT))
+        .mx(px(PEEK_INSET * (depth + 1) as f32))
+        .bg(panel_fill(opacity, cx))
+        .border_1()
+        .border_t_0()
+        .border_color(cx.theme().colors().border)
+        .rounded_b(px(6.))
+}
+
+/// The popups, newest first, then the peeks. Taller than its window, it scrolls.
+pub fn popup_stack(
+    popups: impl IntoIterator<Item = NotificationPopup>,
+    peeks: usize,
+    opacity: Option<f32>,
+    cx: &App,
+) -> Stateful<Div> {
+    v_flex()
+        .id("notification-popup-stack")
+        .w_full()
+        .max_h_full()
+        .child(
+            v_flex()
+                .id("notification-popup-cards")
+                .min_h(px(0.))
+                .overflow_y_scroll()
+                .gap(surface_gap())
+                .children(popups),
+        )
+        .children((0..peeks).map(|depth| peek(depth, opacity, cx)))
+}
+
+/// The notification center. The list scrolls once the window stops growing.
+#[derive(IntoElement)]
+pub struct NotificationCenterPanel {
+    pub scroll: ScrollHandle,
+    pub opacity: Option<f32>,
+    pub dnd: bool,
+    pub dnd_icon: IconSource,
+    pub on_dnd: Option<Handler>,
+    pub on_clear: Option<Handler>,
+    pub items: Vec<NotificationItem>,
+}
+
+impl RenderOnce for NotificationCenterPanel {
+    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let empty = self.items.is_empty();
+        let dnd = IconButton::new("notification-dnd", self.dnd_icon)
+            .size(ButtonSize::Default)
+            .toggle_state(self.dnd)
+            .when_some(on_click(self.on_dnd), Clickable::on_click);
+        let header = PanelHeader::new("Notifications").child(
+            h_flex()
+                .gap(px(4.))
+                .child(tooltip_above("notification-dnd-tip", "Do not disturb", dnd))
+                .when(!empty, |trailing| {
+                    trailing.child(
+                        Button::new("notification-clear", "Clear")
+                            .style(ButtonStyle::Outlined)
+                            .size(ButtonSize::Default)
+                            .when_some(on_click(self.on_clear), Clickable::on_click),
+                    )
+                }),
+        );
+        let list: AnyElement = if empty {
+            EmptyState::new("No notifications").into_any_element()
+        } else {
+            v_flex()
+                .id("notification-list")
+                .min_h(px(0.))
+                .overflow_y_scroll()
+                .track_scroll(&self.scroll)
+                .gap(surface_gap())
+                .children(self.items.into_iter().map(NotificationCard))
+                .into_any_element()
+        };
+
+        v_flex()
+            .relative()
+            .w_full()
+            .max_h_full()
+            .p(surface_padding())
+            .gap(surface_gap())
+            .panel_surface_with(self.opacity, cx)
+            .text_color(cx.theme().colors().text)
+            .child(header)
+            .child(list)
+            .when(!empty, |panel| panel.child(panel_scrollbar(self.scroll)))
+    }
+}

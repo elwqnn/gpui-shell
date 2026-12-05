@@ -79,7 +79,7 @@ pub fn card(cx: &App) -> Div {
         .panel_card(cx)
 }
 
-fn on_click(
+pub(super) fn on_click(
     handler: Option<Handler>,
 ) -> Option<impl Fn(&gpui::ClickEvent, &mut Window, &mut App) + 'static> {
     handler.map(|handler| {
