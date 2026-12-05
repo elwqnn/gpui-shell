@@ -33,9 +33,9 @@ fn chip(icon: IconName, label: &'static str, vertical: bool, cx: &App) -> AnyEle
                 Radius::Small.pixels(),
             ))
         })
-        .background(colors.surface_background)
+        .background(colors.elevated_surface_background)
         .border(Some(colors.border))
-        .hover(Some(colors.element_hover))
+        .hover(Some(colors.element_active))
         .into_any_element()
 }
 
@@ -81,7 +81,7 @@ fn group(icons: &[IconName], vertical: bool, cx: &App) -> AnyElement {
             Radius::Small.pixels(),
         ))
     })
-    .background(colors.surface_background)
+    .background(colors.elevated_surface_background)
     .border(Some(colors.border))
     .into_any_element()
 }
@@ -156,7 +156,7 @@ fn framed_screen(cx: &App) -> AnyElement {
         .relative()
         .w(px(480.))
         .h(px(270.))
-        .bg(colors.surface_background)
+        .bg(colors.background)
         .child(
             div().absolute().size_full().child(
                 // The bar is the top side; it is laid out inside the two
@@ -319,7 +319,7 @@ fn blocky_bar(cx: &App) -> AnyElement {
                     )]),
                     flush([stretched(
                         content(IconName::Clock, "MON 19 OCT  14:32", false),
-                        colors.surface_background,
+                        colors.elevated_surface_background,
                     )]),
                 ]),
         )

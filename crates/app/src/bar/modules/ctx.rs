@@ -113,7 +113,7 @@ impl BarConfig {
                 single: geometry(false),
                 group: geometry(true),
                 background: if self.widget_background {
-                    colors.surface_background
+                    colors.elevated_surface_background
                 } else {
                     colors.border_transparent
                 },
@@ -123,7 +123,7 @@ impl BarConfig {
                     colors.border
                 }),
                 hover: if self.widget_background {
-                    colors.elevated_surface_background
+                    colors.element_active
                 } else {
                     colors.element_hover
                 },
