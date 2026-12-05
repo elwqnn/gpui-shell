@@ -20,7 +20,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use ui::patterns::dock::{
     CellContent, ChromeStyle, DockCell, chrome_length, chrome_thickness, dock_chrome, hidden_strip,
-    hover_reserve,
+    hover_reserve, menu_size,
 };
 use ui::{ActiveTheme, IconName, StyledExt};
 
@@ -511,7 +511,7 @@ impl Dock {
                         event.position,
                         body,
                     );
-                    let menu_size = dock_context_menu_size(context_menu::row_count(&item));
+                    let menu_size = menu_size(context_menu::row_count(&item));
                     let placement = dock_panel_placement_from_event(
                         dock.geometry(),
                         anchor,
@@ -701,12 +701,11 @@ mod tests {
     use super::config::{DockAlign, DockConfig, DockGeometry, DockStyle};
     use super::{
         DockHideBehavior, DockHoverEffect, InitialHideAction, activation_index,
-        dock_bounds_in_compositor_space, dock_context_menu_size, dock_extent,
-        dock_item_can_be_pinned, dock_item_count, dock_margin,
-        dock_panel_placement_from_dock_click, dock_thickness, dock_window_extent, dock_window_size,
-        dodge_windows_hide_behavior, focused_window_is_on_other_monitor, geometry_overlaps_dock,
-        hidden_strip_size, initial_hide_action, menu_anchor, revealed_after_visibility_update,
-        toggled_pins, windows_for_monitor,
+        dock_bounds_in_compositor_space, dock_extent, dock_item_can_be_pinned, dock_item_count,
+        dock_margin, dock_panel_placement_from_dock_click, dock_thickness, dock_window_extent,
+        dock_window_size, dodge_windows_hide_behavior, focused_window_is_on_other_monitor,
+        geometry_overlaps_dock, hidden_strip_size, initial_hide_action, menu_anchor, menu_size,
+        revealed_after_visibility_update, toggled_pins, windows_for_monitor,
     };
     use crate::bar::config::BarPosition;
     use gpui::{Bounds, Size, layer_shell::Anchor, point, px};
@@ -1226,13 +1225,6 @@ mod tests {
         assert_eq!(pinned, ["kitty.desktop"]);
     }
 
-    #[test]
-    fn the_dock_menu_grows_by_one_row_per_entry() {
-        assert_eq!(dock_context_menu_size(2), Size::new(px(220.0), px(147.0)));
-        assert_eq!(dock_context_menu_size(3).height, px(179.0));
-        assert_eq!(dock_context_menu_size(6).height, px(275.0));
-    }
-
     /// The anchor is the item's centre on the chrome's far side, whatever
     /// room the hover effect adds to the window.
     #[test]
@@ -1273,7 +1265,7 @@ mod tests {
             geometry(position),
             anchor,
             dock,
-            dock_context_menu_size(2),
+            menu_size(2),
             display,
             display,
         )
@@ -1325,7 +1317,7 @@ mod tests {
             geometry(BarPosition::Bottom),
             point(px(78.0), px(0.0)),
             HORIZONTAL,
-            dock_context_menu_size(2),
+            menu_size(2),
             display,
             usable,
         );
@@ -1336,7 +1328,7 @@ mod tests {
             geometry(BarPosition::Top),
             point(px(26.0), px(61.0)),
             HORIZONTAL,
-            dock_context_menu_size(2),
+            menu_size(2),
             display,
             Bounds::new(point(px(0.0), px(69.0)), Size::new(px(1000.0), px(731.0))),
         );
@@ -1350,7 +1342,7 @@ mod tests {
             geometry(BarPosition::Bottom),
             point(px(130.0), px(0.0)),
             HORIZONTAL,
-            dock_context_menu_size(2),
+            menu_size(2),
             Bounds::new(point(px(0.0), px(0.0)), Size::new(px(300.0), px(200.0))),
             Bounds::new(point(px(20.0), px(10.0)), Size::new(px(260.0), px(170.0))),
         );

@@ -21,6 +21,7 @@ pub(super) fn row_count(item: &DockItem) -> usize {
         item.exec.is_some(),
         dock_item_can_be_pinned(item),
     )
+    .len()
 }
 
 pub(super) struct DockContextMenu {

@@ -1,15 +1,10 @@
 use gpui::{App, Bounds, Size, Window, layer_shell::Anchor, point, px};
-use ui::patterns::dock::{MENU_WIDTH, menu_height};
 use ui::patterns::frame::frame_hole;
 use ui::patterns::surface_gap;
 
 use crate::windows::ShellWindows;
 
 use super::config::DockGeometry;
-
-pub(super) fn dock_context_menu_size(rows: usize) -> Size<gpui::Pixels> {
-    Size::new(px(MENU_WIDTH), px(menu_height(rows)))
-}
 
 pub(super) struct DockPanelPlacement {
     pub(super) anchor: Anchor,

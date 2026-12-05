@@ -384,24 +384,42 @@ pub fn hidden_strip(edge: BarEdge, length: Pixels, cx: &App) -> Div {
         )
 }
 
-/// Rows of the menu: open or new window, a row per window when there is a
-/// choice, pin, close.
-pub fn menu_rows(windows: usize, launchable: bool, pinnable: bool) -> usize {
-    usize::from(launchable)
-        + if windows > 1 { windows } else { 0 }
-        + usize::from(pinnable)
-        + usize::from(windows > 0)
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DockMenuRow {
+    Launch,
+    Window(usize),
+    Pin,
+    Close,
 }
 
-pub fn menu_height(rows: usize) -> f32 {
+/// The menu lists each window only when there is a choice.
+pub fn menu_rows(windows: usize, launchable: bool, pinnable: bool) -> Vec<DockMenuRow> {
+    let mut rows = Vec::new();
+    if launchable {
+        rows.push(DockMenuRow::Launch);
+    }
+    if windows > 1 {
+        rows.extend((0..windows).map(DockMenuRow::Window));
+    }
+    if pinnable {
+        rows.push(DockMenuRow::Pin);
+    }
+    if windows > 0 {
+        rows.push(DockMenuRow::Close);
+    }
+    rows
+}
+
+pub fn menu_size(rows: usize) -> Size<Pixels> {
     let padding = f32::from(surface_padding());
     let gap = f32::from(surface_gap());
-    2. * (MENU_BORDER + padding)
+    let height = 2. * (MENU_BORDER + padding)
         + MENU_HEADER_HEIGHT
         + gap
         + MENU_DIVIDER
         + gap
-        + rows as f32 * MENU_ROW_HEIGHT
+        + rows as f32 * MENU_ROW_HEIGHT;
+    size(px(MENU_WIDTH), px(height))
 }
 
 pub type IndexHandler = Rc<dyn Fn(usize, &mut Window, &mut App)>;
@@ -460,42 +478,52 @@ impl RenderOnce for DockMenu {
                     })),
             );
 
-        let launch = self.launchable.then(|| {
-            let label = if count == 0 { "Open" } else { "New window" };
-            row("dock-menu-launch", IconName::Plus, label, self.on_launch)
-        });
-        let on_focus = self.on_focus;
-        let windows = (count > 1).then(|| {
-            self.windows
-                .into_iter()
-                .enumerate()
-                .map(move |(index, window)| {
-                    let on_focus = on_focus.clone();
-                    MenuRow::new(("dock-menu-window", index), window.title)
+        let rows = menu_rows(count, self.launchable, self.pinned.is_some())
+            .into_iter()
+            .map(|kind| match kind {
+                DockMenuRow::Launch => {
+                    let label = if count == 0 { "Open" } else { "New window" };
+                    row(
+                        "dock-menu-launch",
+                        IconName::Plus,
+                        label,
+                        self.on_launch.clone(),
+                    )
+                }
+                DockMenuRow::Window(index) => {
+                    let on_focus = self.on_focus.clone();
+                    let window = &self.windows[index];
+                    MenuRow::new(("dock-menu-window", index), window.title.clone())
                         .check(if window.focused {
                             MenuCheck::Check
                         } else {
                             MenuCheck::Off
                         })
                         .on_click(move |_, window, cx| on_focus(index, window, cx))
-                })
-        });
-        let pin = self.pinned.map(|pinned| {
-            let (icon, label) = if pinned {
-                (IconName::PinOff, "Unpin from dock")
-            } else {
-                (IconName::Pin, "Pin to dock")
-            };
-            row("dock-menu-pin", icon, label, self.on_pin)
-        });
-        let close = (count > 0).then(|| {
-            let label = if count > 1 {
-                "Close all windows"
-            } else {
-                "Close"
-            };
-            row("dock-menu-close", IconName::Close, label, self.on_close)
-        });
+                }
+                DockMenuRow::Pin => {
+                    let (icon, label) = if self.pinned == Some(true) {
+                        (IconName::PinOff, "Unpin from dock")
+                    } else {
+                        (IconName::Pin, "Pin to dock")
+                    };
+                    row("dock-menu-pin", icon, label, self.on_pin.clone())
+                }
+                DockMenuRow::Close => {
+                    let label = if count > 1 {
+                        "Close all windows"
+                    } else {
+                        "Close"
+                    };
+                    row(
+                        "dock-menu-close",
+                        IconName::Close,
+                        label,
+                        self.on_close.clone(),
+                    )
+                }
+            })
+            .collect::<Vec<_>>();
 
         v_flex()
             .w(px(MENU_WIDTH))
@@ -504,13 +532,7 @@ impl RenderOnce for DockMenu {
             .gap(surface_gap())
             .child(header)
             .child(Divider::horizontal())
-            .child(
-                v_flex()
-                    .children(launch)
-                    .children(windows.into_iter().flatten())
-                    .children(pin)
-                    .children(close),
-            )
+            .child(v_flex().children(rows))
     }
 }
 
@@ -553,8 +575,9 @@ mod tests {
 
     #[test]
     fn the_menu_heights_match_the_design() {
-        assert_eq!(menu_height(menu_rows(0, true, true)), 147.);
-        assert_eq!(menu_height(menu_rows(1, true, true)), 179.);
-        assert_eq!(menu_height(menu_rows(3, true, true)), 275.);
+        let height = |windows| menu_size(menu_rows(windows, true, true).len()).height;
+        assert_eq!(height(0), px(147.));
+        assert_eq!(height(1), px(179.));
+        assert_eq!(height(3), px(275.));
     }
 }
