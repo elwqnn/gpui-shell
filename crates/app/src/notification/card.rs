@@ -29,24 +29,13 @@ pub(super) fn send(subscriber: &NotificationSubscriber, command: NotificationCom
     Rc::new(move |_, _| subscriber.dispatch(command.clone()))
 }
 
-/// `compact` joins the body on one line: each line break would take a row.
 pub(super) fn notification_item(
     notification: &Notification,
-    compact: bool,
     subscriber: &NotificationSubscriber,
     owner: EntityId,
     cx: &App,
 ) -> NotificationItem {
     let id = notification.id;
-    let body = if compact {
-        notification
-            .body
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ")
-    } else {
-        notification.body.clone()
-    };
     let image = notification.image_path.clone().map(|path| {
         if thumbnail::is_thumbnailable(&path) {
             Lead::Thumbnail {
@@ -67,7 +56,7 @@ pub(super) fn notification_item(
         initials: icon_fallback(&notification.app_name, &notification.app_icon).into(),
         time: format_notification_time(notification.timestamp_ms).into(),
         summary: notification.summary.clone().into(),
-        body: body.into(),
+        body: notification.body.clone().into(),
         image,
         actions: notification
             .actions

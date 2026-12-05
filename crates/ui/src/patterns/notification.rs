@@ -97,7 +97,16 @@ fn body(item: NotificationItem, compact: bool, window: &mut Window, cx: &mut App
                     .text_color(colors.text_muted)
                     .text_ellipsis()
                     .line_clamp(if compact { 1 } else { 8 })
-                    .child(item.body),
+                    .child(if compact {
+                        // Each line break would take a row.
+                        item.body
+                            .split_whitespace()
+                            .collect::<Vec<_>>()
+                            .join(" ")
+                            .into()
+                    } else {
+                        item.body
+                    }),
             )
         });
     let image = item.image.map(|lead| {

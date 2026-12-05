@@ -41,7 +41,7 @@ impl Render for NotificationCenter {
             .notifications
             .iter()
             .map(|notification| {
-                let mut item = notification_item(notification, false, &self.subscriber, owner, cx);
+                let mut item = notification_item(notification, &self.subscriber, owner, cx);
                 item.on_click = item.on_click.map(|activate| -> ui::patterns::Handler {
                     Rc::new(move |window, cx| {
                         activate(window, cx);
