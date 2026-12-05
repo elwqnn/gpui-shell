@@ -17,7 +17,7 @@ use ui::{ButtonCommon, ButtonLike, ButtonStyle, Clickable, Color, Icon, IconName
 
 use ui::patterns::IslandEnds;
 use ui::patterns::bar::parts;
-use ui::patterns::tray::{self, TrayItem as TrayMenuItem, TrayMenu, TrayRow, menu_check};
+use ui::patterns::tray::{self, TrayMenu, TrayMenuItem, TrayRow, menu_check};
 
 use super::{BarCtx, BarWidget, BarWidgetDescriptor, BarWidgetMeta, BarWidgetShell, boxed};
 use crate::config::{ActiveConfig, Config};

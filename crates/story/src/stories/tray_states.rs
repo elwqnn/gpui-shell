@@ -1,12 +1,12 @@
 use std::rc::Rc;
 
 use gpui::{ScrollHandle, div};
-use ui::patterns::tray::{PANEL_WIDTH, TrayItem, TrayMenu, TrayRow};
+use ui::patterns::tray::{PANEL_WIDTH, TrayMenu, TrayMenuItem, TrayRow};
 
 use crate::prelude::*;
 
-fn item(id: i32, label: &'static str, check: MenuCheck) -> TrayItem {
-    TrayItem {
+fn item(id: i32, label: &'static str, check: MenuCheck) -> TrayMenuItem {
+    TrayMenuItem {
         id,
         label: label.into(),
         check,
@@ -26,7 +26,7 @@ fn menu() -> Vec<TrayRow> {
     vec![
         row(1, "Open Vesktop", MenuCheck::None),
         TrayRow::Separator,
-        TrayRow::Item(TrayItem {
+        TrayRow::Item(TrayMenuItem {
             selected: true,
             ..item(2, "Mute", MenuCheck::Check)
         }),
@@ -36,7 +36,7 @@ fn menu() -> Vec<TrayRow> {
         row(5, "Idle", MenuCheck::RadioOff),
         row(6, "Invisible", MenuCheck::RadioOff),
         TrayRow::Separator,
-        TrayRow::Item(TrayItem {
+        TrayRow::Item(TrayMenuItem {
             disabled: true,
             ..item(7, "Check for updates", MenuCheck::None)
         }),
@@ -46,13 +46,13 @@ fn menu() -> Vec<TrayRow> {
 
 fn submenu() -> Vec<TrayRow> {
     let child = |id, label, check| {
-        TrayRow::Item(TrayItem {
+        TrayRow::Item(TrayMenuItem {
             depth: 1,
             ..item(id, label, check)
         })
     };
     let parent = |id, label, open| {
-        TrayRow::Item(TrayItem {
+        TrayRow::Item(TrayMenuItem {
             submenu: Some(open),
             ..item(id, label, MenuCheck::None)
         })

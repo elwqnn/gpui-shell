@@ -25,10 +25,10 @@ pub fn menu_check(toggle_type: Option<&str>, toggle_state: Option<i32>) -> MenuC
 
 pub enum TrayRow {
     Separator,
-    Item(TrayItem),
+    Item(TrayMenuItem),
 }
 
-pub struct TrayItem {
+pub struct TrayMenuItem {
     pub id: i32,
     pub label: SharedString,
     pub check: MenuCheck,
@@ -47,7 +47,7 @@ pub struct TrayMenu {
     pub rows: Vec<TrayRow>,
 }
 
-fn row(item: TrayItem) -> impl IntoElement {
+fn row(item: TrayMenuItem) -> impl IntoElement {
     let on_click = item.on_click;
     let row = MenuRow::new(("tray-menu-row", item.id as u64), item.label)
         .check(item.check)
