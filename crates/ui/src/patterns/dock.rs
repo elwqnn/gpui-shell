@@ -1,0 +1,499 @@
+use std::rc::Rc;
+
+use gpui::{
+    AnyElement, App, Div, ElementId, ImageSource, IntoElement, Pixels, RenderOnce, SharedString,
+    Size, Stateful, Styled, Window, div, img, prelude::*, px, relative, size, transparent_black,
+};
+
+use super::bar::BarEdge;
+use super::{Handler, PanelSurface, panel_fill, surface_gap, surface_padding, surface_radius};
+use crate::{
+    ActiveTheme, Avatar, AvatarSize, Color, Divider, Icon, IconName, IconSize, IconSource, Label,
+    LabelCommon, MenuCheck, MenuRow, Radius, Spacing, TextRole, h_flex, nested_radius, v_flex,
+};
+
+pub const INDICATOR_THICKNESS: f32 = 3.;
+pub const INDICATOR_GAP: f32 = 2.;
+pub const LIFT: f32 = 8.;
+pub const HIDDEN_STRIP: f32 = 6.;
+pub const MENU_WIDTH: f32 = 220.;
+const MENU_BORDER: f32 = 1.;
+const MENU_HEADER_HEIGHT: f32 = 40.;
+const MENU_DIVIDER: f32 = 1.;
+const MENU_ROW_HEIGHT: f32 = 32.;
+const HANDLE_LENGTH: f32 = 48.;
+const HANDLE_THICKNESS: f32 = 4.;
+const GROUP: &str = "dock-item";
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum DockHover {
+    #[default]
+    None,
+    Lift,
+    Magnify,
+    Glow,
+    MagnifyLift,
+}
+
+impl DockHover {
+    fn lifts(self) -> bool {
+        matches!(self, Self::Lift | Self::MagnifyLift)
+    }
+
+    fn magnifies(self) -> bool {
+        matches!(self, Self::Magnify | Self::MagnifyLift)
+    }
+}
+
+pub fn dock_padding() -> Pixels {
+    Spacing::Medium.pixels()
+}
+
+/// The chrome across its edge: the cell, the indicator row and the padding.
+pub fn chrome_thickness(icon_size: f32) -> f32 {
+    icon_size + INDICATOR_GAP + INDICATOR_THICKNESS + 2. * f32::from(dock_padding())
+}
+
+/// The chrome along its edge for `cells` cells, the launcher cell included.
+pub fn chrome_length(icon_size: f32, cells: usize) -> f32 {
+    let cells = cells.max(1) as f32;
+    cells * icon_size + (cells - 1.) * f32::from(surface_gap()) + 2. * f32::from(dock_padding())
+}
+
+/// A magnified cell is 1.3 times the icon size.
+pub fn magnify_growth(icon_size: f32) -> f32 {
+    icon_size * 3. / 10.
+}
+
+/// How far a hovered cell reaches past the chrome, away from the edge.
+pub fn hover_reserve(hover: DockHover, icon_size: f32) -> f32 {
+    let lift = if hover.lifts() { LIFT } else { 0. };
+    let grow = if hover.magnifies() {
+        magnify_growth(icon_size)
+    } else {
+        0.
+    };
+    (lift + grow - f32::from(dock_padding())).max(0.)
+}
+
+/// One pill for one window, one segmented bar for more.
+pub fn indicator_size(edge: BarEdge, windows: usize) -> Size<Pixels> {
+    let length = match windows {
+        0 => 0.,
+        1 => 6.,
+        _ => 20.,
+    };
+    if edge.is_vertical() {
+        size(px(INDICATOR_THICKNESS), px(length))
+    } else {
+        size(px(length), px(INDICATOR_THICKNESS))
+    }
+}
+
+pub enum CellContent {
+    Image(ImageSource),
+    Letter(SharedString),
+    Glyph(IconSource),
+}
+
+pub struct DockCell {
+    pub edge: BarEdge,
+    pub icon_size: f32,
+    pub hover: DockHover,
+    /// Draws the hover effect without a pointer.
+    pub hovered: bool,
+    pub content: CellContent,
+    /// One entry per window: whether it has focus.
+    pub windows: Vec<bool>,
+}
+
+fn pin_to_edge<S: Styled>(style: S, edge: BarEdge) -> S {
+    match edge {
+        BarEdge::Bottom => style.bottom_0().left_0(),
+        BarEdge::Top => style.top_0().left_0(),
+        BarEdge::Left => style.left_0().top_0(),
+        BarEdge::Right => style.right_0().top_0(),
+    }
+}
+
+fn hover_style<S: Styled>(style: S, hover: DockHover, edge: BarEdge, icon_size: f32) -> S {
+    let style = if hover.lifts() {
+        match edge {
+            BarEdge::Bottom => style.bottom(px(LIFT)),
+            BarEdge::Top => style.top(px(LIFT)),
+            BarEdge::Left => style.left(px(LIFT)),
+            BarEdge::Right => style.right(px(LIFT)),
+        }
+    } else {
+        style
+    };
+    if !hover.magnifies() {
+        return style;
+    }
+    let growth = magnify_growth(icon_size);
+    let centre = px(-growth / 2.);
+    let style = style.size(px(icon_size + growth));
+    if edge.is_vertical() {
+        style.top(centre)
+    } else {
+        style.left(centre)
+    }
+}
+
+impl DockCell {
+    pub fn render(self, id: impl Into<ElementId>, cx: &App) -> Stateful<Div> {
+        let colors = cx.theme().colors();
+        let (edge, hover, icon_size, hovered) =
+            (self.edge, self.hover, self.icon_size, self.hovered);
+        let radius = nested_radius(surface_radius(), dock_padding());
+
+        let lead: AnyElement = match self.content {
+            CellContent::Image(source) => img(source).size(relative(0.75)).into_any_element(),
+            CellContent::Letter(letter) => h_flex()
+                .size(relative(0.75))
+                .justify_center()
+                .rounded(Radius::Large.pixels())
+                .bg(colors.elevated_surface_background)
+                .child(Label::new(letter).role(TextRole::Title))
+                .into_any_element(),
+            CellContent::Glyph(icon) => div()
+                .size(relative(0.6))
+                .child(Icon::new(icon).size(IconSize::Fill).color(Color::Accent))
+                .into_any_element(),
+        };
+
+        let accent = colors.accent;
+        let ring = (hover == DockHover::Glow).then(|| {
+            div()
+                .absolute()
+                .inset_0()
+                .rounded(radius)
+                .border_2()
+                .border_color(if hovered { accent } else { transparent_black() })
+                .when(!hovered, |ring| {
+                    ring.group_hover(GROUP, move |style| style.border_color(accent))
+                })
+        });
+
+        let cell = pin_to_edge(div().absolute(), edge)
+            .size(px(icon_size))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(radius)
+            .child(lead)
+            .children(ring)
+            .map(|cell| {
+                if hovered {
+                    hover_style(cell, hover, edge, icon_size)
+                } else {
+                    cell.group_hover(GROUP, move |style| {
+                        hover_style(style, hover, edge, icon_size)
+                    })
+                }
+            });
+        let cell_area = div().relative().flex_none().size(px(icon_size)).child(cell);
+
+        let vertical = edge.is_vertical();
+        let (focused, idle) = (colors.accent, colors.text_muted);
+        let segments = self.windows.iter().map(|&has_focus| {
+            div()
+                .flex_1()
+                .map(|s| if vertical { s.w_full() } else { s.h_full() })
+                .rounded_full()
+                .bg(if has_focus { focused } else { idle })
+        });
+        let indicator = div()
+            .flex()
+            .when(vertical, |row| row.flex_col())
+            .gap(px(INDICATOR_GAP))
+            .map(|indicator| {
+                let size = indicator_size(edge, self.windows.len());
+                indicator.w(size.width).h(size.height)
+            })
+            .children(segments);
+        let row = div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .map(|row| {
+                if vertical {
+                    row.w(px(INDICATOR_THICKNESS)).h(px(icon_size))
+                } else {
+                    row.h(px(INDICATOR_THICKNESS)).w(px(icon_size))
+                }
+            })
+            .child(indicator);
+
+        let item = div()
+            .flex()
+            .flex_none()
+            .gap(px(INDICATOR_GAP))
+            .when(!vertical, |item| item.flex_col());
+        match edge {
+            BarEdge::Bottom | BarEdge::Right => item.child(cell_area).child(row),
+            BarEdge::Top | BarEdge::Left => item.child(row).child(cell_area),
+        }
+        .group(GROUP)
+        .id(id)
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct ChromeStyle {
+    pub edge: BarEdge,
+    pub attached: bool,
+    pub stretch: bool,
+}
+
+impl ChromeStyle {
+    fn corners<S: Styled>(self, style: S) -> S {
+        let radius = surface_radius();
+        match (self.attached, self.stretch) {
+            (false, false) => style.rounded(radius),
+            (false, true) | (true, true) => style,
+            (true, false) => match self.edge {
+                BarEdge::Top => style.rounded_b(radius),
+                BarEdge::Bottom => style.rounded_t(radius),
+                BarEdge::Left => style.rounded_r(radius),
+                BarEdge::Right => style.rounded_l(radius),
+            },
+        }
+    }
+
+    fn hairline<S: Styled>(self, style: S) -> S {
+        if !self.attached && !self.stretch {
+            return style.border_1();
+        }
+        let style = match self.edge {
+            BarEdge::Top => style.border_b_1(),
+            BarEdge::Bottom => style.border_t_1(),
+            BarEdge::Left => style.border_r_1(),
+            BarEdge::Right => style.border_l_1(),
+        };
+        if self.stretch {
+            return style;
+        }
+        if self.edge.is_vertical() {
+            style.border_t_1().border_b_1()
+        } else {
+            style.border_l_1().border_r_1()
+        }
+    }
+}
+
+/// The dock surface; its cells go after the hairline child it starts with.
+pub fn dock_chrome(style: ChromeStyle, opacity: Option<f32>, cx: &App) -> Div {
+    // The hairline is an overlay, so it does not push the cells inward.
+    let hairline = style.hairline(
+        style
+            .corners(div().absolute().inset_0())
+            .border_color(cx.theme().colors().border),
+    );
+    style
+        .corners(div())
+        .relative()
+        .flex()
+        .flex_none()
+        .when(style.edge.is_vertical(), |chrome| chrome.flex_col())
+        .items_center()
+        .gap(surface_gap())
+        .p(dock_padding())
+        .bg(panel_fill(opacity, cx))
+        .child(hairline)
+}
+
+/// What is left of a hidden dock: a strip with a handle to reveal it.
+pub fn hidden_strip(edge: BarEdge, length: Pixels, cx: &App) -> Div {
+    let (strip, handle) = if edge.is_vertical() {
+        (
+            size(px(HIDDEN_STRIP), length),
+            size(px(HANDLE_THICKNESS), px(HANDLE_LENGTH)),
+        )
+    } else {
+        (
+            size(length, px(HIDDEN_STRIP)),
+            size(px(HANDLE_LENGTH), px(HANDLE_THICKNESS)),
+        )
+    };
+    div()
+        .w(strip.width)
+        .h(strip.height)
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(
+            div()
+                .w(handle.width)
+                .h(handle.height)
+                .rounded_full()
+                .bg(cx.theme().colors().text_disabled),
+        )
+}
+
+/// Rows of the menu: open or new window, a row per window when there is a
+/// choice, pin, close.
+pub fn menu_rows(windows: usize, launchable: bool, pinnable: bool) -> usize {
+    usize::from(launchable)
+        + if windows > 1 { windows } else { 0 }
+        + usize::from(pinnable)
+        + usize::from(windows > 0)
+}
+
+pub fn menu_height(rows: usize) -> f32 {
+    let padding = f32::from(surface_padding());
+    let gap = f32::from(surface_gap());
+    2. * (MENU_BORDER + padding)
+        + MENU_HEADER_HEIGHT
+        + gap
+        + MENU_DIVIDER
+        + gap
+        + rows as f32 * MENU_ROW_HEIGHT
+}
+
+pub type IndexHandler = Rc<dyn Fn(usize, &mut Window, &mut App)>;
+
+pub struct DockMenuWindow {
+    pub title: SharedString,
+    pub focused: bool,
+}
+
+#[derive(IntoElement)]
+pub struct DockMenu {
+    pub name: SharedString,
+    pub icon: Option<ImageSource>,
+    pub windows: Vec<DockMenuWindow>,
+    pub launchable: bool,
+    /// `None` when the app cannot be pinned.
+    pub pinned: Option<bool>,
+    pub opacity: Option<f32>,
+    pub on_launch: Handler,
+    pub on_focus: IndexHandler,
+    pub on_pin: Handler,
+    pub on_close: Handler,
+}
+
+fn row(id: impl Into<ElementId>, icon: IconName, label: &'static str, handler: Handler) -> MenuRow {
+    MenuRow::new(id, label)
+        .icon(icon)
+        .on_click(move |_, window, cx| handler(window, cx))
+}
+
+impl RenderOnce for DockMenu {
+    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let count = self.windows.len();
+        let subtitle = match count {
+            0 => Some("Not running"),
+            1 => Some("1 window"),
+            _ => None,
+        };
+        let avatar = Avatar::new(self.name.clone()).size(AvatarSize::Small);
+        let header = h_flex()
+            .h(px(MENU_HEADER_HEIGHT))
+            .px(px(10.))
+            .py(px(4.))
+            .gap(px(10.))
+            .child(match self.icon {
+                Some(icon) => avatar.image(icon),
+                None => avatar,
+            })
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .child(Label::new(self.name).role(TextRole::Action).truncate())
+                    .children(subtitle.map(|subtitle| {
+                        Label::new(subtitle).role(TextRole::Tag).color(Color::Muted)
+                    })),
+            );
+
+        let launch = self.launchable.then(|| {
+            let label = if count == 0 { "Open" } else { "New window" };
+            row("dock-menu-launch", IconName::Plus, label, self.on_launch)
+        });
+        let on_focus = self.on_focus;
+        let windows = (count > 1).then(|| {
+            self.windows
+                .into_iter()
+                .enumerate()
+                .map(move |(index, window)| {
+                    let on_focus = on_focus.clone();
+                    MenuRow::new(("dock-menu-window", index), window.title)
+                        .check(if window.focused {
+                            MenuCheck::Check
+                        } else {
+                            MenuCheck::Off
+                        })
+                        .on_click(move |_, window, cx| on_focus(index, window, cx))
+                })
+        });
+        let pin = self.pinned.map(|pinned| {
+            let (icon, label) = if pinned {
+                (IconName::PinOff, "Unpin from dock")
+            } else {
+                (IconName::Pin, "Pin to dock")
+            };
+            row("dock-menu-pin", icon, label, self.on_pin)
+        });
+        let close = (count > 0).then(|| {
+            let label = if count > 1 {
+                "Close all windows"
+            } else {
+                "Close"
+            };
+            row("dock-menu-close", IconName::Close, label, self.on_close)
+        });
+
+        v_flex()
+            .w(px(MENU_WIDTH))
+            .panel_surface_with(self.opacity, cx)
+            .p(surface_padding())
+            .gap(surface_gap())
+            .child(header)
+            .child(Divider::horizontal())
+            .child(
+                v_flex()
+                    .children(launch)
+                    .children(windows.into_iter().flatten())
+                    .children(pin)
+                    .children(close),
+            )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_chrome_fits_its_cells() {
+        assert_eq!(chrome_thickness(40.), 61.);
+        assert_eq!(chrome_length(40., 6), 296.);
+        assert_eq!(chrome_length(40., 7), 344.);
+    }
+
+    #[test]
+    fn the_indicator_lies_along_the_edge() {
+        assert_eq!(indicator_size(BarEdge::Bottom, 1), size(px(6.), px(3.)));
+        assert_eq!(indicator_size(BarEdge::Top, 3), size(px(20.), px(3.)));
+        assert_eq!(indicator_size(BarEdge::Left, 1), size(px(3.), px(6.)));
+        assert_eq!(indicator_size(BarEdge::Right, 2), size(px(3.), px(20.)));
+        assert_eq!(indicator_size(BarEdge::Bottom, 0), size(px(0.), px(3.)));
+    }
+
+    #[test]
+    fn only_a_hover_past_the_padding_needs_room() {
+        assert_eq!(hover_reserve(DockHover::Lift, 40.), 0.);
+        assert_eq!(hover_reserve(DockHover::Glow, 40.), 0.);
+        assert_eq!(hover_reserve(DockHover::Magnify, 40.), 4.);
+        assert_eq!(hover_reserve(DockHover::MagnifyLift, 40.), 12.);
+    }
+
+    #[test]
+    fn the_menu_heights_match_the_design() {
+        assert_eq!(menu_height(menu_rows(0, true, true)), 147.);
+        assert_eq!(menu_height(menu_rows(1, true, true)), 179.);
+        assert_eq!(menu_height(menu_rows(3, true, true)), 275.);
+    }
+}
