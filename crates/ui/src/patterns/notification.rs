@@ -13,16 +13,19 @@ use super::{PanelSurface, panel_fill, panel_scrollbar, surface_gap, surface_padd
 use crate::{
     ActiveTheme, Avatar, AvatarSize, Button, ButtonCommon, ButtonSize, ButtonStyle, Clickable,
     Color, EmptyState, IconButton, IconSource, Label, LabelCommon, PanelHeader, ProgressBar,
-    StyledExt, TextRole, Toggleable, h_flex, tooltip_above, v_flex,
+    Radius, StyledExt, TextRole, Toggleable, h_flex, tooltip_above, v_flex,
 };
 
 const IMAGE_SIZE: f32 = 56.;
 const PEEK_HEIGHT: f32 = 6.;
 const PEEK_INSET: f32 = 10.;
+const PEEK_RADIUS: Radius = Radius::Medium;
 pub const PEEK_COUNT: usize = 2;
 pub const CENTER_WIDTH: f32 = 420.;
 pub const CENTER_HEIGHT: f32 = 540.;
 pub const POPUP_WIDTH: f32 = 360.;
+/// A popup at rest, as the config preview draws it.
+pub const POPUP_REST_HEIGHT: f32 = 104.;
 
 /// One notification, as the card and the popup show it.
 pub struct NotificationItem {
@@ -51,7 +54,6 @@ fn body(item: NotificationItem, compact: bool, window: &mut Window, cx: &mut App
     .size(AvatarSize::XSmall);
     let header = h_flex()
         .w_full()
-        .h(px(22.))
         .gap(surface_gap())
         .child(avatar)
         .child(
@@ -110,7 +112,7 @@ fn body(item: NotificationItem, compact: bool, window: &mut Window, cx: &mut App
             )
         });
     let image = item.image.map(|lead| {
-        let radius = px(8.);
+        let radius = Radius::Large.pixels();
         div()
             .flex_none()
             .size(px(IMAGE_SIZE))
@@ -215,7 +217,7 @@ pub fn peek(depth: usize, opacity: Option<f32>, cx: &App) -> Div {
         .border_1()
         .border_t_0()
         .border_color(cx.theme().colors().border)
-        .rounded_b(px(6.))
+        .rounded_b(PEEK_RADIUS.pixels())
 }
 
 /// The popups, newest first, then the peeks. Taller than its window, it scrolls.
