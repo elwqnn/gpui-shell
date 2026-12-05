@@ -38,7 +38,6 @@ impl DockContextMenu {
     }
 }
 
-/// Runs `action` on the item, then closes the menu.
 fn handler(item: &DockItem, action: impl Fn(&DockItem, &mut gpui::App) + 'static) -> Handler {
     let item = item.clone();
     Rc::new(move |_, cx| {

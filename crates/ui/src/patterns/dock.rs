@@ -18,6 +18,7 @@ pub const INDICATOR_THICKNESS: f32 = 3.;
 pub const INDICATOR_GAP: f32 = 2.;
 pub const LIFT: f32 = 8.;
 const MAX_SEGMENTS: usize = 5;
+const MAGNIFY: f32 = 0.3;
 pub const HIDDEN_STRIP: f32 = 6.;
 pub const MENU_WIDTH: f32 = 220.;
 const MENU_BORDER: f32 = 1.;
@@ -88,9 +89,8 @@ pub fn chrome_length(icon_size: f32, cells: usize) -> f32 {
     cells * icon_size + (cells - 1.) * f32::from(surface_gap()) + 2. * f32::from(dock_padding())
 }
 
-/// A magnified cell is 1.3 times the icon size.
 pub fn magnify_growth(icon_size: f32) -> f32 {
-    icon_size * 3. / 10.
+    icon_size * MAGNIFY
 }
 
 fn hover_reach(hover: DockHoverEffect, icon_size: f32) -> f32 {
@@ -108,7 +108,6 @@ pub fn hover_reserve(hover: DockHoverEffect, icon_size: f32) -> f32 {
     (hover_reach(hover, icon_size) - f32::from(dock_padding())).max(0.)
 }
 
-/// One pill for one window, one segmented bar for more.
 pub fn indicator_size(edge: BarEdge, windows: usize) -> Size<Pixels> {
     let length = match windows {
         0 => 0.,

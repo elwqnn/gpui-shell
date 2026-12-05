@@ -23,7 +23,6 @@ fn demo(file: &str) -> PathBuf {
     PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/demo")).join(file)
 }
 
-/// Name, icon file, and one entry per window: whether it has focus.
 fn apps(godot: bool) -> Vec<(&'static str, Option<&'static str>, Vec<bool>)> {
     let mut apps = vec![
         ("Firefox", Some("app_firefox.svg"), vec![false; 3]),
