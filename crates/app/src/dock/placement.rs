@@ -11,11 +11,8 @@ pub(super) struct DockPanelPlacement {
     pub(super) margin: (f32, f32, f32, f32),
 }
 
-/// `anchor` is in the dock window: the item's centre along the dock, the
-/// chrome's far side across it. `display_bounds` is the area the dock was
-/// laid out in; `usable_bounds` the area the menu will be, which a reserved
-/// dock is outside of.
-pub(super) fn dock_panel_placement_from_dock_click(
+/// `anchor` is relative to the dock: a layer surface does not know where it is on the display.
+pub(super) fn dock_panel_placement(
     geometry: DockGeometry,
     anchor: gpui::Point<gpui::Pixels>,
     dock_size: Size<gpui::Pixels>,
@@ -117,14 +114,7 @@ pub(super) fn dock_panel_placement_from_event(
     let around_dock = frame_hole(display, ShellWindows::reserved_edges(cx, false));
     let usable = frame_hole(display, ShellWindows::reserved_edges(cx, true));
 
-    dock_panel_placement_from_dock_click(
-        geometry,
-        anchor,
-        dock_size,
-        menu_size,
-        around_dock,
-        usable,
-    )
+    dock_panel_placement(geometry, anchor, dock_size, menu_size, around_dock, usable)
 }
 
 fn clamp_dock_menu_origin(value: f32, min: f32, max: f32) -> f32 {

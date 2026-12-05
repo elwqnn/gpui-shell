@@ -697,9 +697,9 @@ mod tests {
     use super::{
         DockHideBehavior, DockHoverEffect, InitialHideAction, activation_index,
         dock_bounds_in_compositor_space, dock_extent, dock_item_can_be_pinned, dock_item_count,
-        dock_margin, dock_panel_placement_from_dock_click, dock_thickness, dock_window_extent,
-        dock_window_size, dodge_windows_hide_behavior, focused_window_is_on_other_monitor,
-        geometry_overlaps_dock, hidden_strip_size, initial_hide_action, menu_anchor, menu_size,
+        dock_margin, dock_panel_placement, dock_thickness, dock_window_extent, dock_window_size,
+        dodge_windows_hide_behavior, focused_window_is_on_other_monitor, geometry_overlaps_dock,
+        hidden_strip_size, initial_hide_action, menu_anchor, menu_size,
         revealed_after_visibility_update, toggled_pins, windows_for_monitor,
     };
     use crate::bar::config::BarPosition;
@@ -1256,7 +1256,7 @@ mod tests {
         dock: Size<gpui::Pixels>,
     ) -> (f32, f32, f32, f32) {
         let display = Bounds::new(point(px(0.0), px(0.0)), Size::new(px(1000.0), px(800.0)));
-        dock_panel_placement_from_dock_click(
+        dock_panel_placement(
             geometry(position),
             anchor,
             dock,
@@ -1308,7 +1308,7 @@ mod tests {
         let display = Bounds::new(point(px(0.0), px(0.0)), Size::new(px(1000.0), px(800.0)));
         // A 32px bar at the top and the dock's 69px at the bottom are reserved.
         let usable = Bounds::new(point(px(0.0), px(32.0)), Size::new(px(1000.0), px(699.0)));
-        let placement = dock_panel_placement_from_dock_click(
+        let placement = dock_panel_placement(
             geometry(BarPosition::Bottom),
             point(px(78.0), px(0.0)),
             HORIZONTAL,
@@ -1319,7 +1319,7 @@ mod tests {
         assert_eq!(placement.anchor, Anchor::BOTTOM | Anchor::LEFT);
         assert_eq!(placement.margin, (0.0, 0.0, 8.0, 416.0));
 
-        let placement = dock_panel_placement_from_dock_click(
+        let placement = dock_panel_placement(
             geometry(BarPosition::Top),
             point(px(26.0), px(61.0)),
             HORIZONTAL,
@@ -1333,7 +1333,7 @@ mod tests {
 
     #[test]
     fn dock_context_menu_stays_inside_the_usable_bounds() {
-        let placement = dock_panel_placement_from_dock_click(
+        let placement = dock_panel_placement(
             geometry(BarPosition::Bottom),
             point(px(130.0), px(0.0)),
             HORIZONTAL,
