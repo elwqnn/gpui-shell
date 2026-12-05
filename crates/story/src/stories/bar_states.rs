@@ -175,6 +175,11 @@ pub fn sample(cx: &App) -> AnyElement {
         .into_any_element()
 }
 
+/// The default top bar as the floating bar the screen frame stories put on it.
+pub fn islands(cx: &App) -> BarSurface {
+    bar(&DEFAULT, false, cx)
+}
+
 /// One Figma state at its design size. A window smaller than the bar shows
 /// it as equal slices side by side, each a 1:1 crop of the whole.
 pub struct BarState {

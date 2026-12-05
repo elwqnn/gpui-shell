@@ -78,6 +78,10 @@ pub enum StoryCategory {
     MediaPanel,
     #[strum(serialize = "Tray menu")]
     TrayMenu,
+    #[strum(serialize = "OSD")]
+    Osd,
+    #[strum(serialize = "Screen frame")]
+    ScreenFrame,
 }
 
 pub struct StoryEntry {
@@ -759,6 +763,46 @@ pub static STORIES: &[StoryEntry] = &[
         name: "Tray menu · 06 Empty",
         category: StoryCategory::TrayMenu,
         build: stories::tray_states::empty,
+    },
+    StoryEntry {
+        name: "OSD · 07 Volume right",
+        category: StoryCategory::Osd,
+        build: stories::osd_states::volume_right,
+    },
+    StoryEntry {
+        name: "OSD · 08 Volume bottom",
+        category: StoryCategory::Osd,
+        build: stories::osd_states::volume_bottom,
+    },
+    StoryEntry {
+        name: "OSD · 09 Brightness",
+        category: StoryCategory::Osd,
+        build: stories::osd_states::brightness,
+    },
+    StoryEntry {
+        name: "OSD · 10 Muted",
+        category: StoryCategory::Osd,
+        build: stories::osd_states::muted,
+    },
+    StoryEntry {
+        name: "OSD · 11 Over 100 %",
+        category: StoryCategory::Osd,
+        build: stories::osd_states::over_100,
+    },
+    StoryEntry {
+        name: "Screen frame · 12 With the floating bar",
+        category: StoryCategory::ScreenFrame,
+        build: stories::frame_states::floating_bar,
+    },
+    StoryEntry {
+        name: "Screen frame · 13 With an attached bar",
+        category: StoryCategory::ScreenFrame,
+        build: stories::frame_states::attached_bar,
+    },
+    StoryEntry {
+        name: "Screen frame · 14 With an attached dock",
+        category: StoryCategory::ScreenFrame,
+        build: stories::frame_states::attached_dock,
     },
 ];
 

@@ -138,6 +138,22 @@ fn stretched(state: DockState, cx: &App) -> Div {
         }))
 }
 
+/// The attached, stretched dock: a side of the screen frame.
+pub fn taskbar(cx: &App) -> Div {
+    dock(
+        DockState {
+            attached: true,
+            stretch: true,
+            ..Default::default()
+        },
+        cx,
+    )
+}
+
+pub fn taskbar_depth() -> f32 {
+    chrome_thickness(ICON)
+}
+
 fn view(state: DockState, cx: &mut App) -> AnyView {
     cx.new(|_| state).into()
 }
