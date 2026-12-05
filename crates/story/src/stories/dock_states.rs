@@ -3,8 +3,8 @@ use std::rc::Rc;
 
 use gpui::{Div, div};
 use ui::patterns::dock::{
-    CellContent, ChromeStyle, DockCell, DockHoverEffect, DockMenu, DockMenuWindow, MENU_WIDTH,
-    chrome_length, chrome_thickness, dock_chrome, dock_padding, hidden_strip,
+    CellContent, ChromeStyle, DockCell, DockHoverEffect, DockMenu, DockMenuWindow, HIDDEN_STRIP,
+    MENU_WIDTH, chrome_length, chrome_thickness, dock_chrome, dock_padding, hidden_strip,
 };
 use ui::patterns::{BarEdge, Handler, surface_gap};
 
@@ -229,11 +229,12 @@ struct HiddenState;
 
 impl Render for HiddenState {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        div().p(px(16.)).child(hidden_strip(
-            BarEdge::Bottom,
-            px(chrome_length(ICON, apps(false).len())),
-            cx,
-        ))
+        div().p(px(16.)).child(
+            div()
+                .w(px(chrome_length(ICON, apps(false).len())))
+                .h(px(HIDDEN_STRIP))
+                .child(hidden_strip(BarEdge::Bottom, cx)),
+        )
     }
 }
 

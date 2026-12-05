@@ -357,21 +357,14 @@ pub fn dock_chrome(style: ChromeStyle, opacity: Option<f32>, cx: &App) -> Div {
 }
 
 /// What is left of a hidden dock: a strip with a handle to reveal it.
-pub fn hidden_strip(edge: BarEdge, length: Pixels, cx: &App) -> Div {
-    let (strip, handle) = if edge.is_vertical() {
-        (
-            size(px(HIDDEN_STRIP), length),
-            size(px(HANDLE_THICKNESS), px(HANDLE_LENGTH)),
-        )
+pub fn hidden_strip(edge: BarEdge, cx: &App) -> Div {
+    let handle = if edge.is_vertical() {
+        size(px(HANDLE_THICKNESS), px(HANDLE_LENGTH))
     } else {
-        (
-            size(length, px(HIDDEN_STRIP)),
-            size(px(HANDLE_LENGTH), px(HANDLE_THICKNESS)),
-        )
+        size(px(HANDLE_LENGTH), px(HANDLE_THICKNESS))
     };
     div()
-        .w(strip.width)
-        .h(strip.height)
+        .size_full()
         .flex()
         .items_center()
         .justify_center()

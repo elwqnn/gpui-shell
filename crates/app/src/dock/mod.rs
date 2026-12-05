@@ -595,12 +595,7 @@ impl Render for Dock {
             if window.viewport_size() != strip_size {
                 window.resize(strip_size);
             }
-            let length = if is_vertical {
-                strip_size.height
-            } else {
-                strip_size.width
-            };
-            return hidden_strip(position.edge(), length, cx)
+            return hidden_strip(position.edge(), cx)
                 .id("dock-hidden-strip")
                 .on_mouse_move(cx.listener(|this, _event, _window, cx| {
                     this.pointer_inside = true;
