@@ -55,8 +55,8 @@ impl Mpris {
         let subscriber = self.subscriber.clone();
         let config = Config::global(cx);
         let size = PanelSize::FitHeight {
-            width: 380.0,
-            max_height: 600.0,
+            width: ui::patterns::media::PANEL_WIDTH,
+            max_height: ui::patterns::media::PANEL_MAX_HEIGHT,
         };
         let (anchor, margin) =
             panel_placement_from_event(config.bar.position, at, window, cx, size.initial());

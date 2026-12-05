@@ -2,9 +2,9 @@
 
 use std::path::PathBuf;
 
-use gpui::{App, ImageSource, IntoElement, div, prelude::*, px, relative};
+use gpui::{ImageSource, IntoElement, div, prelude::*};
 
-use crate::{ActiveTheme, Color, Label, LabelCommon, Radius, Spacing, TextSize, h_flex};
+use crate::{Color, Label, LabelCommon, ProgressBar, Spacing, TextRole, h_flex};
 
 /// `http(s)` sources are fetched through the app's HTTP client; anything
 /// else is a path, with `~/` expanded.
@@ -29,40 +29,23 @@ pub fn format_track_time(us: i64) -> String {
     }
 }
 
-/// Elapsed time, a thin track and the total, as media cards show under a
-/// title.
-pub fn track_progress(position_us: i64, duration_us: i64, cx: &App) -> impl IntoElement {
-    let colors = cx.theme().colors();
-    let fraction = (position_us as f32 / duration_us.max(1) as f32).clamp(0.0, 1.0);
+/// Elapsed time, the track and the total, as media cards show under a title.
+pub fn track_progress(position_us: i64, duration_us: i64) -> impl IntoElement {
+    let duration = duration_us.max(1);
+    let time = |us| {
+        Label::new(format_track_time(us))
+            .role(TextRole::DataSm)
+            .color(Color::Muted)
+    };
     h_flex()
         .w_full()
-        .items_center()
-        .gap(Spacing::Small.pixels())
-        .child(
-            Label::new(format_track_time(position_us))
-                .size(TextSize::XSmall)
-                .color(Color::Muted),
-        )
-        .child(
-            div()
-                .flex_1()
-                .h(px(3.))
-                .rounded(Radius::Full.pixels())
-                .bg(colors.element_background)
-                .overflow_hidden()
-                .child(
-                    div()
-                        .h_full()
-                        .rounded(Radius::Full.pixels())
-                        .bg(colors.accent)
-                        .w(relative(fraction)),
-                ),
-        )
-        .child(
-            Label::new(format_track_time(duration_us))
-                .size(TextSize::XSmall)
-                .color(Color::Muted),
-        )
+        .gap(Spacing::Medium.pixels())
+        .child(time(position_us))
+        .child(div().flex_1().child(ProgressBar::new(
+            position_us.clamp(0, duration) as f32,
+            duration as f32,
+        )))
+        .child(time(duration_us))
 }
 
 #[cfg(test)]

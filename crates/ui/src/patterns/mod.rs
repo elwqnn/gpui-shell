@@ -12,6 +12,7 @@ pub mod control_center;
 pub mod dock;
 pub mod frame;
 pub mod launcher;
+pub mod media;
 pub mod notification;
 pub mod osd;
 pub mod surface;
