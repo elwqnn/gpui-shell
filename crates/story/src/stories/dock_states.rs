@@ -4,7 +4,7 @@ use std::rc::Rc;
 use gpui::{Div, div};
 use ui::patterns::dock::{
     CellContent, ChromeStyle, DockCell, DockHoverEffect, DockMenu, DockMenuWindow, HIDDEN_STRIP,
-    MENU_WIDTH, chrome_length, chrome_thickness, dock_chrome, dock_padding, hidden_strip,
+    MENU_WIDTH, chrome_length, chrome_thickness, dock_padding, dock_row, hidden_strip,
 };
 use ui::patterns::{BarEdge, Handler, surface_gap};
 
@@ -86,25 +86,17 @@ fn dock(state: DockState, cx: &App) -> Div {
         .map(|(index, (name, icon, windows))| {
             let content = match icon {
                 Some(file) => CellContent::Image(demo(file).into()),
-                None => CellContent::Letter(name[..1].to_string().into()),
+                None => CellContent::letter(name),
             };
             let hovered = state.hover != DockHoverEffect::None && index == HOVERED;
             cell(content, windows, hovered).render(("dock-item", index), cx)
         });
-    dock_chrome(
-        ChromeStyle {
-            edge,
-            attached: state.attached,
-            stretch: state.stretch,
-        },
-        None,
-        cx,
-    )
-    .when(state.stretch, |chrome| {
-        chrome.w(px(SCREEN)).justify_center()
-    })
-    .children(launcher)
-    .children(items)
+    let style = ChromeStyle {
+        edge,
+        attached: state.attached,
+        stretch: state.stretch,
+    };
+    dock_row(style, None, launcher, items, cx).when(state.stretch, |chrome| chrome.justify_center())
 }
 
 impl Render for DockState {

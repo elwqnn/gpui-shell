@@ -19,7 +19,7 @@ use std::cell::Cell;
 use std::collections::HashMap;
 use std::rc::Rc;
 use ui::patterns::dock::{
-    CellContent, ChromeStyle, DockCell, chrome_length, chrome_thickness, dock_chrome, hidden_strip,
+    CellContent, ChromeStyle, DockCell, chrome_length, chrome_thickness, dock_row, hidden_strip,
     hover_reserve, menu_size,
 };
 use ui::{ActiveTheme, IconName, StyledExt};
@@ -470,7 +470,7 @@ impl Dock {
     fn render_item(&self, item: &DockItem, cx: &mut Context<Self>) -> AnyElement {
         let content = match &item.icon_path {
             Some(path) => CellContent::Image(path.clone().into()),
-            None => CellContent::Letter(item.name.chars().take(1).collect::<String>().into()),
+            None => CellContent::letter(&item.name),
         };
         let windows = item
             .windows
@@ -643,21 +643,13 @@ impl Render for Dock {
             attached: style == config::DockStyle::Attached,
             stretch,
         };
-        let chrome = dock_chrome(chrome_style, opacity, cx)
-            .map(|chrome| {
-                if is_vertical {
-                    chrome.h_full()
-                } else {
-                    chrome.w_full()
-                }
-            })
-            .map(|chrome| match align {
+        let launcher = launcher.then(|| self.render_launcher(cx));
+        let chrome =
+            dock_row(chrome_style, opacity, launcher, elements, cx).map(|chrome| match align {
                 config::DockAlign::Start => chrome.justify_start(),
                 config::DockAlign::Center => chrome.justify_center(),
                 config::DockAlign::End => chrome.justify_end(),
-            })
-            .when(launcher, |chrome| chrome.child(self.render_launcher(cx)))
-            .children(elements);
+            });
 
         div()
             .id("dock")

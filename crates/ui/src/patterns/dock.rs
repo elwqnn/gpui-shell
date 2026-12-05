@@ -138,6 +138,12 @@ pub enum CellContent {
     Glyph(IconSource),
 }
 
+impl CellContent {
+    pub fn letter(name: &str) -> Self {
+        Self::Letter(name.chars().take(1).collect::<String>().into())
+    }
+}
+
 pub struct DockCell {
     pub edge: BarEdge,
     pub icon_size: f32,
@@ -337,8 +343,27 @@ impl ChromeStyle {
     }
 }
 
-/// The dock surface; its cells go after the hairline child it starts with.
-pub fn dock_chrome(style: ChromeStyle, opacity: Option<f32>, cx: &App) -> Div {
+/// The launcher cell goes first; a stretched dock fills its edge.
+pub fn dock_row(
+    style: ChromeStyle,
+    opacity: Option<f32>,
+    launcher: Option<impl IntoElement>,
+    cells: impl IntoIterator<Item = impl IntoElement>,
+    cx: &App,
+) -> Div {
+    dock_chrome(style, opacity, cx)
+        .when(style.stretch, |chrome| {
+            if style.edge.is_vertical() {
+                chrome.h_full()
+            } else {
+                chrome.w_full()
+            }
+        })
+        .children(launcher)
+        .children(cells)
+}
+
+fn dock_chrome(style: ChromeStyle, opacity: Option<f32>, cx: &App) -> Div {
     // The hairline is an overlay, so it does not push the cells inward.
     let hairline = style.hairline(
         style
