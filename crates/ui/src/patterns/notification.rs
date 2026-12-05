@@ -7,7 +7,7 @@ use gpui::{
     SharedString, Stateful, Window, div, prelude::*, px, size,
 };
 
-use super::control_center::on_click;
+use super::control_center::{card, on_click};
 use super::launcher::{Handler, Lead, render_picture};
 use super::{PanelSurface, panel_fill, panel_scrollbar, surface_gap, surface_padding};
 use crate::{
@@ -170,11 +170,8 @@ pub struct NotificationCard(pub NotificationItem);
 impl RenderOnce for NotificationCard {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let item = self.0;
-        let card = v_flex()
+        let card = card(cx)
             .id(("notification-card", item.id))
-            .w_full()
-            .p(surface_padding())
-            .panel_card(cx)
             .when(item.critical, |card| card.error_tone(cx));
         let on_click = item.on_click.clone();
         clickable(card, on_click).child(body(item, false, window, cx))
