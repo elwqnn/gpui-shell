@@ -66,15 +66,19 @@ pub fn magnify_growth(icon_size: f32) -> f32 {
     icon_size * 3. / 10.
 }
 
-/// How far a hovered cell reaches past the chrome, away from the edge.
-pub fn hover_reserve(hover: DockHover, icon_size: f32) -> f32 {
+fn hover_reach(hover: DockHover, icon_size: f32) -> f32 {
     let lift = if hover.lifts() { LIFT } else { 0. };
     let grow = if hover.magnifies() {
         magnify_growth(icon_size)
     } else {
         0.
     };
-    (lift + grow - f32::from(dock_padding())).max(0.)
+    lift + grow
+}
+
+/// How far a hovered cell reaches past the chrome, away from the edge.
+pub fn hover_reserve(hover: DockHover, icon_size: f32) -> f32 {
+    (hover_reach(hover, icon_size) - f32::from(dock_padding())).max(0.)
 }
 
 /// One pill for one window, one segmented bar for more.
@@ -148,6 +152,16 @@ fn hover_style<S: Styled>(style: S, hover: DockHover, edge: BarEdge, icon_size: 
         style.top(centre)
     } else {
         style.left(centre)
+    }
+}
+
+/// Grows the hover group over a moved cell; the margin keeps the layout size.
+fn reach_away<S: Styled>(style: S, edge: BarEdge, reach: Pixels) -> S {
+    match edge {
+        BarEdge::Bottom => style.pt(reach).mt(-reach),
+        BarEdge::Top => style.pb(reach).mb(-reach),
+        BarEdge::Left => style.pr(reach).mr(-reach),
+        BarEdge::Right => style.pl(reach).ml(-reach),
     }
 }
 
@@ -237,7 +251,7 @@ impl DockCell {
             })
             .child(indicator);
 
-        let item = div()
+        let item = reach_away(div(), edge, px(hover_reach(hover, icon_size)))
             .flex()
             .flex_none()
             .gap(px(INDICATOR_GAP))
