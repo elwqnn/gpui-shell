@@ -3,14 +3,12 @@ use std::rc::Rc;
 
 use gpui::{ScrollHandle, div};
 use ui::patterns::notification::{
-    NotificationCenterPanel, NotificationItem, NotificationPopup, PEEK_COUNT, popup_stack,
+    CENTER_WIDTH, NotificationCenterPanel, NotificationItem, NotificationPopup, PEEK_COUNT,
+    POPUP_WIDTH, popup_stack,
 };
 use ui::patterns::{Handler, Lead};
 
 use crate::prelude::*;
-
-const CENTER_WIDTH: f32 = 420.;
-const POPUP_WIDTH: f32 = 360.;
 
 fn noop() -> Handler {
     Rc::new(|_, _| {})

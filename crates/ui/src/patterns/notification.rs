@@ -20,6 +20,9 @@ const IMAGE_SIZE: f32 = 56.;
 const PEEK_HEIGHT: f32 = 6.;
 const PEEK_INSET: f32 = 10.;
 pub const PEEK_COUNT: usize = 2;
+pub const CENTER_WIDTH: f32 = 420.;
+pub const CENTER_HEIGHT: f32 = 540.;
+pub const POPUP_WIDTH: f32 = 360.;
 
 /// One notification, as the card and the popup show it.
 pub struct NotificationItem {
