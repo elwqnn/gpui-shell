@@ -14,6 +14,7 @@ const ICON: f32 = 40.;
 const HOVERED: usize = 2;
 const SCREEN: f32 = 2560.;
 const SLICES: usize = 3;
+const PAD: Spacing = Spacing::XLarge;
 
 fn noop() -> Handler {
     Rc::new(|_, _| {})
@@ -105,7 +106,7 @@ impl Render for DockState {
         }
         div()
             .size_full()
-            .p(px(16.))
+            .p(PAD.pixels())
             .flex()
             .items_start()
             .child(dock(*self, cx))
@@ -118,8 +119,8 @@ fn stretched(state: DockState, cx: &App) -> Div {
     let step = (SCREEN / SLICES as f32).ceil();
     let height = px(chrome_thickness(ICON));
     v_flex()
-        .p(px(16.))
-        .gap(px(16.))
+        .p(PAD.pixels())
+        .gap(PAD.pixels())
         .children((0..SLICES).map(|ix| {
             div()
                 .relative()
@@ -220,7 +221,7 @@ struct HiddenState;
 
 impl Render for HiddenState {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        div().p(px(16.)).child(
+        div().p(PAD.pixels()).child(
             div()
                 .w(px(chrome_length(ICON, apps(false).len())))
                 .h(px(HIDDEN_STRIP))
@@ -260,7 +261,7 @@ impl Render for MenuState {
             dock_padding() + (px(ICON) + gap) * index as f32 + px(ICON / 2. - MENU_WIDTH / 2.)
         });
         v_flex()
-            .p(px(16.))
+            .p(PAD.pixels())
             .gap(gap)
             .child(
                 div()

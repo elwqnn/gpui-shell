@@ -15,14 +15,19 @@ use crate::{
 };
 
 pub const INDICATOR_THICKNESS: f32 = 3.;
+const INDICATOR_PILL: f32 = 6.;
+const INDICATOR_BAR: f32 = 20.;
 pub const INDICATOR_GAP: f32 = 2.;
 pub const LIFT: f32 = 8.;
 const MAX_SEGMENTS: usize = 5;
 const MAGNIFY: f32 = 0.3;
+const ICON_FILL: f32 = 0.75;
+const GLYPH_FILL: f32 = 0.6;
 pub const HIDDEN_STRIP: f32 = 6.;
 pub const MENU_WIDTH: f32 = 220.;
 const MENU_BORDER: f32 = 1.;
 const MENU_HEADER_HEIGHT: f32 = 40.;
+const MENU_HEADER_INSET: f32 = 10.;
 const MENU_DIVIDER: f32 = 1.;
 const MENU_ROW_HEIGHT: f32 = 32.;
 const HANDLE_LENGTH: f32 = 48.;
@@ -111,8 +116,8 @@ pub fn hover_reserve(hover: DockHoverEffect, icon_size: f32) -> f32 {
 pub fn indicator_size(edge: BarEdge, windows: usize) -> Size<Pixels> {
     let length = match windows {
         0 => 0.,
-        1 => 6.,
-        _ => 20.,
+        1 => INDICATOR_PILL,
+        _ => INDICATOR_BAR,
     };
     if edge.is_vertical() {
         size(px(INDICATOR_THICKNESS), px(length))
@@ -200,16 +205,16 @@ impl DockCell {
         let radius = nested_radius(surface_radius(), dock_padding());
 
         let lead: AnyElement = match self.content {
-            CellContent::Image(source) => img(source).size(relative(0.75)).into_any_element(),
+            CellContent::Image(source) => img(source).size(relative(ICON_FILL)).into_any_element(),
             CellContent::Letter(letter) => h_flex()
-                .size(relative(0.75))
+                .size(relative(ICON_FILL))
                 .justify_center()
                 .rounded(Radius::Large.pixels())
                 .bg(colors.elevated_surface_background)
                 .child(Label::new(letter).role(TextRole::Title))
                 .into_any_element(),
             CellContent::Glyph(icon) => div()
-                .size(relative(0.6))
+                .size(relative(GLYPH_FILL))
                 .child(Icon::new(icon).size(IconSize::Fill).color(Color::Accent))
                 .into_any_element(),
         };
@@ -480,9 +485,9 @@ impl RenderOnce for DockMenu {
         let avatar = Avatar::new(self.name.clone()).size(AvatarSize::Small);
         let header = h_flex()
             .h(px(MENU_HEADER_HEIGHT))
-            .px(px(10.))
-            .py(px(4.))
-            .gap(px(10.))
+            .px(px(MENU_HEADER_INSET))
+            .py(Spacing::XSmall.pixels())
+            .gap(px(MENU_HEADER_INSET))
             .child(match self.icon {
                 Some(icon) => avatar.image(icon),
                 None => avatar,
