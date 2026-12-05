@@ -57,6 +57,63 @@ impl ScreenFrame {
     }
 }
 
+/// Which edges a frame paints as bands, and how deep each edge is.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FrameSides {
+    pub depths: Edges<Pixels>,
+    pub bar: Option<BarEdge>,
+    pub dock: Option<BarEdge>,
+}
+
+impl FrameSides {
+    /// `band` deep on each edge, except where the bar or the dock is a side.
+    pub fn new(
+        band: Pixels,
+        bar: Option<(BarEdge, Pixels)>,
+        dock: Option<(BarEdge, Pixels)>,
+    ) -> Self {
+        let mut depths = Edges::all(band.max(px(0.)));
+        for (edge, depth) in bar.into_iter().chain(dock) {
+            *edge_mut(&mut depths, edge) = depth;
+        }
+        Self {
+            depths,
+            bar: bar.map(|(edge, _)| edge),
+            dock: dock.map(|(edge, _)| edge),
+        }
+    }
+
+    pub fn is_band(&self, edge: BarEdge) -> bool {
+        self.bar != Some(edge) && self.dock != Some(edge)
+    }
+
+    /// The strips the bar and the dock paint themselves. The bar opens
+    /// before the dock, so the dock is laid out beside the bar as well as
+    /// the bands, while the bar only clears the bands.
+    pub fn cutouts(&self, bounds: Bounds<Pixels>) -> Vec<Bounds<Pixels>> {
+        let depth = |edge| {
+            let mut depths = self.depths;
+            *edge_mut(&mut depths, edge)
+        };
+        let mut cutouts = Vec::new();
+        if let Some(bar) = self.bar {
+            let mut insets = self.depths;
+            for edge in [BarEdge::Top, BarEdge::Bottom, BarEdge::Left, BarEdge::Right] {
+                if !self.is_band(edge) {
+                    *edge_mut(&mut insets, edge) = px(0.);
+                }
+            }
+            cutouts.push(edge_strip(bounds, bar, depth(bar), insets));
+        }
+        if let Some(dock) = self.dock {
+            let mut insets = self.depths;
+            *edge_mut(&mut insets, dock) = px(0.);
+            cutouts.push(edge_strip(bounds, dock, depth(dock), insets));
+        }
+        cutouts
+    }
+}
+
 /// `bounds` without the bar's strip on `edge`.
 pub fn outside_bar(bounds: Bounds<Pixels>, edge: BarEdge, depth: Pixels) -> Bounds<Pixels> {
     let mut depths = Edges::all(px(0.));

@@ -14,12 +14,12 @@ use futures::StreamExt;
 use futures_signals::map_ref;
 use futures_signals::signal::SignalExt;
 use gpui::{
-    App, Bounds, Context, DisplayId, Edges, Pixels, Size, Window, WindowBackgroundAppearance,
+    App, Bounds, Context, DisplayId, Pixels, Size, Window, WindowBackgroundAppearance,
     WindowBounds, WindowKind, WindowOptions, div, layer_shell::*, point, prelude::*, px,
 };
 use serde::{Deserialize, Serialize};
 use ui::patterns::ScreenFrame;
-use ui::patterns::frame::{edge_mut, edge_strip, outside_bar};
+use ui::patterns::frame::{FrameSides, outside_bar};
 use ui::{ActiveTheme, Radius};
 
 use crate::config::{ActiveConfig, BarPosition, BarStyle, Config, ConfigSignals};
@@ -102,54 +102,17 @@ impl Config {
     }
 }
 
-/// Which edges the frame paints as bands, and how deep each edge is.
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct Sides {
-    depths: Edges<Pixels>,
-    bar: Option<BarPosition>,
-    dock: Option<BarPosition>,
-}
-
-impl Sides {
-    fn new(config: &Config, frame: &FrameConfig) -> Self {
-        let mut depths = Edges::all(px(frame.thickness.max(0.)));
-        let bar = config.bar_is_frame_side().then_some(config.bar.position);
-        if let Some(edge) = bar {
-            *edge_mut(&mut depths, edge.edge()) = px(config.bar.size);
-        }
-        let dock = config.dock_is_frame_side().then_some(config.dock.position);
-        if let Some(edge) = dock {
-            *edge_mut(&mut depths, edge.edge()) = px(crate::dock::thickness(&config.dock));
-        }
-        Self { depths, bar, dock }
-    }
-
-    fn is_band(&self, edge: BarPosition) -> bool {
-        self.bar != Some(edge) && self.dock != Some(edge)
-    }
-
-    /// The strips the bar and the dock paint themselves. The bar opens
-    /// before the dock, so the dock is laid out beside the bar as well as
-    /// the bands, while the bar only clears the bands.
-    fn cutouts(&self, bounds: Bounds<Pixels>) -> Vec<Bounds<Pixels>> {
-        let depth = |edge: BarPosition| *edge_mut(&mut self.depths.clone(), edge.edge());
-        let mut cutouts = Vec::new();
-        if let Some(bar) = self.bar {
-            let mut insets = self.depths;
-            for edge in BarPosition::ALL {
-                if !self.is_band(edge) {
-                    *edge_mut(&mut insets, edge.edge()) = px(0.);
-                }
-            }
-            cutouts.push(edge_strip(bounds, bar.edge(), depth(bar), insets));
-        }
-        if let Some(dock) = self.dock {
-            let mut insets = self.depths;
-            *edge_mut(&mut insets, dock.edge()) = px(0.);
-            cutouts.push(edge_strip(bounds, dock.edge(), depth(dock), insets));
-        }
-        cutouts
-    }
+fn sides(config: &Config, frame: &FrameConfig) -> FrameSides {
+    let bar = config
+        .bar_is_frame_side()
+        .then(|| (config.bar.position.edge(), px(config.bar.size)));
+    let dock = config.dock_is_frame_side().then(|| {
+        (
+            config.dock.position.edge(),
+            px(crate::dock::thickness(&config.dock)),
+        )
+    });
+    FrameSides::new(px(frame.thickness), bar, dock)
 }
 
 /// What forces the frame windows to be reopened.
@@ -166,10 +129,10 @@ impl Layout {
         let frame = config.screen_frame();
         let strips = match &frame {
             Some(frame) if frame.thickness > 0. => {
-                let sides = Sides::new(config, frame);
+                let sides = sides(config, frame);
                 BarPosition::ALL
                     .into_iter()
-                    .filter(|edge| sides.is_band(*edge))
+                    .filter(|edge| sides.is_band(edge.edge()))
                     .map(|edge| (edge, frame.thickness))
                     .collect()
             }
@@ -239,7 +202,7 @@ impl Render for Frame {
 
         let frame = config.screen_frame().map(|frame| {
             let theme = cx.theme();
-            let sides = Sides::new(config, &frame);
+            let sides = sides(config, &frame);
             let fill = match frame.opacity {
                 Some(_) => theme.surface(frame.opacity),
                 None => bar.background_color(theme),
@@ -447,6 +410,7 @@ mod tests {
     use super::*;
     use crate::config::{BarConfig, DockConfig};
     use crate::windows::PanelsConfig;
+    use gpui::Edges;
 
     fn shell(bar: BarConfig, dock: DockConfig, frame: FrameConfig) -> Config {
         Config {
@@ -497,9 +461,9 @@ mod tests {
             taskbar(),
             frame(),
         );
-        let sides = Sides::new(&config, &config.frame);
-        assert_eq!(sides.bar, Some(BarPosition::Top));
-        assert_eq!(sides.dock, Some(BarPosition::Bottom));
+        let sides = sides(&config, &config.frame);
+        assert_eq!(sides.bar, Some(BarPosition::Top.edge()));
+        assert_eq!(sides.dock, Some(BarPosition::Bottom.edge()));
         assert_eq!(sides.depths.top, px(32.));
         assert_eq!(
             sides.depths.bottom,
@@ -535,7 +499,7 @@ mod tests {
             DockConfig::default(),
             frame(),
         );
-        let sides = Sides::new(&config, &config.frame);
+        let sides = sides(&config, &config.frame);
         assert_eq!(sides.depths, Edges::all(px(6.)));
         assert!(sides.cutouts(screen()).is_empty());
         assert_eq!(Layout::new(&config).strips.len(), 4);
@@ -557,8 +521,8 @@ mod tests {
         );
         let frame = config.screen_frame().expect("the legacy style is a frame");
         assert_eq!(frame.thickness, config.bar.frame.thickness);
-        let sides = Sides::new(&config, &frame);
-        assert_eq!(sides.bar, Some(BarPosition::Bottom));
+        let sides = sides(&config, &frame);
+        assert_eq!(sides.bar, Some(BarPosition::Bottom.edge()));
         assert_eq!(sides.dock, None);
 
         let off = shell(

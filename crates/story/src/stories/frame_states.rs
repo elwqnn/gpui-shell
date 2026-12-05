@@ -1,5 +1,5 @@
-use gpui::{Bounds, Edges, div, point, size};
-use ui::patterns::frame::edge_strip;
+use gpui::{Bounds, div, point, size};
+use ui::patterns::frame::FrameSides;
 use ui::patterns::{BarEdge, ScreenFrame};
 
 use super::{bar_states, dock_states};
@@ -31,30 +31,23 @@ impl Render for FrameState {
             _ => SCREEN.1,
         };
         let screen = Bounds::new(point(px(0.), px(0.)), size(px(SCREEN.0), px(height)));
-        let mut depths = Edges::all(px(BAND));
-        let mut cutouts = Vec::new();
-        let mut border = None;
-        let mut bar = (px(BAND), px(BAR), None);
-        match self.0 {
-            Layout::FloatingBar => {}
+        let sides = match self.0 {
+            Layout::FloatingBar => FrameSides::new(px(BAND), None, None),
             Layout::AttachedBar => {
-                depths.top = px(ATTACHED_BAR);
-                border = Some(theme.colors().border);
-                bar = (px(0.), px(ATTACHED_BAR), Some(px(BAND)));
+                FrameSides::new(px(BAND), Some((BarEdge::Top, px(ATTACHED_BAR))), None)
             }
-            Layout::AttachedDock => {
-                depths.bottom = px(dock_states::taskbar_depth());
-                let mut insets = depths;
-                insets.bottom = px(0.);
-                cutouts.push(edge_strip(screen, BarEdge::Bottom, depths.bottom, insets));
-            }
-        }
-        let (bar_top, bar_height, bar_inset) = bar;
+            Layout::AttachedDock => FrameSides::new(
+                px(BAND),
+                None,
+                Some((BarEdge::Bottom, px(dock_states::taskbar_depth()))),
+            ),
+        };
+        let merged = sides.bar.is_some();
         let frame = ScreenFrame::new(theme.surface(None))
-            .depths(depths)
-            .cutouts(cutouts)
+            .depths(sides.depths)
+            .cutouts(sides.cutouts(screen))
             .radius(Radius::XXLarge.pixels())
-            .border(border);
+            .border(sides.bar.map(|_| theme.colors().border));
 
         div().size_full().relative().overflow_hidden().child(
             div()
@@ -65,13 +58,15 @@ impl Render for FrameState {
                 .child(
                     div()
                         .absolute()
-                        .top(bar_top)
+                        .top(px(if merged { 0. } else { BAND }))
                         .left(px(BAND))
                         .w(px(SCREEN.0 - 2. * BAND))
-                        .h(bar_height)
-                        .child(match bar_inset {
-                            Some(inset) => bar_states::islands(cx).inset(inset),
-                            None => bar_states::islands(cx),
+                        .h(px(if merged { ATTACHED_BAR } else { BAR }))
+                        .when(merged, |bar| bar.bg(theme.surface(None)))
+                        .child(if merged {
+                            bar_states::islands(cx).inset(px(BAND))
+                        } else {
+                            bar_states::islands(cx)
                         }),
                 )
                 .when(matches!(self.0, Layout::AttachedDock), |screen| {
