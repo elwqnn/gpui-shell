@@ -5,7 +5,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, App, Bounds, ClickEvent, Context, Pixels, Point, Size, Window, canvas, prelude::*,
+    AnyElement, App, Bounds, ClickEvent, Context, Pixels, Point, Window, canvas, prelude::*,
 };
 use services::{NotificationCommand, NotificationData, NotificationSubscriber};
 use ui::patterns::IslandEnds;
@@ -67,11 +67,9 @@ impl NotificationWidget {
         let island = self
             .bounds
             .get()
-            .map_or(Bounds::new(at, Size::default()), |bounds| {
-                bounds.dilate(IslandEnds::CHIP.get(false).1)
-            });
+            .map(|bounds| bounds.dilate(IslandEnds::CHIP.get(false).1));
         let (anchor, margin) =
-            panel_placement_under(config.bar.position, island, window, cx, size.initial());
+            panel_placement_under(config.bar.position, at, island, window, cx, size.initial());
         let subscriber = self.subscriber.clone();
         subscriber.dispatch(NotificationCommand::MarkAllRead);
 

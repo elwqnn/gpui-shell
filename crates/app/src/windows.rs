@@ -111,15 +111,15 @@ pub fn panel_placement_from_event(
     cx: &App,
     panel_size: Size<Pixels>,
 ) -> (Anchor, (f32, f32, f32, f32)) {
-    let at = Bounds::new(position, Size::default());
-    panel_placement_under(bar_position, at, window, cx, panel_size)
+    panel_placement_under(bar_position, position, None, window, cx, panel_size)
 }
 
 /// [`panel_placement_from_event`] under a widget's island, `island` in
 /// window coordinates: near a screen edge, the panel lines up with it.
 pub fn panel_placement_under(
     bar_position: BarPosition,
-    island: Bounds<Pixels>,
+    at: Point<Pixels>,
+    island: Option<Bounds<Pixels>>,
     window: &Window,
     cx: &App,
     panel_size: Size<Pixels>,
@@ -141,9 +141,12 @@ pub fn panel_placement_under(
             (usable_bounds.size.height - gap.top - gap.bottom).max(px(0.)),
         ),
     };
-    let island = Bounds::new(island.origin + window.bounds().origin, island.size);
+    let origin = window.bounds().origin;
+    let island = island.map(|island| Bounds::new(island.origin + origin, island.size));
+    let click = island.map_or(at + origin, |island| island.center());
     panel_placement_from_click(
         bar_position,
+        click,
         island,
         panel_size,
         display_bounds,
@@ -155,12 +158,12 @@ pub fn panel_placement_under(
 /// of the island it opens under.
 pub fn panel_placement_from_click(
     bar_position: BarPosition,
-    island: Bounds<Pixels>,
+    click: Point<Pixels>,
+    island: Option<Bounds<Pixels>>,
     panel_size: Size<Pixels>,
     display_bounds: Bounds<Pixels>,
     usable_bounds: Bounds<Pixels>,
 ) -> (Anchor, (f32, f32, f32, f32)) {
-    let click = island.center();
     let anchor_horizontal = match bar_position {
         BarPosition::Left => Anchor::LEFT,
         BarPosition::Right => Anchor::RIGHT,
@@ -189,6 +192,7 @@ pub fn panel_placement_from_click(
     let margin = margin_from_click(
         bar_position,
         anchor,
+        click,
         island,
         panel_size,
         display_bounds,
@@ -201,7 +205,8 @@ pub fn panel_placement_from_click(
 fn margin_from_click(
     bar_position: BarPosition,
     anchor: Anchor,
-    island: Bounds<Pixels>,
+    click: Point<Pixels>,
+    island: Option<Bounds<Pixels>>,
     panel_size: Size<Pixels>,
     display_bounds: Bounds<Pixels>,
     usable_bounds: Bounds<Pixels>,
@@ -211,8 +216,8 @@ fn margin_from_click(
     let usable_origin = usable_bounds.origin;
     let usable_size = usable_bounds.size;
 
-    let click_x: f32 = (island.center().x - display_origin.x).into();
-    let click_y: f32 = (island.center().y - display_origin.y).into();
+    let click_x: f32 = (click.x - display_origin.x).into();
+    let click_y: f32 = (click.y - display_origin.y).into();
     let panel_w: f32 = panel_size.width.into();
     let panel_h: f32 = panel_size.height.into();
     let disp_w: f32 = display_size.width.into();
@@ -242,17 +247,16 @@ fn margin_from_click(
         max_y = avail_y;
     }
 
-    let start_x: f32 = (island.origin.x - display_origin.x).into();
-    let start_y: f32 = (island.origin.y - display_origin.y).into();
+    let island = island.map(|island| Bounds::new(island.origin - display_origin, island.size));
     let mut origin_x = align_to_island(
         click_x - panel_w / 2.0,
-        (start_x, start_x + f32::from(island.size.width)),
+        island.map(|island| (island.left().into(), island.right().into())),
         panel_w,
         (min_x, max_x),
     );
     let mut origin_y = align_to_island(
         click_y - panel_h / 2.0,
-        (start_y, start_y + f32::from(island.size.height)),
+        island.map(|island| (island.top().into(), island.bottom().into())),
         panel_h,
         (min_y, max_y),
     );
@@ -294,16 +298,18 @@ fn margin_from_click(
 }
 
 /// Centred on the island, unless that runs past a screen edge: then the
-/// panel's edge lines up with the island's edge on that side. A click has
-/// no edges, so its panel just stops at the screen edge.
-fn align_to_island(centred: f32, island: (f32, f32), panel: f32, (min, max): (f32, f32)) -> f32 {
-    let has_edges = island.1 > island.0;
-    let origin = if has_edges && centred > max {
-        island.1 - panel
-    } else if has_edges && centred < min {
-        island.0
-    } else {
-        centred
+/// panel's edge lines up with the island's edge on that side. A bare click
+/// just stops at the screen edge.
+fn align_to_island(
+    centred: f32,
+    island: Option<(f32, f32)>,
+    panel: f32,
+    (min, max): (f32, f32),
+) -> f32 {
+    let origin = match island {
+        Some((_, end)) if centred > max => end - panel,
+        Some((start, _)) if centred < min => start,
+        _ => centred,
     };
     origin.clamp(min, max)
 }
@@ -315,10 +321,14 @@ mod tests {
     #[test]
     fn a_panel_near_a_screen_edge_lines_up_with_its_island() {
         let range = (12., 1920. - 12. - 420.);
-        assert_eq!(align_to_island(1600., (1700., 1840.), 420., range), 1420.);
-        assert_eq!(align_to_island(-100., (40., 200.), 420., range), 40.);
-        assert_eq!(align_to_island(700., (800., 900.), 420., range), 700.);
-        assert_eq!(align_to_island(1600., (1810., 1810.), 420., range), range.1);
+        let island = |start, end| Some((start, end));
+        assert_eq!(
+            align_to_island(1600., island(1700., 1840.), 420., range),
+            1420.
+        );
+        assert_eq!(align_to_island(-100., island(40., 200.), 420., range), 40.);
+        assert_eq!(align_to_island(700., island(800., 900.), 420., range), 700.);
+        assert_eq!(align_to_island(1600., None, 420., range), range.1);
     }
 }
 
