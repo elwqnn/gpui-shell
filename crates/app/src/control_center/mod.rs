@@ -19,7 +19,8 @@ use gpui::{
 };
 use services::{ChargeLimit, UPowerCommand, UPowerData};
 use ui::Color;
-use ui::patterns::control_center::{ControlCenterPanel, Header};
+use ui::patterns::PanelFrame;
+use ui::patterns::control_center::Header;
 
 use crate::config::{ActiveConfig, Config};
 use crate::icons;
@@ -135,7 +136,7 @@ impl Render for ControlCenter {
             .key_context("ControlCenter")
             .size_full()
             .child(
-                ControlCenterPanel::new(&self.scroll)
+                PanelFrame::new(&self.scroll)
                     .opacity(Config::global(cx).panels.opacity)
                     .child(header(
                         &AppState::upower(cx).get(),

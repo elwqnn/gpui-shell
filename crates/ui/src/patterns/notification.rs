@@ -3,8 +3,8 @@ use gpui::{
     SharedString, Stateful, Window, div, prelude::*, px, size,
 };
 
-use super::control_center::{card, on_click};
 use super::launcher::{Handler, Lead, render_picture};
+use super::surface::{card, on_click};
 use super::{PanelSurface, panel_fill, panel_scrollbar, surface_gap, surface_padding};
 use crate::{
     ActiveTheme, Avatar, AvatarSize, Button, ButtonCommon, ButtonSize, ButtonStyle, Clickable,

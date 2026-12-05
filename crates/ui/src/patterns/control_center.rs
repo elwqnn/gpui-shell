@@ -1,14 +1,13 @@
-//! The control center: panel, header, levels, tiles, section cards and rows.
+//! The control center: header, levels, tiles, section cards and rows.
 //! The app fills them from the services, the stories from fixtures.
 
 use gpui::{
-    AnyElement, App, Div, ElementId, IntoElement, ParentElement, RenderOnce, ScrollHandle,
-    SharedString, Window, div, prelude::*, px,
+    AnyElement, App, Div, ElementId, IntoElement, ParentElement, RenderOnce, SharedString, Window,
+    div, prelude::*, px,
 };
-use smallvec::SmallVec;
 
 use super::launcher::Handler;
-use super::{PanelSurface, panel_scrollbar, surface_gap, surface_padding};
+use super::surface::{card, on_click};
 use crate::{
     ActiveTheme, Banner, Button, ButtonCommon, ButtonSize, ButtonStyle, Chip, Clickable, Color,
     Disableable, Divider, EmptyState, F32Handler, Icon, IconButton, IconName, IconSize, Indicator,
@@ -19,77 +18,6 @@ use crate::{
 
 pub const PANEL_WIDTH: f32 = 340.;
 pub const PANEL_MAX_HEIGHT: f32 = 900.;
-
-/// The panel chrome. Its content scrolls once the window stops growing.
-#[derive(IntoElement)]
-pub struct ControlCenterPanel {
-    scroll: ScrollHandle,
-    opacity: Option<f32>,
-    children: SmallVec<[AnyElement; 4]>,
-}
-
-impl ControlCenterPanel {
-    pub fn new(scroll: &ScrollHandle) -> Self {
-        Self {
-            scroll: scroll.clone(),
-            opacity: None,
-            children: SmallVec::new(),
-        }
-    }
-
-    pub fn opacity(mut self, opacity: Option<f32>) -> Self {
-        self.opacity = opacity;
-        self
-    }
-}
-
-impl ParentElement for ControlCenterPanel {
-    fn extend(&mut self, elements: impl IntoIterator<Item = AnyElement>) {
-        self.children.extend(elements);
-    }
-}
-
-impl RenderOnce for ControlCenterPanel {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
-        v_flex()
-            .relative()
-            .w_full()
-            .max_h_full()
-            .p(surface_padding())
-            .panel_surface_with(self.opacity, cx)
-            .text_color(cx.theme().colors().text)
-            .child(
-                v_flex()
-                    .id("control-center-scroll")
-                    .min_h(px(0.))
-                    .overflow_y_scroll()
-                    .track_scroll(&self.scroll)
-                    .gap(surface_gap())
-                    .children(self.children),
-            )
-            .child(panel_scrollbar(self.scroll))
-    }
-}
-
-pub fn card(cx: &App) -> Div {
-    v_flex()
-        .w_full()
-        .p(surface_padding())
-        .gap(surface_gap())
-        .panel_card(cx)
-}
-
-pub(super) fn on_click(
-    handler: Option<Handler>,
-) -> Option<impl Fn(&gpui::ClickEvent, &mut Window, &mut App) + 'static> {
-    handler.map(|handler| {
-        move |_: &gpui::ClickEvent, window: &mut Window, cx: &mut App| {
-            // A button in a row must not also click the row.
-            cx.stop_propagation();
-            handler(window, cx)
-        }
-    })
-}
 
 pub fn icon_button(
     id: impl Into<SharedString>,

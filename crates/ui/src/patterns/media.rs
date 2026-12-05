@@ -6,8 +6,8 @@ use gpui::{
     SharedString, Window, img, prelude::*, px,
 };
 
-use super::control_center::{ControlCenterPanel, card, on_click};
 use super::launcher::Handler;
+use super::surface::{PanelFrame, card, on_click};
 use crate::{
     ActiveTheme, ButtonCommon, ButtonSize, Clickable, Color, EmptyState, Icon, IconButton,
     IconName, IconSize, Label, LabelCommon, PanelHeader, Radius, Spacing, TextRole, Toggleable,
@@ -180,7 +180,7 @@ impl RenderOnce for MediaPanel {
     fn render(mut self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
         self.players.sort_by_key(|player| player.status);
         let empty = self.players.is_empty();
-        ControlCenterPanel::new(&self.scroll)
+        PanelFrame::new(&self.scroll)
             .opacity(self.opacity)
             .child(PanelHeader::new("Media Players"))
             .children(empty.then(|| EmptyState::new("No media players")))

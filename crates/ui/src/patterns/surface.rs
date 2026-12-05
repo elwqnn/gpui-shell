@@ -1,8 +1,14 @@
 //! Chrome for the shell's floating surfaces.
 
-use gpui::{App, Hsla, IntoElement, Pixels, ScrollHandle, Styled, div, prelude::*, px};
+use gpui::{
+    AnyElement, App, Div, Hsla, IntoElement, ParentElement, Pixels, RenderOnce, ScrollHandle,
+    Styled, Window, div, prelude::*, px,
+};
+use smallvec::SmallVec;
 
-use crate::{ActiveTheme, Scrollbar, Spacing, StyledExt, nested_radius, radius_px};
+use super::launcher::Handler;
+
+use crate::{ActiveTheme, Scrollbar, Spacing, StyledExt, nested_radius, radius_px, v_flex};
 
 /// The two surface levels the shell paints with.
 ///
@@ -78,4 +84,75 @@ pub fn surface_gap() -> Pixels {
 /// concentric with it, never sharper than the large token.
 pub fn card_radius() -> Pixels {
     nested_radius(surface_radius(), surface_padding())
+}
+
+/// The panel chrome. Its content scrolls once the window stops growing.
+#[derive(IntoElement)]
+pub struct PanelFrame {
+    scroll: ScrollHandle,
+    opacity: Option<f32>,
+    children: SmallVec<[AnyElement; 4]>,
+}
+
+impl PanelFrame {
+    pub fn new(scroll: &ScrollHandle) -> Self {
+        Self {
+            scroll: scroll.clone(),
+            opacity: None,
+            children: SmallVec::new(),
+        }
+    }
+
+    pub fn opacity(mut self, opacity: Option<f32>) -> Self {
+        self.opacity = opacity;
+        self
+    }
+}
+
+impl ParentElement for PanelFrame {
+    fn extend(&mut self, elements: impl IntoIterator<Item = AnyElement>) {
+        self.children.extend(elements);
+    }
+}
+
+impl RenderOnce for PanelFrame {
+    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+        v_flex()
+            .relative()
+            .w_full()
+            .max_h_full()
+            .p(surface_padding())
+            .panel_surface_with(self.opacity, cx)
+            .text_color(cx.theme().colors().text)
+            .child(
+                v_flex()
+                    .id("panel-scroll")
+                    .min_h(px(0.))
+                    .overflow_y_scroll()
+                    .track_scroll(&self.scroll)
+                    .gap(surface_gap())
+                    .children(self.children),
+            )
+            .child(panel_scrollbar(self.scroll))
+    }
+}
+
+pub(super) fn card(cx: &App) -> Div {
+    v_flex()
+        .w_full()
+        .p(surface_padding())
+        .gap(surface_gap())
+        .panel_card(cx)
+}
+
+pub(super) fn on_click(
+    handler: Option<Handler>,
+) -> Option<impl Fn(&gpui::ClickEvent, &mut Window, &mut App) + 'static> {
+    handler.map(|handler| {
+        move |_: &gpui::ClickEvent, window: &mut Window, cx: &mut App| {
+            // A button in a row must not also click the row.
+            cx.stop_propagation();
+            handler(window, cx)
+        }
+    })
 }

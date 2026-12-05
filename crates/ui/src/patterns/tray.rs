@@ -2,8 +2,8 @@
 
 use gpui::{App, IntoElement, RenderOnce, ScrollHandle, SharedString, Window, div, prelude::*, px};
 
-use super::control_center::ControlCenterPanel;
 use super::launcher::Handler;
+use super::surface::PanelFrame;
 use crate::{Divider, EmptyState, MenuCheck, MenuRow, Spacing, v_flex};
 
 pub const PANEL_WIDTH: f32 = 260.;
@@ -64,7 +64,7 @@ fn row(item: TrayItem) -> impl IntoElement {
 
 impl RenderOnce for TrayMenu {
     fn render(self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
-        let panel = ControlCenterPanel::new(&self.scroll).opacity(self.opacity);
+        let panel = PanelFrame::new(&self.scroll).opacity(self.opacity);
         if self.rows.is_empty() {
             return panel.child(EmptyState::new("This item has no menu"));
         }

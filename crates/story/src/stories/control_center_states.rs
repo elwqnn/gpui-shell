@@ -1,12 +1,12 @@
 use std::rc::Rc;
 
 use gpui::{AnyElement, Bounds, Div, Entity, ScrollHandle, div, point, size};
-use ui::patterns::Handler;
 use ui::patterns::control_center::{
-    BluetoothCard, ControlCenterPanel, DeviceRow, Header, Level, NetworkRow, NetworkState,
-    PANEL_WIDTH, PasswordPrompt, PowerActions, Tile, Toggles, VpnRow, WifiCard, bluetooth_card,
-    levels_card, password_card, power_card, toggles, vpn_card, wifi_card,
+    BluetoothCard, DeviceRow, Header, Level, NetworkRow, NetworkState, PANEL_WIDTH, PasswordPrompt,
+    PowerActions, Tile, Toggles, VpnRow, WifiCard, bluetooth_card, levels_card, password_card,
+    power_card, toggles, vpn_card, wifi_card,
 };
+use ui::patterns::{Handler, PanelFrame};
 
 use crate::prelude::*;
 
@@ -332,7 +332,7 @@ impl Render for ControlCenterState {
             .w(px(PANEL_WIDTH))
             .h_full()
             .child(
-                ControlCenterPanel::new(&self.scroll)
+                PanelFrame::new(&self.scroll)
                     .child(header(fixture))
                     .child(levels(fixture, cx))
                     .child(tiles(fixture))
