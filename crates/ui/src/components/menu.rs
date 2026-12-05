@@ -516,7 +516,7 @@ impl RenderOnce for MenuRow {
                 this.child(
                     Icon::new(icon)
                         .size(IconSize::design(14.))
-                        .color(tone(Color::Default)),
+                        .color(tone(Color::Muted)),
                 )
             })
             .when_some(self.on_click.filter(|_| !disabled), |this, handler| {

@@ -13,7 +13,6 @@ use gpui::{
 };
 use serde::{Deserialize, Serialize};
 use ui::ActiveTheme;
-use ui::patterns::PanelSurface;
 
 use crate::config::BarPosition;
 use crate::launcher::Launcher;
@@ -37,17 +36,6 @@ impl Default for PanelsConfig {
             close_on_click_outside: true,
             opacity: None,
         }
-    }
-}
-
-/// The fill every panel paints with: the theme surface at `[panels] opacity`.
-pub trait ShellPanel: Styled + Sized {
-    fn shell_panel(self, cx: &App) -> Self;
-}
-
-impl<T: Styled> ShellPanel for T {
-    fn shell_panel(self, cx: &App) -> Self {
-        self.panel_surface_with(crate::config::Config::global(cx).panels.opacity, cx)
     }
 }
 

@@ -16,6 +16,7 @@ pub mod media;
 pub mod notification;
 pub mod osd;
 pub mod surface;
+pub mod tray;
 
 pub use bar::{
     BarChip, BarChipStyle, BarCtx, BarEdge, BarInk, BarMetrics, BarRhythm, BarSegment, BarShape,

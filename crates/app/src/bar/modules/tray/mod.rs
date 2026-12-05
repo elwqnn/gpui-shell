@@ -3,23 +3,21 @@
 mod config;
 pub use config::TrayConfig;
 
-use crate::windows::ShellPanel;
 use crate::windows::{PanelConfig, PanelSize, ShellWindows, panel_placement_from_event};
 use gpui::{
     AnyElement, App, ClickEvent, Context, ElementId, Hsla, Pixels, Point, Render, RenderImage,
-    SharedString, Window, div, img, prelude::*, px,
+    ScrollHandle, SharedString, Window, img, prelude::*, px,
 };
 use image::{Frame, RgbaImage};
-use services::{MenuLayout, MenuLayoutProps, TrayCommand, TrayData, TrayIcon, TrayItem};
+use services::{MenuLayout, TrayCommand, TrayData, TrayIcon, TrayItem};
 use std::collections::HashMap;
+use std::rc::Rc;
 use std::sync::Arc;
-use ui::{
-    ActiveTheme, ButtonCommon, ButtonLike, ButtonStyle, Clickable, Color, Disableable, Divider,
-    Icon, IconName, IconSize, Label, LabelCommon, List, ListItem, Spacing, TextSize,
-};
+use ui::{ButtonCommon, ButtonLike, ButtonStyle, Clickable, Color, Icon, IconName, IconSize};
 
 use ui::patterns::IslandEnds;
 use ui::patterns::bar::parts;
+use ui::patterns::tray::{self, TrayItem as TrayMenuItem, TrayMenu, TrayRow, menu_check};
 
 use super::{BarCtx, BarWidget, BarWidgetDescriptor, BarWidgetMeta, BarWidgetShell, boxed};
 use crate::config::{ActiveConfig, Config};
@@ -165,8 +163,8 @@ impl Tray {
             });
             let config = Config::global(cx);
             let size = PanelSize::FitHeight {
-                width: 260.0,
-                max_height: 520.0,
+                width: tray::PANEL_WIDTH,
+                max_height: tray::PANEL_MAX_HEIGHT,
             };
             let (anchor, margin) =
                 panel_placement_from_event(config.bar.position, at, window, cx, size.initial());
@@ -324,6 +322,7 @@ struct TrayMenuPanel {
     subscriber: services::TraySubscriber,
     /// Track which submenus are expanded (by menu ID)
     expanded_submenus: Vec<i32>,
+    scroll: ScrollHandle,
 }
 
 impl TrayMenuPanel {
@@ -350,6 +349,7 @@ impl TrayMenuPanel {
             item_name,
             subscriber,
             expanded_submenus: Vec::new(),
+            scroll: ScrollHandle::new(),
         }
     }
 
@@ -380,178 +380,70 @@ impl TrayMenuPanel {
         cx.notify();
     }
 
-    /// Check if a submenu is expanded
-    fn is_submenu_expanded(&self, menu_id: i32) -> bool {
-        self.expanded_submenus.contains(&menu_id)
-    }
-
-    /// Render menu items recursively with collapsible submenus.
-    fn render_menu_items(
+    fn rows(
         &self,
         items: &[MenuLayout],
         depth: usize,
-        cx: &mut Context<Self>,
-    ) -> Vec<gpui::AnyElement> {
-        let mut elements = Vec::new();
-
-        for layout in items {
-            let MenuLayout(id, props, children) = layout;
-
-            // Skip invisible items
+        cx: &Context<Self>,
+        rows: &mut Vec<TrayRow>,
+    ) {
+        for MenuLayout(id, props, children) in items {
             if props.visible == Some(false) {
                 continue;
             }
-
             let label = props
                 .label
                 .as_ref()
                 .map(|l| l.replace('_', ""))
                 .unwrap_or_default();
-
-            // Handle separator
-            if props.type_.as_deref() == Some("separator")
-                || (label.is_empty()
-                    && children.is_empty()
-                    && props.children_display.as_deref() != Some("submenu"))
-            {
-                elements.push(render_menu_separator().into_any_element());
+            // A lazily filled submenu has no children yet, only the flag.
+            let has_submenu =
+                !children.is_empty() || props.children_display.as_deref() == Some("submenu");
+            if props.type_.as_deref() == Some("separator") || (label.is_empty() && !has_submenu) {
+                rows.push(TrayRow::Separator);
                 continue;
             }
 
             let menu_id = *id;
-            let is_enabled = props.enabled.unwrap_or(true);
-            // A lazily filled submenu has no children yet, only the flag.
-            let has_submenu =
-                !children.is_empty() || props.children_display.as_deref() == Some("submenu");
-            let is_expanded = has_submenu && self.is_submenu_expanded(menu_id);
-
-            elements.push(
-                render_menu_item(
-                    menu_id,
-                    &label,
-                    props,
-                    is_enabled,
-                    has_submenu,
-                    is_expanded,
-                    depth,
-                    cx,
-                )
-                .into_any_element(),
-            );
-
-            // Render submenu items if expanded
-            if is_expanded {
-                let submenu_elements = self.render_menu_items(children, depth + 1, cx);
-                elements.extend(submenu_elements);
+            let expanded = has_submenu && self.expanded_submenus.contains(&menu_id);
+            let this = cx.entity().downgrade();
+            rows.push(TrayRow::Item(TrayMenuItem {
+                id: menu_id,
+                label: label.into(),
+                check: menu_check(props.toggle_type.as_deref(), props.toggle_state),
+                // Opening a submenu is the panel's own action, so a disabled
+                // submenu still opens.
+                disabled: !props.enabled.unwrap_or(true) && !has_submenu,
+                submenu: has_submenu.then_some(expanded),
+                depth,
+                selected: false,
+                on_click: Rc::new(move |window, cx| {
+                    this.update(cx, |this, cx| {
+                        if has_submenu {
+                            this.toggle_submenu(menu_id, cx);
+                        } else {
+                            this.activate_menu_item(menu_id, window);
+                        }
+                    })
+                    .ok();
+                }),
+            }));
+            if expanded {
+                self.rows(children, depth + 1, cx, rows);
             }
         }
-
-        elements
     }
-}
-
-/// Render a separator line
-fn render_menu_separator() -> impl IntoElement {
-    div()
-        .w_full()
-        .px(Spacing::Medium.pixels())
-        .py(Spacing::XSmall.pixels())
-        .child(Divider::horizontal())
-}
-
-/// Render a single menu item
-#[allow(clippy::too_many_arguments)]
-fn render_menu_item(
-    menu_id: i32,
-    label: &str,
-    props: &MenuLayoutProps,
-    is_enabled: bool,
-    has_submenu: bool,
-    is_expanded: bool,
-    depth: usize,
-    cx: &mut Context<TrayMenuPanel>,
-) -> impl IntoElement {
-    // Checkbox/radio indicator
-    let toggle_indicator = props.toggle_type.as_ref().and_then(|toggle_type| {
-        let is_checked = props.toggle_state == Some(1);
-        let icon = match (toggle_type.as_str(), is_checked) {
-            ("checkmark", true) => IconName::Check,
-            ("radio", true) => IconName::CheckCircle,
-            ("checkmark" | "radio", false) => IconName::Square,
-            _ => return None,
-        };
-        Some((icon, is_checked))
-    });
-
-    ListItem::new(ElementId::Name(SharedString::from(format!(
-        "menu-item-{}",
-        menu_id
-    ))))
-    // A submenu row stays clickable even when the item itself is disabled -
-    // collapsing it is the panel's own affordance, not the app's action.
-    .disabled(!is_enabled && !has_submenu)
-    .indent_level(depth)
-    .indent_step_size(Spacing::Large.pixels())
-    .on_click(cx.listener(move |this, _, window, cx| {
-        if has_submenu {
-            this.toggle_submenu(menu_id, cx);
-        } else {
-            this.activate_menu_item(menu_id, window);
-        }
-    }))
-    .when_some(toggle_indicator, |el, (icon, is_checked)| {
-        el.start_slot(Icon::new(icon).size(IconSize::Small).color(if is_checked {
-            Color::Accent
-        } else {
-            Color::Muted
-        }))
-    })
-    .child(
-        Label::new(label.to_string())
-            .size(TextSize::Small)
-            .color(if is_enabled {
-                Color::Default
-            } else {
-                Color::Disabled
-            })
-            .truncate(),
-    )
-    .when(has_submenu, |el| {
-        el.end_slot(
-            Icon::new(if is_expanded {
-                IconName::ChevronDown
-            } else {
-                IconName::ChevronRight
-            })
-            .size(IconSize::XSmall)
-            .color(Color::Muted),
-        )
-    })
 }
 
 impl Render for TrayMenuPanel {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let menu_items = self.render_menu_items(&self.menu.2, 0, cx);
-        let theme = cx.theme();
-
-        div()
-            .id("systray-menu-panel")
-            .size_full()
-            .shell_panel(cx)
-            .text_color(theme.colors.text)
-            .overflow_hidden()
-            .child(
-                div()
-                    .id("systray-menu-scroll")
-                    .size_full()
-                    .py(Spacing::XSmall.pixels())
-                    .overflow_y_scroll()
-                    .child(
-                        List::new()
-                            .empty_message("This item has no menu")
-                            .children(menu_items),
-                    ),
-            )
+        let mut rows = Vec::new();
+        self.rows(&self.menu.2, 0, cx, &mut rows);
+        TrayMenu {
+            scroll: self.scroll.clone(),
+            opacity: Config::global(cx).panels.opacity,
+            rows,
+        }
     }
 }
 
