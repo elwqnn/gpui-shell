@@ -149,23 +149,18 @@ pub struct DockCell {
     pub windows: Vec<bool>,
 }
 
-fn pin_to_edge<S: Styled>(style: S, edge: BarEdge) -> S {
+fn edge_offset<S: Styled>(style: S, edge: BarEdge, distance: Pixels) -> S {
     match edge {
-        BarEdge::Bottom => style.bottom_0().left_0(),
-        BarEdge::Top => style.top_0().left_0(),
-        BarEdge::Left => style.left_0().top_0(),
-        BarEdge::Right => style.right_0().top_0(),
+        BarEdge::Bottom => style.bottom(distance),
+        BarEdge::Top => style.top(distance),
+        BarEdge::Left => style.left(distance),
+        BarEdge::Right => style.right(distance),
     }
 }
 
 fn hover_style<S: Styled>(style: S, hover: DockHoverEffect, edge: BarEdge, icon_size: f32) -> S {
     let style = if hover.lifts() {
-        match edge {
-            BarEdge::Bottom => style.bottom(px(LIFT)),
-            BarEdge::Top => style.top(px(LIFT)),
-            BarEdge::Left => style.left(px(LIFT)),
-            BarEdge::Right => style.right(px(LIFT)),
-        }
+        edge_offset(style, edge, px(LIFT))
     } else {
         style
     };
@@ -227,7 +222,14 @@ impl DockCell {
                 })
         });
 
-        let cell = pin_to_edge(div().absolute(), edge)
+        let cell = edge_offset(div().absolute(), edge, px(0.))
+            .map(|cell| {
+                if edge.is_vertical() {
+                    cell.top_0()
+                } else {
+                    cell.left_0()
+                }
+            })
             .size(px(icon_size))
             .flex()
             .items_center()
