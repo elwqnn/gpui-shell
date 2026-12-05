@@ -1,10 +1,8 @@
-//! Helpers shared by the media surfaces: cover loading and track progress.
+//! Helpers shared by the media surfaces: cover loading and track times.
 
 use std::path::PathBuf;
 
-use gpui::{ImageSource, IntoElement, div, prelude::*};
-
-use crate::{Color, Label, LabelCommon, ProgressBar, Spacing, TextRole, h_flex};
+use gpui::ImageSource;
 
 /// `http(s)` sources are fetched through the app's HTTP client; anything
 /// else is a path, with `~/` expanded.
@@ -27,25 +25,6 @@ pub fn format_track_time(us: i64) -> String {
     } else {
         format!("{minutes}:{seconds:02}")
     }
-}
-
-/// Elapsed time, the track and the total, as media cards show under a title.
-pub fn track_progress(position_us: i64, duration_us: i64) -> impl IntoElement {
-    let duration = duration_us.max(1);
-    let time = |us| {
-        Label::new(format_track_time(us))
-            .role(TextRole::DataSm)
-            .color(Color::Muted)
-    };
-    h_flex()
-        .w_full()
-        .gap(Spacing::Medium.pixels())
-        .child(time(position_us))
-        .child(div().flex_1().child(ProgressBar::new(
-            position_us.clamp(0, duration) as f32,
-            duration as f32,
-        )))
-        .child(time(duration_us))
 }
 
 #[cfg(test)]

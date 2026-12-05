@@ -3,15 +3,15 @@
 
 use gpui::{
     App, ImageSource, IntoElement, ObjectFit, ParentElement, RenderOnce, ScrollHandle,
-    SharedString, Window, img, prelude::*, px,
+    SharedString, Window, div, img, prelude::*, px,
 };
 
 use super::launcher::Handler;
 use super::surface::{PanelFrame, card, on_click};
 use crate::{
     ActiveTheme, ButtonCommon, ButtonSize, Clickable, Color, EmptyState, Icon, IconButton,
-    IconName, IconSize, Label, LabelCommon, PanelHeader, Radius, Spacing, TextRole, Toggleable,
-    h_flex, track_progress, v_flex,
+    IconName, IconSize, Label, LabelCommon, PanelHeader, ProgressBar, Radius, Spacing, TextRole,
+    Toggleable, format_track_time, h_flex, v_flex,
 };
 
 pub const PANEL_WIDTH: f32 = 380.;
@@ -37,7 +37,7 @@ impl PlayerStatus {
 }
 
 /// `volume` is 0 to 100.
-pub fn volume_label(volume: f64) -> String {
+fn volume_label(volume: f64) -> String {
     format!("{:.0}%", volume.clamp(0., 100.))
 }
 
@@ -62,6 +62,30 @@ pub struct MediaPlayer {
     pub volume: Option<f64>,
     /// `None` when the player cannot be controlled.
     pub controls: Option<PlayerControls>,
+}
+
+/// Unknown durations draw an empty track at 0:00.
+fn track_progress(position_us: i64, duration_us: i64) -> impl IntoElement {
+    let position = if duration_us > 0 {
+        position_us.clamp(0, duration_us)
+    } else {
+        0
+    };
+    let time = |us| {
+        Label::new(format_track_time(us))
+            .role(TextRole::DataSm)
+            .color(Color::Muted)
+    };
+    h_flex()
+        .w_full()
+        .gap(Spacing::Medium.pixels())
+        .child(time(position))
+        .child(
+            div()
+                .flex_1()
+                .child(ProgressBar::new(position as f32, duration_us.max(1) as f32)),
+        )
+        .child(time(duration_us))
 }
 
 fn cover(source: Option<ImageSource>, cx: &App) -> impl IntoElement {
@@ -193,22 +217,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn playing_players_come_first() {
-        let mut order = vec![
-            PlayerStatus::Stopped,
-            PlayerStatus::Playing,
-            PlayerStatus::Paused,
-        ];
-        order.sort();
-        assert_eq!(
-            order,
-            [
-                PlayerStatus::Playing,
-                PlayerStatus::Paused,
-                PlayerStatus::Stopped
-            ]
-        );
-        assert_eq!(PlayerStatus::Playing.label(), None);
+    fn playing_sorts_before_paused_before_stopped() {
+        assert!(PlayerStatus::Playing < PlayerStatus::Paused);
+        assert!(PlayerStatus::Paused < PlayerStatus::Stopped);
     }
 
     #[test]

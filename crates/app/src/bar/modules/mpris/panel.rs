@@ -59,10 +59,6 @@ impl MprisPanel {
             .and_then(|m| m.artists.as_ref())
             .map(|a| a.join(", "))
             .filter(|a| !a.is_empty());
-        let (position_us, duration_us) = match (player.position_us(), player.duration_us) {
-            (Some(position), Some(duration)) if duration > 0 => (position, duration),
-            _ => (0, 0),
-        };
         let volume = player.volume.unwrap_or(0.0);
         let service = player.service.as_str();
         MediaPlayer {
@@ -80,8 +76,8 @@ impl MprisPanel {
                 .as_deref()
                 .filter(|_| show_cover)
                 .map(image_source),
-            position_us,
-            duration_us,
+            position_us: player.position_us().unwrap_or(0),
+            duration_us: player.duration_us.unwrap_or(0),
             volume: player.volume,
             controls: player.can_control.then(|| PlayerControls {
                 on_previous: self.command(service, PlayerCommand::Prev),

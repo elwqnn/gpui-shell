@@ -12,7 +12,7 @@ pub use components::*;
 // `patterns` is intentionally not re-exported: composite, shell-specific
 // surfaces stay behind `ui::patterns::` so they never blend into the
 // primitive set. See the module docs.
-pub use media::{format_track_time, image_source, track_progress};
+pub use media::{format_track_time, image_source};
 pub use theme::{
     ActiveTheme, Appearance, Base16Palette, Color, DEFAULT_SCHEME, Fade, FontFamily, IconSize,
     Opacity, Radius, Spacing, StatusColors, StatusColorsRefinement, StoredTheme, TextRole,
