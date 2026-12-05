@@ -19,8 +19,8 @@ use std::cell::Cell;
 use std::collections::HashMap;
 use std::rc::Rc;
 use ui::patterns::dock::{
-    CellContent, ChromeStyle, DockCell, DockHover, chrome_length, chrome_thickness, dock_chrome,
-    hidden_strip, hover_reserve,
+    CellContent, ChromeStyle, DockCell, chrome_length, chrome_thickness, dock_chrome, hidden_strip,
+    hover_reserve,
 };
 use ui::{ActiveTheme, IconName, StyledExt};
 
@@ -102,16 +102,6 @@ fn toggled_pins(pinned: &mut Vec<String>, item_key: &str) {
     }
 }
 
-fn dock_hover(effect: config::DockHoverEffect) -> DockHover {
-    match effect {
-        config::DockHoverEffect::None => DockHover::None,
-        config::DockHoverEffect::Lift => DockHover::Lift,
-        config::DockHoverEffect::Magnify => DockHover::Magnify,
-        config::DockHoverEffect::Glow => DockHover::Glow,
-        config::DockHoverEffect::MagnifyLift => DockHover::MagnifyLift,
-    }
-}
-
 /// The chrome, plus room on its far side for a cell the hover moves past it.
 fn dock_window_size(
     position: crate::bar::config::BarPosition,
@@ -120,8 +110,7 @@ fn dock_window_size(
     hover_effect: config::DockHoverEffect,
 ) -> Size<gpui::Pixels> {
     let length = px(chrome_length(icon_size, item_count));
-    let thickness =
-        px(chrome_thickness(icon_size) + hover_reserve(dock_hover(hover_effect), icon_size));
+    let thickness = px(chrome_thickness(icon_size) + hover_reserve(hover_effect, icon_size));
     if position.is_vertical() {
         Size::new(thickness, length)
     } else {
@@ -471,7 +460,7 @@ impl Dock {
         DockCell {
             edge: dock.position.edge(),
             icon_size: dock.icon_size,
-            hover: dock_hover(dock.hover_effect),
+            hover: dock.hover_effect,
             hovered: false,
             content,
             windows,

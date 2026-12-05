@@ -5,6 +5,8 @@ use gpui::{
     Size, Stateful, Styled, Window, div, img, prelude::*, px, relative, size, transparent_black,
 };
 
+use serde::{Deserialize, Serialize};
+
 use super::bar::BarEdge;
 use super::{Handler, PanelSurface, panel_fill, surface_gap, surface_padding, surface_radius};
 use crate::{
@@ -26,17 +28,42 @@ const HANDLE_LENGTH: f32 = 48.;
 const HANDLE_THICKNESS: f32 = 4.;
 const GROUP: &str = "dock-item";
 
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub enum DockHover {
-    #[default]
+/// Hover effect applied to a dock item under the cursor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "kebab-case")]
+pub enum DockHoverEffect {
+    /// No hover effect.
     None,
+    /// Icon rises under the cursor.
+    #[default]
     Lift,
+    /// Icon grows under the cursor.
     Magnify,
+    /// Icon gets a themed accent-color ring under the cursor.
     Glow,
+    /// Icon both grows and rises under the cursor.
     MagnifyLift,
 }
 
-impl DockHover {
+impl DockHoverEffect {
+    pub const ALL: [Self; 5] = [
+        Self::None,
+        Self::Lift,
+        Self::Magnify,
+        Self::Glow,
+        Self::MagnifyLift,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::None => "None",
+            Self::Lift => "Lift",
+            Self::Magnify => "Magnify",
+            Self::Glow => "Glow",
+            Self::MagnifyLift => "Magnify + lift",
+        }
+    }
+
     fn lifts(self) -> bool {
         matches!(self, Self::Lift | Self::MagnifyLift)
     }
@@ -66,7 +93,7 @@ pub fn magnify_growth(icon_size: f32) -> f32 {
     icon_size * 3. / 10.
 }
 
-fn hover_reach(hover: DockHover, icon_size: f32) -> f32 {
+fn hover_reach(hover: DockHoverEffect, icon_size: f32) -> f32 {
     let lift = if hover.lifts() { LIFT } else { 0. };
     let grow = if hover.magnifies() {
         magnify_growth(icon_size)
@@ -77,7 +104,7 @@ fn hover_reach(hover: DockHover, icon_size: f32) -> f32 {
 }
 
 /// How far a hovered cell reaches past the chrome, away from the edge.
-pub fn hover_reserve(hover: DockHover, icon_size: f32) -> f32 {
+pub fn hover_reserve(hover: DockHoverEffect, icon_size: f32) -> f32 {
     (hover_reach(hover, icon_size) - f32::from(dock_padding())).max(0.)
 }
 
@@ -114,7 +141,7 @@ pub enum CellContent {
 pub struct DockCell {
     pub edge: BarEdge,
     pub icon_size: f32,
-    pub hover: DockHover,
+    pub hover: DockHoverEffect,
     /// Draws the hover effect without a pointer.
     pub hovered: bool,
     pub content: CellContent,
@@ -131,7 +158,7 @@ fn pin_to_edge<S: Styled>(style: S, edge: BarEdge) -> S {
     }
 }
 
-fn hover_style<S: Styled>(style: S, hover: DockHover, edge: BarEdge, icon_size: f32) -> S {
+fn hover_style<S: Styled>(style: S, hover: DockHoverEffect, edge: BarEdge, icon_size: f32) -> S {
     let style = if hover.lifts() {
         match edge {
             BarEdge::Bottom => style.bottom(px(LIFT)),
@@ -188,7 +215,7 @@ impl DockCell {
         };
 
         let accent = colors.accent;
-        let ring = (hover == DockHover::Glow).then(|| {
+        let ring = (hover == DockHoverEffect::Glow).then(|| {
             div()
                 .absolute()
                 .inset_0()
@@ -518,10 +545,10 @@ mod tests {
 
     #[test]
     fn only_a_hover_past_the_padding_needs_room() {
-        assert_eq!(hover_reserve(DockHover::Lift, 40.), 0.);
-        assert_eq!(hover_reserve(DockHover::Glow, 40.), 0.);
-        assert_eq!(hover_reserve(DockHover::Magnify, 40.), 4.);
-        assert_eq!(hover_reserve(DockHover::MagnifyLift, 40.), 12.);
+        assert_eq!(hover_reserve(DockHoverEffect::Lift, 40.), 0.);
+        assert_eq!(hover_reserve(DockHoverEffect::Glow, 40.), 0.);
+        assert_eq!(hover_reserve(DockHoverEffect::Magnify, 40.), 4.);
+        assert_eq!(hover_reserve(DockHoverEffect::MagnifyLift, 40.), 12.);
     }
 
     #[test]

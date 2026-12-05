@@ -3,7 +3,7 @@ use std::rc::Rc;
 
 use gpui::{Div, div};
 use ui::patterns::dock::{
-    CellContent, ChromeStyle, DockCell, DockHover, DockMenu, DockMenuWindow, MENU_WIDTH,
+    CellContent, ChromeStyle, DockCell, DockHoverEffect, DockMenu, DockMenuWindow, MENU_WIDTH,
     chrome_length, chrome_thickness, dock_chrome, dock_padding, hidden_strip,
 };
 use ui::patterns::{BarEdge, Handler, surface_gap};
@@ -44,7 +44,7 @@ struct DockState {
     edge: BarEdge,
     attached: bool,
     stretch: bool,
-    hover: DockHover,
+    hover: DockHoverEffect,
     launcher: bool,
     godot: bool,
 }
@@ -55,7 +55,7 @@ impl Default for DockState {
             edge: BarEdge::Bottom,
             attached: false,
             stretch: false,
-            hover: DockHover::None,
+            hover: DockHoverEffect::None,
             launcher: false,
             godot: false,
         }
@@ -88,7 +88,7 @@ fn dock(state: DockState, cx: &App) -> Div {
                 Some(file) => CellContent::Image(demo(file).into()),
                 None => CellContent::Letter(name[..1].to_string().into()),
             };
-            let hovered = state.hover != DockHover::None && index == HOVERED;
+            let hovered = state.hover != DockHoverEffect::None && index == HOVERED;
             cell(content, windows, hovered).render(("dock-item", index), cx)
         });
     dock_chrome(
@@ -157,7 +157,7 @@ pub fn floating_bottom(_: &mut Window, cx: &mut App) -> AnyView {
 pub fn hover_lift(_: &mut Window, cx: &mut App) -> AnyView {
     view(
         DockState {
-            hover: DockHover::Lift,
+            hover: DockHoverEffect::Lift,
             ..Default::default()
         },
         cx,
@@ -167,7 +167,7 @@ pub fn hover_lift(_: &mut Window, cx: &mut App) -> AnyView {
 pub fn hover_magnify(_: &mut Window, cx: &mut App) -> AnyView {
     view(
         DockState {
-            hover: DockHover::Magnify,
+            hover: DockHoverEffect::Magnify,
             ..Default::default()
         },
         cx,
