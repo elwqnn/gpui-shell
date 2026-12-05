@@ -29,11 +29,7 @@ pub fn frame_preview(path: &ConfigPath<FrameConfig>, cx: &App) -> AnyElement {
         return frame(screen(cx), caption);
     }
 
-    let color = colors.accent.opacity(
-        theme
-            .surface_opacity(edited.opacity.or(config.bar.opacity))
-            .max(0.4),
-    );
+    let color = theme.surface(edited.opacity.or(config.bar.opacity));
     let band = scale(edited.thickness, 2., 10.);
     let bar_depth = scale(config.bar.size, 4., 18.);
     let dock_depth = scale(crate::dock::thickness(&config.dock), 4., 18.);
@@ -49,7 +45,7 @@ pub fn frame_preview(path: &ConfigPath<FrameConfig>, cx: &App) -> AnyElement {
     let hole = div()
         .absolute()
         .rounded(scale(f32::from(edited.radius()), 0., 12.))
-        .bg(colors.surface_background)
+        .bg(colors.background)
         .top(depth(BarPosition::Top))
         .right(depth(BarPosition::Right))
         .bottom(depth(BarPosition::Bottom))

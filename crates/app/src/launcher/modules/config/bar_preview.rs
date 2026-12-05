@@ -14,10 +14,7 @@ pub fn bar_preview(path: &ConfigPath<BarConfig>, cx: &App) -> AnyElement {
     let bar = path.read(cx).clone();
     let theme = cx.theme();
     let colors = theme.colors();
-    // Below 0.4 the strip would vanish into the screen.
-    let bar_color = colors
-        .accent
-        .opacity(theme.surface_opacity(bar.opacity).max(0.4));
+    let bar_color = bar.background_color(theme);
     let thickness = scale(bar.size, 4., 18.);
     let gap = scale(bar.floating.gap, 0., 24.);
     let frame_width = scale(bar.frame.thickness, 2., 10.);
@@ -37,7 +34,7 @@ pub fn bar_preview(path: &ConfigPath<BarConfig>, cx: &App) -> AnyElement {
             let hole = div()
                 .absolute()
                 .rounded(radius)
-                .bg(colors.surface_background)
+                .bg(colors.background)
                 .map(|hole| match bar.position {
                     BarPosition::Left => hole.top(f).right(f).bottom(f).left(thickness),
                     BarPosition::Right => hole.top(f).left(f).bottom(f).right(thickness),
