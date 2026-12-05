@@ -86,6 +86,11 @@ impl Config {
         matches!(self.bar.style, BarStyle::Attached | BarStyle::Frame)
     }
 
+    /// Outline the opening only where it replaces a merged bar's own hairline.
+    pub fn frame_border(&self) -> bool {
+        self.bar.show_border && self.bar_is_frame_side()
+    }
+
     /// Whether the dock is a side of the frame: a reserved strip along an
     /// edge the bar does not already hold.
     pub fn dock_is_frame_side(&self) -> bool {
@@ -243,7 +248,7 @@ impl Render for Frame {
                 .depths(sides.depths)
                 .cutouts(sides.cutouts(viewport))
                 .radius(frame.radius())
-                .border(bar.show_border.then_some(theme.colors().border))
+                .border(config.frame_border().then_some(theme.colors().border))
         });
 
         div()
@@ -501,6 +506,7 @@ mod tests {
             px(crate::dock::thickness(&config.dock))
         );
         assert_eq!((sides.depths.left, sides.depths.right), (px(6.), px(6.)));
+        assert!(config.frame_border());
 
         let cutouts = sides.cutouts(screen());
         assert_eq!(
@@ -533,6 +539,7 @@ mod tests {
         assert_eq!(sides.depths, Edges::all(px(6.)));
         assert!(sides.cutouts(screen()).is_empty());
         assert_eq!(Layout::new(&config).strips.len(), 4);
+        assert!(config.bar.show_border && !config.frame_border());
     }
 
     /// A bar and a dock on the same edge: the bar is the side, the dock is
