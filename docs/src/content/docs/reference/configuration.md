@@ -71,7 +71,7 @@ The `[dock]` section configures the pinned and running application dock.
 ```toml
 [dock]
 position = "bottom"       # "top", "bottom", "left", or "right"
-style = "floating"        # "floating" (inset, rounded) or "attached" (flush to the edge)
+style = "floating"        # "floating" (12 px from the edge, rounded) or "attached" (flush to the edge)
 stretch = false           # true spans the whole edge
 align = "center"          # "start", "center" or "end": where the icons sit along the edge
 launcher = false          # true adds a button at the start that opens the launcher
@@ -88,9 +88,14 @@ true` and `reserve_space = true` is a taskbar: a strip along the edge that
 windows tile against, apps from the left, launcher first. The default is a
 floating card that fits its icons and hides when it is in the way.
 
-Right-click an icon for its menu: a new window, the app's open windows to
-jump to, pin or unpin, and close. Pinning from the menu writes `state.toml`,
-which overrides `pinned` here.
+Each icon has a row under it on the edge side: a dot for one window, segments
+for more, the focused window in the accent colour.
+
+Right-click an icon for its menu: the app name with "Not running" or "1
+window", "Open" (or "New window" when the app runs), the open windows to jump
+to when there are two or more, "Pin to dock" or "Unpin from dock", and "Close"
+(or "Close all windows"). Pinning from the menu writes `state.toml`, which overrides
+`pinned` here.
 
 `visibility` accepts (ignored while `reserve_space` is on):
 
