@@ -10,10 +10,11 @@ use ui::thumbnail;
 
 use crate::config::ActiveConfig;
 use crate::state::AppState;
+use crate::windows::ShellWindows;
 
 /// A click on a card with a default action. Wayland apps can't raise their
 /// own window without an activation token, so the compositor focuses it.
-pub(super) fn activate_notification(notification: &Notification, cx: &mut App) {
+fn activate_notification(notification: &Notification, cx: &mut App) {
     let compositor = AppState::compositor(cx);
     if let Some(window) = compositor
         .get()
@@ -29,8 +30,10 @@ pub(super) fn send(subscriber: &NotificationSubscriber, command: NotificationCom
     Rc::new(move |_, _| subscriber.dispatch(command.clone()))
 }
 
+/// `in_panel` closes the center after a click, out of the way of the window it focused.
 pub(super) fn notification_item(
     notification: &Notification,
+    in_panel: bool,
     subscriber: &NotificationSubscriber,
     owner: EntityId,
     cx: &App,
@@ -74,9 +77,14 @@ pub(super) fn notification_item(
         critical: notification.urgency == 2,
         close_icon: cx.config().notification.icons.close(),
         on_dismiss: Some(send(subscriber, NotificationCommand::Dismiss(id))),
-        on_click: notification
-            .has_default_action()
-            .then(|| -> Handler { Rc::new(move |_, cx| activate_notification(&clicked, cx)) }),
+        on_click: notification.has_default_action().then(|| -> Handler {
+            Rc::new(move |_, cx| {
+                activate_notification(&clicked, cx);
+                if in_panel {
+                    ShellWindows::close_panel(cx);
+                }
+            })
+        }),
     }
 }
 

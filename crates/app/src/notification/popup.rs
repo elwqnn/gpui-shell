@@ -83,7 +83,7 @@ impl NotificationPopupStack {
         let popups: Vec<_> = self.notifications[..shown]
             .iter()
             .map(|notification| NotificationPopup {
-                item: notification_item(notification, &self.subscriber, owner, cx),
+                item: notification_item(notification, false, &self.subscriber, owner, cx),
                 compact: !fanned,
                 expiry: expiry_fraction(notification, self.held_since_ms),
                 opacity: config.opacity,

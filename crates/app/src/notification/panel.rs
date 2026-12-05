@@ -1,12 +1,9 @@
-use std::rc::Rc;
-
 use gpui::{Context, IntoElement, Render, ScrollHandle, Window};
 use services::{NotificationCommand, NotificationData, NotificationSubscriber};
 use ui::patterns::notification::NotificationCenterPanel;
 
 use crate::config::{ActiveConfig, Config};
 use crate::state::watch;
-use crate::windows::ShellWindows;
 
 use super::card::{notification_item, send};
 
@@ -40,17 +37,7 @@ impl Render for NotificationCenter {
             .data
             .notifications
             .iter()
-            .map(|notification| {
-                let mut item = notification_item(notification, &self.subscriber, owner, cx);
-                item.on_click = item.on_click.map(|activate| -> ui::patterns::Handler {
-                    Rc::new(move |window, cx| {
-                        activate(window, cx);
-                        // Out of the way of the window it focused.
-                        ShellWindows::close_panel(cx);
-                    })
-                });
-                item
-            })
+            .map(|notification| notification_item(notification, true, &self.subscriber, owner, cx))
             .collect();
 
         NotificationCenterPanel {
