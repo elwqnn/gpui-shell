@@ -3,8 +3,8 @@ use std::rc::Rc;
 
 use gpui::{ScrollHandle, div};
 use ui::patterns::notification::{
-    CENTER_WIDTH, NotificationCenterPanel, NotificationItem, NotificationPopup, PEEK_COUNT,
-    POPUP_WIDTH, popup_stack,
+    CENTER_HEIGHT, CENTER_WIDTH, NotificationCenterPanel, NotificationItem, NotificationPopup,
+    PEEK_COUNT, POPUP_WIDTH, popup_stack,
 };
 use ui::patterns::{Handler, Lead};
 
@@ -117,7 +117,7 @@ impl Render for CenterState {
     fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
         div()
             .w(px(CENTER_WIDTH))
-            .h_full()
+            .h(px(CENTER_HEIGHT))
             .child(NotificationCenterPanel {
                 scroll: self.scroll.clone(),
                 opacity: None,
