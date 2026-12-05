@@ -108,7 +108,6 @@ impl Render for NotificationPopupStack {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl gpui::IntoElement {
         window.set_rem_size(cx.theme().font_size);
         let config = cx.config().notification.clone();
-        let margin = popup_margin(&config, cx);
         self.held_since_ms = self.subscriber.popups_held_since_ms();
 
         // The expiry tracks move every frame while something counts down.
@@ -128,13 +127,14 @@ impl Render for NotificationPopupStack {
         } else {
             px(config.popup_height) + surface_padding() * 2.
         };
+        let margin = fit_margin(&config, cx);
         let paint = self.fit.fit_height(
             window,
             cx,
             measure,
             popup_window_width(&config),
             max_height,
-            px(margin.0 + margin.2),
+            margin,
         );
 
         // Clicks outside the popups pass through to the desktop.
@@ -236,6 +236,20 @@ fn popup_margin(config: &NotificationConfig, cx: &App) -> (f32, f32, f32, f32) {
         NotificationPopupPosition::BottomLeft => (0.0, 0.0, bottom, left),
         NotificationPopupPosition::BottomRight => (0.0, right, bottom, 0.0),
     }
+}
+
+/// The visible area already leaves out the bar and the dock.
+fn fit_margin(config: &NotificationConfig, cx: &App) -> Pixels {
+    let gap = panel_gaps(cx);
+    let (gap, margin) = match config.popup_position {
+        NotificationPopupPosition::TopLeft | NotificationPopupPosition::TopRight => {
+            (gap.top, config.popup_margin_top)
+        }
+        NotificationPopupPosition::BottomLeft | NotificationPopupPosition::BottomRight => {
+            (gap.bottom, config.popup_margin_bottom)
+        }
+    };
+    gap - surface_padding() + px(margin)
 }
 
 fn popup_targets(cx: &App) -> Vec<Option<DisplayId>> {
