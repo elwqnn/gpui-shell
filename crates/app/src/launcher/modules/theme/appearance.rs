@@ -5,6 +5,7 @@
 //! saved to `theme.toml`, like a palette.
 
 use gpui::{AnyElement, App, Context, FontWeight, div, prelude::*, px};
+use ui::patterns::PanelSurface;
 use ui::{
     ActiveTheme, Color, Icon, IconName, IconSize, Label, LabelCommon, Radius, Spacing, TextSize,
     Theme,
@@ -227,7 +228,7 @@ fn snap(value: f32, step: f32) -> f32 {
 }
 
 /// A miniature of the shell drawn with the live tokens: a bar with two
-/// chips over a panel card, so all three knobs show at once.
+/// chips over a panel with a card, so all three knobs show at once.
 fn preview(cx: &App) -> AnyElement {
     let theme = cx.theme();
     let colors = theme.colors();
@@ -239,7 +240,7 @@ fn preview(cx: &App) -> AnyElement {
             .px(Spacing::Medium.pixels())
             .py(Spacing::XSmall.pixels())
             .rounded(Radius::Large.pixels())
-            .bg(colors.surface_background)
+            .bg(colors.elevated_surface_background)
             .border_1()
             .border_color(colors.border)
             .child(Icon::new(icon).size(IconSize::Small))
@@ -278,18 +279,23 @@ fn preview(cx: &App) -> AnyElement {
                 .bg(theme.surface(None))
                 .border_1()
                 .border_color(colors.border)
-                .flex()
-                .flex_col()
-                .gap(Spacing::XSmall.pixels())
                 .child(
-                    Label::new("Panel")
-                        .size(TextSize::Default)
-                        .weight(FontWeight::SEMIBOLD),
-                )
-                .child(
-                    Label::new("Text at the base font size, in a panel surface.")
-                        .size(TextSize::Small)
-                        .color(Color::Muted),
+                    div()
+                        .panel_card(cx)
+                        .p(Spacing::Medium.pixels())
+                        .flex()
+                        .flex_col()
+                        .gap(Spacing::XSmall.pixels())
+                        .child(
+                            Label::new("Panel")
+                                .size(TextSize::Default)
+                                .weight(FontWeight::SEMIBOLD),
+                        )
+                        .child(
+                            Label::new("Text at the base font size, in a panel card.")
+                                .size(TextSize::Small)
+                                .color(Color::Muted),
+                        ),
                 ),
         )
         .into_any_element()
