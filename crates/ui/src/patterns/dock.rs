@@ -15,6 +15,7 @@ use crate::{
 pub const INDICATOR_THICKNESS: f32 = 3.;
 pub const INDICATOR_GAP: f32 = 2.;
 pub const LIFT: f32 = 8.;
+const MAX_SEGMENTS: usize = 5;
 pub const HIDDEN_STRIP: f32 = 6.;
 pub const MENU_WIDTH: f32 = 220.;
 const MENU_BORDER: f32 = 1.;
@@ -88,6 +89,16 @@ pub fn indicator_size(edge: BarEdge, windows: usize) -> Size<Pixels> {
     } else {
         size(px(length), px(INDICATOR_THICKNESS))
     }
+}
+
+/// Past the last segment, it also stands for the windows it hides.
+fn segments(windows: &[bool]) -> Vec<bool> {
+    let mut shown: Vec<bool> = windows.iter().copied().take(MAX_SEGMENTS).collect();
+    let hidden = &windows[shown.len()..];
+    if let Some(last) = shown.last_mut() {
+        *last |= hidden.contains(&true);
+    }
+    shown
 }
 
 pub enum CellContent {
@@ -196,7 +207,9 @@ impl DockCell {
 
         let vertical = edge.is_vertical();
         let (focused, idle) = (colors.accent, colors.text_muted);
-        let segments = self.windows.iter().map(|&has_focus| {
+        let segments = segments(&self.windows);
+        let indicator_size = indicator_size(edge, segments.len());
+        let segments = segments.into_iter().map(|has_focus| {
             div()
                 .flex_1()
                 .map(|s| if vertical { s.w_full() } else { s.h_full() })
@@ -207,10 +220,8 @@ impl DockCell {
             .flex()
             .when(vertical, |row| row.flex_col())
             .gap(px(INDICATOR_GAP))
-            .map(|indicator| {
-                let size = indicator_size(edge, self.windows.len());
-                indicator.w(size.width).h(size.height)
-            })
+            .w(indicator_size.width)
+            .h(indicator_size.height)
             .children(segments);
         let row = div()
             .flex()
@@ -480,6 +491,15 @@ mod tests {
         assert_eq!(indicator_size(BarEdge::Left, 1), size(px(3.), px(6.)));
         assert_eq!(indicator_size(BarEdge::Right, 2), size(px(3.), px(20.)));
         assert_eq!(indicator_size(BarEdge::Bottom, 0), size(px(0.), px(3.)));
+    }
+
+    #[test]
+    fn the_indicator_draws_at_most_five_segments() {
+        assert_eq!(segments(&[false, true]), vec![false, true]);
+        assert_eq!(segments(&[false; 8]), vec![false; 5]);
+        let mut windows = [false; 8];
+        windows[6] = true;
+        assert_eq!(segments(&windows), vec![false, false, false, false, true]);
     }
 
     #[test]
