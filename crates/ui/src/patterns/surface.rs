@@ -48,11 +48,7 @@ pub trait PanelSurface: Styled + Sized {
 impl<T: Styled> PanelSurface for T {}
 
 pub fn panel_fill(opacity: Option<f32>, cx: &App) -> Hsla {
-    let theme = cx.theme();
-    theme
-        .colors()
-        .surface_background
-        .opacity(theme.surface_opacity(opacity))
+    cx.theme().surface(opacity)
 }
 
 /// For a `relative()` panel: 2px above its content box, as the design draws it.

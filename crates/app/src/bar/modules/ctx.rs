@@ -23,11 +23,7 @@ impl BarConfig {
         let thickness = px(self.segment_thickness());
         let mut ctx = BarCtx::islands(self.is_vertical(), theme);
         ctx.segment = SegmentStyle {
-            fill: Some(
-                colors
-                    .surface_background
-                    .opacity(theme.surface_opacity(self.opacity)),
-            ),
+            fill: Some(theme.surface(self.opacity)),
             border: self.show_border.then_some(colors.border),
             radius: Radius::Full.pixels().min(thickness / 2.),
             thickness,

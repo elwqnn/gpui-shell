@@ -90,11 +90,11 @@ impl Theme {
     }
 
     /// The fill of a shell surface (bar, panel, launcher, OSD, popup, dock):
-    /// the theme background at `opacity`, or at the theme's own opacity when
+    /// the surface background at `opacity`, or at the theme's own opacity when
     /// a surface sets none. The one place the `0.0..=1.0` clamp lives.
     pub fn surface(&self, opacity: Option<f32>) -> Hsla {
         self.colors
-            .background
+            .surface_background
             .opacity(self.surface_opacity(opacity))
     }
 
@@ -390,7 +390,10 @@ mod tests {
     fn surface_clamps_once_and_prefers_the_override() {
         let mut theme = Theme::default();
         theme.set_opacity(0.5);
-        assert_eq!(theme.surface(None).a, theme.colors.background.a * 0.5);
+        assert_eq!(
+            theme.surface(None),
+            theme.colors.surface_background.opacity(0.5)
+        );
         assert_eq!(theme.surface_opacity(Some(0.25)), 0.25);
         assert_eq!(theme.surface_opacity(Some(7.0)), 1.0);
         assert_eq!(theme.surface_opacity(Some(-1.0)), 0.0);
