@@ -226,7 +226,7 @@ impl DockConfig {
     /// nothing when attached. Also the gap a stretched dock keeps at its ends.
     pub fn edge_gap(&self) -> f32 {
         match self.style {
-            DockStyle::Floating => Spacing::Medium.value(),
+            DockStyle::Floating => Spacing::Large.value(),
             DockStyle::Attached => 0.0,
         }
     }
@@ -261,7 +261,7 @@ mod tests {
         assert_eq!(config.style, DockStyle::Floating);
         assert!(!config.stretch && !config.reserve_space && !config.launcher);
         assert_eq!(config.align, DockAlign::Center);
-        assert_eq!(config.edge_gap(), 8.0);
+        assert_eq!(config.edge_gap(), 12.0);
 
         let taskbar: DockConfig = toml::from_str("align = \"start\"\nlauncher = true\n").unwrap();
         assert_eq!(taskbar.align, DockAlign::Start);

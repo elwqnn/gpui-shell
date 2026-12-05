@@ -12,15 +12,17 @@ pub use config::{DockConfig, DockHoverEffect, DockMonitors, DockStyle, DockVisib
 pub use window::{init, reload};
 
 use gpui::{
-    AnyElement, App, Context, DisplayId, InteractiveElement, Render, Size, Styled, Window, div,
-    img, prelude::*, px, relative,
+    AnyElement, App, Bounds, Context, DisplayId, Pixels, Point, Render, Size, Window, canvas, div,
+    point, prelude::*, px,
 };
+use std::cell::Cell;
 use std::collections::HashMap;
-use ui::patterns::surface_radius;
-use ui::{
-    ActiveTheme, Color, Icon, IconName, IconSize, Radius, Spacing, StyledExt, TextSize,
-    nested_radius,
+use std::rc::Rc;
+use ui::patterns::dock::{
+    CellContent, ChromeStyle, DockCell, DockHover, chrome_length, chrome_thickness, dock_chrome,
+    hidden_strip, hover_reserve,
 };
+use ui::{ActiveTheme, IconName, StyledExt};
 
 use crate::config::{ActiveConfig, ConfigSignals, State};
 use crate::state::{AppState, display_id_for_window, watch};
@@ -28,16 +30,6 @@ use item::{DockItem, build_dock_items};
 use placement::*;
 use visibility::*;
 
-const INDICATOR_ROW_HEIGHT: f32 = 5.0;
-pub(super) const DOCK_CONTEXT_MENU_WIDTH: f32 = 220.0;
-pub(super) const DOCK_CONTEXT_MENU_ROW_HEIGHT: f32 = 40.0;
-pub(super) const DOCK_CONTEXT_MENU_VERTICAL_PADDING: f32 = Spacing::XSmall.value();
-pub(super) const DOCK_CONTEXT_MENU_GAP: f32 = 2.0;
-pub(super) const DOCK_CONTEXT_MENU_BORDER_WIDTH: f32 = 1.0;
-// GPUI can reserve more vertical space than the nominal row height while it
-// lays out text, particularly in layer-shell windows.
-const DOCK_CONTEXT_MENU_TEXT_LAYOUT_HEADROOM: f32 = 12.0;
-const DOCK_HIDDEN_STRIP_SIZE: f32 = 6.0;
 const DOCK_REVEAL_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(750);
 const DOCK_INITIAL_HIDE_DELAY: std::time::Duration = std::time::Duration::from_millis(750);
 
@@ -110,61 +102,30 @@ fn toggled_pins(pinned: &mut Vec<String>, item_key: &str) {
     }
 }
 
+fn dock_hover(effect: config::DockHoverEffect) -> DockHover {
+    match effect {
+        config::DockHoverEffect::None => DockHover::None,
+        config::DockHoverEffect::Lift => DockHover::Lift,
+        config::DockHoverEffect::Magnify => DockHover::Magnify,
+        config::DockHoverEffect::Glow => DockHover::Glow,
+        config::DockHoverEffect::MagnifyLift => DockHover::MagnifyLift,
+    }
+}
+
+/// The chrome, plus room on its far side for a cell the hover moves past it.
 fn dock_window_size(
     position: crate::bar::config::BarPosition,
     icon_size: f32,
     item_count: usize,
     hover_effect: config::DockHoverEffect,
 ) -> Size<gpui::Pixels> {
-    let item_count = item_count.max(1) as f32;
-    let primary_extent =
-        item_count * (icon_size + Spacing::Medium.value()) + Spacing::Medium.value();
-    let cross_extent = icon_size
-        + if position.is_vertical() {
-            0.0
-        } else {
-            INDICATOR_ROW_HEIGHT
-        }
-        + Spacing::Medium.value() * 2.0;
-    let magnify_reserve = match hover_effect {
-        config::DockHoverEffect::Magnify | config::DockHoverEffect::MagnifyLift => icon_size * 0.3,
-        _ => 0.0,
-    };
-    let glow_reserve = match hover_effect {
-        config::DockHoverEffect::Glow => 4.0,
-        _ => 0.0,
-    };
-    let lift_reserve = match hover_effect {
-        config::DockHoverEffect::Lift | config::DockHoverEffect::MagnifyLift => 8.0,
-        _ => 0.0,
-    };
-
-    let primary_extent = primary_extent
-        + if position.is_vertical() {
-            item_count * INDICATOR_ROW_HEIGHT
-        } else {
-            0.0
-        }
-        + magnify_reserve
-        + glow_reserve
-        + if position.is_vertical() {
-            lift_reserve
-        } else {
-            0.0
-        };
-    let cross_extent = cross_extent
-        + magnify_reserve
-        + glow_reserve
-        + if position.is_vertical() {
-            0.0
-        } else {
-            lift_reserve
-        };
-
+    let length = px(chrome_length(icon_size, item_count));
+    let thickness =
+        px(chrome_thickness(icon_size) + hover_reserve(dock_hover(hover_effect), icon_size));
     if position.is_vertical() {
-        Size::new(px(cross_extent), px(primary_extent))
+        Size::new(thickness, length)
     } else {
-        Size::new(px(primary_extent), px(cross_extent))
+        Size::new(length, thickness)
     }
 }
 
@@ -469,60 +430,40 @@ impl Dock {
             .dispatch(services::CompositorCommand::FocusWindow(window_id));
     }
 
+    fn cell(&self, content: CellContent, windows: Vec<bool>, cx: &App) -> DockCell {
+        let dock = &cx.config().dock;
+        DockCell {
+            edge: dock.position.edge(),
+            icon_size: dock.icon_size,
+            hover: dock_hover(dock.hover_effect),
+            hovered: false,
+            content,
+            windows,
+        }
+    }
+
     fn render_item(&self, item: &DockItem, cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.theme();
-        let config = &cx.config().dock;
-        let icon_size = config.icon_size;
-        let hover_effect = config.hover_effect;
-        let accent = theme.colors.accent;
-
-        let element = with_hover_effect(
-            icon_cell(icon_size),
-            hover_effect,
-            icon_size,
-            accent,
-            config.position,
-        );
-
-        let window_count = item.windows.len();
-        let indicator_width = if window_count > 1 { 20.0 } else { 6.0 };
-        let inactive_indicator = theme.colors.text_muted;
-        let indicators =
-            item.windows
-                .iter()
-                .map(|window| {
-                    div().flex_1().h(px(3.0)).rounded(Radius::Full.pixels()).bg(
-                        if window.is_focused {
-                            accent
-                        } else {
-                            inactive_indicator
-                        },
-                    )
-                })
-                .collect::<Vec<_>>();
-
-        // Sized by the cell, so a magnified cell magnifies the icon with it.
-        let icon_element = element
-            .when_some(item.icon_path.clone(), |element, path| {
-                element.child(img(path).size(relative(0.75)))
-            })
-            .when(item.icon_path.is_none(), |element| {
-                element.child(
-                    div()
-                        .text_size(TextSize::Medium.rems())
-                        .text_color(theme.colors.text)
-                        .child(item.name.chars().take(1).collect::<String>()),
-                )
-            });
-
+        let content = match &item.icon_path {
+            Some(path) => CellContent::Image(path.clone().into()),
+            None => CellContent::Letter(item.name.chars().take(1).collect::<String>().into()),
+        };
+        let windows = item
+            .windows
+            .iter()
+            .map(|window| window.is_focused)
+            .collect();
+        let bounds = Rc::new(Cell::new(None::<Bounds<Pixels>>));
         let item_key = item.key.clone();
-        div()
-            .id(item.key.clone())
+        self.cell(content, windows, cx)
+            .render(item.key.clone(), cx)
+            .relative()
             .cursor_pointer()
-            .flex()
-            .flex_col()
-            .items_center()
-            .gap(px(2.0))
+            .child({
+                let bounds = bounds.clone();
+                canvas(move |item, _, _| bounds.set(Some(item)), |_, _, _, _| {})
+                    .absolute()
+                    .size_full()
+            })
             .on_mouse_down(
                 gpui::MouseButton::Left,
                 cx.listener(move |this, _event, _window, cx| {
@@ -534,21 +475,29 @@ impl Dock {
             )
             .on_mouse_down(gpui::MouseButton::Right, {
                 let item = item.clone();
-                cx.listener(move |_this, event, window, cx| {
-                    let rows = context_menu::row_count(&item);
-                    let panel_height = dock_context_menu_height(rows);
+                cx.listener(move |_this, event: &gpui::MouseDownEvent, window, cx| {
+                    let dock = &cx.config().dock;
+                    let viewport = window.viewport_size();
+                    let anchor = menu_anchor(
+                        dock.position,
+                        dock.icon_size,
+                        bounds.get(),
+                        event.position,
+                        viewport,
+                    );
+                    let menu_size = dock_context_menu_size(context_menu::row_count(&item));
                     let placement = dock_panel_placement_from_event(
-                        cx.config().dock.geometry(),
-                        event,
+                        dock.geometry(),
+                        anchor,
                         window,
                         cx,
-                        window.viewport_size(),
-                        dock_context_menu_size(rows),
+                        viewport,
+                        menu_size,
                     );
                     let panel_config = crate::windows::PanelConfig {
                         size: crate::windows::PanelSize::FitHeight {
-                            width: DOCK_CONTEXT_MENU_WIDTH,
-                            max_height: panel_height,
+                            width: menu_size.width.into(),
+                            max_height: menu_size.height.into(),
                         },
                         anchor: placement.anchor,
                         margin: placement.margin,
@@ -566,38 +515,67 @@ impl Dock {
                     );
                 })
             })
-            .child(icon_element)
-            .when(item.is_running(), |element| {
-                element.child(
-                    div()
-                        .w(px(indicator_width))
-                        .h(px(3.0))
-                        .flex()
-                        .gap(px(2.0))
-                        .children(indicators),
-                )
-            })
             .into_any_element()
+    }
+
+    fn render_launcher(&self, cx: &mut Context<Self>) -> AnyElement {
+        let icon = crate::icons::source_or(
+            cx.config().bar.modules.launcher_btn.icon.as_ref(),
+            IconName::Layers,
+        );
+        self.cell(CellContent::Glyph(icon), Vec::new(), cx)
+            .render("dock-launcher", cx)
+            .cursor_pointer()
+            .on_mouse_down(
+                gpui::MouseButton::Left,
+                cx.listener(|_this, _event, _window, cx| crate::launcher::toggle(None, cx)),
+            )
+            .into_any_element()
+    }
+}
+
+/// The point the menu opens from: the item's centre along the dock, the
+/// chrome's far side across it.
+fn menu_anchor(
+    position: crate::bar::config::BarPosition,
+    icon_size: f32,
+    item: Option<Bounds<Pixels>>,
+    click: Point<Pixels>,
+    viewport: Size<Pixels>,
+) -> Point<Pixels> {
+    use crate::bar::config::BarPosition;
+    let centre = item.map_or(click, |item| item.center());
+    let chrome = px(chrome_thickness(icon_size));
+    match position {
+        BarPosition::Bottom => point(centre.x, viewport.height - chrome),
+        BarPosition::Top => point(centre.x, chrome),
+        BarPosition::Left => point(chrome, centre.y),
+        BarPosition::Right => point(viewport.width - chrome, centre.y),
     }
 }
 
 impl Render for Dock {
     #[allow(refining_impl_trait)]
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        use crate::bar::config::BarPosition;
         window.set_rem_size(cx.theme().font_size);
         let position = cx.config().dock.position;
         let items = self.items(cx);
         let dock_size = self.dock_size(items.len(), cx);
+        let is_vertical = position.is_vertical();
 
         if !self.revealed {
             let strip_size = hidden_strip_size(position, dock_size);
             if window.viewport_size() != strip_size {
                 window.resize(strip_size);
             }
-            return div()
+            let length = if is_vertical {
+                strip_size.height
+            } else {
+                strip_size.width
+            };
+            return hidden_strip(position.edge(), length, cx)
                 .id("dock-hidden-strip")
-                .w(strip_size.width)
-                .h(strip_size.height)
                 .on_mouse_move(cx.listener(|this, _event, _window, cx| {
                     this.pointer_inside = true;
                     this.hide_generation += 1;
@@ -608,13 +586,16 @@ impl Render for Dock {
                 .into_any_element();
         }
 
-        let background = cx.theme().surface(cx.config().dock.opacity);
-        let border = cx.theme().colors.border_variant;
-        let (style, stretch, align, launcher) = {
+        let (style, stretch, align, launcher, opacity) = {
             let dock = &cx.config().dock;
-            (dock.style, dock.stretch, dock.align, dock.launcher)
+            (
+                dock.style,
+                dock.stretch,
+                dock.align,
+                dock.launcher,
+                dock.opacity,
+            )
         };
-        let is_vertical = position.is_vertical();
         // A stretched dock's length is the compositor's to set between the
         // anchors; asking for it again every frame would only argue with it.
         let wanted = if stretch {
@@ -634,26 +615,38 @@ impl Render for Dock {
             .iter()
             .map(|item| self.render_item(item, cx))
             .collect();
+        let chrome_style = ChromeStyle {
+            edge: position.edge(),
+            attached: style == config::DockStyle::Attached,
+            stretch,
+        };
+        let chrome = dock_chrome(chrome_style, opacity, cx)
+            .map(|chrome| {
+                if is_vertical {
+                    chrome.h_full()
+                } else {
+                    chrome.w_full()
+                }
+            })
+            .map(|chrome| match align {
+                config::DockAlign::Start => chrome.justify_start(),
+                config::DockAlign::Center => chrome.justify_center(),
+                config::DockAlign::End => chrome.justify_end(),
+            })
+            .when(launcher, |chrome| chrome.child(self.render_launcher(cx)))
+            .children(elements);
 
         div()
             .id("dock")
+            .size_full()
             .flex()
             .ui_font()
-            .when(is_vertical, |element| element.flex_col())
-            .when(stretch && is_vertical, |element| element.h_full())
-            .when(stretch && !is_vertical, |element| element.w_full())
-            .items_center()
-            .map(|element| match align {
-                config::DockAlign::Start => element.justify_start(),
-                config::DockAlign::Center => element.justify_center(),
-                config::DockAlign::End => element.justify_end(),
+            .map(|root| match position {
+                BarPosition::Bottom => root.flex_col().justify_end(),
+                BarPosition::Top => root.flex_col(),
+                BarPosition::Left => root,
+                BarPosition::Right => root.justify_end(),
             })
-            .gap(Spacing::Medium.pixels())
-            .px(Spacing::Medium.pixels())
-            .py(Spacing::Medium.pixels())
-            .map(|element| dock_chrome(element, position, style, stretch))
-            .bg(background)
-            .border_color(border)
             // gpui reports a hover at the window origin on first paint, before any
             // pointer entered; only a real pointer counts, and a move fills in the enter.
             .on_hover(cx.listener(|this, hovered: &bool, window, cx| {
@@ -662,123 +655,8 @@ impl Render for Dock {
             .on_mouse_move(cx.listener(|this, _event, _window, cx| {
                 this.set_pointer_inside(true, cx);
             }))
-            .when(launcher, |element| element.child(self.render_launcher(cx)))
-            .children(elements)
+            .child(chrome)
             .into_any_element()
-    }
-}
-
-impl Dock {
-    /// The launcher button: an item-sized cell with the bar's launcher icon
-    /// in the accent colour, in the same column an item uses so the icons
-    /// line up.
-    fn render_launcher(&self, cx: &mut Context<Self>) -> AnyElement {
-        let dock = &cx.config().dock;
-        let (icon_size, hover_effect) = (dock.icon_size, dock.hover_effect);
-        let icon = crate::icons::source_or(
-            cx.config().bar.modules.launcher_btn.icon.as_ref(),
-            IconName::Layers,
-        );
-        let cell = with_hover_effect(
-            icon_cell(icon_size).id("dock-launcher"),
-            hover_effect,
-            icon_size,
-            cx.theme().colors.accent,
-            dock.position,
-        )
-        .cursor_pointer()
-        .child(
-            div()
-                .size(relative(0.6))
-                .child(Icon::new(icon).size(IconSize::Fill).color(Color::Accent)),
-        )
-        .on_mouse_down(
-            gpui::MouseButton::Left,
-            cx.listener(|_this, _event, _window, cx| crate::launcher::toggle(None, cx)),
-        );
-        div()
-            .flex()
-            .flex_col()
-            .items_center()
-            .gap(px(2.0))
-            .child(cell)
-            .into_any_element()
-    }
-}
-
-/// The square an icon sits in.
-fn icon_cell(icon_size: f32) -> gpui::Div {
-    div()
-        .relative()
-        .size(px(icon_size))
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(nested_radius(surface_radius(), Spacing::Medium.pixels()))
-}
-
-/// How far a lifted icon rises off the dock's edge.
-const LIFT: f32 = 8.0;
-
-/// The hover style of an icon cell. A lift is an offset away from the
-/// screen edge, so it reads the same on every side and moves nothing else;
-/// a magnified cell grows, and its icon with it.
-fn with_hover_effect<E: InteractiveElement + Styled>(
-    element: E,
-    effect: config::DockHoverEffect,
-    icon_size: f32,
-    accent: gpui::Hsla,
-    position: crate::bar::config::BarPosition,
-) -> E {
-    use crate::bar::config::BarPosition;
-    let lift = move |style: gpui::StyleRefinement| match position {
-        BarPosition::Bottom => style.bottom(px(LIFT)),
-        BarPosition::Top => style.top(px(LIFT)),
-        BarPosition::Left => style.left(px(LIFT)),
-        BarPosition::Right => style.right(px(LIFT)),
-    };
-    let magnify = move |style: gpui::StyleRefinement| style.size(px(icon_size * 1.3));
-    match effect {
-        config::DockHoverEffect::None => element,
-        config::DockHoverEffect::Lift => element.hover(lift),
-        config::DockHoverEffect::Magnify => element.hover(magnify),
-        config::DockHoverEffect::Glow => {
-            element.hover(move |style| style.border_2().border_color(accent))
-        }
-        config::DockHoverEffect::MagnifyLift => element.hover(move |style| lift(magnify(style))),
-    }
-}
-
-/// Corners and hairline for the dock's style: a floating dock is a card, an
-/// attached one rounds and outlines only the sides facing the screen, and
-/// stretched along its edge it is a strip with one hairline.
-fn dock_chrome(
-    element: gpui::Stateful<gpui::Div>,
-    position: crate::bar::config::BarPosition,
-    style: config::DockStyle,
-    stretch: bool,
-) -> gpui::Stateful<gpui::Div> {
-    use crate::bar::config::BarPosition;
-    let radius = surface_radius();
-    match style {
-        config::DockStyle::Floating => element.rounded(radius).border_1(),
-        config::DockStyle::Attached => {
-            let element = match position {
-                BarPosition::Top => element.border_b_1(),
-                BarPosition::Bottom => element.border_t_1(),
-                BarPosition::Left => element.border_r_1(),
-                BarPosition::Right => element.border_l_1(),
-            };
-            if stretch {
-                return element;
-            }
-            match position {
-                BarPosition::Top => element.rounded_b(radius).border_l_1().border_r_1(),
-                BarPosition::Bottom => element.rounded_t(radius).border_l_1().border_r_1(),
-                BarPosition::Left => element.rounded_r(radius).border_t_1().border_b_1(),
-                BarPosition::Right => element.rounded_l(radius).border_t_1().border_b_1(),
-            }
-        }
     }
 }
 
@@ -794,12 +672,12 @@ pub(crate) fn toggle_pin(item_key: &str, cx: &mut App) {
 mod tests {
     use super::config::{DockAlign, DockConfig, DockGeometry, DockStyle};
     use super::{
-        DOCK_CONTEXT_MENU_WIDTH, DockHideBehavior, DockHoverEffect, InitialHideAction,
-        activation_index, dock_bounds_in_compositor_space, dock_context_menu_height,
-        dock_context_menu_size, dock_extent, dock_item_can_be_pinned, dock_item_count,
-        dock_panel_placement_from_dock_click, dock_thickness, dock_window_size,
-        dodge_windows_hide_behavior, focused_window_is_on_other_monitor, geometry_overlaps_dock,
-        hidden_strip_size, initial_hide_action, revealed_after_visibility_update, toggled_pins,
+        DockHideBehavior, DockHoverEffect, InitialHideAction, activation_index,
+        dock_bounds_in_compositor_space, dock_context_menu_size, dock_extent,
+        dock_item_can_be_pinned, dock_item_count, dock_panel_placement_from_dock_click,
+        dock_thickness, dock_window_size, dodge_windows_hide_behavior,
+        focused_window_is_on_other_monitor, geometry_overlaps_dock, hidden_strip_size,
+        initial_hide_action, menu_anchor, revealed_after_visibility_update, toggled_pins,
         windows_for_monitor,
     };
     use crate::bar::config::BarPosition;
@@ -1128,19 +1006,19 @@ mod tests {
     }
 
     #[test]
-    fn dock_window_size_reserves_indicator_space_in_vertical_primary_axis() {
+    fn dock_window_size_puts_the_indicator_across_a_vertical_dock() {
         let size = dock_window_size(BarPosition::Left, 40.0, 2, DockHoverEffect::None);
 
-        assert_eq!(size, Size::new(px(56.0), px(114.0)));
+        assert_eq!(size, Size::new(px(61.0), px(104.0)));
     }
 
     #[test]
-    fn dock_window_size_reserves_lift_margin_for_each_orientation() {
+    fn a_lift_stays_inside_the_dock_padding() {
         let horizontal = dock_window_size(BarPosition::Bottom, 40.0, 2, DockHoverEffect::Lift);
         let vertical = dock_window_size(BarPosition::Left, 40.0, 2, DockHoverEffect::Lift);
 
-        assert_eq!(horizontal, Size::new(px(104.0), px(69.0)));
-        assert_eq!(vertical, Size::new(px(56.0), px(122.0)));
+        assert_eq!(horizontal, Size::new(px(104.0), px(61.0)));
+        assert_eq!(vertical, Size::new(px(61.0), px(104.0)));
     }
 
     /// Stretched, the dock runs the length of its edge less the gap at both
@@ -1162,7 +1040,7 @@ mod tests {
             ..fitted.clone()
         };
         let size = dock_extent(&floating, 2, display);
-        assert_eq!(size, Size::new(px(1904.0), px(61.0)));
+        assert_eq!(size, Size::new(px(1896.0), px(61.0)));
         assert_eq!(dock_thickness(&floating, size), px(61.0));
 
         let attached = DockConfig {
@@ -1171,8 +1049,8 @@ mod tests {
             ..floating
         };
         let size = dock_extent(&attached, 2, display);
-        assert_eq!(size, Size::new(px(56.0), px(1080.0)));
-        assert_eq!(dock_thickness(&attached, size), px(56.0));
+        assert_eq!(size, Size::new(px(61.0), px(1080.0)));
+        assert_eq!(dock_thickness(&attached, size), px(61.0));
     }
 
     /// An attached dock sits on the edge itself, so the geometry the dodge
@@ -1224,8 +1102,8 @@ mod tests {
             dock_window_size(BarPosition::Bottom, 40.0, 2, DockHoverEffect::MagnifyLift);
         let vertical = dock_window_size(BarPosition::Left, 40.0, 2, DockHoverEffect::MagnifyLift);
 
-        assert_eq!(horizontal, Size::new(px(116.0), px(81.0)));
-        assert_eq!(vertical, Size::new(px(68.0), px(134.0)));
+        assert_eq!(horizontal, Size::new(px(104.0), px(73.0)));
+        assert_eq!(vertical, Size::new(px(73.0), px(104.0)));
     }
 
     #[test]
@@ -1285,116 +1163,135 @@ mod tests {
     }
 
     #[test]
-    fn dock_context_menu_height_reserves_one_action_row() {
-        assert_eq!(dock_context_menu_height(1), 62.0);
+    fn the_dock_menu_grows_by_one_row_per_entry() {
+        assert_eq!(dock_context_menu_size(2), Size::new(px(220.0), px(147.0)));
+        assert_eq!(dock_context_menu_size(3).height, px(179.0));
+        assert_eq!(dock_context_menu_size(6).height, px(275.0));
     }
 
+    /// The anchor is the item's centre on the chrome's far side, whatever
+    /// room the hover effect adds to the window.
     #[test]
-    fn dock_context_menu_height_reserves_two_action_rows() {
-        assert_eq!(dock_context_menu_height(2), 104.0);
+    fn the_menu_anchor_sits_on_the_far_side_of_the_chrome() {
+        let item = Some(Bounds::new(
+            point(px(64.0), px(4.0)),
+            Size::new(px(40.0), px(40.0)),
+        ));
+        let click = point(px(0.0), px(0.0));
+        let horizontal = Size::new(px(104.0), px(65.0));
+        let vertical = Size::new(px(65.0), px(104.0));
+
         assert_eq!(
-            dock_context_menu_size(2),
-            Size::new(px(DOCK_CONTEXT_MENU_WIDTH), px(104.0))
+            menu_anchor(BarPosition::Bottom, 40.0, item, click, horizontal),
+            point(px(84.0), px(4.0))
+        );
+        assert_eq!(
+            menu_anchor(BarPosition::Top, 40.0, item, click, horizontal),
+            point(px(84.0), px(61.0))
+        );
+        assert_eq!(
+            menu_anchor(BarPosition::Left, 40.0, item, click, vertical),
+            point(px(61.0), px(24.0))
+        );
+        assert_eq!(
+            menu_anchor(BarPosition::Right, 40.0, item, click, vertical),
+            point(px(4.0), px(24.0))
         );
     }
 
-    #[test]
-    fn dock_context_menu_bottom_uses_the_dock_local_click_position() {
-        let placement = dock_panel_placement_from_dock_click(
-            geometry(BarPosition::Bottom),
-            point(px(78.0), px(28.0)),
-            Size::new(px(104.0), px(61.0)),
+    fn open_menu(
+        position: BarPosition,
+        anchor: gpui::Point<gpui::Pixels>,
+        dock: Size<gpui::Pixels>,
+    ) -> (f32, f32, f32, f32) {
+        let display = Bounds::new(point(px(0.0), px(0.0)), Size::new(px(1000.0), px(800.0)));
+        dock_panel_placement_from_dock_click(
+            geometry(position),
+            anchor,
+            dock,
             dock_context_menu_size(2),
-            Bounds::new(point(px(0.0), px(0.0)), Size::new(px(1000.0), px(800.0))),
-            Bounds::new(point(px(0.0), px(0.0)), Size::new(px(1000.0), px(800.0))),
-        );
-
-        assert_eq!(placement.anchor, Anchor::BOTTOM | Anchor::LEFT);
-        assert_eq!(placement.margin, (0.0, 0.0, 69.0, 416.0));
+            display,
+            display,
+        )
+        .margin
     }
 
+    const HORIZONTAL: Size<gpui::Pixels> = Size {
+        width: px(104.0),
+        height: px(61.0),
+    };
+    const VERTICAL: Size<gpui::Pixels> = Size {
+        width: px(61.0),
+        height: px(104.0),
+    };
+
+    /// On every side the menu is centred on the item, 8 px off the chrome.
     #[test]
-    fn dock_context_menu_top_opens_below_the_clicked_icon() {
-        let placement = dock_panel_placement_from_dock_click(
-            geometry(BarPosition::Top),
-            point(px(26.0), px(28.0)),
-            Size::new(px(104.0), px(61.0)),
-            dock_context_menu_size(2),
-            Bounds::new(point(px(0.0), px(0.0)), Size::new(px(1000.0), px(800.0))),
-            Bounds::new(point(px(0.0), px(0.0)), Size::new(px(1000.0), px(800.0))),
+    fn the_dock_menu_opens_8_px_from_the_dock_on_each_side() {
+        // Bottom dock top at 731: the menu ends at 723.
+        assert_eq!(
+            open_menu(BarPosition::Bottom, point(px(78.0), px(0.0)), HORIZONTAL),
+            (0.0, 0.0, 77.0, 416.0)
         );
-
-        assert_eq!(placement.margin, (69.0, 0.0, 0.0, 364.0));
-    }
-
-    #[test]
-    fn dock_context_menu_left_opens_to_the_right_of_the_clicked_icon() {
-        let placement = dock_panel_placement_from_dock_click(
-            geometry(BarPosition::Left),
-            point(px(25.0), px(90.0)),
-            Size::new(px(56.0), px(114.0)),
-            dock_context_menu_size(2),
-            Bounds::new(point(px(0.0), px(0.0)), Size::new(px(1000.0), px(800.0))),
-            Bounds::new(point(px(0.0), px(0.0)), Size::new(px(1000.0), px(800.0))),
+        // Top dock ends at 69.
+        assert_eq!(
+            open_menu(BarPosition::Top, point(px(26.0), px(61.0)), HORIZONTAL),
+            (77.0, 0.0, 0.0, 364.0)
         );
-
-        assert_eq!(placement.margin, (381.0, 0.0, 0.0, 64.0));
-    }
-
-    #[test]
-    fn dock_context_menu_right_opens_to_the_left_of_the_clicked_icon() {
-        let placement = dock_panel_placement_from_dock_click(
-            geometry(BarPosition::Right),
-            point(px(20.0), px(30.0)),
-            Size::new(px(56.0), px(114.0)),
-            dock_context_menu_size(2),
-            Bounds::new(point(px(0.0), px(0.0)), Size::new(px(1000.0), px(800.0))),
-            Bounds::new(point(px(0.0), px(0.0)), Size::new(px(1000.0), px(800.0))),
+        // Left dock ends at 69; the item centre is at 426.
+        assert_eq!(
+            open_menu(BarPosition::Left, point(px(61.0), px(78.0)), VERTICAL),
+            (352.5, 0.0, 0.0, 77.0)
         );
-
-        assert_eq!(placement.margin, (321.0, 0.0, 0.0, 716.0));
+        // Right dock starts at 931; the item centre is at 374.
+        assert_eq!(
+            open_menu(BarPosition::Right, point(px(0.0), px(26.0)), VERTICAL),
+            (300.5, 0.0, 0.0, 703.0)
+        );
     }
 
     /// A reserved dock is outside the usable area the menu is placed in,
-    /// so the menu sits on its edge instead of a dock's height above it.
+    /// so the menu keeps its gap from the edge of that area.
     #[test]
-    fn dock_context_menu_sits_on_a_reserved_dock() {
+    fn dock_context_menu_keeps_its_gap_from_a_reserved_dock() {
         let display = Bounds::new(point(px(0.0), px(0.0)), Size::new(px(1000.0), px(800.0)));
         // A 32px bar at the top and the dock's 69px at the bottom are reserved.
         let usable = Bounds::new(point(px(0.0), px(32.0)), Size::new(px(1000.0), px(699.0)));
         let placement = dock_panel_placement_from_dock_click(
             geometry(BarPosition::Bottom),
-            point(px(78.0), px(28.0)),
-            Size::new(px(104.0), px(61.0)),
+            point(px(78.0), px(0.0)),
+            HORIZONTAL,
             dock_context_menu_size(2),
             display,
             usable,
         );
-        assert_eq!(placement.margin, (0.0, 0.0, 0.0, 416.0));
+        assert_eq!(placement.anchor, Anchor::BOTTOM | Anchor::LEFT);
+        assert_eq!(placement.margin, (0.0, 0.0, 8.0, 416.0));
 
         let placement = dock_panel_placement_from_dock_click(
             geometry(BarPosition::Top),
-            point(px(26.0), px(28.0)),
-            Size::new(px(104.0), px(61.0)),
+            point(px(26.0), px(61.0)),
+            HORIZONTAL,
             dock_context_menu_size(2),
             display,
             Bounds::new(point(px(0.0), px(69.0)), Size::new(px(1000.0), px(731.0))),
         );
-        assert_eq!(placement.margin, (0.0, 0.0, 0.0, 364.0));
+        assert_eq!(placement.anchor, Anchor::TOP | Anchor::LEFT);
+        assert_eq!(placement.margin, (8.0, 0.0, 0.0, 364.0));
     }
 
     #[test]
-    fn dock_context_menu_clamps_the_dock_local_position_to_usable_bounds() {
+    fn dock_context_menu_stays_inside_the_usable_bounds() {
         let placement = dock_panel_placement_from_dock_click(
             geometry(BarPosition::Bottom),
-            point(px(130.0), px(28.0)),
-            Size::new(px(104.0), px(61.0)),
+            point(px(130.0), px(0.0)),
+            HORIZONTAL,
             dock_context_menu_size(2),
             Bounds::new(point(px(0.0), px(0.0)), Size::new(px(300.0), px(200.0))),
             Bounds::new(point(px(20.0), px(10.0)), Size::new(px(260.0), px(170.0))),
         );
 
         assert_eq!(placement.anchor, Anchor::BOTTOM | Anchor::LEFT);
-        assert_eq!(placement.margin, (0.0, 0.0, 49.0, 40.0));
+        assert_eq!(placement.margin, (0.0, 0.0, 23.0, 40.0));
     }
 }

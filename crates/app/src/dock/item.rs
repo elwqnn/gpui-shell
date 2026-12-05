@@ -22,12 +22,6 @@ pub struct DockItem {
     pub exec: Option<String>,
 }
 
-impl DockItem {
-    pub fn is_running(&self) -> bool {
-        !self.windows.is_empty()
-    }
-}
-
 /// The stable identity used to key a pinned entry: the desktop file's own
 /// file name (e.g. `"firefox.desktop"`), falling back to the app's display
 /// name if the path has no file name for some reason (shouldn't happen in
