@@ -165,6 +165,22 @@ fn dock_window_extent(
     grow_across(config.position, size, px(config.edge_gap()))
 }
 
+/// The gap strip on the dock edge passes input to the windows under it.
+fn dock_input_region(
+    position: crate::bar::config::BarPosition,
+    window: Size<gpui::Pixels>,
+    gap: gpui::Pixels,
+) -> Bounds<gpui::Pixels> {
+    use crate::bar::config::BarPosition;
+    let size = grow_across(position, window, -gap);
+    let origin = match position {
+        BarPosition::Top => point(px(0.), gap),
+        BarPosition::Left => point(gap, px(0.)),
+        BarPosition::Bottom | BarPosition::Right => point(px(0.), px(0.)),
+    };
+    Bounds { origin, size }
+}
+
 /// Top, right, bottom, left.
 fn dock_margin(config: &DockConfig) -> (gpui::Pixels, gpui::Pixels, gpui::Pixels, gpui::Pixels) {
     use crate::bar::config::BarPosition;
@@ -208,6 +224,7 @@ pub(super) struct Dock {
     menu_hold: bool,
     reveal_generation: u64,
     hide_generation: u64,
+    input_region: Option<Bounds<Pixels>>,
 }
 
 impl Dock {
@@ -242,6 +259,7 @@ impl Dock {
             menu_hold: false,
             reveal_generation: 0,
             hide_generation: 0,
+            input_region: None,
         };
         dock.update_visibility(cx);
         dock
@@ -580,6 +598,15 @@ fn menu_anchor(
     }
 }
 
+impl Dock {
+    fn set_input_region(&mut self, region: Bounds<Pixels>, window: &mut Window) {
+        if self.input_region != Some(region) {
+            window.set_input_region(Some(&[region]));
+            self.input_region = Some(region);
+        }
+    }
+}
+
 impl Render for Dock {
     #[allow(refining_impl_trait)]
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -595,6 +622,7 @@ impl Render for Dock {
             if window.viewport_size() != strip_size {
                 window.resize(strip_size);
             }
+            self.set_input_region(dock_input_region(position, strip_size, px(0.)), window);
             return hidden_strip(position.edge(), cx)
                 .id("dock-hidden-strip")
                 .on_mouse_move(cx.listener(|this, _event, _window, cx| {
@@ -634,6 +662,7 @@ impl Render for Dock {
         if window.viewport_size() != wanted {
             window.resize(wanted);
         }
+        self.set_input_region(dock_input_region(position, wanted, gap), window);
         let elements: Vec<AnyElement> = items
             .iter()
             .map(|item| self.render_item(item, cx))
@@ -688,10 +717,10 @@ mod tests {
     use super::config::{DockAlign, DockConfig, DockGeometry, DockStyle};
     use super::{
         DockHideBehavior, DockHoverEffect, InitialHideAction, activation_index,
-        dock_bounds_in_compositor_space, dock_extent, dock_item_can_be_pinned, dock_item_count,
-        dock_margin, dock_panel_placement, dock_thickness, dock_window_extent, dock_window_size,
-        dodge_windows_hide_behavior, focused_window_is_on_other_monitor, geometry_overlaps_dock,
-        hidden_strip_size, initial_hide_action, menu_anchor, menu_size,
+        dock_bounds_in_compositor_space, dock_extent, dock_input_region, dock_item_can_be_pinned,
+        dock_item_count, dock_margin, dock_panel_placement, dock_thickness, dock_window_extent,
+        dock_window_size, dodge_windows_hide_behavior, focused_window_is_on_other_monitor,
+        geometry_overlaps_dock, hidden_strip_size, initial_hide_action, menu_anchor, menu_size,
         revealed_after_visibility_update, toggled_pins, windows_for_monitor,
     };
     use crate::bar::config::BarPosition;
@@ -933,6 +962,41 @@ mod tests {
             initial_hide_action(true, DockHideBehavior::Visible),
             InitialHideAction::Reveal
         );
+    }
+
+    #[test]
+    fn the_dock_input_region_leaves_out_the_edge_gap() {
+        let region = |position, gap: f32| {
+            let r = dock_input_region(position, Size::new(px(300.0), px(73.0)), px(gap));
+            (r.origin.x, r.origin.y, r.size.width, r.size.height)
+        };
+        let side = |position, gap: f32| {
+            let r = dock_input_region(position, Size::new(px(73.0), px(300.0)), px(gap));
+            (r.origin.x, r.origin.y, r.size.width, r.size.height)
+        };
+        let full = (px(0.0), px(0.0), px(300.0), px(73.0));
+        let full_side = (px(0.0), px(0.0), px(73.0), px(300.0));
+
+        assert_eq!(
+            region(BarPosition::Bottom, 12.0),
+            (px(0.0), px(0.0), px(300.0), px(61.0))
+        );
+        assert_eq!(
+            region(BarPosition::Top, 12.0),
+            (px(0.0), px(12.0), px(300.0), px(61.0))
+        );
+        assert_eq!(
+            side(BarPosition::Left, 12.0),
+            (px(12.0), px(0.0), px(61.0), px(300.0))
+        );
+        assert_eq!(
+            side(BarPosition::Right, 12.0),
+            (px(0.0), px(0.0), px(61.0), px(300.0))
+        );
+        assert_eq!(region(BarPosition::Bottom, 0.0), full);
+        assert_eq!(region(BarPosition::Top, 0.0), full);
+        assert_eq!(side(BarPosition::Left, 0.0), full_side);
+        assert_eq!(side(BarPosition::Right, 0.0), full_side);
     }
 
     #[test]
