@@ -105,10 +105,16 @@ impl BarConfig {
             None if self.widget_stretch => px(0.),
             None => rhythm.unit,
         };
+        let mut ink = BarInk::from_theme(theme);
+        if self.widget_background {
+            // One step above the base02 chip, so cells and the bell disc show.
+            ink.hover = colors.element_active;
+            ink.chip = colors.element_active;
+        }
         BarCtx {
             vertical,
             islands: false,
-            ink: BarInk::from_theme(theme),
+            ink,
             chip: BarChipStyle {
                 single: geometry(false),
                 group: geometry(true),
@@ -179,6 +185,18 @@ mod tests {
         assert_eq!(plain.chip.border, None);
         assert_eq!(plain.divider_color().a, 0.0);
         assert!(attached(32.).ctx(&theme).chip.border.is_some());
+    }
+
+    /// Cell hovers and the bell disc sit on the chip fill, so they must differ from it.
+    #[test]
+    fn inner_fills_stand_out_from_the_chip() {
+        let theme = Theme::default();
+        let ctx = attached(32.).ctx(&theme);
+        assert_ne!(ctx.ink.hover, ctx.chip.background);
+        assert_ne!(ctx.ink.chip, ctx.chip.background);
+        assert_eq!(ctx.ink.hover, ctx.chip.hover);
+        let islands = BarConfig::default().ctx(&theme);
+        assert_eq!(islands.ink, BarInk::from_theme(&theme));
     }
 
     /// Chips and cells scale with a chip bar.
