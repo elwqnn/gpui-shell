@@ -8,26 +8,24 @@ use chrono::Utc;
 use futures_signals::signal::SignalExt;
 use futures_util::StreamExt;
 use gpui::{
-    AnyElement, AnyWindowHandle, App, Bounds, Context, DisplayId, Entity, MouseButton, Point,
-    Render, Size, Window, WindowBackgroundAppearance, WindowBounds, WindowKind, WindowOptions, div,
-    layer_shell::*, point, prelude::*, px, relative, size,
+    AnyElement, AnyWindowHandle, App, Bounds, Context, DisplayId, Entity, Pixels, Point, Render,
+    Size, Window, WindowBackgroundAppearance, WindowBounds, WindowKind, WindowOptions, div,
+    layer_shell::*, point, prelude::*, px, size,
 };
 use services::{Notification, NotificationCommand, NotificationSubscriber};
-use ui::patterns::{PanelSurface, panel_fill, surface_radius};
-use ui::{ActiveTheme, Spacing};
+use ui::ActiveTheme;
+use ui::patterns::notification::{NotificationPopup, PEEK_COUNT, popup_stack};
+use ui::patterns::surface_padding;
 
 use crate::config::ActiveConfig;
 use crate::state::AppState;
-use crate::windows::{ShellWindows, WindowFit};
+use crate::windows::{ShellWindows, WindowFit, panel_gaps};
 
-use super::card::{activate_notification, is_critical, notification_card_body};
+use super::card::notification_item;
 use super::config::{NotificationConfig, NotificationPopupPosition};
 
-const PEEK_COUNT: usize = 2;
-const PEEK_HEIGHT: f32 = 6.0;
-/// Per side, per level of depth.
-const PEEK_INSET: f32 = 10.0;
-const EXPIRY_LINE_HEIGHT: f32 = 2.0;
+/// The notification center's panel ID.
+pub(super) const CENTER: &str = "notification-center";
 
 pub(crate) struct PopupWindowState {
     handle: AnyWindowHandle,
@@ -42,7 +40,7 @@ struct NotificationPopupStack {
     held_since_ms: Option<i64>,
     fit: WindowFit,
     /// Window size the input region was last set for.
-    input_region_for: Option<Size<gpui::Pixels>>,
+    input_region_for: Option<Size<Pixels>>,
 }
 
 impl NotificationPopupStack {
@@ -67,90 +65,9 @@ impl NotificationPopupStack {
         cx.notify();
     }
 
-    /// Compact at rest, full when fanned out.
-    fn render_card(
-        &self,
-        notification: &Notification,
-        compact: bool,
-        config: &NotificationConfig,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let clicked = notification.clone();
-
-        div()
-            .id(("notification-card", notification.id))
-            .w_full()
-            .panel_surface_with(config.opacity, cx)
-            .p(Spacing::Medium.pixels())
-            .flex()
-            .flex_col()
-            .gap(Spacing::Small.pixels())
-            .when(is_critical(notification), |el| el.error_tone(cx))
-            .when(notification.has_default_action(), |el| {
-                el.cursor_pointer()
-                    .on_mouse_down(MouseButton::Left, move |_, _, cx| {
-                        activate_notification(&clicked, cx);
-                    })
-            })
-            .child(notification_card_body(
-                notification,
-                window,
-                cx,
-                compact,
-                &self.subscriber,
-            ))
-            .when_some(
-                expiry_fraction(notification, self.held_since_ms),
-                |el, fraction| el.child(self.render_expiry(fraction, cx)),
-            )
-            .into_any_element()
-    }
-
-    /// The time left before the card goes, as a line that shrinks.
-    fn render_expiry(&self, fraction: f32, cx: &Context<Self>) -> AnyElement {
-        let theme = cx.theme();
-        div()
-            .w_full()
-            .h(px(EXPIRY_LINE_HEIGHT))
-            .rounded_full()
-            .bg(theme.colors.border_variant)
-            .child(
-                div()
-                    .h_full()
-                    .w(relative(fraction))
-                    .rounded_full()
-                    .bg(theme.colors.accent),
-            )
-            .into_any_element()
-    }
-
-    /// A peeking edge of a notification under the top card.
-    fn render_peek(
-        &self,
-        depth: usize,
-        config: &NotificationConfig,
-        cx: &Context<Self>,
-    ) -> AnyElement {
-        let theme = cx.theme();
-        let inset = PEEK_INSET * (depth + 1) as f32;
-        div()
-            .h(px(PEEK_HEIGHT))
-            .mx(px(inset))
-            .bg(panel_fill(config.opacity, cx))
-            .border_1()
-            .border_t_0()
-            .border_color(theme.colors.border)
-            .rounded_b(surface_radius())
-            .into_any_element()
-    }
-
-    fn build_stack(
-        &self,
-        config: &NotificationConfig,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+    /// At rest the newest popup, compact, over up to two peeks; hovered,
+    /// every popup in full.
+    fn build_stack(&self, config: &NotificationConfig, cx: &mut Context<Self>) -> AnyElement {
         let fanned = self.hovered;
         let shown = if fanned {
             self.notifications.len()
@@ -162,38 +79,30 @@ impl NotificationPopupStack {
         } else {
             self.notifications.len().saturating_sub(1).min(PEEK_COUNT)
         };
-        let cards: Vec<AnyElement> = self.notifications[..shown]
+        let owner = cx.entity_id();
+        let popups: Vec<_> = self.notifications[..shown]
             .iter()
-            .map(|notification| self.render_card(notification, !fanned, config, window, cx))
+            .map(|notification| NotificationPopup {
+                item: notification_item(notification, !fanned, &self.subscriber, owner, cx),
+                compact: !fanned,
+                expiry: expiry_fraction(notification, self.held_since_ms),
+                opacity: config.opacity,
+            })
             .collect();
 
         div()
-            .id("notification-popup-stack")
-            .w_full()
-            .max_h_full()
-            .p(Spacing::Medium.pixels())
-            .flex()
-            .flex_col()
-            // gpui reports a hover at the window origin on first paint, before any
-            // pointer entered; only a real pointer counts, and a move fills in the enter.
-            .on_hover(cx.listener(|this, hovered: &bool, window, cx| {
-                this.set_hovered(*hovered && window.is_window_hovered(), cx);
-            }))
-            .on_mouse_move(cx.listener(|this, _event, _window, cx| {
-                this.set_hovered(true, cx);
-            }))
+            .p(surface_padding())
             .child(
-                // Taller than the screen: scroll rather than cut the last card.
-                div()
-                    .id("notification-popup-cards")
-                    .flex()
-                    .flex_col()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .gap(Spacing::XSmall.pixels())
-                    .children(cards),
+                popup_stack(popups, peeks, config.opacity, cx)
+                    // gpui reports a hover at the window origin on first paint, before any
+                    // pointer entered; only a real pointer counts, and a move fills in the enter.
+                    .on_hover(cx.listener(|this, hovered: &bool, window, cx| {
+                        this.set_hovered(*hovered && window.is_window_hovered(), cx);
+                    }))
+                    .on_mouse_move(cx.listener(|this, _event, _window, cx| {
+                        this.set_hovered(true, cx);
+                    })),
             )
-            .children((0..peeks).map(|depth| self.render_peek(depth, config, cx)))
             .into_any_element()
     }
 }
@@ -202,10 +111,10 @@ impl Render for NotificationPopupStack {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl gpui::IntoElement {
         window.set_rem_size(cx.theme().font_size);
         let config = cx.config().notification.clone();
-        let margin = popup_margin(&config);
+        let margin = popup_margin(&config, cx);
         self.held_since_ms = self.subscriber.popups_held_since_ms();
 
-        // The expiry lines move every frame while something counts down.
+        // The expiry tracks move every frame while something counts down.
         let counting = self.held_since_ms.is_none()
             && self
                 .notifications
@@ -215,27 +124,27 @@ impl Render for NotificationPopupStack {
             window.request_animation_frame();
         }
 
-        let measure = self.build_stack(&config, window, cx);
-        // Fanned out, every card shows in full, bounded only by the screen.
+        let measure = self.build_stack(&config, cx);
+        // Fanned out, every popup shows in full, bounded only by the screen.
         let max_height = if self.hovered {
             px(f32::INFINITY)
         } else {
-            px(config.popup_height)
+            px(config.popup_height) + surface_padding() * 2.
         };
         let paint = self.fit.fit_height(
             window,
             cx,
             measure,
-            px(config.popup_width),
+            popup_window_width(&config),
             max_height,
             px(margin.0 + margin.2),
         );
 
-        // Clicks outside the cards pass through to the desktop.
+        // Clicks outside the popups pass through to the desktop.
         if let Some(window_size) = self.fit.requested()
             && self.input_region_for != Some(window_size)
         {
-            let pad = Spacing::Medium.pixels();
+            let pad = surface_padding();
             let region = Bounds {
                 origin: point(pad, pad),
                 size: size(
@@ -250,7 +159,7 @@ impl Render for NotificationPopupStack {
         div()
             .id("notification-popup-window")
             .size_full()
-            .when(paint, |el| el.child(self.build_stack(&config, window, cx)))
+            .when(paint, |el| el.child(self.build_stack(&config, cx)))
     }
 }
 
@@ -265,17 +174,24 @@ fn expiry_fraction(notification: &Notification, held_since_ms: Option<i64>) -> O
     Some((remaining / notification.timeout_ms as f32).clamp(0.0, 1.0))
 }
 
+/// The window holds the popups and a transparent edge of
+/// [`surface_padding`] on each side, which takes no input.
+fn popup_window_width(config: &NotificationConfig) -> Pixels {
+    px(config.popup_width) + surface_padding() * 2.
+}
+
 fn popup_window_options(
     config: &NotificationConfig,
     display_id: Option<DisplayId>,
+    cx: &App,
 ) -> WindowOptions {
-    let margin = popup_margin(config);
+    let margin = popup_margin(config, cx);
     WindowOptions {
         display_id,
         titlebar: None,
         window_bounds: Some(WindowBounds::Windowed(Bounds {
             origin: Point::new(px(0.), px(0.)),
-            size: Size::new(px(config.popup_width), px(config.popup_height)),
+            size: Size::new(popup_window_width(config), px(config.popup_height)),
         })),
         app_id: Some("gpuishell-notification-popup".to_string()),
         window_background: WindowBackgroundAppearance::Transparent,
@@ -283,7 +199,9 @@ fn popup_window_options(
             namespace: "notification-popup".to_string(),
             layer: Layer::Overlay,
             anchor: popup_anchor(config.popup_position),
-            exclusive_zone: None,
+            // Placed from the screen edges, past the shell's own zones, so the
+            // transparent edge can reach into the bar's inset.
+            exclusive_zone: Some(px(-1.)),
             margin: Some((px(margin.0), px(margin.1), px(margin.2), px(margin.3))),
             keyboard_interactivity: KeyboardInteractivity::None,
             ..Default::default()
@@ -302,26 +220,24 @@ fn popup_anchor(position: NotificationPopupPosition) -> Anchor {
     }
 }
 
-fn popup_margin(config: &NotificationConfig) -> (f32, f32, f32, f32) {
+/// Window margins from the screen edges: the popups keep the panel gap from
+/// the bar and the screen edges, plus the configured margin.
+fn popup_margin(config: &NotificationConfig, cx: &App) -> (f32, f32, f32, f32) {
+    let reserved = ShellWindows::reserved_edges(cx, true);
+    let gap = panel_gaps(cx);
+    let pad = surface_padding();
+    let edge = |reserved: Pixels, gap: Pixels, margin: f32| {
+        f32::from(reserved + gap - pad).max(0.) + margin
+    };
+    let top = edge(reserved.top, gap.top, config.popup_margin_top);
+    let right = edge(reserved.right, gap.right, config.popup_margin_right);
+    let bottom = edge(reserved.bottom, gap.bottom, config.popup_margin_bottom);
+    let left = edge(reserved.left, gap.left, config.popup_margin_left);
     match config.popup_position {
-        NotificationPopupPosition::TopLeft => {
-            (config.popup_margin_top, 0.0, 0.0, config.popup_margin_left)
-        }
-        NotificationPopupPosition::TopRight => {
-            (config.popup_margin_top, config.popup_margin_right, 0.0, 0.0)
-        }
-        NotificationPopupPosition::BottomLeft => (
-            0.0,
-            0.0,
-            config.popup_margin_bottom,
-            config.popup_margin_left,
-        ),
-        NotificationPopupPosition::BottomRight => (
-            0.0,
-            config.popup_margin_right,
-            config.popup_margin_bottom,
-            0.0,
-        ),
+        NotificationPopupPosition::TopLeft => (top, 0.0, 0.0, left),
+        NotificationPopupPosition::TopRight => (top, right, 0.0, 0.0),
+        NotificationPopupPosition::BottomLeft => (0.0, 0.0, bottom, left),
+        NotificationPopupPosition::BottomRight => (0.0, right, bottom, 0.0),
     }
 }
 
@@ -347,9 +263,19 @@ fn close_popups(subscriber: &NotificationSubscriber, cx: &mut App) {
     subscriber.dispatch(NotificationCommand::HoldPopups(false));
 }
 
+/// No popups while the notification center shows the same list.
+fn shown_popups(
+    center_open: bool,
+    popups: impl FnOnce() -> Vec<Arc<Notification>>,
+) -> Vec<Arc<Notification>> {
+    if center_open { Vec::new() } else { popups() }
+}
+
 fn sync_popup(subscriber: &NotificationSubscriber, cx: &mut App) {
     let config = cx.config().notification.clone();
-    let notifications = subscriber.popup_notifications(config.popup_stack_limit);
+    let notifications = shown_popups(ShellWindows::is_panel_open(cx, CENTER), || {
+        subscriber.popup_notifications(config.popup_stack_limit)
+    });
     if notifications.is_empty() {
         close_popups(subscriber, cx);
         return;
@@ -389,11 +315,10 @@ fn sync_popup(subscriber: &NotificationSubscriber, cx: &mut App) {
         popups.remove(&display_id);
         let sub = subscriber.clone();
         let notifications = notifications.clone();
-        if let Ok(handle) = cx
-            .open_window(popup_window_options(&config, display_id), move |_, cx| {
-                cx.new(|_| NotificationPopupStack::new(sub, notifications))
-            })
-        {
+        if let Ok(handle) = cx.open_window(
+            popup_window_options(&config, display_id, cx),
+            move |_, cx| cx.new(|_| NotificationPopupStack::new(sub, notifications)),
+        ) {
             let view = handle.update(cx, |_, _, cx| cx.entity().clone()).unwrap();
             popups.insert(
                 display_id,
@@ -419,4 +344,23 @@ pub fn init(cx: &mut App) {
         }
     })
     .detach();
+    let mut panel_open = ShellWindows::panel_open_signal(cx).to_stream();
+    cx.spawn(async move |cx| {
+        while panel_open.next().await.is_some() {
+            cx.update(|cx| sync_popup(&subscriber, cx));
+        }
+    })
+    .detach();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn popups_hide_while_the_center_is_open() {
+        let popups = || vec![Arc::new(Notification::default())];
+        assert!(shown_popups(true, popups).is_empty());
+        assert_eq!(shown_popups(false, popups).len(), 1);
+    }
 }

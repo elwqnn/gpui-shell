@@ -563,7 +563,6 @@ impl ShellWindows {
     }
 
     /// Whether the panel with this ID is open.
-    #[allow(dead_code)]
     pub fn is_panel_open(cx: &App, panel_id: &str) -> bool {
         Self::active_panel_id(cx).as_deref() == Some(panel_id)
     }

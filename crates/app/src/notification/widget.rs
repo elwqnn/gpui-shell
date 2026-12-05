@@ -1,7 +1,12 @@
 //! The bell in the bar: unread count, do-not-disturb state, and the
 //! notification center behind a click.
 
-use gpui::{AnyElement, App, ClickEvent, Context, Pixels, Point, Window, prelude::*};
+use std::cell::Cell;
+use std::rc::Rc;
+
+use gpui::{
+    AnyElement, App, Bounds, ClickEvent, Context, Pixels, Point, Size, Window, canvas, prelude::*,
+};
 use services::{NotificationCommand, NotificationData, NotificationSubscriber};
 use ui::patterns::IslandEnds;
 use ui::patterns::bar::parts;
@@ -10,7 +15,7 @@ use ui::{ButtonCommon, ButtonLike, ButtonStyle, Clickable, IconName};
 use crate::bar::modules::{BarCtx, BarWidget, BarWidgetDescriptor, BarWidgetMeta, boxed};
 use crate::config::{ActiveConfig, Config};
 use crate::state::{AppState, watch};
-use crate::windows::{PanelConfig, PanelSize, ShellWindows, panel_placement_from_event};
+use crate::windows::{PanelConfig, PanelSize, ShellWindows, panel_placement_under};
 
 use super::panel::NotificationCenter;
 
@@ -31,6 +36,7 @@ pub const fn descriptor() -> BarWidgetDescriptor {
 pub struct NotificationWidget {
     subscriber: NotificationSubscriber,
     data: NotificationData,
+    bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
 }
 
 impl NotificationWidget {
@@ -43,7 +49,11 @@ impl NotificationWidget {
             cx.notify();
         });
 
-        Self { subscriber, data }
+        Self {
+            subscriber,
+            data,
+            bounds: Rc::default(),
+        }
     }
 
     fn toggle_center(&self, at: Point<Pixels>, window: &Window, cx: &mut App) {
@@ -53,8 +63,15 @@ impl NotificationWidget {
             width: notification_config.center_width,
             max_height: notification_config.center_height,
         };
+        // The chip ends of the island lie past the widget.
+        let island = self
+            .bounds
+            .get()
+            .map_or(Bounds::new(at, Size::default()), |bounds| {
+                bounds.dilate(IslandEnds::CHIP.get(false).1)
+            });
         let (anchor, margin) =
-            panel_placement_from_event(config.bar.position, at, window, cx, size.initial());
+            panel_placement_under(config.bar.position, island, window, cx, size.initial());
         let subscriber = self.subscriber.clone();
         subscriber.dispatch(NotificationCommand::MarkAllRead);
 
@@ -65,7 +82,7 @@ impl NotificationWidget {
             namespace: "notification-center".to_string(),
         };
 
-        ShellWindows::toggle_panel(cx, window, "notification-center", panel_config, move |cx| {
+        ShellWindows::toggle_panel(cx, window, super::popup::CENTER, panel_config, move |cx| {
             NotificationCenter::new(subscriber, cx)
         });
     }
@@ -83,6 +100,12 @@ impl NotificationWidget {
                 this.toggle_center(event.position(), window, cx)
             }))
             .child(parts::bell(ctx, icon, self.data.unread_count))
+            .child({
+                let bounds = self.bounds.clone();
+                canvas(move |b, _, _| bounds.set(Some(b)), |_, _, _, _| {})
+                    .absolute()
+                    .size_full()
+            })
             .into_any_element()
     }
 }
