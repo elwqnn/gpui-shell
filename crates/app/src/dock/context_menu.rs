@@ -75,11 +75,6 @@ impl Render for DockContextMenu {
             self.focus_handle.focus(window, cx);
         }
         let item = &self.item;
-        let ids: Vec<String> = item
-            .windows
-            .iter()
-            .map(|window| window.id.clone())
-            .collect();
         let menu = DockMenu {
             name: item.name.clone().into(),
             icon: item.icon_path.clone().map(Into::into),
@@ -95,13 +90,16 @@ impl Render for DockContextMenu {
             pinned: dock_item_can_be_pinned(item).then_some(item.is_pinned),
             opacity: cx.config().panels.opacity,
             on_launch: handler(item, |item, _| launch(item)),
-            on_focus: Rc::new(move |index, _, cx| {
-                if let Some(id) = ids.get(index) {
-                    AppState::compositor(cx)
-                        .dispatch(services::CompositorCommand::FocusWindow(id.clone()));
-                }
-                ShellWindows::close_panel(cx);
-            }),
+            on_focus: {
+                let item = item.clone();
+                Rc::new(move |index, _, cx| {
+                    if let Some(window) = item.windows.get(index) {
+                        AppState::compositor(cx)
+                            .dispatch(services::CompositorCommand::FocusWindow(window.id.clone()));
+                    }
+                    ShellWindows::close_panel(cx);
+                })
+            },
             on_pin: handler(item, |item, cx| toggle_pin(&item.key, cx)),
             on_close: handler(item, |item, cx| {
                 for window in &item.windows {
