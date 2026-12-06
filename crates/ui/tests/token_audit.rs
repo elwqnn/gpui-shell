@@ -88,6 +88,12 @@ fn count_line(line: &str) -> usize {
             "px" if free => lit.is_some_and(|v| v != 0.),
             "rems" | "radius_px" if free => lit.is_some(),
             "hsla" | "rgb" | "rgba" if free => true,
+            "black" | "white" | "red" | "green" | "blue" | "yellow" if free => arg.starts_with(')'),
+            "from_millis" | "from_secs" | "from_secs_f32" | "from_secs_f64"
+                if before == Some(':') =>
+            {
+                lit.is_some_and(|v| v != 0.)
+            }
             "opacity" | "alpha" if method => lit.is_some_and(|v| v != 0. && v != 1.),
             _ if method => arg.starts_with(')') && hardcoded_step(name),
             _ => false,
@@ -96,14 +102,25 @@ fn count_line(line: &str) -> usize {
     n
 }
 
-fn count_file(path: &Path) -> usize {
-    std::fs::read_to_string(path)
-        .unwrap()
+/// Counts `text` line by line, a call wrapped after its `(` joined to its
+/// next line.
+fn count_text(text: &str) -> usize {
+    let mut lines = Vec::<String>::new();
+    for line in text
         .lines()
         .take_while(|line| !line.contains("#[cfg(test)]"))
         .filter(|line| !line.trim_start().starts_with("//"))
-        .map(count_line)
-        .sum()
+    {
+        match lines.last_mut() {
+            Some(last) if last.ends_with('(') => last.push_str(line.trim()),
+            _ => lines.push(line.trim_end().to_string()),
+        }
+    }
+    lines.iter().map(|line| count_line(line)).sum()
+}
+
+fn count_file(path: &Path) -> usize {
+    count_text(&std::fs::read_to_string(path).unwrap())
 }
 
 fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -195,10 +212,17 @@ fn the_scanner_counts_what_it_should() {
         "c.opacity(0.4)",
         "IconSize::Exact(9.)",
         "const LIFT: f32 = 4.0;",
+        "white().opacity(0.5)",
+        "black()",
+        "div().bg(red())",
+        "Duration::from_millis(150)",
+        "Duration::from_secs_f32(0.2)",
+        "div().gap(\n    px(6.),\n)",
+        "size(\n    px(\n        12.,\n    ),\n    px(2.))",
     ];
-    let expected = [1, 1, 1, 1, 1, 1, 2, 1, 1, 1, 1, 1, 1];
-    for (line, want) in hits.iter().zip(expected) {
-        assert_eq!(count_line(line), want, "{line}");
+    let expected = [1, 1, 1, 1, 1, 1, 2, 1, 1, 1, 1, 1, 1, 2, 1, 1, 1, 1, 1, 2];
+    for (text, want) in hits.iter().zip(expected) {
+        assert_eq!(count_text(text), want, "{text}");
     }
     for miss in [
         "div().gap_0()",
@@ -210,7 +234,12 @@ fn the_scanner_counts_what_it_should() {
         "div().border_color(c)",
         "rems(size)",
         "const ZERO: f32 = 0.;",
+        "transparent_black()",
+        "theme.white()",
+        "Duration::from_millis(0)",
+        "Duration::from_millis(ms)",
+        "// px(\n4.)",
     ] {
-        assert_eq!(count_line(miss), 0, "{miss}");
+        assert_eq!(count_text(miss), 0, "{miss}");
     }
 }

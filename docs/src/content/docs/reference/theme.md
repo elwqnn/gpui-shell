@@ -19,14 +19,16 @@ notification names the file. Hot reload picks up edits when
 | Key | Default | Description |
 |-----|---------|-------------|
 | `name` | `"Earthy"` | Display name of the scheme. A file that still names the removed `"Default Dark"` with its stock palette loads Earthy; an edited palette is kept. Both log a warning. |
-| `font_size` | `13.0` | Base font size in px; every text size is a ratio of it. |
-| `radius_scale` | `1.0` | Multiplier on every corner radius. `0.0` is square everywhere (pills, dots and switch knobs included), `1.0` the stock radii, larger is rounder, capped at `4.0`. |
-| `opacity` | `1.0` | Opacity of every shell surface - bar, panels, launcher, OSD, notification popups, dock - from `0.0` to `1.0`. Each surface can override it in `config.toml` (`[bar] opacity`, `[launcher] opacity`, `[panels] opacity`, `[osd] opacity`, `[notification] opacity`, `[dock] opacity`). Text, icons and cards inside a surface stay opaque. |
+| `font_size` | `13.0` | Legacy form of `[tokens.text] base_size`. |
+| `radius_scale` | `1.0` | Legacy form of `[tokens.radius] scale`. |
+| `opacity` | `1.0` | Legacy form of `[tokens.surface] opacity`. |
 | `animations` | `true` | Hover, state and value transitions. `false` snaps each one to its end state, and spinners and skeletons hold still. |
 
+The three legacy keys are still read but never written: the shell saves
+them under `[tokens]`, and when a file has both, the `[tokens]` value wins.
+
 Switching scheme (from the launcher, matugen or a wallpaper palette) keeps
-`font_size`, `radius_scale`, `opacity`, `animations` and your `[colors]`
-overrides.
+`[tokens]`, `animations` and your `[colors]` overrides.
 
 ## Built-in schemes
 
@@ -86,16 +88,201 @@ accent = "#ff7f50"
 warning = "#ffc24b"
 ```
 
+## `[tokens]`
+
+The design tokens: grid, spacing, radii, type, icons, component sizes,
+state colours, opacity, shadows and motion. Every key is optional; a
+missing key keeps its default, and a theme that sets none has no `[tokens]`
+table. A key the shell does not know fails the parse, like any other typo
+in `theme.toml`. A number outside its range is clamped to it, logged, and
+listed by `gpuishell --validate` (`clamped: tokens.grid.unit = 40 is out of
+range, using 16`).
+
+Units: *units* are grid units (`[tokens.grid] unit` px each), *ratio* is a
+multiple of the base font size, *px* is logical pixels, *alpha* is `0` to
+`1`.
+
+### `[tokens.grid]`
+
+| Key | Default | Range | Unit |
+|-----|---------|-------|------|
+| `unit` | `4` | 1-16 | px |
+
+### `[tokens.spacing]`
+
+Gaps, padding and margins, in units, each 0-32: `xxsmall` 0.5, `xsmall`
+1, `small` 2, `medium` 2, `large` 3, `xlarge` 4, `xxlarge` 5, `xxxlarge`
+6.
+
+### `[tokens.radius]`
+
+Corner radii in units, each 0-32: `xsmall` 0.5, `small` 1, `medium` 2,
+`large` 2, `xlarge` 3, `xxlarge` 4.
+
+| Key | Default | Range | Unit |
+|-----|---------|-------|------|
+| `scale` | `1` | 0-4 | multiplier on every radius; `0` is square everywhere, pills and dots included |
+| `nested_floor` | `2` | 0-32 | units a card inside a rounded surface never goes below |
+
+### `[tokens.border]`
+
+| Key | Default | Range | Unit |
+|-----|---------|-------|------|
+| `width` | `1` | 0-8 | px |
+
+### `[tokens.text]`
+
+| Key | Default | Range | Unit |
+|-----|---------|-------|------|
+| `base_size` | `13` | 6-32 | px, the window rem |
+| `xsmall` | `0.77` | 0.25-4 | ratio |
+| `small` | `0.85` | 0.25-4 | ratio |
+| `medium` | `1.08` | 0.25-4 | ratio |
+| `large` | `1.23` | 0.25-4 | ratio |
+| `xlarge` | `1.38` | 0.25-4 | ratio |
+| `auto_line_height` | `1.302` | 0.8-3 | line height over size, for roles with an auto line height |
+
+### `[tokens.roles.<role>]`
+
+One table per text role, each with `size` (ratio, 0.25-6), `line_height`
+(ratio, 0-8, `0` is auto) and `weight` (`"normal"`, `"medium"`,
+`"semibold"` or `"bold"`). The roles are `query`, `prefix`, `heading`,
+`title`, `body`, `action`, `label`, `tag`, `subtitle`, `lead`, `preview`,
+`data_sm`, `data_md`, `data_lg`, `output`, `log`, `display`, `module`,
+`module_strong`, `value_xs`, `value_sm`, `value_md`, `clock`,
+`clock_stacked`, `mini_sm` and `mini_md`; their defaults reproduce the
+stock type scale at a 13 px base (`body` is 13/18 px medium, `heading`
+18/24 px semibold).
+
+### `[tokens.weight]`
+
+The number behind each weight name, each 100-900: `normal` 400, `medium`
+500, `semibold` 600, `bold` 700.
+
+### `[tokens.icon]`
+
+Icon presets in units, each 0-64: `indicator` 3, `xsmall` 3, `small` 4,
+`medium` 4, `large` 5, `xlarge` 5, `xxlarge` 12.
+
+### `[tokens.size]`
+
+Named component dimensions in units, each 0-500, used by the bar, the
+launcher, the panels, the dock, notifications, menus, tooltips and
+scrollbars as each is wired to them: `bar_thickness` 8, `bar_island` 9,
+`bar_island_margin` 3, `bar_island_gap` 2, `launcher_width` 275,
+`launcher_height` 180, `launcher_index_width` 80, `launcher_row_height` 9,
+`launcher_cell_width` 37, `launcher_cell_height` 26, `launcher_cell_gap` 2,
+`launcher_thumb_height` 21, `launcher_hero_width` 128,
+`launcher_hero_height` 36, `inspector_room` 110, `inspector_gap` 4,
+`media_width` 95, `media_max_height` 150, `media_cover` 14,
+`control_center_width` 85, `control_center_max_height` 225, `tray_width`
+65, `tray_max_height` 130, `tray_submenu_indent` 3,
+`notification_center_width` 105, `notification_center_height` 135,
+`notification_popup_width` 90, `notification_popup_rest_height` 26,
+`notification_image` 14, `notification_peek_height` 2,
+`notification_peek_inset` 3, `osd_value_width` 9,
+`dock_indicator_thickness` 1, `dock_indicator_pill` 2, `dock_indicator_bar`
+5, `dock_indicator_gap` 0.5, `dock_lift` 2, `dock_hidden_strip` 2,
+`dock_menu_width` 55, `dock_menu_header_height` 10,
+`dock_menu_header_inset` 3, `dock_menu_row_height` 8, `dock_handle_length`
+12, `dock_handle_thickness` 1, `menu_row_inset` 3, `tooltip_anchor_gap` 2,
+`tooltip_window_edge` 1, `popover_offset` 1, `panel_enter` 1,
+`scrollbar_thickness` 2.
+
+### `[tokens.state]`
+
+Which base16 slot each semantic colour takes (`"base00"` to `"base0f"`),
+the overlay alphas, and the contrast floor. `[colors]` still overrides the
+result.
+
+| Key | Default |
+|-----|---------|
+| `background` | `base00` |
+| `surface`, `element_background`, `element_hover`, `element_disabled`, `border_variant`, `border_disabled` | `base01` |
+| `elevated`, `border` | `base02` |
+| `text_placeholder`, `text_disabled`, `icon_disabled`, `element_active`, `hidden`, `ignored` | `base03` |
+| `text_muted`, `icon_muted` | `base04` |
+| `text`, `icon` | `base05` |
+| `accent` | `base0a` |
+| `info`, `success`, `warning`, `error`, `hint` | `base0c`, `base0b`, `base09`, `base08`, `base0d` |
+
+| Key | Default | Range | Unit |
+|-----|---------|-------|------|
+| `element_hover_alpha` | `0.06` | 0-1 | text alpha over `element_hover` on a hovered filled control |
+| `element_selected_alpha` | `0.15` | 0-1 | accent alpha of a selected filled control |
+| `ghost_hover_alpha` | `0.06` | 0-1 | text alpha of a hovered ghost control |
+| `ghost_active_alpha` | `0.10` | 0-1 | text alpha of a pressed ghost control |
+| `ghost_selected_alpha` | `0.15` | 0-1 | accent alpha of a selected ghost control |
+| `status_background_alpha` | `0.12` | 0-1 | alpha of a status fill |
+| `status_border_alpha` | `0.30` | 0-1 | alpha of a status border |
+| `lift_muted` | `true` | | mix muted text and icons toward the full colour until they reach the minimums below on every rest, hover and selected fill |
+| `min_text_contrast` | `4.5` | 1-21 | WCAG ratio |
+| `min_icon_contrast` | `3` | 1-21 | WCAG ratio |
+
+### `[tokens.opacity]`
+
+Content alphas, each 0-1: `hidden` 0, `shadow` 0.08, `faint` 0.15,
+`subtle` 0.3, `muted` 0.5, `soft` 0.7. Light schemes use `shadow_light`
+0.04, `subtle_light` 0.45 and `muted_light` 0.65 in place of their dark
+counterparts.
+
+### `[tokens.surface]`
+
+| Key | Default | Range | Unit |
+|-----|---------|-------|------|
+| `opacity` | `1` | 0-1 | alpha of every shell surface; text, icons and cards inside stay opaque |
+| `bar`, `launcher`, `panel`, `osd`, `notification`, `dock` | unset | 0-1 | alpha of that surface, used by each surface as it is wired to it; unset follows `opacity` |
+
+The `opacity` key of each surface's section in `config.toml` (`[bar]`,
+`[launcher]`, `[panels]`, `[osd]`, `[notification]`, `[dock]`) still
+overrides `opacity`.
+
+### `[tokens.shadow]`
+
+| Key | Default | Range | Unit |
+|-----|---------|-------|------|
+| `popover_y` | `2` | 0-64 | px, tooltip and popover offset |
+| `popover_blur` | `8` | 0-64 | px |
+| `edge_y` | `1` | 0-64 | px, the hard edge under keys and split buttons |
+| `edge_alpha` | `0.16` | 0-1 | alpha |
+| `glow_blur` | `4` | 0-64 | px, the accent glow around a focused dock preview |
+| `glow_spread` | `1.5` | 0-64 | px |
+
+### `[tokens.motion]`
+
+| Key | Default | Range | Unit |
+|-----|---------|-------|------|
+| `fast_ms` | `120` | 0-2000 | ms, hover in and fades |
+| `normal_ms` | `180` | 0-2000 | ms, hover out and state changes |
+| `slow_ms` | `260` | 0-2000 | ms, enters |
+| `stagger_ms` | `15` | 0-2000 | ms between two parts of a cascade |
+| `stagger_steps` | `6` | 0-32 | parts after this many land together |
+| `max_duration_ms` | `300` | 0-5000 | ms, the longest any transition may run |
+| `max_bounce` | `0.15` | 0-0.9 | the largest overshoot any spring may have |
+
+The springs are `[tokens.motion.snappy]` (colours and positions in;
+`settle_ms` 190, `bounce` 0), `[tokens.motion.smooth]` (hover out and state
+changes; 280, 0) and `[tokens.motion.bouncy]` (lifts and pops; 300, 0.12).
+`settle_ms` (1-2000) is the time until the spring stays within 0.5% of its
+target; `bounce` (0-0.9) is its overshoot as a share of the travel.
+
+`[tokens.motion.transitions]` has one switch per transition kind, each
+`true` by default: `hover`, `toggle`, `value`, `enter`, `cascade`, `fade`
+and `bounce`. `animations = false` snaps every one whatever these say.
+
 ## Example
 
 ```toml
 name = "tender"
-font_size = 13.0
-radius_scale = 0.0   # a blocky, square shell
-opacity = 0.85       # slightly translucent surfaces
 
 [base16]
 # ... sixteen slots as above
+
+[tokens.radius]
+scale = 0.0     # a blocky, square shell
+
+[tokens.surface]
+opacity = 0.85  # slightly translucent surfaces
 ```
 
 ## Fonts
@@ -105,7 +292,7 @@ from the system. A glyph neither font has falls back to a system font.
 
 ## Text sizes
 
-Every text size is a ratio of `font_size`:
+Every text size is a ratio of `[tokens.text] base_size`:
 
 | Size | Ratio | At 13px |
 |------|-------|---------|

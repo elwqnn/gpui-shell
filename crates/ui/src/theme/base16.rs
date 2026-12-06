@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use super::color_string;
 use super::colors::{StatusColors, ThemeColors};
-use super::contrast::{contrast_ratio, state_backgrounds};
+use super::contrast::{composite, contrast_ratio, state_backgrounds};
 use super::motion::mix;
 use super::tokens::{Slot, StateTokens};
 use super::{Appearance, Theme};
@@ -163,7 +163,7 @@ impl Base16Palette {
             // Filled controls reuse the surface ramp so they read as raised
             // chips against the background.
             element_background: at(state.element_background),
-            element_hover: at(state.element_hover),
+            element_hover: composite(fg.alpha(state.element_hover_alpha), at(state.element_hover)),
             element_active: at(state.element_active),
             element_selected: accent.alpha(state.element_selected_alpha),
             element_disabled: at(state.element_disabled),

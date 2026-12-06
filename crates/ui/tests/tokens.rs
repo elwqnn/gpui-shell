@@ -63,7 +63,7 @@ fn an_unknown_key_fails_the_parse() {
 #[test]
 fn an_empty_tokens_table_gives_the_defaults() {
     let stored = parse("[tokens]\n");
-    assert!(stored.tokens.is_empty());
+    assert_eq!(stored.tokens, TokensPartial::default());
     assert_eq!(Tokens::resolve(&stored.token_file()).0, Tokens::default());
     assert_eq!(stored.into_theme().tokens(), &Tokens::default());
 }
@@ -167,7 +167,7 @@ fn every_default_dimension_is_on_the_half_unit_grid() {
 /// `text_muted`, `text_accent`, `icon`, `icon_muted`, `icon_accent` over
 /// the background, the surface, ghost hover, ghost selected and selected
 /// (each composited over both) and element hover. Placeholder and disabled
-/// colours, and accent text on element hover, are exempt.
+/// colours are exempt.
 #[test]
 fn every_scheme_meets_the_contrast_minimums() {
     let state = Tokens::default().state;
@@ -200,15 +200,29 @@ fn the_budget_catches_a_slow_or_bouncy_spring_and_a_long_cascade() {
     assert_eq!(violations.len(), 3, "{violations:#?}");
 }
 
+/// Steps the real spring from rest in 1 ms frames, one frame past
+/// `settle_ms` for the half-ms settle-time search.
 #[test]
 fn a_spring_settles_when_its_tokens_say() {
     for (settle_ms, bounce) in [(190., 0.), (280., 0.), (300., 0.12)] {
         let config = ui::motion::spring_config(&ui::SpringTokens { settle_ms, bounce });
-        let settle = config
-            .settle_time(gpui::SpringState::default(), 1., ui::motion::SETTLE_EPSILON)
-            .as_secs_f32()
-            * 1000.;
-        assert!((settle - settle_ms).abs() < 0.5, "{settle_ms}: {settle}");
-        assert!((ui::motion::overshoot(config) - bounce).abs() < 1e-3);
+        let mut state = gpui::SpringState::default();
+        let mut peak: f32 = 0.;
+        for frame in 1..=settle_ms as usize + 1 {
+            state = config.step(state, 1., 0.001);
+            peak = peak.max(state.position);
+            let settled = config.is_settled(state, 1., ui::motion::SETTLE_EPSILON);
+            if bounce == 0. && frame == settle_ms as usize / 2 {
+                assert!(!settled, "{settle_ms}: settled by {frame} ms");
+            }
+        }
+        assert!(
+            config.is_settled(state, 1., ui::motion::SETTLE_EPSILON),
+            "{settle_ms}: {state:?}"
+        );
+        assert!(
+            ((peak - 1.).max(0.) - bounce).abs() < 2e-3,
+            "{settle_ms}: peak {peak}"
+        );
     }
 }

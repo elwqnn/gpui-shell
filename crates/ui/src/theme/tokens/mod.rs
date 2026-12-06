@@ -43,23 +43,14 @@ const NOMINAL_REM_PX: f32 = 16.0;
 /// `[tokens.spacing]` grid units.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Spacing {
-    /// 0px
     None,
-    /// 0.5 unit, 2px
     XXSmall,
-    /// 1 unit, 4px
     XSmall,
-    /// 2 units, 8px (was 6px before the grid)
     Small,
-    /// 2 units, 8px
     Medium,
-    /// 3 units, 12px
     Large,
-    /// 4 units, 16px
     XLarge,
-    /// 5 units, 20px
     XXLarge,
-    /// 6 units, 24px
     XXXLarge,
 }
 
@@ -90,21 +81,16 @@ impl Spacing {
     }
 }
 
-/// Semantic text size, expressed as a ratio of the configured base font size.
+/// Semantic text size; each is a `[tokens.text]` ratio of the base font size.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TextSize {
-    /// 0.77 rem (~10px at a 13px base)
     XSmall,
-    /// 0.85 rem (~11px at a 13px base)
     Small,
-    /// 1 rem - the configured base font size
+    /// The configured base font size.
     #[default]
     Default,
-    /// 1.08 rem (~14px at a 13px base)
     Medium,
-    /// 1.23 rem (~16px at a 13px base)
     Large,
-    /// 1.38 rem (~18px at a 13px base)
     XLarge,
 }
 
@@ -140,20 +126,14 @@ impl TextSize {
 /// Semantic icon size; each preset is `[tokens.icon]` grid units.
 #[derive(Debug, Default, Clone, Copy, PartialEq)]
 pub enum IconSize {
-    /// 3 units, 12px (was 10px) - status dots and other decorations.
+    /// Status dots and other decorations.
     Indicator,
-    /// 3 units, 12px
     XSmall,
-    /// 4 units, 16px (was 14px)
     Small,
-    /// 4 units, 16px
     #[default]
     Medium,
-    /// 5 units, 20px (was 18px)
     Large,
-    /// 5 units, 20px
     XLarge,
-    /// 12 units, 48px
     XXLarge,
     /// A caller-specified size in [`Rems`], bypassing the preset ladder.
     Custom(Rems),
@@ -215,24 +195,17 @@ impl IconSize {
 
 /// Semantic border radius; each step is `[tokens.radius]` grid units.
 ///
-/// Every value is multiplied by the theme's `radius_scale`, so `0` is square
+/// Every value is multiplied by `[tokens.radius] scale`, so `0` is square
 /// everywhere (pills and circles included) and `>1` is rounder.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Radius {
-    /// 0px
     None,
-    /// 0.5 unit, 2px
     XSmall,
-    /// 1 unit, 4px
     Small,
-    /// 2 units, 8px (was 6px before the grid)
     #[default]
     Medium,
-    /// 2 units, 8px
     Large,
-    /// 3 units, 12px
     XLarge,
-    /// 4 units, 16px
     XXLarge,
     /// Fully rounded (pill).
     Full,
@@ -277,12 +250,6 @@ impl Radius {
         units * tokens.grid.unit
     }
 
-    /// `base` at an explicit scale; what [`value`](Self::value) does with
-    /// the theme's.
-    pub fn scaled(self, scale: f32) -> f32 {
-        self.base() * scale.clamp(0.0, Self::MAX_SCALE)
-    }
-
     /// The radius of something `padding` inside a corner of this radius,
     /// so the two curves share a centre. Never below zero.
     pub fn inset(self, padding: Pixels) -> Pixels {
@@ -314,17 +281,17 @@ pub fn nested_radius(outer: Pixels, padding: Pixels) -> Pixels {
 /// multiplied into content. Values from `[tokens.opacity]`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Opacity {
-    /// 0: a gradient's transparent end.
+    /// A gradient's transparent end.
     Hidden,
-    /// 0.08: a drop shadow's ink.
+    /// A drop shadow's ink.
     Shadow,
-    /// 0.15: a tint behind text (subtle button fill, error background, hover wash).
+    /// A tint behind text (subtle button fill, error background, hover wash).
     Faint,
-    /// 0.3: a quiet border or focus ring.
+    /// A quiet border or focus ring.
     Subtle,
-    /// 0.5: a selected fill, a secondary border, an underline.
+    /// A selected fill, a secondary border, an underline.
     Muted,
-    /// 0.7: a disabled control, a strong border tint.
+    /// A disabled control, a strong border tint.
     Soft,
 }
 
@@ -421,23 +388,6 @@ mod tests {
                 "{:?} should not exceed {:?}",
                 window[0],
                 window[1],
-            );
-        }
-    }
-
-    /// Scale zero is square everywhere - the pill included - and the scale
-    /// never goes negative or past the cap.
-    #[test]
-    fn radius_scale_applies_to_every_token() {
-        for radius in [Radius::XSmall, Radius::XLarge, Radius::Full] {
-            assert_eq!(radius.scaled(0.0), 0.0, "{radius:?}");
-            assert_eq!(radius.scaled(-1.0), 0.0, "{radius:?}");
-            assert_eq!(radius.scaled(1.0), radius.base(), "{radius:?}");
-            assert_eq!(radius.scaled(1.5), radius.base() * 1.5, "{radius:?}");
-            assert_eq!(
-                radius.scaled(99.0),
-                radius.base() * Radius::MAX_SCALE,
-                "{radius:?}"
             );
         }
     }

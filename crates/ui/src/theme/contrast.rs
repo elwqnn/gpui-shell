@@ -59,8 +59,7 @@ pub fn state_backgrounds(colors: &ThemeColors) -> Vec<(&'static str, Hsla)> {
 }
 
 /// Every text or icon colour under its minimum on a state background.
-/// Placeholder and disabled colours, and accent text on element hover, are
-/// exempt.
+/// Placeholder and disabled colours are exempt.
 pub fn contrast_violations(colors: &ThemeColors, state: &StateTokens) -> Vec<String> {
     let pairs = [
         ("text", colors.text, state.min_text_contrast),
@@ -74,10 +73,6 @@ pub fn contrast_violations(colors: &ThemeColors, state: &StateTokens) -> Vec<Str
     let mut out = Vec::new();
     for (name, fg, min) in pairs {
         for (on, bg) in &backgrounds {
-            // Filled hover rows and buttons carry accent icons, never accent text.
-            if name == "text_accent" && *on == "element hover" {
-                continue;
-            }
             let ratio = contrast_ratio(fg, *bg);
             if ratio < min {
                 out.push(format!("{name} on {on}: {ratio:.2} < {min}"));

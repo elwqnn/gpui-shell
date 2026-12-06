@@ -463,7 +463,7 @@ families! {
         icon_disabled: Slot = Slot::Base03;
         accent: Slot = Slot::Base0a;
         element_background: Slot = Slot::Base01;
-        element_hover: Slot = Slot::Base02;
+        element_hover: Slot = Slot::Base01;
         element_active: Slot = Slot::Base03;
         element_disabled: Slot = Slot::Base01;
         info: Slot = Slot::Base0c;
@@ -473,6 +473,8 @@ families! {
         hint: Slot = Slot::Base0d;
         hidden: Slot = Slot::Base03;
         ignored: Slot = Slot::Base03;
+        /// Text alpha laid over `element_hover` on a hovered filled element.
+        element_hover_alpha: f32 = 0.06, [0.0, 1.0];
         /// Accent alpha of a selected filled element.
         element_selected_alpha: f32 = 0.15, [0.0, 1.0];
         /// Text alpha of a hovered ghost element.
@@ -590,12 +592,5 @@ impl Tokens {
     /// differ from the defaults.
     pub fn to_partial(&self) -> TokensPartial {
         self.diff(&Self::default())
-    }
-}
-
-impl TokensPartial {
-    /// No key set: a theme without a `[tokens]` table.
-    pub fn is_empty(&self) -> bool {
-        *self == Self::default()
     }
 }

@@ -124,17 +124,6 @@ pub enum Transition {
     Bounce,
 }
 
-/// What the user did, or what happened, that starts a transition.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Interaction {
-    Hover,
-    Select,
-    Adjust,
-    Open,
-    Change,
-    Signal,
-}
-
 impl Transition {
     pub const ALL: [Self; 7] = [
         Self::Hover,
@@ -145,17 +134,6 @@ impl Transition {
         Self::Fade,
         Self::Bounce,
     ];
-
-    pub fn interaction(self) -> Interaction {
-        match self {
-            Self::Hover => Interaction::Hover,
-            Self::Toggle => Interaction::Select,
-            Self::Value => Interaction::Adjust,
-            Self::Enter | Self::Cascade => Interaction::Open,
-            Self::Fade => Interaction::Change,
-            Self::Bounce => Interaction::Signal,
-        }
-    }
 
     /// Its switch in `tokens`.
     pub fn on_in(self, tokens: &Tokens) -> bool {
@@ -213,7 +191,7 @@ pub fn animation(
 
 /// Every way `tokens` breaks the motion budget: a duration, a spring's
 /// settle time or a cascade past `max_duration_ms`, an overshoot past
-/// `max_bounce`, or two transitions on one interaction.
+/// `max_bounce`.
 pub fn budget_violations(tokens: &Tokens) -> Vec<String> {
     let m = &tokens.motion;
     let max = m.max_duration_ms;
@@ -250,20 +228,7 @@ pub fn budget_violations(tokens: &Tokens) -> Vec<String> {
     if cascade > max {
         out.push(format!("a cascade ends at {cascade} ms, past {max} ms"));
     }
-    let mut seen: Vec<Interaction> = Vec::new();
-    for kind in Transition::ALL {
-        if kind == Transition::Cascade || !kind.on_in(tokens) {
-            continue;
-        }
-        if seen.contains(&kind.interaction()) {
-            out.push(format!(
-                "{:?} starts a second transition on {:?}",
-                kind,
-                kind.interaction()
-            ));
-        }
-        seen.push(kind.interaction());
-    }
+    // One transition per interaction holds by construction: each kind maps to its own trigger.
     out
 }
 

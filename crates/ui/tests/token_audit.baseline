@@ -1,13 +1,17 @@
 # Hardcoded design values per file; see tests/token_audit.rs.
 # Regenerate with TOKEN_AUDIT_UPDATE=1 cargo test -p ui --test token_audit
 2 crates/app/src/bar/modules/ctx.rs
+1 crates/app/src/bar/modules/mpris/panel.rs
 1 crates/app/src/bar/modules/tray/config.rs
 1 crates/app/src/bar/modules/tray/mod.rs
 2 crates/app/src/bar/modules/workspaces/mod.rs
-1 crates/app/src/bar/view.rs
-1 crates/app/src/dock/mod.rs
+2 crates/app/src/bar/view.rs
+4 crates/app/src/dock/mod.rs
+1 crates/app/src/dock/window.rs
 1 crates/app/src/frame.rs
-1 crates/app/src/launcher/mod.rs
+3 crates/app/src/ipc/service.rs
+2 crates/app/src/launcher/mod.rs
+1 crates/app/src/launcher/modules/clipboard/mod.rs
 4 crates/app/src/launcher/modules/config/bar_preview.rs
 25 crates/app/src/launcher/modules/config/dock_preview.rs
 1 crates/app/src/launcher/modules/config/frame_preview.rs
@@ -15,15 +19,17 @@
 9 crates/app/src/launcher/modules/config/notification_preview.rs
 11 crates/app/src/launcher/modules/config/osd_preview.rs
 6 crates/app/src/launcher/modules/config/preview.rs
+1 crates/app/src/launcher/modules/services/mod.rs
 4 crates/app/src/launcher/modules/theme/appearance.rs
 1 crates/app/src/notification/popup.rs
-3 crates/app/src/osd/mod.rs
+4 crates/app/src/osd/mod.rs
 2 crates/app/src/state.rs
 1 crates/ui/src/components/accordion.rs
 10 crates/ui/src/components/banner.rs
 10 crates/ui/src/components/button/button.rs
 2 crates/ui/src/components/button/button_like.rs
 1 crates/ui/src/components/button/button_link.rs
+1 crates/ui/src/components/button/copy_button.rs
 9 crates/ui/src/components/button/icon_button.rs
 5 crates/ui/src/components/button/split_button.rs
 6 crates/ui/src/components/button/toggle_button.rs
@@ -55,15 +61,16 @@
 3 crates/ui/src/components/scrollbar.rs
 2 crates/ui/src/components/section_label.rs
 4 crates/ui/src/components/sheet.rs
-3 crates/ui/src/components/skeleton.rs
+4 crates/ui/src/components/skeleton.rs
 7 crates/ui/src/components/slider.rs
+1 crates/ui/src/components/spinner.rs
 1 crates/ui/src/components/squircle.rs
 4 crates/ui/src/components/stepper.rs
 8 crates/ui/src/components/switch.rs
 4 crates/ui/src/components/tab.rs
 10 crates/ui/src/components/text_field.rs
 7 crates/ui/src/components/toggle_tile.rs
-6 crates/ui/src/components/tooltip.rs
+7 crates/ui/src/components/tooltip.rs
 6 crates/ui/src/components/tree_view_item.rs
 9 crates/ui/src/patterns/bar.rs
 24 crates/ui/src/patterns/bar/ctx.rs
@@ -75,7 +82,7 @@
 109 crates/ui/src/patterns/launcher/hero.rs
 24 crates/ui/src/patterns/launcher/inspector.rs
 6 crates/ui/src/patterns/media.rs
-13 crates/ui/src/patterns/notification.rs
+14 crates/ui/src/patterns/notification.rs
 4 crates/ui/src/patterns/osd.rs
 8 crates/ui/src/patterns/surface.rs
 3 crates/ui/src/patterns/tray.rs

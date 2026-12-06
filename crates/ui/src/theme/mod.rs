@@ -23,14 +23,10 @@ pub use contrast::{composite, contrast_ratio, contrast_violations, state_backgro
 pub use refinement::{StatusColorsRefinement, ThemeColorsRefinement};
 pub use schemes::{DEFAULT_SCHEME, ThemeScheme, builtin_schemes};
 pub use tokens::{
-    BorderTokens, BorderTokensPartial, Clamped, Fade, GridTokens, GridTokensPartial, IconSize,
-    IconTokens, IconTokensPartial, MotionTokens, MotionTokensPartial, Opacity, OpacityTokens,
-    OpacityTokensPartial, Radius, RadiusTokens, RadiusTokensPartial, RoleSpec, RoleSpecPartial,
-    RoleTokens, RoleTokensPartial, ShadowTokens, ShadowTokensPartial, SizeTokens,
-    SizeTokensPartial, Slot, Spacing, SpacingTokens, SpacingTokensPartial, SpringTokens,
-    SpringTokensPartial, StateTokens, StateTokensPartial, SurfaceTokens, SurfaceTokensPartial,
-    TextSize, TextTokens, TextTokensPartial, Token, Tokens, TokensPartial, TransitionTokens,
-    TransitionTokensPartial, Weight, WeightTokens, WeightTokensPartial, grid, inset_radius,
+    BorderTokens, Clamped, Fade, GridTokens, IconSize, IconTokens, MotionTokens, Opacity,
+    OpacityTokens, Radius, RadiusTokens, RoleSpec, RoleTokens, ShadowTokens, SizeTokens, Slot,
+    Spacing, SpacingTokens, SpringTokens, StateTokens, SurfaceTokens, TextSize, TextTokens, Token,
+    Tokens, TokensPartial, TransitionTokens, Weight, WeightTokens, grid, inset_radius,
     nested_radius, radius_px, radius_scale, tokens,
 };
 pub use typography::{FontFamily, TextRole};
@@ -125,16 +121,20 @@ impl Theme {
         clamped
     }
 
+    /// Sets one `[tokens]` key in range, and leaves it out at its default.
+    fn set_token(&mut self, key: fn(&mut TokensPartial) -> &mut Option<f32>, value: f32) {
+        *key(&mut self.token_file) = Some(value);
+        self.resolve_tokens();
+        *key(&mut self.token_file) = key(&mut self.tokens.to_partial()).take();
+    }
+
     /// Base font size, the window rem. `[tokens.text] base_size`.
     pub fn font_size(&self) -> Pixels {
         px(self.tokens.text.base_size)
     }
 
     pub fn set_font_size(&mut self, size: Pixels) {
-        self.token_file.text.base_size = Some(size.into());
-        self.resolve_tokens();
-        // Keep the file in range.
-        self.token_file.text.base_size = Some(self.tokens.text.base_size);
+        self.set_token(|f| &mut f.text.base_size, size.into());
     }
 
     /// Multiplier on every [`Radius`]: `0` square, `1` the token values.
@@ -144,9 +144,7 @@ impl Theme {
     }
 
     pub fn set_radius_scale(&mut self, scale: f32) {
-        self.token_file.radius.scale = Some(scale);
-        self.resolve_tokens();
-        self.token_file.radius.scale = Some(self.tokens.radius.scale);
+        self.set_token(|f| &mut f.radius.scale, scale);
     }
 
     /// Shell-wide surface opacity, `0.0..=1.0`; see [`surface`](Self::surface).
@@ -156,9 +154,7 @@ impl Theme {
     }
 
     pub fn set_opacity(&mut self, opacity: f32) {
-        self.token_file.surface.opacity = Some(opacity);
-        self.resolve_tokens();
-        self.token_file.surface.opacity = Some(self.tokens.surface.opacity);
+        self.set_token(|f| &mut f.surface.opacity, opacity);
     }
 
     /// The fill of a shell surface (bar, panel, launcher, OSD, popup, dock):
@@ -278,7 +274,7 @@ pub struct StoredTheme {
     #[serde(skip_serializing_if = "ThemeColorsRefinement::is_empty")]
     pub colors: ThemeColorsRefinement,
     /// Every key optional; an empty table gives the defaults.
-    #[serde(skip_serializing_if = "TokensPartial::is_empty")]
+    #[serde(skip_serializing_if = "refineable::is_default")]
     pub tokens: TokensPartial,
 }
 
@@ -409,6 +405,16 @@ mod tests {
         let encoded = toml::to_string_pretty(&StoredTheme::from_theme(&Theme::default())).unwrap();
         assert!(!encoded.contains("[colors]"), "{encoded}");
         assert!(encoded.contains("base00"), "{encoded}");
+    }
+
+    #[test]
+    fn a_setter_keeps_the_file_in_range_and_free_of_defaults() {
+        let mut theme = Theme::default();
+        theme.set_font_size(px(99.0));
+        assert_eq!(theme.token_file().text.base_size, Some(32.0));
+        theme.set_opacity(3.0);
+        theme.set_font_size(Theme::default().font_size());
+        assert_eq!(theme.token_file(), &TokensPartial::default());
     }
 
     #[test]
