@@ -29,8 +29,8 @@ pub struct LauncherConfig {
 impl Default for LauncherConfig {
     fn default() -> Self {
         Self {
-            width: 880.0,
-            height: 576.0,
+            width: ui::patterns::LAUNCHER_WIDTH,
+            height: ui::patterns::LAUNCHER_HEIGHT,
             margin_top: 100.0,
             margin_right: 0.0,
             margin_bottom: 0.0,

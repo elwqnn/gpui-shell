@@ -22,8 +22,8 @@ use crate::{
 };
 use motion::mix;
 
-pub const LAUNCHER_WIDTH: f32 = 880.;
-pub const LAUNCHER_HEIGHT: f32 = 576.;
+pub const LAUNCHER_WIDTH: f32 = 1100.;
+pub const LAUNCHER_HEIGHT: f32 = 720.;
 /// The index pane, its right hairline included.
 pub const INDEX_WIDTH: Pixels = px(320.);
 pub const ROW_HEIGHT: Pixels = px(36.);

@@ -60,8 +60,8 @@ The history gives the RECENT section, the time on each app row, the **Launched**
 
 | Option          | Type    | Default | Description                              |
 | --------------- | ------- | ------- | ---------------------------------------- |
-| `width`         | `float` | `880.0` | Launcher window width in pixels. Held inside the monitor less the margins. |
-| `height`        | `float` | `576.0` | Launcher window height in pixels. Held inside the monitor less the margins. |
+| `width`         | `float` | `1100.0` | Launcher window width in pixels. Held inside the monitor less the margins. |
+| `height`        | `float` | `720.0`  | Launcher window height in pixels. Held inside the monitor less the margins. |
 | `margin_top`    | `float` | `100.0` | Top margin for layer-shell placement.    |
 | `margin_right`  | `float` | `0.0`   | Right margin for layer-shell placement.  |
 | `margin_bottom` | `float` | `0.0`   | Bottom margin for layer-shell placement. |
@@ -74,8 +74,8 @@ A config written by an older version keeps `width = 600.0` and `height = 450.0`.
 
 ```toml
 [launcher]
-width = 880.0
-height = 576.0
+width = 1100.0
+height = 720.0
 margin_top = 150.0
 ```
 
