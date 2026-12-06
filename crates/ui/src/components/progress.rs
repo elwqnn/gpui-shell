@@ -2,10 +2,11 @@
 
 use std::f32::consts::PI;
 
-use crate::theme::ActiveTheme;
+use crate::theme::{ActiveTheme, motion};
 use gpui::{
-    App, Hsla, IntoElement, PathBuilder, PathStyle, Pixels, RenderOnce, StrokeOptions, Styled,
-    Window, canvas, div, point, prelude::*, px, relative,
+    AnimationExt as _, App, ElementId, Hsla, IntoElement, PathBuilder, PathStyle, Pixels,
+    RenderOnce, SpringAnimation, StrokeOptions, Styled, Window, canvas, div, point, prelude::*, px,
+    relative,
 };
 use lyon::tessellation::LineCap;
 
@@ -24,6 +25,7 @@ pub enum ProgressTone {
 #[derive(IntoElement)]
 #[must_use = "ProgressBar does nothing unless rendered"]
 pub struct ProgressBar {
+    id: Option<ElementId>,
     value: f32,
     max_value: f32,
     tone: ProgressTone,
@@ -37,6 +39,7 @@ pub struct ProgressBar {
 impl ProgressBar {
     pub fn new(value: f32, max_value: f32) -> Self {
         Self {
+            id: None,
             value,
             max_value,
             tone: ProgressTone::default(),
@@ -58,6 +61,12 @@ impl ProgressBar {
             ProgressTone::Success
         };
         Self::new(value, max_value).tone(tone).length(px(40.))
+    }
+
+    /// Springs the level to each new value; without an id it jumps.
+    pub fn id(mut self, id: impl Into<ElementId>) -> Self {
+        self.id = Some(id.into());
+        self
     }
 
     pub fn value(mut self, value: f32) -> Self {
@@ -116,10 +125,18 @@ impl RenderOnce for ProgressBar {
             ProgressTone::Muted => colors.text_muted,
             ProgressTone::Success => colors.status.success,
         });
-        let level = relative((self.value / self.max_value).clamp(0.0, 1.0));
-        let fill = div().flex_none().bg(fg);
+        let level = (self.value / self.max_value).clamp(0.0, 1.0);
+        let vertical = self.vertical;
+        let fill = move |level: f32| {
+            let fill = div().flex_none().bg(fg);
+            if vertical {
+                fill.w_full().h(relative(level))
+            } else {
+                fill.h_full().w(relative(level))
+            }
+        };
 
-        div()
+        let track = div()
             .flex()
             .overflow_hidden()
             .rounded(self.thickness / 2.)
@@ -133,16 +150,23 @@ impl RenderOnce for ProgressBar {
                             Some(length) => this.h(length),
                             None => this.h_full(),
                         })
-                        .child(fill.w_full().h(level))
                 } else {
-                    this.h(self.thickness)
-                        .map(|this| match self.length {
-                            Some(length) => this.w(length),
-                            None => this.w_full(),
-                        })
-                        .child(fill.h_full().w(level))
+                    this.h(self.thickness).map(|this| match self.length {
+                        Some(length) => this.w(length),
+                        None => this.w_full(),
+                    })
                 }
-            })
+            });
+        match self.id {
+            Some(id) => track
+                .with_spring(
+                    id,
+                    SpringAnimation::new(motion::SNAPPY).to(level),
+                    move |track, level| track.child(fill(level)),
+                )
+                .into_any_element(),
+            None => track.child(fill(level)).into_any_element(),
+        }
     }
 }
 

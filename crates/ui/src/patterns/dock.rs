@@ -1,14 +1,16 @@
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, App, Div, ElementId, ImageSource, IntoElement, Pixels, RenderOnce, SharedString,
-    Size, Stateful, Styled, Window, div, img, prelude::*, px, relative, size,
+    AnimationExt as _, AnyElement, App, Div, ElementId, ImageSource, IntoElement, Pixels,
+    RenderOnce, SharedString, Size, SpringAnimation, Stateful, Styled, Window, div, img,
+    prelude::*, px, relative, size,
 };
 
 use serde::{Deserialize, Serialize};
 
 use super::bar::BarEdge;
 use super::{Handler, PanelSurface, panel_fill, surface_gap, surface_padding, surface_radius};
+use crate::motion::{BOUNCY, SMOOTH, mix};
 use crate::{
     ActiveTheme, Avatar, AvatarSize, Color, Divider, Icon, IconName, IconSize, IconSource, Label,
     LabelCommon, MenuCheck, MenuRow, Radius, Spacing, TextRole, h_flex, nested_radius, v_flex,
@@ -32,7 +34,8 @@ const MENU_DIVIDER: f32 = 1.;
 const MENU_ROW_HEIGHT: f32 = 32.;
 const HANDLE_LENGTH: f32 = 48.;
 const HANDLE_THICKNESS: f32 = 4.;
-const GROUP: &str = "dock-item";
+/// Where a lift settles, so the bouncy overshoot peaks at [`LIFT`].
+const LIFT_REST: f32 = 0.85;
 
 /// Hover effect applied to a dock item under the cursor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -168,16 +171,23 @@ fn edge_offset<S: Styled>(style: S, edge: BarEdge, distance: Pixels) -> S {
     }
 }
 
-fn hover_style<S: Styled>(style: S, hover: DockHoverEffect, edge: BarEdge, icon_size: f32) -> S {
+/// The hover effect at `t`, 0 at rest to 1 hovered; a lift follows `t` past 1.
+fn hover_style<S: Styled>(
+    style: S,
+    hover: DockHoverEffect,
+    edge: BarEdge,
+    icon_size: f32,
+    t: f32,
+) -> S {
     let style = if hover.lifts() {
-        edge_offset(style, edge, px(LIFT))
+        edge_offset(style, edge, px(LIFT * LIFT_REST * t.max(0.)))
     } else {
         style
     };
     if !hover.magnifies() {
         return style;
     }
-    let growth = magnify_growth(icon_size);
+    let growth = magnify_growth(icon_size) * t.clamp(0., 1.);
     let centre = px(-growth / 2.);
     let style = style.size(px(icon_size + growth));
     if edge.is_vertical() {
@@ -198,10 +208,17 @@ fn reach_away<S: Styled>(style: S, edge: BarEdge, reach: Pixels) -> S {
 }
 
 impl DockCell {
-    pub fn render(self, id: impl Into<ElementId>, cx: &App) -> Stateful<Div> {
-        let colors = cx.theme().colors();
-        let (edge, hover, icon_size, hovered) =
-            (self.edge, self.hover, self.icon_size, self.hovered);
+    pub fn render(
+        self,
+        id: impl Into<ElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Stateful<Div> {
+        let id = id.into();
+        let colors = *cx.theme().colors();
+        let (edge, hover, icon_size) = (self.edge, self.hover, self.icon_size);
+        let pointer = window.use_keyed_state((id.clone(), "hovered"), cx, |_, _| false);
+        let hovered = self.hovered || *pointer.read(cx);
         let radius = nested_radius(surface_radius(), dock_padding());
 
         let lead: AnyElement = match self.content {
@@ -219,23 +236,7 @@ impl DockCell {
                 .into_any_element(),
         };
 
-        let accent = colors.accent;
-        let ring = (hover == DockHoverEffect::Glow).then(|| {
-            div()
-                .absolute()
-                .inset_0()
-                .rounded(radius)
-                .border_2()
-                .border_color(if hovered {
-                    accent
-                } else {
-                    colors.border_transparent
-                })
-                .when(!hovered, |ring| {
-                    ring.group_hover(GROUP, move |style| style.border_color(accent))
-                })
-        });
-
+        let glow = hover == DockHoverEffect::Glow;
         let cell = edge_offset(div().absolute(), edge, px(0.))
             .map(|cell| {
                 if edge.is_vertical() {
@@ -250,16 +251,28 @@ impl DockCell {
             .justify_center()
             .rounded(radius)
             .child(lead)
-            .children(ring)
-            .map(|cell| {
-                if hovered {
-                    hover_style(cell, hover, edge, icon_size)
-                } else {
-                    cell.group_hover(GROUP, move |style| {
-                        hover_style(style, hover, edge, icon_size)
-                    })
-                }
-            });
+            .with_spring(
+                (id.clone(), "lift"),
+                SpringAnimation::new(if hovered { BOUNCY } else { SMOOTH })
+                    .to(hovered)
+                    .with_epsilon(0.005),
+                move |cell, phase| {
+                    let t = phase.0;
+                    let ring = glow.then(|| {
+                        div()
+                            .absolute()
+                            .inset_0()
+                            .rounded(radius)
+                            .border_2()
+                            .border_color(mix(
+                                colors.border_transparent,
+                                colors.accent,
+                                t.clamp(0., 1.),
+                            ))
+                    });
+                    hover_style(cell, hover, edge, icon_size, t).children(ring)
+                },
+            );
         let cell_area = div().relative().flex_none().size(px(icon_size)).child(cell);
 
         let vertical = edge.is_vertical();
@@ -303,8 +316,15 @@ impl DockCell {
             BarEdge::Bottom | BarEdge::Right => item.child(cell_area).child(row),
             BarEdge::Top | BarEdge::Left => item.child(row).child(cell_area),
         }
-        .group(GROUP)
         .id(id)
+        .on_hover(move |hovered, _, cx| {
+            pointer.update(cx, |state, cx| {
+                if *state != *hovered {
+                    *state = *hovered;
+                    cx.notify();
+                }
+            })
+        })
     }
 }
 

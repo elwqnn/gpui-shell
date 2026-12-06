@@ -9,7 +9,7 @@ use super::{PanelSurface, panel_fill, panel_scrollbar, surface_gap, surface_padd
 use crate::{
     ActiveTheme, Avatar, AvatarSize, Button, ButtonCommon, ButtonSize, ButtonStyle, Clickable,
     Color, EmptyState, IconButton, IconSource, Label, LabelCommon, PanelHeader, ProgressBar,
-    Radius, StyledExt, TextRole, Toggleable, h_flex, tooltip_above, v_flex,
+    Radius, StyledExt, TextRole, Toggleable, h_flex, motion, tooltip_above, v_flex,
 };
 
 const IMAGE_SIZE: f32 = 56.;
@@ -168,7 +168,9 @@ impl RenderOnce for NotificationCard {
             .id(("notification-card", item.id))
             .when(item.critical, |card| card.error_tone(cx));
         let on_click = item.on_click.clone();
-        clickable(card, on_click).child(body(item, false, window, cx))
+        let id = item.id;
+        let card = clickable(card, on_click).child(body(item, false, window, cx));
+        motion::enter(card, ("notification-card-enter", id))
     }
 }
 
@@ -192,11 +194,13 @@ impl RenderOnce for NotificationPopup {
             .panel_surface_with(self.opacity, cx)
             .when(item.critical, |popup| popup.error_tone(cx));
         let on_click = item.on_click.clone();
-        clickable(popup, on_click)
+        let id = item.id;
+        let popup = clickable(popup, on_click)
             .child(body(item, self.compact, window, cx))
             .when_some(self.expiry, |popup, left| {
                 popup.child(ProgressBar::new(left, 1.).thickness(px(2.)))
-            })
+            });
+        motion::enter(popup, ("notification-popup-enter", id))
     }
 }
 

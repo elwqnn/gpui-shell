@@ -81,6 +81,7 @@ impl RenderOnce for OsdIndicator {
 
         // Clamped so the tone above, not the bar's own overflow rule, decides the colour.
         let track = ProgressBar::new(f32::from(self.level.min(100)), 100.)
+            .id("osd-level")
             .tone(tone)
             .thickness(Spacing::XSmall.pixels());
 

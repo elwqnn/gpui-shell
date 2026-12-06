@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use crate::theme::{ActiveTheme, Color, Radius, Spacing};
+use crate::theme::{ActiveTheme, Color, Radius, Spacing, motion};
 use gpui::{
     AnyElement, App, ClickEvent, ElementId, IntoElement, ParentElement, RenderOnce, SharedString,
     Window, div, prelude::*, px,
@@ -78,8 +78,8 @@ impl Toggleable for Tab {
 }
 
 impl RenderOnce for Tab {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let colors = cx.theme().colors();
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let colors = *cx.theme().colors();
         let label_color = if self.disabled {
             Color::Disabled
         } else if self.selected {
@@ -87,28 +87,14 @@ impl RenderOnce for Tab {
         } else {
             Color::Muted
         };
-        let bg = if self.selected {
-            colors.elevated_surface_background
-        } else {
-            colors.background
-        };
-        // Underline the active tab with a 2px accent stripe via a child div.
-        let underline_color = if self.selected {
-            colors.accent
-        } else {
-            colors.border
-        };
-
         let row = h_flex()
             .id(self.id.clone())
             .h(px(24.0))
             .px(Spacing::Medium.pixels())
             .gap(Spacing::XSmall.pixels())
             .items_center()
-            .bg(bg)
             .when(!self.disabled && !self.selected, |this| {
                 this.cursor_pointer()
-                    .hover(|s| s.bg(colors.ghost_element_hover))
             })
             .when_some(self.icon, |this, icon| {
                 this.child(
@@ -148,9 +134,21 @@ impl RenderOnce for Tab {
             );
 
         // Wrap so the underline draws inside the tab bounds.
-        v_flex()
-            .child(row)
-            .child(div().h(px(2.0)).bg(underline_color))
+        let tab = v_flex().id((self.id, "tab"));
+        let disabled = self.disabled;
+        motion::hover_toggle(tab, self.selected, window, cx, move |this, hovered, t| {
+            let rest = motion::mix(colors.background, colors.elevated_surface_background, t);
+            let hover = if disabled {
+                rest
+            } else {
+                motion::mix(colors.ghost_element_hover, rest, t)
+            };
+            this.child(row.bg(motion::mix(rest, hover, hovered))).child(
+                div()
+                    .h(px(2.0))
+                    .bg(motion::mix(colors.border, colors.accent, t)),
+            )
+        })
     }
 }
 

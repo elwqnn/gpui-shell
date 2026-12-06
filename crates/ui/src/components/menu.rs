@@ -10,7 +10,7 @@
 //! by [`crate::init`] under the `Menu` key context. No submenus, no filter.
 use std::rc::Rc;
 
-use crate::theme::{ActiveTheme, Color, Radius, Spacing, TextRole};
+use crate::theme::{ActiveTheme, Color, Radius, Spacing, TextRole, motion};
 use gpui::{
     AnyElement, App, ClickEvent, Context, DismissEvent, ElementId, Entity, EventEmitter,
     FocusHandle, Focusable, IntoElement, ParentElement, Pixels, Render, RenderOnce, SharedString,
@@ -464,8 +464,18 @@ impl MenuRow {
 }
 
 impl RenderOnce for MenuRow {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let colors = cx.theme().colors();
+        let rest = if self.selected {
+            colors.element_hover
+        } else {
+            gpui::transparent_black()
+        };
+        let hover = if self.disabled {
+            rest
+        } else {
+            colors.element_hover
+        };
         let disabled = self.disabled;
         let dimmed = disabled || self.dimmed;
         let tone = |color: Color| if dimmed { Color::Disabled } else { color };
@@ -477,17 +487,14 @@ impl RenderOnce for MenuRow {
             MenuCheck::Off => Some((IconName::Square, Color::Disabled)),
         };
 
-        h_flex()
+        let row = h_flex()
             .id(self.id)
             .w_full()
             .h(px(32.))
             .gap(Spacing::Medium.pixels())
             .px(px(MENU_ROW_INSET))
             .rounded(Radius::Large.pixels())
-            .when(self.selected, |this| this.bg(colors.element_hover))
-            .when(!disabled, |this| {
-                this.cursor_pointer().hover(|s| s.bg(colors.element_hover))
-            })
+            .when(!disabled, |this| this.cursor_pointer())
             .when_some(mark, |this, (icon, color)| {
                 this.child(
                     h_flex().size(px(16.)).flex_none().justify_center().child(
@@ -533,7 +540,10 @@ impl RenderOnce for MenuRow {
             })
             .when_some(self.on_click.filter(|_| !disabled), |this, handler| {
                 this.on_click(move |event, window, cx| handler(event, window, cx))
-            })
+            });
+        motion::hover(row, window, cx, move |this, t| {
+            this.bg(motion::mix(rest, hover, t))
+        })
     }
 }
 

@@ -7,9 +7,11 @@ pub use ctx::{BarChipStyle, BarCtx, BarInk, BarMetrics, CellMetrics, IslandEnds,
 pub use parts::{BatteryTone, IslandMember};
 
 use gpui::{
-    AnyElement, App, FontWeight, Hsla, IntoElement, Pixels, RenderOnce, Window, div, prelude::*, px,
+    AnyElement, App, ElementId, FontWeight, Hsla, IntoElement, Pixels, RenderOnce, Window, div,
+    prelude::*, px,
 };
 
+use crate::motion::{self, mix};
 use crate::{ActiveTheme, Radius, Spacing, StyledExt, TextSize};
 
 /// Which screen edge the bar is anchored to.
@@ -207,7 +209,7 @@ fn section(
     if islands {
         // Start and end share what the centre leaves, so the centre sits on the
         // screen's centre until one side outgrows its half.
-        let el = div().flex().items_center().gap(gap);
+        let el = div().id(align as usize).flex().items_center().gap(gap);
         let el = if vertical {
             el.flex_col().w_full()
         } else {
@@ -267,6 +269,7 @@ fn section(
 #[derive(IntoElement)]
 #[must_use = "BarSegment does nothing unless rendered"]
 pub struct BarSegment {
+    id: ElementId,
     vertical: bool,
     fill: Option<Hsla>,
     border: Option<Hsla>,
@@ -281,6 +284,7 @@ pub struct BarSegment {
 impl BarSegment {
     pub fn new(vertical: bool) -> Self {
         Self {
+            id: "bar-segment".into(),
             vertical,
             fill: None,
             border: None,
@@ -300,6 +304,12 @@ impl BarSegment {
 
     pub fn border(mut self, border: Option<Hsla>) -> Self {
         self.border = border;
+        self
+    }
+
+    /// Keys the hover transition; siblings that hover need their own.
+    pub fn id(mut self, id: impl Into<ElementId>) -> Self {
+        self.id = id.into();
         self
     }
 
@@ -344,11 +354,12 @@ impl ParentElement for BarSegment {
 }
 
 impl RenderOnce for BarSegment {
-    fn render(self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let (start, end) = self.ends;
         // A painted pill never shrinks, and is never shorter than it is thick.
         let min_length = self.thickness.filter(|_| self.fill.is_some());
-        div()
+        let segment = div()
+            .id(self.id)
             .flex()
             .items_center()
             .justify_center()
@@ -374,12 +385,27 @@ impl RenderOnce for BarSegment {
                 }
             })
             .rounded(self.radius)
-            .when_some(self.fill, |el, fill| el.bg(fill))
             .when_some(self.border, |el, color| el.border_1().border_color(color))
-            .when_some(self.hover, |el, color| {
-                el.cursor_pointer().hover(move |style| style.bg(color))
-            })
-            .children(self.children)
+            .children(self.children);
+        let fill = self.fill.unwrap_or_default();
+        hovered_fill(segment, fill, self.hover, window, cx)
+    }
+}
+
+/// `fill`, eased toward `hover` under the pointer when there is one.
+fn hovered_fill(
+    el: gpui::Stateful<gpui::Div>,
+    fill: Hsla,
+    hover: Option<Hsla>,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyElement {
+    match hover {
+        Some(hover) => motion::hover(el.cursor_pointer(), window, cx, move |el, t| {
+            el.bg(mix(fill, hover, t))
+        })
+        .into_any_element(),
+        None => el.bg(fill).into_any_element(),
     }
 }
 
@@ -502,6 +528,7 @@ impl ChipGeometry {
 #[derive(IntoElement)]
 #[must_use = "BarChip does nothing unless rendered"]
 pub struct BarChip {
+    id: ElementId,
     content: AnyElement,
     vertical: bool,
     grouped: bool,
@@ -514,6 +541,7 @@ pub struct BarChip {
 impl BarChip {
     pub fn new(content: impl IntoElement) -> Self {
         Self {
+            id: "bar-chip".into(),
             content: content.into_any_element(),
             vertical: false,
             grouped: false,
@@ -552,6 +580,12 @@ impl BarChip {
         self
     }
 
+    /// Keys the hover transition; siblings that hover need their own.
+    pub fn id(mut self, id: impl Into<ElementId>) -> Self {
+        self.id = id.into();
+        self
+    }
+
     /// Setting a hover colour also makes the chip look clickable.
     pub fn hover(mut self, hover: Option<Hsla>) -> Self {
         self.hover = hover;
@@ -560,14 +594,14 @@ impl BarChip {
 }
 
 impl RenderOnce for BarChip {
-    fn render(self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let vertical = self.vertical;
-        let hover = self.hover;
         let geometry = self
             .geometry
             .unwrap_or_else(|| ChipGeometry::standard(vertical, self.grouped));
 
         let chip = div()
+            .id(self.id)
             .map(|el| {
                 if vertical {
                     el.w_full()
@@ -592,12 +626,9 @@ impl RenderOnce for BarChip {
             })
             .justify_center()
             .rounded(geometry.radius)
-            .bg(self.background)
             .when_some(self.border, |el, color| el.border_1().border_color(color))
-            .when_some(hover, |el, color| {
-                el.cursor_pointer().hover(move |style| style.bg(color))
-            })
             .child(self.content);
+        let chip = hovered_fill(chip, self.background, self.hover, window, cx);
 
         if vertical {
             div()

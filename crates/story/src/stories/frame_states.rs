@@ -24,7 +24,9 @@ enum Layout {
 struct FrameState(Layout);
 
 impl Render for FrameState {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let taskbar =
+            matches!(self.0, Layout::AttachedDock).then(|| dock_states::taskbar(window, cx));
         let theme = cx.theme();
         let height = match self.0 {
             Layout::AttachedDock => SHORT_SCREEN,
@@ -69,7 +71,7 @@ impl Render for FrameState {
                             bar_states::islands(cx)
                         }),
                 )
-                .when(matches!(self.0, Layout::AttachedDock), |screen| {
+                .when_some(taskbar, |screen, taskbar| {
                     screen.child(
                         div()
                             .absolute()
@@ -78,7 +80,7 @@ impl Render for FrameState {
                             .w(px(SCREEN.0 - 2. * BAND))
                             .h(px(dock_states::taskbar_depth()))
                             .flex()
-                            .child(dock_states::taskbar(cx)),
+                            .child(taskbar),
                     )
                 }),
         )

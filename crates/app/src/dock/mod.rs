@@ -485,7 +485,12 @@ impl Dock {
         }
     }
 
-    fn render_item(&self, item: &DockItem, cx: &mut Context<Self>) -> AnyElement {
+    fn render_item(
+        &self,
+        item: &DockItem,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let content = match &item.icon_path {
             Some(path) => CellContent::Image(path.clone().into()),
             None => CellContent::letter(&item.name),
@@ -498,7 +503,7 @@ impl Dock {
         let bounds = Rc::new(Cell::new(None::<Bounds<Pixels>>));
         let item_key = item.key.clone();
         self.cell(content, windows, cx)
-            .render(item.key.clone(), cx)
+            .render(item.key.clone(), window, cx)
             .relative()
             .cursor_pointer()
             .child({
@@ -562,13 +567,13 @@ impl Dock {
             .into_any_element()
     }
 
-    fn render_launcher(&self, cx: &mut Context<Self>) -> AnyElement {
+    fn render_launcher(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let icon = crate::icons::source_or(
             cx.config().bar.modules.launcher_btn.icon.as_ref(),
             IconName::Layers,
         );
         self.cell(CellContent::Glyph(icon), Vec::new(), cx)
-            .render("dock-launcher", cx)
+            .render("dock-launcher", window, cx)
             .cursor_pointer()
             .on_mouse_down(
                 gpui::MouseButton::Left,
@@ -665,14 +670,14 @@ impl Render for Dock {
         self.set_input_region(dock_input_region(position, wanted, gap), window);
         let elements: Vec<AnyElement> = items
             .iter()
-            .map(|item| self.render_item(item, cx))
+            .map(|item| self.render_item(item, window, cx))
             .collect();
         let chrome_style = ChromeStyle {
             edge: position.edge(),
             attached: style == config::DockStyle::Attached,
             stretch,
         };
-        let launcher = launcher.then(|| self.render_launcher(cx));
+        let launcher = launcher.then(|| self.render_launcher(window, cx));
         let chrome =
             dock_row(chrome_style, opacity, launcher, elements, cx).map(|chrome| match align {
                 config::DockAlign::Start => chrome.justify_start(),

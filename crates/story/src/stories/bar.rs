@@ -25,6 +25,7 @@ const VERTICAL_THICKNESS: Pixels = px(41.);
 fn chip(icon: IconName, label: &'static str, vertical: bool, cx: &App) -> AnyElement {
     let colors = cx.theme().colors();
     BarChip::new(content(icon, label, vertical))
+        .id(label)
         .vertical(vertical)
         .when(vertical, |chip| {
             chip.geometry(ChipGeometry::derive(

@@ -62,7 +62,7 @@ impl Default for DockState {
     }
 }
 
-fn dock(state: DockState, cx: &App) -> Div {
+fn dock(state: DockState, window: &mut Window, cx: &mut App) -> Div {
     let edge = state.edge;
     let cell = |content, windows, hovered| DockCell {
         edge,
@@ -78,7 +78,7 @@ fn dock(state: DockState, cx: &App) -> Div {
             Vec::new(),
             false,
         )
-        .render("dock-launcher", cx)
+        .render("dock-launcher", window, cx)
     });
     let items = apps(state.godot)
         .into_iter()
@@ -89,8 +89,9 @@ fn dock(state: DockState, cx: &App) -> Div {
                 None => CellContent::letter(name),
             };
             let hovered = state.hover != DockHoverEffect::None && index == HOVERED;
-            cell(content, windows, hovered).render(("dock-item", index), cx)
-        });
+            cell(content, windows, hovered).render(("dock-item", index), window, cx)
+        })
+        .collect::<Vec<_>>();
     let style = ChromeStyle {
         edge,
         attached: state.attached,
@@ -100,22 +101,22 @@ fn dock(state: DockState, cx: &App) -> Div {
 }
 
 impl Render for DockState {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if self.stretch {
-            return stretched(*self, cx).into_any_element();
+            return stretched(*self, window, cx).into_any_element();
         }
         div()
             .size_full()
             .p(PAD.pixels())
             .flex()
             .items_start()
-            .child(dock(*self, cx))
+            .child(dock(*self, window, cx))
             .into_any_element()
     }
 }
 
 /// A screen-wide dock does not fit the window, so it shows in slices.
-fn stretched(state: DockState, cx: &App) -> Div {
+fn stretched(state: DockState, window: &mut Window, cx: &mut App) -> Div {
     let step = (SCREEN / SLICES as f32).ceil();
     let height = px(chrome_thickness(ICON));
     v_flex()
@@ -133,19 +134,20 @@ fn stretched(state: DockState, cx: &App) -> Div {
                         .absolute()
                         .w(px(SCREEN))
                         .left(px(-(step * ix as f32)))
-                        .child(dock(state, cx)),
+                        .child(dock(state, window, cx)),
                 )
         }))
 }
 
 /// The attached, stretched dock: a side of the screen frame.
-pub fn taskbar(cx: &App) -> Div {
+pub fn taskbar(window: &mut Window, cx: &mut App) -> Div {
     dock(
         DockState {
             attached: true,
             stretch: true,
             ..Default::default()
         },
+        window,
         cx,
     )
 }
@@ -259,7 +261,7 @@ struct MenuState {
 }
 
 impl Render for MenuState {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let menu = DockMenu {
             name: self.name.into(),
             icon: Some(demo(self.icon).into()),
@@ -286,7 +288,7 @@ impl Render for MenuState {
             )
             .children(
                 self.over
-                    .map(|_| div().flex().child(dock(DockState::default(), cx))),
+                    .map(|_| div().flex().child(dock(DockState::default(), window, cx))),
             )
     }
 }

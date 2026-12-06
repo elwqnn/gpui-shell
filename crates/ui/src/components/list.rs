@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use crate::theme::{ActiveTheme, Color, Radius, Spacing, TextRole};
+use crate::theme::{ActiveTheme, Color, Radius, Spacing, TextRole, motion};
 use gpui::{
     AnyElement, AnyView, App, ClickEvent, CursorStyle, Div, ElementId, IntoElement, MouseButton,
     MouseDownEvent, ParentElement, Pixels, RenderOnce, SharedString, Window, div, prelude::*, px,
@@ -231,7 +231,7 @@ impl ParentElement for ListItem {
 }
 
 impl RenderOnce for ListItem {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let colors = cx.theme().colors();
         let interactive = !self.disabled;
         let indent = self.indent_level as f32 * self.indent_step_size;
@@ -244,7 +244,16 @@ impl RenderOnce for ListItem {
             ListItemSpacing::Sparse => Spacing::Small.pixels(),
         };
 
-        let background = self.selected.then_some(colors.element_hover);
+        let rest = if self.selected {
+            colors.element_hover
+        } else {
+            gpui::transparent_black()
+        };
+        let hover = if interactive {
+            colors.element_hover
+        } else {
+            rest
+        };
         let (label_color, sublabel_color) = if self.disabled {
             (Color::Disabled, Color::Disabled)
         } else {
@@ -307,11 +316,7 @@ impl RenderOnce for ListItem {
                     .border_color(colors.border)
                     .overflow_hidden()
             })
-            .when_some(background, |this, bg| this.bg(bg))
-            .when(interactive, |this| {
-                this.cursor(self.cursor_style)
-                    .hover(|s| s.bg(colors.element_hover))
-            })
+            .when(interactive, |this| this.cursor(self.cursor_style))
             .children(accent_bar)
             .when_some(self.icon, |this, icon| {
                 this.child(
@@ -351,14 +356,14 @@ impl RenderOnce for ListItem {
             .when_some(self.tooltip, |this, builder| {
                 this.tooltip(move |window, cx| builder(window, cx))
             })
-            .when_some(self.on_hover, |this, handler| {
-                this.on_hover(move |state, window, cx| handler(state, window, cx))
-            })
             .when_some(self.on_secondary_mouse_down, |this, handler| {
                 this.on_mouse_down(MouseButton::Right, move |event, window, cx| {
                     handler(event, window, cx)
                 })
             });
+        let inner = motion::hover_with(inner, self.on_hover, window, cx, move |this, t| {
+            this.bg(motion::mix(rest, hover, t))
+        });
 
         div()
             .when(self.inset && self.indent_level > 0, |this| this.ml(indent))

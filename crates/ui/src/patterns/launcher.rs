@@ -17,8 +17,10 @@ use super::{panel_fill, surface_radius};
 use crate::{
     ActiveTheme, Button, ButtonCommon, ButtonStyle, ClickHandler, Clickable, Color,
     HighlightedLabel, Icon, IconName, IconSize, IconSource, Indicator, KeyBinding, Label,
-    LabelCommon, ListItem, ProgressBar, StyledExt, TextRole, Toggleable, radius_px, thumbnail,
+    LabelCommon, ListItem, ProgressBar, StyledExt, TextRole, Toggleable, motion, radius_px,
+    thumbnail,
 };
+use motion::mix;
 
 pub const LAUNCHER_WIDTH: f32 = 880.;
 pub const LAUNCHER_HEIGHT: f32 = 576.;
@@ -214,7 +216,8 @@ impl Meta {
         self.text.is_none() && self.dot.is_none() && self.meter.is_none()
     }
 
-    pub fn render(&self, selected: bool) -> AnyElement {
+    /// `id` keys the meter's spring.
+    pub fn render(&self, id: ElementId, selected: bool) -> AnyElement {
         let color = if self.accent {
             Color::Accent
         } else if selected {
@@ -230,7 +233,7 @@ impl Meta {
             .children(self.dot.map(|dot| Indicator::dot().color(dot)))
             .children(
                 self.meter
-                    .map(|level| ProgressBar::meter(level.clamp(0., 1.) * 100., 100.)),
+                    .map(|level| ProgressBar::meter(level.clamp(0., 1.) * 100., 100.).id(id)),
             )
             .children(
                 self.text
@@ -334,7 +337,10 @@ impl RenderOnce for IndexRow {
                     .truncate(),
             )
         });
-        let meta = (!self.meta.is_empty()).then(|| self.meta.render(self.selected));
+        let meta = (!self.meta.is_empty()).then(|| {
+            self.meta
+                .render((self.id.clone(), "meter").into(), self.selected)
+        });
         let mut row = ListItem::new(self.id)
             .toggle_state(self.selected)
             .children([title.into_any_element()])
@@ -416,7 +422,8 @@ impl RenderOnce for ThumbCell {
         } else {
             Color::Muted
         };
-        div()
+        let selected = self.selected;
+        let cell = div()
             .id(self.id)
             .w(CELL_WIDTH)
             .h(CELL_HEIGHT)
@@ -427,8 +434,26 @@ impl RenderOnce for ThumbCell {
             .cursor_pointer()
             .when_some(self.on_click, |el, handler| {
                 el.on_click(move |event, window, cx| handler(event, window, cx))
-            })
+            });
+        let caption = div()
+            .w_full()
+            .flex()
+            .items_center()
+            .gap(px(6.))
             .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(Label::new(self.name).role(TextRole::Tag).truncate()),
+            )
+            .children(
+                self.meta
+                    .map(|meta| Label::new(meta).role(TextRole::DataSm).color(meta_color)),
+            );
+        motion::hover_toggle(cell, selected, window, cx, move |cell, hovered, on| {
+            let rest = mix(colors.border, colors.accent, on);
+            let ring = mix(rest, mix(colors.border_focused, colors.accent, on), hovered);
+            cell.child(
                 div()
                     .w(CELL_WIDTH)
                     .h(THUMB_HEIGHT)
@@ -437,31 +462,17 @@ impl RenderOnce for ThumbCell {
                     .overflow_hidden()
                     .bg(colors.background)
                     .map(|el| {
-                        if self.selected {
-                            el.border_2().border_color(colors.accent)
+                        if selected {
+                            el.border_2()
                         } else {
-                            el.border_1().border_color(colors.border)
+                            el.border_1()
                         }
                     })
+                    .border_color(ring)
                     .child(picture),
             )
-            .child(
-                div()
-                    .w_full()
-                    .flex()
-                    .items_center()
-                    .gap(px(6.))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .child(Label::new(self.name).role(TextRole::Tag).truncate()),
-                    )
-                    .children(
-                        self.meta
-                            .map(|meta| Label::new(meta).role(TextRole::DataSm).color(meta_color)),
-                    ),
-            )
+            .child(caption)
+        })
     }
 }
 
@@ -542,8 +553,8 @@ impl Facets {
 }
 
 impl RenderOnce for Facets {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let colors = cx.theme().colors();
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let colors = *cx.theme().colors();
         let on_select = self.on_select;
         div()
             .flex()
@@ -560,7 +571,7 @@ impl RenderOnce for Facets {
                     .map(|(ix, (label, count))| {
                         let selected = ix == self.selected;
                         let on_select = on_select.clone();
-                        div()
+                        let facet = div()
                             .id(("facet", ix))
                             .h(px(24.))
                             .px(px(10.))
@@ -569,20 +580,28 @@ impl RenderOnce for Facets {
                             .gap(px(6.))
                             .rounded(radius_px(6.))
                             .cursor_pointer()
-                            .when(selected, |el| el.bg(colors.elevated_surface_background))
-                            .child(Label::new(label).role(TextRole::Tag).color(if selected {
-                                Color::Default
-                            } else {
-                                Color::Muted
-                            }))
-                            .child(Label::new(count).role(TextRole::DataSm).color(if selected {
-                                Color::Accent
-                            } else {
-                                Color::Placeholder
-                            }))
                             .when_some(on_select, |el, on_select| {
                                 el.on_click(move |_, window, cx| on_select(ix, window, cx))
-                            })
+                            });
+                        motion::hover_toggle(facet, selected, window, cx, move |el, hovered, t| {
+                            let rest = mix(
+                                gpui::transparent_black(),
+                                colors.elevated_surface_background,
+                                t,
+                            );
+                            let ink = |from, to| Color::Custom(mix(from, to, t));
+                            el.bg(mix(rest, mix(colors.ghost_element_hover, rest, t), hovered))
+                                .child(
+                                    Label::new(label)
+                                        .role(TextRole::Tag)
+                                        .color(ink(colors.text_muted, colors.text)),
+                                )
+                                .child(
+                                    Label::new(count)
+                                        .role(TextRole::DataSm)
+                                        .color(ink(colors.text_placeholder, colors.text_accent)),
+                                )
+                        })
                     }),
             )
     }

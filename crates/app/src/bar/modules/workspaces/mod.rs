@@ -94,11 +94,8 @@ impl Workspaces {
     ) -> AnyElement {
         let workspace_id = ws.id;
         let active = active_workspace_id == Some(ws.id);
-        let hover = ctx.ink.hover;
-        parts::workspace_cell(ctx, ws.index, active, ws.has_urgent && !active)
-            .id(format!("workspace-{}", ws.id))
-            .cursor_pointer()
-            .when(!active, |el| el.hover(move |s| s.bg(hover)))
+        let id = format!("workspace-{}", ws.id);
+        parts::workspace_cell(ctx, id, ws.index, active, ws.has_urgent && !active)
             .on_click(cx.listener(move |this, _, _, _| {
                 this.focus_workspace(workspace_id);
             }))

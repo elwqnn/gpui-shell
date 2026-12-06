@@ -13,6 +13,7 @@ pub use components::*;
 // surfaces stay behind `ui::patterns::` so they never blend into the
 // primitive set. See the module docs.
 pub use media::{format_track_time, image_source};
+pub use theme::motion;
 pub use theme::{
     ActiveTheme, Appearance, Base16Palette, Color, DEFAULT_SCHEME, Fade, FontFamily, IconSize,
     Opacity, Radius, Spacing, StatusColors, StatusColorsRefinement, StoredTheme, TextRole,
