@@ -71,6 +71,7 @@ fn dock(state: DockState, window: &mut Window, cx: &mut App) -> Div {
         hovered,
         content,
         windows,
+        bounce: false,
     };
     let launcher = state.launcher.then(|| {
         cell(

@@ -164,6 +164,7 @@ impl Render for PopupState {
                 compact,
                 expiry,
                 opacity: None,
+                leaving: false,
             }),
             peeks,
             None,

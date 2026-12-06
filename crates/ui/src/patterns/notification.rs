@@ -1,10 +1,12 @@
+use std::time::{Duration, Instant};
+
 use gpui::{
-    AnyElement, App, Div, ImageSource, IntoElement, ParentElement, RenderOnce, ScrollHandle,
-    SharedString, Stateful, Window, div, prelude::*, px, size,
+    Animation, AnimationExt as _, AnyElement, App, Div, ImageSource, IntoElement, ParentElement,
+    RenderOnce, ScrollHandle, SharedString, Stateful, Window, div, prelude::*, px, size,
 };
 
 use super::launcher::{Handler, Lead, render_picture};
-use super::surface::{card, on_click};
+use super::surface::{card, on_click, panel_part, panel_since};
 use super::{PanelSurface, panel_fill, panel_scrollbar, surface_gap, surface_padding};
 use crate::{
     ActiveTheme, Avatar, AvatarSize, Button, ButtonCommon, ButtonSize, ButtonStyle, Clickable,
@@ -158,29 +160,41 @@ fn clickable(element: Stateful<Div>, handler: Option<Handler>) -> Stateful<Div> 
     }
 }
 
+/// The item and its place in the center, which sets its cascade delay.
 #[derive(IntoElement)]
-pub struct NotificationCard(pub NotificationItem);
+pub struct NotificationCard(pub NotificationItem, pub usize);
 
 impl RenderOnce for NotificationCard {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let item = self.0;
+        // Per card, so one that arrives with the center open still enters.
+        let since = *window
+            .use_keyed_state(("notification-card-since", item.id), cx, |_, _| {
+                Instant::now()
+            })
+            .read(cx);
         let card = card(cx)
             .id(("notification-card", item.id))
             .when(item.critical, |card| card.error_tone(cx));
         let on_click = item.on_click.clone();
         let id = item.id;
         let card = clickable(card, on_click).child(body(item, false, window, cx));
-        motion::enter(card, ("notification-card-enter", id))
+        panel_part(card, ("notification-card-enter", id), since, self.1, cx)
     }
 }
 
-/// `expiry` is the share of its time left.
+/// How long a dismissed popup takes to leave before the stack drops it.
+pub const POPUP_LEAVE: Duration = Duration::from_millis(150);
+
+/// `expiry` is the share of its time left. A `leaving` popup fades out; at
+/// rest it lies over the card that replaces it.
 #[derive(IntoElement)]
 pub struct NotificationPopup {
     pub item: NotificationItem,
     pub compact: bool,
     pub expiry: Option<f32>,
     pub opacity: Option<f32>,
+    pub leaving: bool,
 }
 
 impl RenderOnce for NotificationPopup {
@@ -200,7 +214,19 @@ impl RenderOnce for NotificationPopup {
             .when_some(self.expiry, |popup, left| {
                 popup.child(ProgressBar::new(left, 1.).thickness(px(2.)))
             });
-        motion::enter(popup, ("notification-popup-enter", id))
+        if !self.leaving {
+            return motion::enter(popup, ("notification-popup-enter", id));
+        }
+        let compact = self.compact;
+        let leave = Animation::new(POPUP_LEAVE).with_easing(motion::ease_out());
+        popup.with_animation(("notification-popup-leave", id), leave, move |popup, t| {
+            let popup = if compact {
+                popup.absolute().left_0().w_full()
+            } else {
+                popup.relative()
+            };
+            popup.opacity(1. - t).top(px(-8. * t))
+        })
     }
 }
 
@@ -248,7 +274,8 @@ pub struct NotificationCenterPanel {
 }
 
 impl RenderOnce for NotificationCenterPanel {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let since = panel_since(window, cx);
         let empty = self.items.is_empty();
         let dnd = IconButton::new("notification-dnd", self.dnd_icon)
             .size(ButtonSize::Default)
@@ -268,7 +295,14 @@ impl RenderOnce for NotificationCenterPanel {
                 }),
         );
         let list: AnyElement = if empty {
-            EmptyState::new("No notifications").into_any_element()
+            panel_part(
+                EmptyState::new("No notifications"),
+                "notification-empty",
+                since,
+                1,
+                cx,
+            )
+            .into_any_element()
         } else {
             v_flex()
                 .id("notification-list")
@@ -276,7 +310,12 @@ impl RenderOnce for NotificationCenterPanel {
                 .overflow_y_scroll()
                 .track_scroll(&self.scroll)
                 .gap(surface_gap())
-                .children(self.items.into_iter().map(NotificationCard))
+                .children(
+                    self.items
+                        .into_iter()
+                        .enumerate()
+                        .map(|(ix, item)| NotificationCard(item, ix + 1)),
+                )
                 .into_any_element()
         };
 
@@ -288,7 +327,7 @@ impl RenderOnce for NotificationCenterPanel {
             .gap(surface_gap())
             .panel_surface_with(self.opacity, cx)
             .text_color(cx.theme().colors().text)
-            .child(header)
+            .child(panel_part(header, "notification-header", since, 0, cx))
             .child(list)
             .when(!empty, |panel| panel.child(panel_scrollbar(self.scroll)))
     }

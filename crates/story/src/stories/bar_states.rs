@@ -116,7 +116,7 @@ fn bar(fixture: &Fixture, vertical: bool, cx: &App) -> BarSurface {
     } else {
         vec!["Mon 19 Oct  14:32".into()]
     };
-    let bell = parts::bell(ctx, IconName::Bell, fixture.unread);
+    let bell = parts::bell(ctx, IconName::Bell, fixture.unread, 0);
 
     BarSurface::new(if vertical {
         BarEdge::Left

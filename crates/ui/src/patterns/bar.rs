@@ -7,8 +7,8 @@ pub use ctx::{BarChipStyle, BarCtx, BarInk, BarMetrics, CellMetrics, IslandEnds,
 pub use parts::{BatteryTone, IslandMember};
 
 use gpui::{
-    AnyElement, App, ElementId, FontWeight, Hsla, IntoElement, Pixels, RenderOnce, Window, div,
-    prelude::*, px,
+    AnyElement, App, ElementId, FontWeight, Hsla, IntoElement, Pixels, Point, RenderOnce, Window,
+    div, point, prelude::*, px,
 };
 
 use crate::motion::{self, mix};
@@ -26,6 +26,17 @@ pub enum BarEdge {
 impl BarEdge {
     pub fn is_vertical(self) -> bool {
         matches!(self, BarEdge::Left | BarEdge::Right)
+    }
+
+    /// `distance` toward this edge of the screen.
+    pub fn toward(self, distance: f32) -> Point<Pixels> {
+        let d = px(distance);
+        match self {
+            BarEdge::Top => point(px(0.), -d),
+            BarEdge::Bottom => point(px(0.), d),
+            BarEdge::Left => point(-d, px(0.)),
+            BarEdge::Right => point(d, px(0.)),
+        }
     }
 }
 

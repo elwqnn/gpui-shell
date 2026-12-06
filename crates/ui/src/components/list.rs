@@ -244,16 +244,7 @@ impl RenderOnce for ListItem {
             ListItemSpacing::Sparse => Spacing::Small.pixels(),
         };
 
-        let rest = if self.selected {
-            colors.element_hover
-        } else {
-            gpui::transparent_black()
-        };
-        let hover = if interactive {
-            colors.element_hover
-        } else {
-            rest
-        };
+        let (fill, accent) = (colors.element_hover, colors.accent);
         let (label_color, sublabel_color) = if self.disabled {
             (Color::Disabled, Color::Disabled)
         } else {
@@ -281,17 +272,18 @@ impl RenderOnce for ListItem {
                     )
                 })
         });
-        let accent_bar = self.selected.then(|| {
+        // Grows from its centre as the row is selected.
+        let accent_bar = move |on: f32| {
             div()
                 .absolute()
                 .left_0()
                 .top(relative(0.5))
-                .mt(px(-8.))
+                .mt(px(-8. * on))
                 .w(px(2.))
-                .h(px(16.))
+                .h(px(16. * on))
                 .rounded(Radius::XSmall.pixels() / 2.)
-                .bg(colors.accent)
-        });
+                .bg(accent)
+        };
 
         let end_slot_visibility = self.end_slot_visibility;
         let end_slot_group = group_name.clone();
@@ -317,7 +309,6 @@ impl RenderOnce for ListItem {
                     .overflow_hidden()
             })
             .when(interactive, |this| this.cursor(self.cursor_style))
-            .children(accent_bar)
             .when_some(self.icon, |this, icon| {
                 this.child(
                     Icon::new(icon)
@@ -361,9 +352,20 @@ impl RenderOnce for ListItem {
                     handler(event, window, cx)
                 })
             });
-        let inner = motion::hover_with(inner, self.on_hover, window, cx, move |this, t| {
-            this.bg(motion::mix(rest, hover, t))
-        });
+        let inner = motion::hover_toggle_with(
+            inner,
+            self.on_hover,
+            self.selected,
+            window,
+            cx,
+            move |this, hovered, on| {
+                let on = on.clamp(0., 1.);
+                let rest = motion::mix(gpui::transparent_black(), fill, on);
+                let hover = if interactive { fill } else { rest };
+                this.bg(motion::mix(rest, hover, hovered))
+                    .when(on > 0., |this| this.child(accent_bar(on)))
+            },
+        );
 
         div()
             .when(self.inset && self.indent_level > 0, |this| this.ml(indent))

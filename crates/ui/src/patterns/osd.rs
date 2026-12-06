@@ -1,11 +1,57 @@
 //! On-screen display: the pill that flashes up on a volume or brightness change.
 
-use gpui::{App, Hsla, IntoElement, RenderOnce, Window, div, prelude::*, px};
+use gpui::{
+    Animation, AnimationExt as _, AnyElement, App, Hsla, IntoElement, RenderOnce, Window, div,
+    prelude::*, px,
+};
 
 use crate::{
     ActiveTheme, Color, Icon, IconName, IconSize, ProgressBar, ProgressTone, Radius, Spacing,
-    StyledExt, TextRole,
+    StyledExt, TextRole, motion,
 };
+
+/// The glyph shown, the one it replaced, and how many swaps came before.
+struct IconSwap {
+    shown: (IconName, Color),
+    previous: Option<(IconName, Color)>,
+    swaps: usize,
+}
+
+/// Crossfades from the last glyph when the kind or the mute state changes.
+fn crossfade(glyph: (IconName, Color), window: &mut Window, cx: &mut App) -> AnyElement {
+    let state = window.use_keyed_state("osd-icon", cx, |_, _| IconSwap {
+        shown: glyph,
+        previous: None,
+        swaps: 0,
+    });
+    let swap = state.update(cx, |swap, _| {
+        if swap.shown != glyph {
+            swap.previous = Some(swap.shown);
+            swap.shown = glyph;
+            swap.swaps += 1;
+        }
+        (swap.previous, swap.swaps)
+    });
+    let icon = |(name, color): (IconName, Color)| {
+        div().child(Icon::new(name).size(IconSize::design(18.)).color(color))
+    };
+    let fade = || Animation::new(motion::FAST).with_easing(motion::ease_out());
+    match swap {
+        (Some(previous), swaps) => div()
+            .relative()
+            .flex_none()
+            .child(
+                icon(glyph).with_animation(("osd-icon-in", swaps), fade(), |el, t| el.opacity(t)),
+            )
+            .child(icon(previous).absolute().top_0().left_0().with_animation(
+                ("osd-icon-out", swaps),
+                fade(),
+                |el, t| el.opacity(1. - t),
+            ))
+            .into_any_element(),
+        (None, _) => icon(glyph).flex_none().into_any_element(),
+    }
+}
 
 /// Room for the widest value (`100%`), so the pill does not twitch between
 /// 9% and 100%.
@@ -62,16 +108,13 @@ fn tones(level: u8, muted: bool) -> (ProgressTone, Color) {
 }
 
 impl RenderOnce for OsdIndicator {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let (tone, icon_color) = tones(self.level, self.muted);
+        let icon = crossfade((self.icon, icon_color), window, cx);
         let theme = cx.theme();
         let colors = theme.colors();
         let background = self.background.unwrap_or_else(|| theme.surface(None));
-        let (tone, icon_color) = tones(self.level, self.muted);
         let vertical = self.vertical;
-
-        let icon = Icon::new(self.icon)
-            .size(IconSize::design(18.))
-            .color(icon_color);
 
         let value = div()
             .flex_none()
@@ -85,7 +128,7 @@ impl RenderOnce for OsdIndicator {
             .tone(tone)
             .thickness(Spacing::XSmall.pixels());
 
-        div()
+        let pill = div()
             .size_full()
             .flex()
             .justify_center()
@@ -108,7 +151,8 @@ impl RenderOnce for OsdIndicator {
                         .child(div().flex_1().min_w(px(0.)).child(track))
                         .child(value.w(px(VALUE_WIDTH)).text_right())
                 }
-            })
+            });
+        motion::enter(pill, "osd-enter")
     }
 }
 

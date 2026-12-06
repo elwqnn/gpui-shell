@@ -8,11 +8,13 @@ mod route;
 
 use std::ops::Range;
 use std::rc::Rc;
+use std::time::Instant;
 
 use gpui::{
-    AnyElement, App, Bounds, ClickEvent, Context, EntityId, FocusHandle, Focusable, MouseButton,
-    Point, SharedString, Size, Subscription, Window, WindowBackgroundAppearance, WindowBounds,
-    WindowKind, WindowOptions, div, layer_shell::*, prelude::*, px,
+    Animation, AnimationExt as _, AnyElement, App, Bounds, ClickEvent, Context, ElementId,
+    EntityId, FocusHandle, Focusable, MouseButton, Point, SharedString, Size, Subscription, Window,
+    WindowBackgroundAppearance, WindowBounds, WindowKind, WindowOptions, div, layer_shell::*,
+    point, prelude::*, px,
 };
 use ui::patterns::{
     ActionBar, ActionHint, CELL_GAP, CELL_HEIGHT, Facets as FacetsView, IndexRow, LauncherFrame,
@@ -20,7 +22,7 @@ use ui::patterns::{
 };
 use ui::{
     ActiveTheme, IconName, InputBuffer, SectionLabel, ThumbnailCache, VariableList,
-    VariableListScrollHandle, render_query_line,
+    VariableListScrollHandle, motion, render_query_line,
 };
 
 use self::action::{Action, ActionPanel, Outcome};
@@ -38,6 +40,8 @@ use crate::keybinds::{
 /// Rows to jump on Page Up/Down.
 const ROWS_PER_PAGE: usize = 7;
 const GRID_COLUMNS: usize = 2;
+/// How far a row rises as it cascades in.
+const CASCADE_RISE: f32 = 4.;
 const PLACEHOLDER: &str = "Search apps, modules and settings…";
 /// Universal search groups in order, with their row limit.
 const GROUPS: [(&str, usize); 5] = [
@@ -119,6 +123,10 @@ pub struct Launcher {
     searched: Vec<Option<Section>>,
     /// Only the rows of an `alone` section show: nothing matched.
     unmatched: bool,
+    /// Bumped with each new body, so its rows cascade in once.
+    cascade: usize,
+    /// When the current body's rows first drew.
+    cascade_since: Option<Instant>,
 }
 
 impl Launcher {
@@ -156,6 +164,8 @@ impl Launcher {
             menu: None,
             ranker: Ranker::default(),
             modules_first: false,
+            cascade: 0,
+            cascade_since: None,
         };
         if let Some(input) = initial_input {
             launcher.set_input(input, cx);
@@ -310,6 +320,8 @@ impl Launcher {
     }
 
     fn clear_body(&mut self) {
+        self.cascade += 1;
+        self.cascade_since = None;
         self.body = None;
         self.entries.clear();
         self.rows.clear();
@@ -917,15 +929,21 @@ impl Launcher {
         let (Some(row), Some(body)) = (self.rows.get(ix), &self.body) else {
             return div().into_any_element();
         };
+        let since = self.cascade_since.unwrap_or_else(Instant::now);
+        let rise = point(px(0.), px(CASCADE_RISE));
+        let row_id = (
+            SharedString::from(format!("launcher-row-{}", self.cascade)),
+            ix,
+        );
         let range = match row {
             Row::Header(section, count) => {
                 let title = body.sections[*section].title.clone().unwrap_or_default();
-                return SectionLabel::new(title)
-                    .count(count.clone())
-                    .into_any_element();
+                let label = div().child(SectionLabel::new(title).count(count.clone()));
+                return motion::cascade(label, row_id, since, ix, rise).into_any_element();
             }
             Row::Items(range) => range.clone(),
         };
+        let first = range.start;
 
         let cells = range.clone().map(|entry_ix| {
             let entry = &self.entries[entry_ix];
@@ -956,7 +974,7 @@ impl Launcher {
                     .on_click(select)
                     .into_any_element()
             };
-            div()
+            let entry = div()
                 .id(("launcher-entry", entry_ix))
                 .on_mouse_down(
                     MouseButton::Right,
@@ -966,7 +984,17 @@ impl Launcher {
                         this.toggle_menu(cx);
                     }),
                 )
-                .child(content)
+                .child(content);
+            if body.grid {
+                let cell_id = (
+                    SharedString::from(format!("launcher-cell-{}", self.cascade)),
+                    entry_ix,
+                );
+                let step = ix + entry_ix - first;
+                motion::cascade(entry, cell_id, since, step, rise).into_any_element()
+            } else {
+                entry.into_any_element()
+            }
         });
         if body.grid {
             div()
@@ -976,7 +1004,7 @@ impl Launcher {
                 .children(cells)
                 .into_any_element()
         } else {
-            div().children(cells).into_any_element()
+            motion::cascade(div().children(cells), row_id, since, ix, rise).into_any_element()
         }
     }
 
@@ -1063,7 +1091,25 @@ impl Launcher {
                     .ok();
             }
         });
-        render_inspector(&inspector, menu, Some(on_related), window, cx)
+        // Keyed by the item, so a new selection fades in.
+        let key = self
+            .selected_item()
+            .map_or(SharedString::from(""), |item| item.id.clone());
+        div()
+            .size_full()
+            .child(render_inspector(
+                &inspector,
+                menu,
+                Some(on_related),
+                window,
+                cx,
+            ))
+            .with_animation(
+                (ElementId::from("launcher-inspector"), key),
+                Animation::new(motion::FAST).with_easing(motion::ease_out()),
+                |el, t| el.opacity(t),
+            )
+            .into_any_element()
     }
 
     fn render_act(&self, cx: &mut Context<Self>) -> ActionBar {
@@ -1159,6 +1205,9 @@ impl Render for Launcher {
             self.focus_handle.focus(window, cx);
         }
         self.refresh(cx);
+        if self.cascade_since.is_none() && !self.rows.is_empty() {
+            self.cascade_since = Some(Instant::now());
+        }
 
         let query = render_query_line(&self.input, &self.placeholder(), cx);
         let trailing = self.render_trailing(cx);

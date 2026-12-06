@@ -36,6 +36,8 @@ pub const fn descriptor() -> BarWidgetDescriptor {
 pub struct NotificationWidget {
     subscriber: NotificationSubscriber,
     data: NotificationData,
+    /// Times the unread count went up; each one pops the count.
+    pops: usize,
     bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
 }
 
@@ -45,6 +47,9 @@ impl NotificationWidget {
         let data = subscriber.get();
 
         watch(cx, subscriber.subscribe(), |this, data, cx| {
+            if data.unread_count > this.data.unread_count {
+                this.pops += 1;
+            }
             this.data = data;
             cx.notify();
         });
@@ -52,6 +57,7 @@ impl NotificationWidget {
         Self {
             subscriber,
             data,
+            pops: 0,
             bounds: Rc::default(),
         }
     }
@@ -97,7 +103,7 @@ impl NotificationWidget {
             .on_click(cx.listener(|this, event: &ClickEvent, window, cx| {
                 this.toggle_center(event.position(), window, cx)
             }))
-            .child(parts::bell(ctx, icon, self.data.unread_count))
+            .child(parts::bell(ctx, icon, self.data.unread_count, self.pops))
             .child({
                 let bounds = self.bounds.clone();
                 canvas(move |b, _, _| bounds.set(Some(b)), |_, _, _, _| {})

@@ -3,7 +3,7 @@ use gpui::{AnyElement, App, IntoElement, SharedString, Window, div, prelude::*, 
 use super::{Hero, IndexRow, Lead, Meta, RowHandler};
 use crate::{
     ActiveTheme, Chip, ChipStyle, Color, Icon, IconName, IconSize, Indicator, Label, LabelCommon,
-    SectionLabel, StyledExt, TextRole, radius_px,
+    SectionLabel, StyledExt, TextRole, motion, radius_px,
 };
 
 /// The inspector's content height: 476 less its 18 px padding.
@@ -413,7 +413,7 @@ fn render_menu(menu: MenuView, room: f32, cx: &App) -> AnyElement {
         })
         .collect::<Vec<_>>();
 
-    div()
+    let menu = div()
         .w_full()
         .flex()
         .flex_col()
@@ -447,6 +447,6 @@ fn render_menu(menu: MenuView, room: f32, cx: &App) -> AnyElement {
                         .child(filter),
                 ),
         )
-        .child(div().w_full().flex().flex_col().children(rows))
-        .into_any_element()
+        .child(div().w_full().flex().flex_col().children(rows));
+    motion::enter(menu, "launcher-menu").into_any_element()
 }

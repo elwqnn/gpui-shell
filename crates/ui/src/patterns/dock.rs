@@ -36,6 +36,8 @@ const HANDLE_LENGTH: f32 = 48.;
 const HANDLE_THICKNESS: f32 = 4.;
 /// Where a lift settles, so the bouncy overshoot peaks at [`LIFT`].
 const LIFT_REST: f32 = 0.85;
+/// How much longer a focused app's indicator draws.
+const INDICATOR_FOCUS_GROWTH: f32 = 4.;
 
 /// Hover effect applied to a dock item under the cursor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -160,6 +162,8 @@ pub struct DockCell {
     pub content: CellContent,
     /// One entry per window: whether it has focus.
     pub windows: Vec<bool>,
+    /// Hops the icon off the edge while true, as an app launches.
+    pub bounce: bool,
 }
 
 fn edge_offset<S: Styled>(style: S, edge: BarEdge, distance: Pixels) -> S {
@@ -273,12 +277,36 @@ impl DockCell {
                     hover_style(cell, hover, edge, icon_size, t).children(ring)
                 },
             );
-        let cell_area = div().relative().flex_none().size(px(icon_size)).child(cell);
+        let bounce = self.bounce;
+        let cell_area = div()
+            .relative()
+            .flex_none()
+            .size(px(icon_size))
+            .child(cell)
+            .with_spring(
+                (id.clone(), "bounce"),
+                SpringAnimation::new(if bounce { BOUNCY } else { SMOOTH })
+                    .to(bounce)
+                    .with_epsilon(0.005),
+                move |area, phase| edge_offset(area, edge, px(LIFT * phase.0)),
+            );
 
         let vertical = edge.is_vertical();
         let (focused, idle) = (colors.accent, colors.text_muted);
+        let has_focus = self.windows.contains(&true);
         let segments = segments(&self.windows);
         let indicator_size = indicator_size(edge, segments.len());
+        let length = if vertical {
+            indicator_size.height
+        } else {
+            indicator_size.width
+        };
+        let length = f32::from(length)
+            + if has_focus && length > px(0.) {
+                INDICATOR_FOCUS_GROWTH
+            } else {
+                0.
+            };
         let segments = segments.into_iter().map(|has_focus| {
             div()
                 .flex_1()
@@ -290,9 +318,21 @@ impl DockCell {
             .flex()
             .when(vertical, |row| row.flex_col())
             .gap(px(INDICATOR_GAP))
-            .w(indicator_size.width)
-            .h(indicator_size.height)
-            .children(segments);
+            .children(segments)
+            .with_spring(
+                (id.clone(), "indicator"),
+                SpringAnimation::new(if has_focus { BOUNCY } else { SMOOTH })
+                    .to(length)
+                    .with_epsilon(0.05),
+                move |indicator, length| {
+                    let length = px(length.max(0.));
+                    if vertical {
+                        indicator.w(px(INDICATOR_THICKNESS)).h(length)
+                    } else {
+                        indicator.w(length).h(px(INDICATOR_THICKNESS))
+                    }
+                },
+            );
         let row = div()
             .flex()
             .flex_none()

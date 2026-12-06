@@ -3,8 +3,9 @@
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, App, ClickEvent, Div, ElementId, FontStyle, FontWeight, Hsla, IntoElement, Pixels,
-    RenderOnce, SharedString, StyledText, TextRun, Window, div, font, prelude::*, px,
+    AnimationExt as _, AnyElement, App, ClickEvent, Div, ElementId, FontStyle, FontWeight, Hsla,
+    IntoElement, Pixels, RenderOnce, SharedString, SpringAnimation, StyledText, TextRun, Window,
+    div, font, prelude::*, px,
 };
 
 use super::{BarCtx, BarSegment, IslandEnds};
@@ -343,7 +344,8 @@ pub fn battery(
         }))
 }
 
-pub fn bell(ctx: &BarCtx, name: impl Into<IconSource>, unread: usize) -> Div {
+/// Each rise of `pops` hops the count once.
+pub fn bell(ctx: &BarCtx, name: impl Into<IconSource>, unread: usize, pops: usize) -> Div {
     if unread == 0 {
         return chip(ctx, ctx.ink.chip, true).child(small_icon(ctx, name, ctx.ink.muted));
     }
@@ -351,10 +353,22 @@ pub fn bell(ctx: &BarCtx, name: impl Into<IconSource>, unread: usize) -> Div {
         .gap(ctx.metrics.bell_gap)
         .child(small_icon(ctx, name, ctx.ink.text))
         .child(
-            Label::new(unread_count(unread))
-                .role(ctx.metrics.small_value)
-                .color(Color::Custom(ctx.ink.text))
-                .single_line(),
+            div()
+                .relative()
+                .child(
+                    Label::new(unread_count(unread))
+                        .role(ctx.metrics.small_value)
+                        .color(Color::Custom(ctx.ink.text))
+                        .single_line(),
+                )
+                .with_spring(
+                    ("notification-bell-pop", pops),
+                    SpringAnimation::new(motion::BOUNCY)
+                        .to(0.)
+                        .from(if pops > 0 { -4. } else { 0. })
+                        .with_epsilon(0.05),
+                    |count, y| count.top(px(y)),
+                ),
         )
 }
 

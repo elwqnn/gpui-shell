@@ -14,7 +14,7 @@ use gpui::{
 };
 use services::{Notification, NotificationCommand, NotificationSubscriber};
 use ui::ActiveTheme;
-use ui::patterns::notification::{NotificationPopup, PEEK_COUNT, popup_stack};
+use ui::patterns::notification::{NotificationPopup, PEEK_COUNT, POPUP_LEAVE, popup_stack};
 use ui::patterns::surface_padding;
 
 use crate::config::ActiveConfig;
@@ -35,6 +35,8 @@ pub(crate) struct PopupWindowState {
 struct NotificationPopupStack {
     subscriber: NotificationSubscriber,
     notifications: Vec<Arc<Notification>>,
+    /// Popups that just went away, with their old index, until they faded out.
+    leaving: Vec<(usize, Arc<Notification>)>,
     hovered: bool,
     /// Where the countdowns stand still while the popups are held.
     held_since_ms: Option<i64>,
@@ -48,6 +50,7 @@ impl NotificationPopupStack {
         Self {
             subscriber,
             notifications,
+            leaving: Vec::new(),
             hovered: false,
             held_since_ms: None,
             fit: WindowFit::default(),
@@ -62,6 +65,33 @@ impl NotificationPopupStack {
         self.hovered = hovered;
         self.subscriber
             .dispatch(NotificationCommand::HoldPopups(hovered));
+        cx.notify();
+    }
+
+    fn set_notifications(&mut self, next: Vec<Arc<Notification>>, cx: &mut Context<Self>) {
+        let kept = |n: &Arc<Notification>| next.iter().any(|m| m.id == n.id);
+        self.leaving.retain(|(_, n)| !kept(n));
+        let gone: Vec<_> = self
+            .notifications
+            .iter()
+            .enumerate()
+            .filter(|(_, n)| !kept(n))
+            .map(|(ix, n)| (ix, n.clone()))
+            .collect();
+        self.notifications = next;
+        if !gone.is_empty() {
+            let ids: Vec<u32> = gone.iter().map(|(_, n)| n.id).collect();
+            self.leaving.extend(gone);
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(POPUP_LEAVE).await;
+                this.update(cx, |this, cx| {
+                    this.leaving.retain(|(_, n)| !ids.contains(&n.id));
+                    cx.notify();
+                })
+                .ok();
+            })
+            .detach();
+        }
         cx.notify();
     }
 
@@ -80,13 +110,28 @@ impl NotificationPopupStack {
             self.notifications.len().saturating_sub(1).min(PEEK_COUNT)
         };
         let owner = cx.entity_id();
-        let popups: Vec<_> = self.notifications[..shown]
+        let mut cards: Vec<_> = self.notifications[..shown]
             .iter()
-            .map(|notification| NotificationPopup {
+            .map(|notification| (notification, false))
+            .collect();
+        // Fanned, a leaving card keeps its place; at rest only the top one shows, over its successor.
+        for (ix, notification) in &self.leaving {
+            if fanned {
+                cards.insert((*ix).min(cards.len()), (notification, true));
+            } else if *ix == 0 {
+                cards.push((notification, true));
+            }
+        }
+        let popups: Vec<_> = cards
+            .into_iter()
+            .map(|(notification, leaving)| NotificationPopup {
                 item: notification_item(notification, false, &self.subscriber, owner, cx),
                 compact: !fanned,
-                expiry: expiry_fraction(notification, self.held_since_ms),
+                expiry: (!leaving)
+                    .then(|| expiry_fraction(notification, self.held_since_ms))
+                    .flatten(),
                 opacity: config.opacity,
+                leaving,
             })
             .collect();
 
@@ -313,8 +358,7 @@ fn sync_popup(subscriber: &NotificationSubscriber, cx: &mut App) {
             let updated = cx
                 .update_window(handle, |_, _window, cx| {
                     view.update(cx, |popup, cx| {
-                        popup.notifications = notifications.clone();
-                        cx.notify();
+                        popup.set_notifications(notifications.clone(), cx);
                     });
                 })
                 .is_ok();

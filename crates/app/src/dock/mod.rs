@@ -12,17 +12,18 @@ pub use config::{DockConfig, DockHoverEffect, DockMonitors, DockStyle, DockVisib
 pub use window::{init, reload};
 
 use gpui::{
-    AnyElement, App, Bounds, Context, DisplayId, Pixels, Point, Render, Size, Window, canvas, div,
-    point, prelude::*, px,
+    AnimationExt as _, AnyElement, App, Bounds, Context, DisplayId, Pixels, Point, Render, Size,
+    SpringAnimation, Window, canvas, div, point, prelude::*, px,
 };
 use std::cell::Cell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
+use std::time::Duration;
 use ui::patterns::dock::{
     CellContent, ChromeStyle, DockCell, chrome_length, chrome_thickness, dock_row, hidden_strip,
     hover_reserve, menu_size,
 };
-use ui::{ActiveTheme, IconName, StyledExt};
+use ui::{ActiveTheme, IconName, StyledExt, motion};
 
 use crate::config::{ActiveConfig, ConfigSignals, State};
 use crate::state::{AppState, display_id_for_window, watch};
@@ -225,7 +226,16 @@ pub(super) struct Dock {
     reveal_generation: u64,
     hide_generation: u64,
     input_region: Option<Bounds<Pixels>>,
+    /// The hidden strip showed last frame, so the next full render slides in.
+    strip_shown: bool,
+    /// Reveals from the strip so far; keys the slide-in.
+    reveals: usize,
+    /// Apps just launched from the dock, bouncing until [`LAUNCH_BOUNCE`] ends.
+    launching: HashSet<String>,
 }
+
+/// About the rise of a bouncy spring, so the icon turns back at its peak.
+const LAUNCH_BOUNCE: Duration = Duration::from_millis(160);
 
 impl Dock {
     pub(super) fn new(display_id: Option<DisplayId>, cx: &mut Context<Self>) -> Self {
@@ -260,6 +270,9 @@ impl Dock {
             reveal_generation: 0,
             hide_generation: 0,
             input_region: None,
+            strip_shown: false,
+            reveals: 0,
+            launching: HashSet::new(),
         };
         dock.update_visibility(cx);
         dock
@@ -442,9 +455,20 @@ impl Dock {
     }
 
     /// Launch a pinned app, focus a single window, or cycle a window group.
-    fn activate(&mut self, item: &DockItem, _cx: &mut Context<Self>) {
+    fn activate(&mut self, item: &DockItem, cx: &mut Context<Self>) {
         if item.windows.is_empty() {
             if let Some(exec) = &item.exec {
+                let key = item.key.clone();
+                self.launching.insert(key.clone());
+                cx.notify();
+                cx.spawn(async move |this, cx| {
+                    cx.background_executor().timer(LAUNCH_BOUNCE).await;
+                    let _ = this.update(cx, |this, cx| {
+                        this.launching.remove(&key);
+                        cx.notify();
+                    });
+                })
+                .detach();
                 services::Application {
                     name: item.name.clone(),
                     exec: exec.clone(),
@@ -482,6 +506,7 @@ impl Dock {
             hovered: false,
             content,
             windows,
+            bounce: false,
         }
     }
 
@@ -502,69 +527,71 @@ impl Dock {
             .collect();
         let bounds = Rc::new(Cell::new(None::<Bounds<Pixels>>));
         let item_key = item.key.clone();
-        self.cell(content, windows, cx)
-            .render(item.key.clone(), window, cx)
-            .relative()
-            .cursor_pointer()
-            .child({
-                let bounds = bounds.clone();
-                canvas(move |item, _, _| bounds.set(Some(item)), |_, _, _, _| {})
-                    .absolute()
-                    .size_full()
-            })
-            .on_mouse_down(
-                gpui::MouseButton::Left,
-                cx.listener(move |this, _event, _window, cx| {
-                    if let Some(item) = this.items(cx).into_iter().find(|item| item.key == item_key)
-                    {
-                        this.activate(&item, cx);
-                    }
-                }),
-            )
-            .on_mouse_down(gpui::MouseButton::Right, {
+        let bounce = self.launching.contains(&item.key);
+        DockCell {
+            bounce,
+            ..self.cell(content, windows, cx)
+        }
+        .render(item.key.clone(), window, cx)
+        .relative()
+        .cursor_pointer()
+        .child({
+            let bounds = bounds.clone();
+            canvas(move |item, _, _| bounds.set(Some(item)), |_, _, _, _| {})
+                .absolute()
+                .size_full()
+        })
+        .on_mouse_down(
+            gpui::MouseButton::Left,
+            cx.listener(move |this, _event, _window, cx| {
+                if let Some(item) = this.items(cx).into_iter().find(|item| item.key == item_key) {
+                    this.activate(&item, cx);
+                }
+            }),
+        )
+        .on_mouse_down(gpui::MouseButton::Right, {
+            let item = item.clone();
+            cx.listener(move |_this, event: &gpui::MouseDownEvent, window, cx| {
+                let dock = &cx.config().dock;
+                let body = grow_across(dock.position, window.viewport_size(), -px(dock.edge_gap()));
+                let anchor = menu_anchor(
+                    dock.position,
+                    dock.icon_size,
+                    bounds.get(),
+                    event.position,
+                    body,
+                );
+                let menu_size = menu_size(context_menu::row_count(&item));
+                let placement = dock_panel_placement_from_event(
+                    dock.geometry(),
+                    anchor,
+                    window,
+                    cx,
+                    body,
+                    menu_size,
+                );
+                let panel_config = crate::windows::PanelConfig {
+                    size: crate::windows::PanelSize::FitHeight {
+                        width: menu_size.width.into(),
+                        max_height: menu_size.height.into(),
+                    },
+                    anchor: placement.anchor,
+                    margin: placement.margin,
+                    namespace: "dock-context-menu".to_string(),
+                };
+                let panel_id = format!("dock-context-{}", item.key);
                 let item = item.clone();
-                cx.listener(move |_this, event: &gpui::MouseDownEvent, window, cx| {
-                    let dock = &cx.config().dock;
-                    let body =
-                        grow_across(dock.position, window.viewport_size(), -px(dock.edge_gap()));
-                    let anchor = menu_anchor(
-                        dock.position,
-                        dock.icon_size,
-                        bounds.get(),
-                        event.position,
-                        body,
-                    );
-                    let menu_size = menu_size(context_menu::row_count(&item));
-                    let placement = dock_panel_placement_from_event(
-                        dock.geometry(),
-                        anchor,
-                        window,
-                        cx,
-                        body,
-                        menu_size,
-                    );
-                    let panel_config = crate::windows::PanelConfig {
-                        size: crate::windows::PanelSize::FitHeight {
-                            width: menu_size.width.into(),
-                            max_height: menu_size.height.into(),
-                        },
-                        anchor: placement.anchor,
-                        margin: placement.margin,
-                        namespace: "dock-context-menu".to_string(),
-                    };
-                    let panel_id = format!("dock-context-{}", item.key);
-                    let item = item.clone();
-                    let display_id = display_id_for_window(window, cx);
-                    crate::windows::ShellWindows::toggle_panel_on_display(
-                        cx,
-                        &panel_id,
-                        panel_config,
-                        display_id,
-                        move |cx| context_menu::DockContextMenu::new(item, cx),
-                    );
-                })
+                let display_id = display_id_for_window(window, cx);
+                crate::windows::ShellWindows::toggle_panel_on_display(
+                    cx,
+                    &panel_id,
+                    panel_config,
+                    display_id,
+                    move |cx| context_menu::DockContextMenu::new(item, cx),
+                );
             })
-            .into_any_element()
+        })
+        .into_any_element()
     }
 
     fn render_launcher(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -628,6 +655,7 @@ impl Render for Dock {
                 window.resize(strip_size);
             }
             self.set_input_region(dock_input_region(position, strip_size, px(0.)), window);
+            self.strip_shown = true;
             return hidden_strip(position.edge(), cx)
                 .id("dock-hidden-strip")
                 .on_mouse_move(cx.listener(|this, _event, _window, cx| {
@@ -640,7 +668,10 @@ impl Render for Dock {
                 .into_any_element();
         }
 
-        let (style, stretch, align, launcher, opacity, gap) = {
+        if std::mem::take(&mut self.strip_shown) {
+            self.reveals += 1;
+        }
+        let (style, stretch, align, launcher, opacity, gap, icon_size) = {
             let dock = &cx.config().dock;
             (
                 dock.style,
@@ -649,6 +680,7 @@ impl Render for Dock {
                 dock.launcher,
                 dock.opacity,
                 px(dock.edge_gap()),
+                dock.icon_size,
             )
         };
         // A stretched dock's length is the compositor's to set between the
@@ -684,6 +716,20 @@ impl Render for Dock {
                 config::DockAlign::Center => chrome.justify_center(),
                 config::DockAlign::End => chrome.justify_end(),
             });
+        // Slides in from the screen edge after a reveal from the strip.
+        let away = chrome_thickness(icon_size) + f32::from(gap);
+        let edge = position.edge();
+        let chrome = chrome.with_spring(
+            ("dock-reveal", self.reveals),
+            SpringAnimation::new(motion::SMOOTH)
+                .to(1.)
+                .from(if self.reveals > 0 { 0. } else { 1. })
+                .with_epsilon(0.005),
+            move |chrome, t| {
+                let shift = edge.toward(away * (1. - t));
+                chrome.left(shift.x).top(shift.y)
+            },
+        );
 
         div()
             .id("dock")

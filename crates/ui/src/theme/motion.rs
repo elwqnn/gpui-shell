@@ -3,12 +3,12 @@
 
 use std::cell::Cell;
 use std::rc::Rc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gpui::{
     Animation, AnimationElement, AnimationExt, App, Div, Element, ElementId, Hsla, Interpolate,
-    IntoElement, Rgba, SpringAnimation, SpringAnimationElement, SpringConfig, Stateful,
-    StatefulInteractiveElement, Styled, Window, ease_out_quint, px,
+    IntoElement, Pixels, Point, Rgba, SpringAnimation, SpringAnimationElement, SpringConfig,
+    Stateful, StatefulInteractiveElement, Styled, Window, ease_out_quint, px,
 };
 
 use crate::traits::HoverHandler;
@@ -19,6 +19,10 @@ pub const FAST: Duration = Duration::from_millis(120);
 pub const NORMAL: Duration = Duration::from_millis(180);
 /// Enters.
 pub const SLOW: Duration = Duration::from_millis(260);
+/// Between two parts of a cascade.
+pub const STAGGER: Duration = Duration::from_millis(15);
+/// Later parts land with the last of these, so a cascade ends within 210 ms.
+const STAGGER_STEPS: u32 = 6;
 
 /// The enter easing.
 pub fn ease_out() -> impl Fn(f32) -> f32 {
@@ -109,10 +113,22 @@ pub fn hover_toggle(
     cx: &mut App,
     animate: impl FnOnce(Stateful<Div>, f32, f32) -> Stateful<Div> + 'static,
 ) -> SpringAnimationElement<SpringAnimationElement<Stateful<Div>>> {
+    hover_toggle_with(el, None, on, window, cx, animate)
+}
+
+/// [`hover_toggle`], for an element that has its own hover listener too.
+pub(crate) fn hover_toggle_with(
+    el: Stateful<Div>,
+    listener: Option<HoverHandler>,
+    on: bool,
+    window: &mut Window,
+    cx: &mut App,
+    animate: impl FnOnce(Stateful<Div>, f32, f32) -> Stateful<Div> + 'static,
+) -> SpringAnimationElement<SpringAnimationElement<Stateful<Div>>> {
     let id = Element::id(&el).expect("a stateful element has an id");
     let phase = Rc::new(Cell::new(f32::from(u8::from(on))));
     let read = phase.clone();
-    hover(el, window, cx, move |el, hovered| {
+    hover_with(el, listener, window, cx, move |el, hovered| {
         animate(el, hovered, read.get())
     })
     // The outer spring lays out first, so the phase is set before the hover reads it.
@@ -133,6 +149,39 @@ pub fn enter<E: IntoElement + Styled + 'static>(
 ) -> AnimationElement<E> {
     el.with_animation(id, Animation::new(SLOW).with_easing(ease_out()), |el, t| {
         el.opacity(t).relative().top(px((1. - t) * 4.))
+    })
+}
+
+/// Fades `el` in from `from`, `step` places into a cascade that began at
+/// `since`. A late mount, such as a row scrolled back in, lands at rest.
+pub fn cascade<E: IntoElement + Styled + 'static>(
+    el: E,
+    id: impl Into<ElementId>,
+    since: Instant,
+    step: usize,
+    from: Point<Pixels>,
+) -> AnimationElement<E> {
+    let delay = STAGGER * (step as u32).min(STAGGER_STEPS);
+    let end = delay + FAST;
+    // The duration only drives frames: the phase comes from `since`, so it
+    // stays right however late the element mounts.
+    let frames = if since.elapsed() < end {
+        end
+    } else {
+        Duration::from_millis(1)
+    };
+    let ease = ease_out();
+    el.with_animation(id, Animation::new(frames), move |el, done| {
+        let t = if done >= 1. {
+            1.
+        } else {
+            let run = since.elapsed().saturating_sub(delay);
+            ease((run.as_secs_f32() / FAST.as_secs_f32()).min(1.))
+        };
+        el.opacity(t)
+            .relative()
+            .left(from.x * (1. - t))
+            .top(from.y * (1. - t))
     })
 }
 

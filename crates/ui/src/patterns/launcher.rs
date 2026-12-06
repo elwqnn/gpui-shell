@@ -503,7 +503,12 @@ impl RenderOnce for ScopeChip {
             .flex()
             .items_center()
             .rounded(radius_px(8.));
-        match self.module {
+        // Keyed by the scope, so it enters again each time the scope changes.
+        let key = self
+            .module
+            .as_ref()
+            .map_or(SharedString::from("none"), |(_, name)| name.clone());
+        let chip = match self.module {
             Some((glyph, name)) => chip
                 .gap(px(8.))
                 .pl(px(8.))
@@ -525,7 +530,8 @@ impl RenderOnce for ScopeChip {
                         .size(IconSize::design(14.))
                         .color(Color::Muted),
                 ),
-        }
+        };
+        motion::enter(chip, (ElementId::from("launcher-scope"), key))
     }
 }
 

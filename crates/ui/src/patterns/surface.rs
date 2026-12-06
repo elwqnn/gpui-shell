@@ -1,14 +1,45 @@
 //! Chrome for the shell's floating surfaces.
 
+use std::time::Instant;
+
 use gpui::{
-    AnyElement, App, Div, Hsla, IntoElement, ParentElement, Pixels, RenderOnce, ScrollHandle,
-    Styled, Window, div, prelude::*, px,
+    AnimationElement, AnyElement, App, Div, ElementId, Global, Hsla, IntoElement, ParentElement,
+    Pixels, RenderOnce, ScrollHandle, Styled, Window, div, prelude::*, px,
 };
 use smallvec::SmallVec;
 
+use super::bar::BarEdge;
 use super::launcher::Handler;
 
-use crate::{ActiveTheme, Scrollbar, Spacing, StyledExt, nested_radius, radius_px, v_flex};
+use crate::{ActiveTheme, Scrollbar, Spacing, StyledExt, motion, nested_radius, radius_px, v_flex};
+
+/// How far a panel's parts travel as they cascade in.
+const PANEL_ENTER: f32 = 6.;
+
+/// The bar edge the open panel hangs from; the app sets it as a panel opens.
+#[derive(Clone, Copy)]
+pub struct PanelEdge(pub BarEdge);
+
+impl Global for PanelEdge {}
+
+/// When this panel first drew, the start of its cascade.
+pub(super) fn panel_since(window: &mut Window, cx: &mut App) -> Instant {
+    *window
+        .use_keyed_state("panel-since", cx, |_, _| Instant::now())
+        .read(cx)
+}
+
+/// Cascades `part` in from the bar side, `step` places after the panel opened.
+pub(super) fn panel_part(
+    part: impl IntoElement,
+    id: impl Into<ElementId>,
+    since: Instant,
+    step: usize,
+    cx: &App,
+) -> AnimationElement<Div> {
+    let edge = cx.try_global::<PanelEdge>().map_or(BarEdge::Top, |e| e.0);
+    motion::cascade(div().child(part), id, since, step, edge.toward(PANEL_ENTER))
+}
 
 /// The two surface levels the shell paints with.
 ///
@@ -112,7 +143,14 @@ impl ParentElement for PanelFrame {
 }
 
 impl RenderOnce for PanelFrame {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let since = panel_since(window, cx);
+        let parts: Vec<_> = self
+            .children
+            .into_iter()
+            .enumerate()
+            .map(|(ix, part)| panel_part(part, ("panel-part", ix), since, ix, cx))
+            .collect();
         v_flex()
             .relative()
             .w_full()
@@ -127,7 +165,7 @@ impl RenderOnce for PanelFrame {
                     .overflow_y_scroll()
                     .track_scroll(&self.scroll)
                     .gap(surface_gap())
-                    .children(self.children),
+                    .children(parts),
             )
             .child(panel_scrollbar(self.scroll))
     }

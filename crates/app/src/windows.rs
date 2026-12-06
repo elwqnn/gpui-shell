@@ -612,6 +612,9 @@ impl ShellWindows {
             }
         }
 
+        let edge = crate::config::Config::global(cx).bar.position.edge();
+        cx.set_global(ui::patterns::PanelEdge(edge));
+
         let initial = config.size.initial();
         let vertical_margin = px(config.margin.0 + config.margin.2);
         let window_options = WindowOptions {
