@@ -157,10 +157,11 @@ pub struct DockConfig {
     pub visibility: DockVisibility,
     /// Hover effect applied to dock items.
     pub hover_effect: DockHoverEffect,
-    /// Icon size in px.
-    pub icon_size: f32,
-    /// Opacity of the dock surface, from 0.0 to 1.0. Unset, it follows
-    /// `opacity` in `theme.toml`.
+    /// Deprecated: `[tokens.size] dock_icon` in theme.toml.
+    #[serde(skip_serializing)]
+    pub icon_size: Option<f32>,
+    /// Deprecated: `[tokens.surface] dock` in theme.toml.
+    #[serde(skip_serializing)]
     pub opacity: Option<f32>,
     /// Pinned app identifiers (desktop file names, e.g. `"firefox.desktop"`).
     /// Pinning from the UI writes `state.toml`, which then overrides this.
@@ -179,7 +180,7 @@ impl Default for DockConfig {
             monitors: DockMonitors::default(),
             visibility: DockVisibility::default(),
             hover_effect: DockHoverEffect::default(),
-            icon_size: 40.0,
+            icon_size: None,
             opacity: None,
             pinned: Vec::new(),
         }

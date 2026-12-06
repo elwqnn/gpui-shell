@@ -1,29 +1,41 @@
 # Hardcoded design values per file; see tests/token_audit.rs.
 # Regenerate with TOKEN_AUDIT_UPDATE=1 cargo test -p ui --test token_audit
 # A `# why` line right above an entry justifies it and survives regeneration.
-2 crates/app/src/bar/modules/ctx.rs
+# the playback position poll interval, not motion
 1 crates/app/src/bar/modules/mpris/panel.rs
-1 crates/app/src/bar/modules/tray/config.rs
-1 crates/app/src/bar/modules/tray/mod.rs
+# scroll wheel line and deadzone, input units not layout
 2 crates/app/src/bar/modules/workspaces/mod.rs
+# the 1 px minimum layer-shell length and the startup retry timer
 2 crates/app/src/bar/view.rs
-4 crates/app/src/dock/mod.rs
+# reveal and first-hide delays, behaviour not motion; the 1 px minimum layer-shell length
+3 crates/app/src/dock/mod.rs
+# the startup retry timer, not motion
 1 crates/app/src/dock/window.rs
+# exclusive_zone -1 is the layer-shell "ignore other zones" value
 1 crates/app/src/frame.rs
+# socket timeouts and poll interval, not design
 3 crates/app/src/ipc/service.rs
-2 crates/app/src/launcher/mod.rs
+# a key-repeat threshold that skips the inspector fade, not motion
+1 crates/app/src/launcher/mod.rs
+# one day, for the "yesterday" label
 1 crates/app/src/launcher/modules/clipboard/mod.rs
-4 crates/app/src/launcher/modules/config/bar_preview.rs
-25 crates/app/src/launcher/modules/config/dock_preview.rs
-1 crates/app/src/launcher/modules/config/frame_preview.rs
-7 crates/app/src/launcher/modules/config/launcher_preview.rs
-9 crates/app/src/launcher/modules/config/notification_preview.rs
-11 crates/app/src/launcher/modules/config/osd_preview.rs
-6 crates/app/src/launcher/modules/config/preview.rs
+# thumbnail drawn at preview scale
+1 crates/app/src/launcher/modules/config/bar_preview.rs
+# thumbnail drawn at preview scale
+7 crates/app/src/launcher/modules/config/dock_preview.rs
+# thumbnail drawn at preview scale
+5 crates/app/src/launcher/modules/config/launcher_preview.rs
+# thumbnail drawn at preview scale
+7 crates/app/src/launcher/modules/config/notification_preview.rs
+# thumbnail drawn at preview scale; a sample slider level
+7 crates/app/src/launcher/modules/config/osd_preview.rs
+# the thumbnail screen, its scale and hit areas
+5 crates/app/src/launcher/modules/config/preview.rs
+# the RSS sampling interval, not motion
 1 crates/app/src/launcher/modules/services/mod.rs
-4 crates/app/src/launcher/modules/theme/appearance.rs
+# exclusive_zone -1 is the layer-shell "ignore other zones" value
 1 crates/app/src/notification/popup.rs
-4 crates/app/src/osd/mod.rs
+# the 1920x1080 fallback when no display is known
 2 crates/app/src/state.rs
 # a thumb-to-track ratio, not a dimension
 1 crates/ui/src/components/scroll_metrics.rs

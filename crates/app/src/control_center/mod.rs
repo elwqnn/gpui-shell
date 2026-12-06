@@ -22,7 +22,7 @@ use ui::Color;
 use ui::patterns::PanelFrame;
 use ui::patterns::control_center::Header;
 
-use crate::config::{ActiveConfig, Config};
+use crate::config::ActiveConfig;
 use crate::icons;
 use crate::launcher;
 use crate::state::{AppState, watch, watch_task};
@@ -137,7 +137,7 @@ impl Render for ControlCenter {
             .size_full()
             .child(
                 PanelFrame::new(&self.scroll)
-                    .opacity(Config::global(cx).panels.opacity)
+                    .opacity(ui::tokens().surface.panel)
                     .child(header(
                         &AppState::upower(cx).get(),
                         expanded == ExpandedSection::Power,

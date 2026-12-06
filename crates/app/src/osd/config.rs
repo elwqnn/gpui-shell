@@ -31,8 +31,8 @@ impl OsdPosition {
 #[serde(default)]
 pub struct OsdConfig {
     pub position: OsdPosition,
-    /// Opacity of the indicator's surface, from 0.0 to 1.0. Unset, it
-    /// follows `opacity` in `theme.toml`.
+    /// Deprecated: `[tokens.surface] osd` in theme.toml.
+    #[serde(skip_serializing)]
     pub opacity: Option<f32>,
 }
 

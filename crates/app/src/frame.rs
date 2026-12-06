@@ -72,8 +72,8 @@ impl Config {
         } else if self.bar.style == BarStyle::Frame {
             Some(FrameConfig {
                 enabled: true,
-                thickness: self.bar.frame.thickness,
-                radius: self.bar.frame.radius,
+                thickness: f32::from(ui::dimension(|s| s.bar_frame_thickness)),
+                radius: Some(f32::from(Radius::BarFrame.pixels())),
                 opacity: None,
             })
         } else {
@@ -105,7 +105,7 @@ impl Config {
 fn sides(config: &Config, frame: &FrameConfig) -> FrameSides {
     let bar = config
         .bar_is_frame_side()
-        .then(|| (config.bar.position.edge(), px(config.bar.size)));
+        .then(|| (config.bar.position.edge(), px(config.bar.size())));
     let dock = config.dock_is_frame_side().then(|| {
         (
             config.dock.position.edge(),
@@ -455,7 +455,6 @@ mod tests {
             BarConfig {
                 position: BarPosition::Top,
                 style: BarStyle::Attached,
-                size: 32.,
                 ..Default::default()
             },
             taskbar(),
@@ -464,7 +463,7 @@ mod tests {
         let sides = sides(&config, &config.frame);
         assert_eq!(sides.bar, Some(BarPosition::Top.edge()));
         assert_eq!(sides.dock, Some(BarPosition::Bottom.edge()));
-        assert_eq!(sides.depths.top, px(32.));
+        assert_eq!(sides.depths.top, px(36.));
         assert_eq!(
             sides.depths.bottom,
             px(crate::dock::thickness(&config.dock))
@@ -475,7 +474,7 @@ mod tests {
         let cutouts = sides.cutouts(screen());
         assert_eq!(
             cutouts[0],
-            Bounds::new(point(px(6.), px(0.)), Size::new(px(988.), px(32.)))
+            Bounds::new(point(px(6.), px(0.)), Size::new(px(988.), px(36.)))
         );
         let dock = px(crate::dock::thickness(&config.dock));
         assert_eq!(cutouts[1].origin, point(px(6.), px(600.) - dock));
@@ -520,7 +519,7 @@ mod tests {
             FrameConfig::default(),
         );
         let frame = config.screen_frame().expect("the legacy style is a frame");
-        assert_eq!(frame.thickness, config.bar.frame.thickness);
+        assert_eq!(frame.thickness, 6.);
         let sides = sides(&config, &frame);
         assert_eq!(sides.bar, Some(BarPosition::Bottom.edge()));
         assert_eq!(sides.dock, None);

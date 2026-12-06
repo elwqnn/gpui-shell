@@ -116,7 +116,7 @@ impl BarMetrics {
             logo: IconSize::Large,
             launcher: BarCtx::island(),
             chip: dimension(|s| s.control_small),
-            chip_ends: (Spacing::Medium.pixels(), Spacing::Medium.pixels()),
+            chip_ends: (End::Chip.pixels(), End::Chip.pixels()),
             cover: dimension(|s| s.control_medium),
             value: if vertical {
                 TextRole::ValueXs
@@ -162,7 +162,7 @@ impl End {
     fn pixels(self) -> Pixels {
         match self {
             Self::Step(step) => step.pixels(),
-            Self::Chip => (BarCtx::island() - dimension(|s| s.control_small)) / 2.,
+            Self::Chip => ((BarCtx::island() - dimension(|s| s.control_small)) / 2.).max(px(0.)),
         }
     }
 }
@@ -245,8 +245,10 @@ pub struct BarCtx {
 }
 
 impl BarCtx {
+    /// The bar across, which is also each island's thickness, on whole
+    /// grid units so its chips land on the grid.
     pub fn island() -> Pixels {
-        dimension(|s| s.bar_island)
+        crate::theme::grid(crate::theme::tokens().size.bar_thickness.round())
     }
 
     pub fn island_margin() -> Pixels {

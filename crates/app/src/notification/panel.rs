@@ -2,7 +2,7 @@ use gpui::{Context, IntoElement, Render, ScrollHandle, Window};
 use services::{NotificationCommand, NotificationData, NotificationSubscriber};
 use ui::patterns::notification::NotificationCenterPanel;
 
-use crate::config::{ActiveConfig, Config};
+use crate::config::ActiveConfig;
 use crate::state::watch;
 
 use super::card::{notification_item, send};
@@ -42,7 +42,7 @@ impl Render for NotificationCenter {
 
         NotificationCenterPanel {
             scroll: self.scroll_handle.clone(),
-            opacity: Config::global(cx).panels.opacity,
+            opacity: ui::tokens().surface.panel,
             dnd,
             dnd_icon: cx.config().notification.icons.dnd(),
             on_dnd: Some(send(&self.subscriber, NotificationCommand::SetDnd(!dnd))),

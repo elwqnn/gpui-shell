@@ -725,7 +725,11 @@ pub fn glyphs(_: &mut Window, cx: &mut App) -> AnyView {
                     IconName::GlyphRings,
                     IconName::GlyphQuatrefoil,
                 ]
-                .map(|glyph| Icon::new(glyph).size(IconSize::Exact(size))),
+                .map(|glyph| {
+                    div()
+                        .size(px(size))
+                        .child(Icon::new(glyph).size(IconSize::Fill))
+                }),
             )
         };
         page(vec![

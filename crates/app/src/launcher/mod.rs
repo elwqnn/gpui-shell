@@ -21,7 +21,7 @@ use ui::patterns::{
     ScopeChip, ThumbCell, cell_gap, cell_height, panel_fill, render_inspector, scope_count,
 };
 use ui::{
-    ActiveTheme, IconName, InputBuffer, SectionLabel, ThumbnailCache, VariableList,
+    ActiveTheme, IconName, InputBuffer, SectionLabel, Spacing, ThumbnailCache, VariableList,
     VariableListScrollHandle, motion, render_query_line,
 };
 
@@ -40,8 +40,6 @@ use crate::keybinds::{
 /// Rows to jump on Page Up/Down.
 const ROWS_PER_PAGE: usize = 7;
 const GRID_COLUMNS: usize = 2;
-/// How far a row rises as it cascades in.
-const CASCADE_RISE: f32 = 4.;
 /// A selection change sooner than this after the last one skips the inspector fade.
 const INSPECTOR_REPEAT: Duration = Duration::from_millis(150);
 const PLACEHOLDER: &str = "Search apps, modules and settings…";
@@ -955,7 +953,8 @@ impl Launcher {
             return div().into_any_element();
         };
         let since = self.cascade_since.unwrap_or_else(Instant::now);
-        let rise = point(px(0.), px(CASCADE_RISE));
+        // How far a row rises as it cascades in.
+        let rise = point(px(0.), Spacing::XSmall.pixels());
         let row_id = (
             SharedString::from(format!("launcher-row-{}", self.cascade)),
             ix,
@@ -1228,6 +1227,11 @@ impl Focusable for Launcher {
 impl Render for Launcher {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         window.set_rem_size(cx.theme().font_size());
+        // A theme reload that changes the launcher tokens resizes it in place.
+        let wanted = launcher_size(&Config::global(cx).launcher, cx);
+        if window.viewport_size() != wanted {
+            window.resize(wanted);
+        }
         if !self.focus_handle.is_focused(window) {
             self.focus_handle.focus(window, cx);
         }
@@ -1324,7 +1328,7 @@ impl Render for Launcher {
             .size_full()
             .child(
                 LauncherFrame::new(self.scope_chip(), query)
-                    .background(panel_fill(Config::global(cx).launcher.opacity, cx))
+                    .background(panel_fill(cx.theme().tokens().surface.launcher, cx))
                     .trailing(trailing)
                     .index(index)
                     .inspector(inspector)
@@ -1339,11 +1343,9 @@ pub fn init(cx: &mut App) {
 
 fn launcher_size(cfg: &config::LauncherConfig, cx: &App) -> Size<gpui::Pixels> {
     let screen = crate::state::display_extent(None, cx);
-    let width = cfg
-        .width
+    let width = f32::from(ui::dimension(|s| s.launcher_width))
         .min(f32::from(screen.width) - cfg.margin_left - cfg.margin_right);
-    let height = cfg
-        .height
+    let height = f32::from(ui::dimension(|s| s.launcher_height))
         .min(f32::from(screen.height) - cfg.margin_top - cfg.margin_bottom);
     Size::new(px(width.max(1.)), px(height.max(1.)))
 }

@@ -117,7 +117,7 @@ impl Render for Bar {
             BarStyle::Attached | BarStyle::Frame => BarShape::Attached,
             BarStyle::Bubbles => BarShape::Islands,
             BarStyle::Floating => BarShape::Floating {
-                radius: bar.floating.radius(),
+                radius: ui::Radius::BarFloating.pixels(),
             },
         };
 
@@ -161,7 +161,7 @@ pub fn window_options(
     // Islands carry their margin inside a transparent window.
     let thickness = px(match config.bar.style {
         BarStyle::Bubbles => config.bar.depth(),
-        BarStyle::Attached | BarStyle::Frame | BarStyle::Floating => config.bar.size,
+        BarStyle::Attached | BarStyle::Frame | BarStyle::Floating => config.bar.size(),
     });
     let length = |extent: gpui::Pixels| (extent - px(gap * 2.)).max(px(1.));
     let (window_size, anchor) = match config.bar.position {
@@ -214,7 +214,7 @@ pub fn init(cx: &mut App) {
         .bar
         .signal_ref(|bar| {
             let gap = (bar.style == BarStyle::Floating).then_some(bar.floating.gap);
-            (bar.position, bar.size, bar.depth(), gap)
+            (bar.position, bar.size(), bar.depth(), gap)
         })
         .dedupe()
         .to_stream();

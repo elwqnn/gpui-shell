@@ -4,7 +4,7 @@
 
 use gpui::{AnyElement, App, Div, div, prelude::*, px};
 use ui::dimension;
-use ui::{ActiveTheme, Fade, Opacity, Radius};
+use ui::{ActiveTheme, Fade, Opacity, Radius, border_width};
 
 use super::preview::{Zone, frame, hit_zones, scale, screen, set_field};
 use super::schema::ConfigPath;
@@ -20,15 +20,17 @@ pub fn notification_preview(path: &ConfigPath<NotificationConfig>, cx: &App) -> 
     let colors = cx.theme().colors();
     let position = config.popup_position;
 
-    let mut screen = screen(cx).child(center_panel(&config, cx));
+    let mut screen = screen(cx).child(center_panel(cx));
+    let popup_width = dimension(|s| s.toast_width).as_f32();
+    let popup_height = dimension(|s| s.notification_popup_height).as_f32();
 
-    let card_width = scale(config.popup_width, 24., 100.);
+    let card_width = scale(popup_width, 24., 100.);
     let card_height = scale(
         dimension(|s| s.notification_popup_rest_height).as_f32(),
         6.,
         20.,
     );
-    let stack_height = scale(config.popup_height, 10., 110.);
+    let stack_height = scale(popup_height, 10., 110.);
     // As many cards as the stack height holds, within the stack limit.
     let fits = ((f32::from(stack_height) + CARD_GAP) / (f32::from(card_height) + CARD_GAP)).floor()
         as usize;
@@ -45,7 +47,7 @@ pub fn notification_preview(path: &ConfigPath<NotificationConfig>, cx: &App) -> 
             .w(card_width)
             .h(card_height)
             .rounded(Radius::Small.pixels())
-            .border_1()
+            .border(border_width())
             .border_color(colors.border)
             .bg(colors.element_background)
             .child(
@@ -107,8 +109,8 @@ pub fn notification_preview(path: &ConfigPath<NotificationConfig>, cx: &App) -> 
         format!(
             "{} · {:.0} × {:.0} px",
             position.label(),
-            config.popup_width,
-            config.popup_height
+            popup_width,
+            popup_height
         ),
     )
 }
@@ -123,16 +125,24 @@ fn corner_zone(position: NotificationPopupPosition) -> Zone {
 }
 
 /// The notification center, faint so the popups stay the subject.
-fn center_panel(config: &NotificationConfig, cx: &App) -> Div {
+fn center_panel(cx: &App) -> Div {
     let colors = cx.theme().colors();
     div()
         .absolute()
         .top(px(2.))
         .right(px(2.))
-        .w(scale(config.center_width, 30., 110.))
-        .h(scale(config.center_height, 40., 116.))
+        .w(scale(
+            dimension(|s| s.notification_center_width).as_f32(),
+            30.,
+            110.,
+        ))
+        .h(scale(
+            dimension(|s| s.notification_center_height).as_f32(),
+            40.,
+            116.,
+        ))
         .rounded(Radius::Small.pixels())
-        .border_1()
+        .border(border_width())
         .border_color(colors.border.fade(Opacity::Soft))
         .bg(colors.element_background.fade(Opacity::Subtle))
 }

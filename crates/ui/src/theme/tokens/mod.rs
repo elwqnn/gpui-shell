@@ -36,9 +36,14 @@ pub fn grid(units: f32) -> Pixels {
     px(with(|t| units * t.grid.unit))
 }
 
-/// A named size token in px: `dimension(|s| s.bar_island)`.
+/// A named size token in px: `dimension(|s| s.bar_thickness)`.
 pub fn dimension(pick: impl FnOnce(&SizeTokens) -> f32) -> Pixels {
     px(with(|t| pick(&t.size) * t.grid.unit))
+}
+
+/// An optional size token in px, `None` while unset.
+pub fn dimension_opt(pick: impl FnOnce(&SizeTokens) -> Option<f32>) -> Option<Pixels> {
+    with(|t| pick(&t.size).map(|units| px(units * t.grid.unit)))
 }
 
 /// Every border and hairline.
@@ -166,8 +171,6 @@ pub enum IconSize {
     Large,
     XLarge,
     XXLarge,
-    /// A caller-specified size in px.
-    Exact(f32),
     /// The whole of the parent, for an icon inside a box that is sized -
     /// or resized on hover - by its container.
     Fill,
@@ -180,20 +183,17 @@ impl IconSize {
 
     /// The raw pixel count of a preset; `Fill` has none and reads as `Medium`.
     pub fn value(self) -> f32 {
-        match self {
-            Self::Exact(p) => p,
-            preset => with(|t| {
-                let i = &t.icon;
-                let units = match preset {
-                    Self::XSmall => i.xsmall,
-                    Self::Large => i.large,
-                    Self::XLarge => i.xlarge,
-                    Self::XXLarge => i.xxlarge,
-                    _ => i.medium,
-                };
-                units * t.grid.unit
-            }),
-        }
+        with(|t| {
+            let i = &t.icon;
+            let units = match self {
+                Self::XSmall => i.xsmall,
+                Self::Large => i.large,
+                Self::XLarge => i.xlarge,
+                Self::XXLarge => i.xxlarge,
+                Self::Medium | Self::Fill => i.medium,
+            };
+            units * t.grid.unit
+        })
     }
 }
 
@@ -212,6 +212,10 @@ pub enum Radius {
     Full,
     /// A shell surface: bar island, panel, launcher.
     Surface,
+    /// A floating bar's corners.
+    BarFloating,
+    /// The screen frame's inner corners.
+    BarFrame,
 }
 
 /// The multiplier every [`Radius`] currently resolves through.
@@ -249,6 +253,8 @@ impl Radius {
             Self::XXLarge => r.xxlarge,
             Self::Full => return 9999.0,
             Self::Surface => r.surface,
+            Self::BarFloating => r.bar_floating,
+            Self::BarFrame => r.bar_frame,
         };
         units * tokens.grid.unit
     }

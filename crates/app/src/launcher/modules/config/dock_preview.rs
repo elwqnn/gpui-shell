@@ -2,8 +2,8 @@
 //! configured size, one under the cursor with the hover effect, and how the
 //! visibility mode hides it. Clicking an edge moves the dock there.
 
-use gpui::{AnyElement, App, BoxShadow, Div, Pixels, div, point, prelude::*, px};
-use ui::{ActiveTheme, Fade, Opacity, Radius};
+use gpui::{AnyElement, App, Div, Pixels, div, prelude::*, px};
+use ui::{ActiveTheme, Fade, Opacity, Radius, border_width, glow_shadow};
 
 use super::bar_preview::bar_zone;
 use super::preview::{frame, hit_zones, scale, screen, set_field};
@@ -25,7 +25,7 @@ pub fn dock_preview(path: &ConfigPath<DockConfig>, cx: &App) -> AnyElement {
     let dock = path.read(cx).clone();
     let colors = cx.theme().colors();
     let position = dock.position;
-    let icon = scale(dock.icon_size, 5., 14.);
+    let icon = scale(crate::dock::icon_px(), 5., 14.);
 
     let gap = match dock.style {
         DockStyle::Floating => EDGE_GAP,
@@ -48,7 +48,7 @@ pub fn dock_preview(path: &ConfigPath<DockConfig>, cx: &App) -> AnyElement {
             .flex_none()
             .rounded(Radius::Full.pixels())
             .size(icon)
-            .border_1()
+            .border(border_width())
             .border_color(colors.accent)
     });
     let icons = (0..ICONS).map(|ix| {
@@ -79,13 +79,7 @@ pub fn dock_preview(path: &ConfigPath<DockConfig>, cx: &App) -> AnyElement {
                 });
             }
             if effect == DockHoverEffect::Glow {
-                dot = dot.shadow(vec![BoxShadow {
-                    color: colors.accent.fade(Opacity::Soft),
-                    offset: point(px(0.), px(0.)),
-                    blur_radius: px(4.),
-                    spread_radius: px(1.5),
-                    inset: false,
-                }]);
+                dot = dot.shadow(glow_shadow(colors.accent.fade(Opacity::Soft)));
             }
         }
         dot
@@ -107,20 +101,28 @@ pub fn dock_preview(path: &ConfigPath<DockConfig>, cx: &App) -> AnyElement {
             }
         })
         .map(|strip| match (dock.style, dock.stretch) {
-            (DockStyle::Floating, _) => strip.rounded(radius).border_1(),
+            (DockStyle::Floating, _) => strip.rounded(radius).border(border_width()),
             // Flush to the edge: round and outline only what faces the screen.
             (DockStyle::Attached, stretched) => match position {
-                BarPosition::Top => strip.border_b_1().when(!stretched, |s| {
-                    s.rounded_b(radius).border_l_1().border_r_1()
+                BarPosition::Top => strip.border_b(border_width()).when(!stretched, |s| {
+                    s.rounded_b(radius)
+                        .border_l(border_width())
+                        .border_r(border_width())
                 }),
-                BarPosition::Bottom => strip.border_t_1().when(!stretched, |s| {
-                    s.rounded_t(radius).border_l_1().border_r_1()
+                BarPosition::Bottom => strip.border_t(border_width()).when(!stretched, |s| {
+                    s.rounded_t(radius)
+                        .border_l(border_width())
+                        .border_r(border_width())
                 }),
-                BarPosition::Left => strip.border_r_1().when(!stretched, |s| {
-                    s.rounded_r(radius).border_t_1().border_b_1()
+                BarPosition::Left => strip.border_r(border_width()).when(!stretched, |s| {
+                    s.rounded_r(radius)
+                        .border_t(border_width())
+                        .border_b(border_width())
                 }),
-                BarPosition::Right => strip.border_l_1().when(!stretched, |s| {
-                    s.rounded_l(radius).border_t_1().border_b_1()
+                BarPosition::Right => strip.border_l(border_width()).when(!stretched, |s| {
+                    s.rounded_l(radius)
+                        .border_t(border_width())
+                        .border_b(border_width())
                 }),
             },
         })
@@ -208,7 +210,7 @@ fn window_near_edge(position: BarPosition, near: Pixels, cx: &App) -> impl IntoE
     div()
         .absolute()
         .rounded(Radius::Small.pixels())
-        .border_1()
+        .border(border_width())
         .border_color(colors.border)
         .bg(colors.surface_background)
         .map(|window| match position {
@@ -221,7 +223,7 @@ fn window_near_edge(position: BarPosition, near: Pixels, cx: &App) -> impl IntoE
             div()
                 .w_full()
                 .h(px(5.))
-                .border_b_1()
+                .border_b(border_width())
                 .border_color(colors.border)
                 .bg(colors.element_background),
         )

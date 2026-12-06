@@ -12,14 +12,18 @@ use super::modules::{
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct LauncherConfig {
-    pub width: f32,
-    pub height: f32,
+    /// Deprecated: `[tokens.size] launcher_width` in theme.toml.
+    #[serde(skip_serializing)]
+    pub width: Option<f32>,
+    /// Deprecated: `[tokens.size] launcher_height` in theme.toml.
+    #[serde(skip_serializing)]
+    pub height: Option<f32>,
     pub margin_top: f32,
     pub margin_right: f32,
     pub margin_bottom: f32,
     pub margin_left: f32,
-    /// Opacity of the launcher surface, from 0.0 to 1.0. Unset, it follows
-    /// `opacity` in `theme.toml`.
+    /// Deprecated: `[tokens.surface] launcher` in theme.toml.
+    #[serde(skip_serializing)]
     pub opacity: Option<f32>,
     /// Per-module settings, `[launcher.modules.<id>]`.
     #[serde(alias = "views")]
@@ -29,8 +33,8 @@ pub struct LauncherConfig {
 impl Default for LauncherConfig {
     fn default() -> Self {
         Self {
-            width: ui::dimension(|s| s.launcher_width).as_f32(),
-            height: ui::dimension(|s| s.launcher_height).as_f32(),
+            width: None,
+            height: None,
             margin_top: 100.0,
             margin_right: 0.0,
             margin_bottom: 0.0,

@@ -54,10 +54,12 @@ impl Mpris {
     fn toggle_panel(&self, at: Point<Pixels>, window: &Window, cx: &mut App) {
         let subscriber = self.subscriber.clone();
         let config = Config::global(cx);
-        let size = PanelSize::FitHeight {
-            width: ui::dimension(|s| s.media_width).as_f32(),
-            max_height: ui::dimension(|s| s.media_max_height).as_f32(),
-        };
+        let size = PanelSize::fit_height(|| {
+            gpui::size(
+                ui::dimension(|s| s.media_width),
+                ui::dimension(|s| s.media_max_height),
+            )
+        });
         let (anchor, margin) =
             panel_placement_from_event(config.bar.position, at, window, cx, size.initial());
         let config = PanelConfig {

@@ -93,10 +93,12 @@ impl Settings {
     fn toggle_panel(&self, at: Point<Pixels>, window: &Window, cx: &mut gpui::App) {
         let at = self.bounds.get().map_or(at, |bounds| bounds.center());
         let config = Config::global(cx);
-        let size = PanelSize::FitHeight {
-            width: dimension(|s| s.control_center_width).as_f32(),
-            max_height: dimension(|s| s.control_center_max_height).as_f32(),
-        };
+        let size = PanelSize::fit_height(|| {
+            gpui::size(
+                dimension(|s| s.control_center_width),
+                dimension(|s| s.control_center_max_height),
+            )
+        });
         let (anchor, margin) =
             panel_placement_from_event(config.bar.position, at, window, cx, size.initial());
         let config = PanelConfig {

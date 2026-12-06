@@ -1,6 +1,6 @@
 //! Applying a bar [`Look`] from the editor and drawing it: the `[bar]` keys
 //! become pending edits like any other change (Save writes them), the
-//! theme's radius scale is written to `theme.toml` at once, like a scheme
+//! theme's tokens are written to `theme.toml` at once, like a scheme
 //! switch.
 
 use gpui::App;
@@ -11,13 +11,16 @@ use ui::patterns::BarCorners;
 use super::schema::{ConfigPath, to_value};
 use crate::bar::config::BarConfig;
 use crate::bar::look::Look;
+use crate::config::{ActiveConfig, legacy};
 use crate::launcher::modules::theme::apply_theme;
 
-/// Apply `look`: every `[bar]` key it owns as its own pending edit (unset
-/// ones removed, so defaults apply again), then the theme's radius scale.
+/// Apply `look`: every `[bar]` key it owns as its own pending edit, the
+/// deprecated size keys removed so they stop folding over the tokens, then
+/// the theme tokens it owns.
 pub fn apply_look(look: Look, path: &ConfigPath<BarConfig>, cx: &mut App) {
     let mut bar = path.read(cx).clone();
     look.apply(&mut bar);
+    (bar.padding, bar.size, bar.segments) = (None, None, Default::default());
 
     let mut set: Vec<(&str, Value)> = vec![
         ("style", to_value(&bar.style)),
@@ -31,25 +34,22 @@ pub fn apply_look(look: Look, path: &ConfigPath<BarConfig>, cx: &mut App) {
     for (key, value) in set {
         path.set_raw(path.keys_for(key), value, bar.clone(), cx);
     }
-    match bar.padding {
-        Some(padding) => path.set_raw(
-            path.keys_for("padding"),
-            to_value(&padding),
-            bar.clone(),
-            cx,
-        ),
-        None => path.remove_raw(path.keys_for("padding"), bar.clone(), cx),
-    }
-    for key in ["segments.gap", "segments.inset", "segments.padding"] {
+    for key in [
+        "padding",
+        "size",
+        "segments.gap",
+        "segments.inset",
+        "segments.padding",
+    ] {
         path.remove_raw(path.keys_for(key), bar.clone(), cx);
     }
-    // The islands are drawn at the default size.
-    if look == Look::Floating {
-        path.remove_raw(path.keys_for("size"), bar.clone(), cx);
-    }
 
+    // Fold without the removed keys, so they stop overriding the look's tokens now.
+    let mut config = cx.config().clone();
+    config.bar = bar;
     let mut theme = cx.theme().clone();
-    theme.set_radius_scale(look.radius_scale());
+    theme.set_token_fallback(legacy::fold(&config, &theme).0);
+    look.apply_tokens(&mut theme);
     apply_theme(theme, cx);
 }
 

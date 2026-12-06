@@ -13,9 +13,9 @@ use gpui::{
     layer_shell::*, point, prelude::*, px, size,
 };
 use services::{Notification, NotificationCommand, NotificationSubscriber};
-use ui::ActiveTheme;
 use ui::patterns::notification::{NotificationPopup, PEEK_COUNT, popup_leave, popup_stack};
 use ui::patterns::surface_padding;
+use ui::{ActiveTheme, dimension};
 
 use crate::config::ActiveConfig;
 use crate::state::AppState;
@@ -97,7 +97,7 @@ impl NotificationPopupStack {
 
     /// At rest the newest popup, compact, over up to two peeks; hovered,
     /// every popup in full.
-    fn build_stack(&self, config: &NotificationConfig, cx: &mut Context<Self>) -> AnyElement {
+    fn build_stack(&self, cx: &mut Context<Self>) -> AnyElement {
         let fanned = self.hovered;
         let shown = if fanned {
             self.notifications.len()
@@ -130,12 +130,12 @@ impl NotificationPopupStack {
                 expiry: (!leaving)
                     .then(|| expiry_fraction(notification, self.held_since_ms))
                     .flatten(),
-                opacity: config.opacity,
+                opacity: cx.theme().tokens().surface.notification,
                 leaving,
             })
             .collect();
 
-        popup_stack(popups, peeks, config.opacity, cx)
+        popup_stack(popups, peeks, cx.theme().tokens().surface.notification, cx)
             .p(surface_padding())
             // gpui reports a hover at the window origin on first paint, before any
             // pointer entered; only a real pointer counts, and a move fills in the enter.
@@ -165,19 +165,19 @@ impl Render for NotificationPopupStack {
             window.request_animation_frame();
         }
 
-        let measure = self.build_stack(&config, cx);
+        let measure = self.build_stack(cx);
         // Fanned out, every popup shows in full, bounded only by the screen.
         let max_height = if self.hovered {
             px(f32::INFINITY)
         } else {
-            px(config.popup_height) + surface_padding() * 2.
+            popup_height() + surface_padding() * 2.
         };
         let margin = fit_margin(&config, cx);
         let paint = self.fit.fit_height(
             window,
             cx,
             measure,
-            popup_window_width(&config),
+            popup_window_width(),
             max_height,
             margin,
         );
@@ -201,7 +201,7 @@ impl Render for NotificationPopupStack {
         div()
             .id("notification-popup-window")
             .size_full()
-            .when(paint, |el| el.child(self.build_stack(&config, cx)))
+            .when(paint, |el| el.child(self.build_stack(cx)))
     }
 }
 
@@ -218,8 +218,13 @@ fn expiry_fraction(notification: &Notification, held_since_ms: Option<i64>) -> O
 
 /// The window holds the popups and a transparent edge of
 /// [`surface_padding`] on each side, which takes no input.
-fn popup_window_width(config: &NotificationConfig) -> Pixels {
-    px(config.popup_width) + surface_padding() * 2.
+fn popup_window_width() -> Pixels {
+    dimension(|s| s.toast_width) + surface_padding() * 2.
+}
+
+/// The popup stack's height at rest, from the theme.
+fn popup_height() -> Pixels {
+    dimension(|s| s.notification_popup_height)
 }
 
 fn popup_window_options(
@@ -233,7 +238,7 @@ fn popup_window_options(
         titlebar: None,
         window_bounds: Some(WindowBounds::Windowed(Bounds {
             origin: Point::new(px(0.), px(0.)),
-            size: Size::new(popup_window_width(config), px(config.popup_height)),
+            size: Size::new(popup_window_width(), popup_height()),
         })),
         app_id: Some("gpuishell-notification-popup".to_string()),
         window_background: WindowBackgroundAppearance::Transparent,

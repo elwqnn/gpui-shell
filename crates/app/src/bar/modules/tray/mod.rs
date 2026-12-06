@@ -6,7 +6,7 @@ pub use config::TrayConfig;
 use crate::windows::{PanelConfig, PanelSize, ShellWindows, panel_placement_from_event};
 use gpui::{
     AnyElement, App, ClickEvent, Context, ElementId, Hsla, Pixels, Point, Render, RenderImage,
-    ScrollHandle, SharedString, Window, img, prelude::*, px,
+    ScrollHandle, SharedString, Window, div, img, prelude::*, px,
 };
 use image::{Frame, RgbaImage};
 use services::{MenuLayout, TrayCommand, TrayData, TrayIcon, TrayItem};
@@ -20,7 +20,7 @@ use ui::patterns::bar::parts;
 use ui::patterns::tray::{TrayMenu, TrayMenuItem, TrayRow, menu_check};
 
 use super::{BarCtx, BarWidget, BarWidgetDescriptor, BarWidgetMeta, BarWidgetShell, boxed};
-use crate::config::{ActiveConfig, Config};
+use crate::config::Config;
 use crate::state::AppState;
 use crate::state::watch;
 
@@ -162,10 +162,12 @@ impl Tray {
                 menu_id: 0,
             });
             let config = Config::global(cx);
-            let size = PanelSize::FitHeight {
-                width: ui::dimension(|s| s.tray_width).as_f32(),
-                max_height: ui::dimension(|s| s.tray_max_height).as_f32(),
-            };
+            let size = PanelSize::fit_height(|| {
+                gpui::size(
+                    ui::dimension(|s| s.tray_width),
+                    ui::dimension(|s| s.tray_max_height),
+                )
+            });
             let (anchor, margin) =
                 panel_placement_from_event(config.bar.position, at, window, cx, size.initial());
 
@@ -256,13 +258,7 @@ impl Tray {
 
     fn render_strip(&mut self, ctx: &BarCtx, cx: &mut Context<Self>) -> AnyElement {
         let items: Vec<_> = self.data.items.clone();
-        let icon_size = cx
-            .config()
-            .bar
-            .modules
-            .tray
-            .icon_size
-            .unwrap_or(TrayConfig::ICON_SIZE);
+        let icon_size = f32::from(ui::dimension(|s| s.tray_icon));
         // The hit target pads each icon; the gap shrinks so the icons stay `item_gap` apart.
         let pad = f32::from(ctx.rhythm.unit);
         let item_size = icon_size + pad * 2.;
@@ -439,7 +435,7 @@ impl Render for TrayMenuPanel {
         self.rows(&self.menu.2, 0, cx, &mut rows);
         TrayMenu {
             scroll: self.scroll.clone(),
-            opacity: Config::global(cx).panels.opacity,
+            opacity: ui::tokens().surface.panel,
             rows,
         }
     }
@@ -455,9 +451,13 @@ fn render_icon_name(name: IconName, icon_size: f32, color: Hsla) -> AnyElement {
     // Sized in device pixels rather than rems: these icons sit inline with
     // raster pixmaps drawn at `px(icon_size)`, so a rem-scaled fallback
     // would be the odd one out at any font scale but 1.0.
-    Icon::new(name)
-        .size(IconSize::Exact(icon_size))
-        .color(Color::Custom(color))
+    div()
+        .size(px(icon_size))
+        .child(
+            Icon::new(name)
+                .size(IconSize::Fill)
+                .color(Color::Custom(color)),
+        )
         .into_any_element()
 }
 

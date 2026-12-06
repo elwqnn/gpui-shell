@@ -27,8 +27,8 @@ pub use tokens::{
     OpacityTokens, Radius, RadiusTokens, RoleSpec, RoleTokens, ShadowTokens, SizeTokens, Slot,
     Spacing, SpacingTokens, SpringTokens, StateTokens, SurfaceTokens, TextSize, TextTokens, Token,
     Tokens, TokensPartial, TransitionTokens, Weight, WeightTokens, border_width, dimension,
-    edge_alpha, edge_shadow, glow_shadow, grid, inset_radius, nested_radius, popover_shadow,
-    radius_px, radius_scale, tokens,
+    dimension_opt, edge_alpha, edge_shadow, glow_shadow, grid, inset_radius, nested_radius,
+    popover_shadow, radius_px, radius_scale, tokens,
 };
 pub use typography::{FontFamily, TextRole};
 
@@ -69,10 +69,13 @@ pub struct Theme {
     pub overrides: ThemeColorsRefinement,
     /// Whether transitions run; see [`motion`].
     pub animations: bool,
-    /// The defaults refined by `token_file`.
+    /// The defaults refined by `fallback`, then by `token_file`.
     tokens: Arc<Tokens>,
     /// The `[tokens]` keys the theme sets.
     token_file: TokensPartial,
+    /// Keys set from elsewhere (old `config.toml` keys), under `token_file`;
+    /// never saved.
+    fallback: TokensPartial,
 }
 
 impl Global for Theme {}
@@ -95,6 +98,7 @@ impl Theme {
             animations: true,
             tokens: Arc::default(),
             token_file: TokensPartial::default(),
+            fallback: TokensPartial::default(),
         }
     }
 
@@ -116,17 +120,41 @@ impl Theme {
         clamped
     }
 
+    /// The keys set under the file; see [`set_token_fallback`](Self::set_token_fallback).
+    pub fn token_fallback(&self) -> &TokensPartial {
+        &self.fallback
+    }
+
+    /// Replace the keys the file's own keys override; returns what had to
+    /// be clamped.
+    pub fn set_token_fallback(&mut self, fallback: TokensPartial) -> Vec<Clamped> {
+        self.fallback = fallback;
+        let clamped = self.resolve_tokens();
+        self.resolve();
+        clamped
+    }
+
     fn resolve_tokens(&mut self) -> Vec<Clamped> {
-        let (tokens, clamped) = Tokens::resolve(&self.token_file);
+        let mut clamped = Vec::new();
+        let under = Tokens::default().refine(&self.fallback, None, "tokens", &mut clamped);
+        let tokens = under.refine(&self.token_file, None, "tokens", &mut clamped);
         self.tokens = Arc::new(tokens);
         clamped
     }
 
-    /// Sets one `[tokens]` key in range, and leaves it out at its default.
-    fn set_token(&mut self, key: fn(&mut TokensPartial) -> &mut Option<f32>, value: f32) {
-        *key(&mut self.token_file) = Some(value);
+    /// Sets one `[tokens]` key in range, or unsets it with `None`; a key at
+    /// its default is left out unless the fallback sets it.
+    pub fn set_token(
+        &mut self,
+        key: fn(&mut TokensPartial) -> &mut Option<f32>,
+        value: Option<f32>,
+    ) {
+        *key(&mut self.token_file) = value;
         self.resolve_tokens();
-        *key(&mut self.token_file) = key(&mut self.tokens.to_partial()).take();
+        let used = key(&mut self.tokens.fill()).take();
+        let default = key(&mut Tokens::default().fill()).take();
+        let fallback = key(&mut self.fallback.clone()).is_some();
+        *key(&mut self.token_file) = value.and(used).filter(|&v| fallback || Some(v) != default);
     }
 
     /// Base font size, the window rem.
@@ -135,7 +163,7 @@ impl Theme {
     }
 
     pub fn set_font_size(&mut self, size: Pixels) {
-        self.set_token(|f| &mut f.text.base_size, size.into());
+        self.set_token(|f| &mut f.text.base_size, Some(size.into()));
     }
 
     /// Multiplier on every [`Radius`]: `0` square, `1` the token values.
@@ -144,7 +172,7 @@ impl Theme {
     }
 
     pub fn set_radius_scale(&mut self, scale: f32) {
-        self.set_token(|f| &mut f.radius.scale, scale);
+        self.set_token(|f| &mut f.radius.scale, Some(scale));
     }
 
     /// Shell-wide surface opacity; see [`surface`](Self::surface).
@@ -153,7 +181,7 @@ impl Theme {
     }
 
     pub fn set_opacity(&mut self, opacity: f32) {
-        self.set_token(|f| &mut f.surface.opacity, opacity);
+        self.set_token(|f| &mut f.surface.opacity, Some(opacity));
     }
 
     /// The fill of a shell surface (bar, panel, launcher, OSD, popup, dock):

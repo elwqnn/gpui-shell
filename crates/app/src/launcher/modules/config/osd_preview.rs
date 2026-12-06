@@ -2,16 +2,12 @@
 //! volume or brightness change would flash it up. Clicking an edge moves it.
 
 use gpui::{AnyElement, App, div, prelude::*, px, relative};
-use ui::{ActiveTheme, Radius};
+use ui::{ActiveTheme, Radius, Spacing, border_width, dimension};
 
 use super::preview::{Zone, frame, hit_zones, scale, screen, set_field};
 use super::schema::ConfigPath;
 use crate::osd::{OsdConfig, OsdPosition};
 
-/// The real pill is 280 × 56 px, 24 px off its edge.
-const LONG: f32 = 280.;
-const SHORT: f32 = 56.;
-const MARGIN: f32 = 24.;
 /// A sample level, so the track shows a fill.
 const LEVEL: f32 = 0.65;
 
@@ -19,9 +15,9 @@ pub fn osd_preview(path: &ConfigPath<OsdConfig>, cx: &App) -> AnyElement {
     let position = path.read(cx).position;
     let colors = cx.theme().colors();
     let vertical = matches!(position, OsdPosition::Left | OsdPosition::Right);
-    let long = scale(LONG, 40., 100.);
-    let short = scale(SHORT, 8., 20.);
-    let margin = scale(MARGIN, 0., 20.);
+    let long = scale(f32::from(dimension(|s| s.osd_length)), 40., 100.);
+    let short = scale(f32::from(dimension(|s| s.osd_breadth)), 8., 20.);
+    let margin = scale(f32::from(Spacing::XXXLarge.pixels()), 0., 20.);
 
     let icon = div()
         .flex_none()
@@ -52,7 +48,7 @@ pub fn osd_preview(path: &ConfigPath<OsdConfig>, cx: &App) -> AnyElement {
         .items_center()
         .gap(px(3.))
         .rounded(Radius::Full.pixels())
-        .border_1()
+        .border(border_width())
         .border_color(colors.border)
         .bg(colors.element_background)
         .map(|pill| {

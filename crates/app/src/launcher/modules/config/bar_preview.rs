@@ -2,7 +2,7 @@
 //! redrawn from the live config. Clicking an edge moves the bar there.
 
 use gpui::{AnyElement, App, Hsla, Pixels, div, prelude::*, px};
-use ui::{ActiveTheme, Radius};
+use ui::{ActiveTheme, Radius, border_width};
 
 use super::preview::{
     SCREEN_HEIGHT, SCREEN_WIDTH, Zone, frame, hit_zones, scale, screen, set_field,
@@ -15,9 +15,9 @@ pub fn bar_preview(path: &ConfigPath<BarConfig>, cx: &App) -> AnyElement {
     let theme = cx.theme();
     let colors = theme.colors();
     let bar_color = bar.background_color(theme);
-    let thickness = scale(bar.size, 4., 18.);
+    let thickness = scale(bar.size(), 4., 18.);
     let gap = scale(bar.floating.gap, 0., 24.);
-    let frame_width = scale(bar.frame.thickness, 2., 10.);
+    let frame_width = scale(f32::from(ui::dimension(|s| s.bar_frame_thickness)), 2., 10.);
 
     let mut screen = screen(cx);
     screen = match bar.style {
@@ -30,7 +30,7 @@ pub fn bar_preview(path: &ConfigPath<BarConfig>, cx: &App) -> AnyElement {
             colors.border,
         )),
         BarStyle::Floating => {
-            let radius = scale(f32::from(bar.floating.radius()), 0., 12.);
+            let radius = scale(f32::from(Radius::BarFloating.pixels()), 0., 12.);
             screen.child(bar_strip(
                 &bar,
                 thickness,
@@ -43,13 +43,13 @@ pub fn bar_preview(path: &ConfigPath<BarConfig>, cx: &App) -> AnyElement {
         BarStyle::Bubbles => screen.child(bubbles(&bar, thickness, bar_color, colors.border)),
         // The frame is the screen itself; the content shows as a hole.
         BarStyle::Frame => {
-            let radius = scale(f32::from(bar.frame.radius()), 0., 12.);
+            let radius = scale(f32::from(Radius::BarFrame.pixels()), 0., 12.);
             let f = frame_width;
             let hole = div()
                 .absolute()
                 .rounded(radius)
                 .bg(colors.background)
-                .border_1()
+                .border(border_width())
                 .border_color(colors.border)
                 .map(|hole| match bar.position {
                     BarPosition::Left => hole.top(f).right(f).bottom(f).left(thickness),
@@ -102,7 +102,7 @@ fn bar_strip(
         .absolute()
         .rounded(radius)
         .bg(color)
-        .border_1()
+        .border(border_width())
         .border_color(border)
         .map(|strip| match bar.position {
             BarPosition::Left => strip.top(gap).bottom(gap).left(gap).w(thickness),
@@ -120,7 +120,7 @@ fn bubbles(bar: &BarConfig, thickness: Pixels, color: Hsla, border: Hsla) -> imp
         div()
             .rounded(Radius::Full.pixels())
             .bg(color)
-            .border_1()
+            .border(border_width())
             .border_color(border)
             .map(|chip| {
                 if vertical {

@@ -1,6 +1,6 @@
 //! The shell's transient windows: panels (one at a time), the launcher and
 //! the notification popups. [`ShellWindows`] tracks what is open; [`PanelHost`]
-//! sizes a [`PanelSize::FitHeight`] panel to its content before painting it.
+//! sizes a [`PanelSize`] panel to its content before painting it.
 
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -24,9 +24,8 @@ pub struct PanelsConfig {
     /// Close the open panel when you click anywhere outside it. That click
     /// is not passed on to what is underneath.
     pub close_on_click_outside: bool,
-    /// Opacity of every panel's surface (control center, notification
-    /// center, tray menus, media panel), from 0.0 to 1.0. Unset, it follows
-    /// `opacity` in `theme.toml`.
+    /// Deprecated: `[tokens.surface] panel` in theme.toml.
+    #[serde(skip_serializing)]
     pub opacity: Option<f32>,
 }
 
@@ -43,19 +42,26 @@ impl Default for PanelsConfig {
 // Panel sizing and placement
 // ============================================================================
 
-/// How a panel window is sized.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum PanelSize {
-    /// Height follows the content, capped at `max_height` and the output.
-    FitHeight { width: f32, max_height: f32 },
-}
+/// How a panel window is sized: its width and a height cap the content
+/// fits under. Read again on every render, so a theme reload that changes
+/// the tokens behind it resizes an open panel.
+#[derive(Clone)]
+pub struct PanelSize(Rc<dyn Fn() -> Size<Pixels>>);
 
 impl PanelSize {
-    /// The size the window opens at: a fitted panel's cap.
+    pub fn fit_height(cap: impl Fn() -> Size<Pixels> + 'static) -> Self {
+        Self(Rc::new(cap))
+    }
+
+    /// The size the window opens at: the cap.
     pub fn initial(&self) -> Size<Pixels> {
-        match self {
-            PanelSize::FitHeight { width, max_height } => size(px(*width), px(*max_height)),
-        }
+        (self.0)()
+    }
+}
+
+impl std::fmt::Debug for PanelSize {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("PanelSize").field(&self.initial()).finish()
     }
 }
 
@@ -66,20 +72,6 @@ pub struct PanelConfig {
     pub anchor: Anchor,
     pub margin: (f32, f32, f32, f32), // top, right, bottom, left
     pub namespace: String,
-}
-
-impl Default for PanelConfig {
-    fn default() -> Self {
-        PanelConfig {
-            size: PanelSize::FitHeight {
-                width: 320.0,
-                max_height: 400.0,
-            },
-            anchor: Anchor::TOP | Anchor::RIGHT,
-            margin: (5.0, 5.0, 5.0, 5.0),
-            namespace: "panel".to_string(),
-        }
-    }
 }
 
 /// How far a panel or popup keeps from the bar and from the screen edges,
@@ -427,16 +419,15 @@ pub struct PanelHost<V: Render> {
 
 impl<V: Render> Render for PanelHost<V> {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let paint = match self.size {
-            PanelSize::FitHeight { width, max_height } => self.fit.fit_height(
-                window,
-                cx,
-                self.content.clone().into_any_element(),
-                px(width),
-                px(max_height),
-                self.vertical_margin,
-            ),
-        };
+        let cap = self.size.initial();
+        let paint = self.fit.fit_height(
+            window,
+            cx,
+            self.content.clone().into_any_element(),
+            cap.width,
+            cap.height,
+            self.vertical_margin,
+        );
         div()
             .id("panel-host")
             .size_full()

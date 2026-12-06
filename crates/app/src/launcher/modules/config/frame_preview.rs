@@ -2,7 +2,7 @@
 //! taskbar dock's edges as deep as they are, the rest as the band.
 
 use gpui::{AnyElement, App, div, prelude::*};
-use ui::ActiveTheme;
+use ui::{ActiveTheme, border_width};
 
 use super::preview::{frame, scale, screen};
 use super::schema::ConfigPath;
@@ -29,9 +29,9 @@ pub fn frame_preview(path: &ConfigPath<FrameConfig>, cx: &App) -> AnyElement {
         return frame(screen(cx), caption);
     }
 
-    let color = theme.surface(edited.opacity.or(config.bar.opacity));
+    let color = theme.surface(edited.opacity.or(theme.tokens().surface.bar));
     let band = scale(edited.thickness, 2., 10.);
-    let bar_depth = scale(config.bar.size, 4., 18.);
+    let bar_depth = scale(config.bar.size(), 4., 18.);
     let dock_depth = scale(crate::dock::thickness(&config.dock), 4., 18.);
     let depth = |edge: BarPosition| {
         if config.bar_is_frame_side() && config.bar.position == edge {
@@ -46,7 +46,7 @@ pub fn frame_preview(path: &ConfigPath<FrameConfig>, cx: &App) -> AnyElement {
         .absolute()
         .rounded(scale(f32::from(edited.radius()), 0., 12.))
         .bg(colors.background)
-        .border_1()
+        .border(border_width())
         .border_color(colors.border)
         .top(depth(BarPosition::Top))
         .right(depth(BarPosition::Right))

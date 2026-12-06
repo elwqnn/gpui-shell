@@ -8,7 +8,7 @@ use gpui::{AnyElement, App, Context, FontWeight, div, prelude::*, px};
 use ui::patterns::PanelSurface;
 use ui::{
     ActiveTheme, Color, Icon, IconName, IconSize, Label, LabelCommon, Radius, Spacing, TextSize,
-    Theme,
+    Theme, border_width,
 };
 
 use super::apply_theme;
@@ -137,7 +137,7 @@ pub(super) fn items<V: 'static>(cx: &Context<V>) -> Vec<Item> {
 /// keys and the radius scale together.
 fn look_row<V: 'static>(cx: &Context<V>) -> Item {
     let bar = &crate::config::Config::global(cx).bar;
-    let current = crate::bar::look::Look::current(bar, cx.theme().radius_scale())
+    let current = crate::bar::look::Look::current(bar, cx.theme().tokens())
         .map_or("Custom", |look| look.label());
     let prefix = crate::config::Config::global(cx)
         .launcher
@@ -241,7 +241,7 @@ fn preview(cx: &App) -> AnyElement {
             .py(Spacing::XSmall.pixels())
             .rounded(Radius::Large.pixels())
             .bg(colors.elevated_surface_background)
-            .border_1()
+            .border(border_width())
             .border_color(colors.border)
             .child(Icon::new(icon).size(IconSize::XSmall))
             .child(Label::new(text).size(TextSize::Small))
@@ -249,7 +249,7 @@ fn preview(cx: &App) -> AnyElement {
 
     // Something behind the sample so its opacity shows.
     div()
-        .w(px(480.))
+        .w_full()
         .p(Spacing::Medium.pixels())
         .rounded(Radius::Large.pixels())
         .bg(colors.accent)
@@ -266,7 +266,7 @@ fn preview(cx: &App) -> AnyElement {
                 .py(Spacing::XSmall.pixels())
                 .rounded(Radius::XLarge.pixels())
                 .bg(theme.surface(None))
-                .border_1()
+                .border(border_width())
                 .border_color(colors.border)
                 .child(chip(IconName::Layers, "1"))
                 .child(chip(IconName::Clock, "09:41")),
@@ -277,7 +277,7 @@ fn preview(cx: &App) -> AnyElement {
                 .p(Spacing::Large.pixels())
                 .rounded(Radius::Large.pixels())
                 .bg(theme.surface(None))
-                .border_1()
+                .border(border_width())
                 .border_color(colors.border)
                 .child(
                     div()

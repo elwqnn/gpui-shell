@@ -914,20 +914,20 @@ mod tests {
     /// then, and goes back to unset - not to the stand-in - on reset.
     #[test]
     fn an_optional_number_resets_to_unset() {
-        let opacity = crate::bar::config::BarConfig::fields()
+        let opacity = crate::config::FrameConfig::fields()
             .into_iter()
             .find(|field| field.key == "opacity")
             .unwrap();
-        let mut bar = crate::bar::config::BarConfig::default();
-        assert!(!opacity.is_modified(&bar));
-        assert_eq!(opacity.display(&bar), "1");
+        let mut frame = crate::config::FrameConfig::default();
+        assert!(!opacity.is_modified(&frame));
+        assert_eq!(opacity.display(&frame), "1");
 
-        bar.opacity = Some(0.5);
-        assert!(opacity.is_modified(&bar));
-        assert_eq!(opacity.display(&bar), "0.5");
+        frame.opacity = Some(0.5);
+        assert!(opacity.is_modified(&frame));
+        assert_eq!(opacity.display(&frame), "0.5");
 
-        opacity.reset(&mut bar);
-        assert_eq!(bar.opacity, None);
+        opacity.reset(&mut frame);
+        assert_eq!(frame.opacity, None);
     }
 
     #[test]
@@ -939,7 +939,7 @@ mod tests {
         let mut config = Config::default();
         assert!(!bar.is_modified(&config));
         assert!(!bar.display(&config).is_empty());
-        config.bar.size += 1.0;
+        config.bar.floating.gap += 1.0;
         assert!(bar.is_modified(&config));
     }
 }

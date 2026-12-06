@@ -2,7 +2,7 @@
 //! like the real layer-shell surface, sized and pushed in by the live config.
 
 use gpui::{AnyElement, App, div, prelude::*, px};
-use ui::{ActiveTheme, Fade, Opacity, Radius};
+use ui::{ActiveTheme, Fade, Opacity, Radius, border_width};
 
 use super::preview::{frame, scale_to_display, screen};
 use super::schema::ConfigPath;
@@ -10,10 +10,14 @@ use crate::launcher::config::LauncherConfig;
 
 pub fn launcher_preview(path: &ConfigPath<LauncherConfig>, cx: &App) -> AnyElement {
     let config = path.read(cx);
+    let (config_width, config_height) = (
+        f32::from(ui::dimension(|s| s.launcher_width)),
+        f32::from(ui::dimension(|s| s.launcher_height)),
+    );
     let colors = cx.theme().colors();
     // True to the display, so the window reads at its real share of the screen.
-    let width = scale_to_display(config.width, 20., 190., cx);
-    let height = scale_to_display(config.height, 12., 110., cx);
+    let width = scale_to_display(config_width, 20., 190., cx);
+    let height = scale_to_display(config_height, 12., 110., cx);
     let margin = |value: f32| scale_to_display(value, 0., 100., cx);
     let header = px((f32::from(height) * 0.2).clamp(4., 8.));
 
@@ -31,7 +35,7 @@ pub fn launcher_preview(path: &ConfigPath<LauncherConfig>, cx: &App) -> AnyEleme
         .w(width)
         .h(height)
         .rounded(Radius::Small.pixels())
-        .border_1()
+        .border(border_width())
         .border_color(colors.border)
         .bg(colors.element_background)
         .overflow_hidden()
@@ -41,7 +45,7 @@ pub fn launcher_preview(path: &ConfigPath<LauncherConfig>, cx: &App) -> AnyEleme
                 .items_center()
                 .px(px(4.))
                 .h(header)
-                .border_b_1()
+                .border_b(border_width())
                 .border_color(colors.border)
                 .child(line(f32::from(width) * 0.3, None)),
         )
@@ -72,7 +76,7 @@ pub fn launcher_preview(path: &ConfigPath<LauncherConfig>, cx: &App) -> AnyEleme
         screen(cx).child(area),
         format!(
             "{:.0} × {:.0} px · {:.0} px from top",
-            config.width, config.height, config.margin_top
+            config_width, config_height, config.margin_top
         ),
     )
 }

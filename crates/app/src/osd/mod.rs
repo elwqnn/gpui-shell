@@ -1,7 +1,7 @@
 //! On-Screen Display (OSD) for volume and brightness changes.
 //!
 //! Shows a brief overlay with icon, progress bar, and percentage
-//! when volume or brightness changes. Auto-dismisses after 2 seconds.
+//! when volume or brightness changes. Auto-dismisses after `motion.hold_ms`.
 //!
 //! Supports four positions: Top, Bottom, Left, Right.
 //! Left/Right use a vertical layout; Top/Bottom use a horizontal layout.
@@ -10,36 +10,31 @@ mod config;
 
 pub use config::{OsdConfig, OsdPosition};
 
-use std::time::Duration;
-
 use futures_signals::signal::SignalExt;
 use gpui::{
-    AnyWindowHandle, App, Bounds, Context, Entity, Point, Render, Size, Window,
+    AnyWindowHandle, App, Bounds, Context, Entity, Pixels, Point, Render, Size, Window,
     WindowBackgroundAppearance, WindowBounds, WindowKind, WindowOptions, div, layer_shell::*,
     prelude::*, px,
 };
 use ui::patterns::OsdIndicator;
-use ui::{ActiveTheme, Spacing};
+use ui::{ActiveTheme, Spacing, dimension};
 
 use crate::config::Config;
 use crate::icons;
 use crate::state::AppState;
-
-const OSD_LONG: f32 = 280.0;
-const OSD_SHORT: f32 = 56.0;
-const OSD_MARGIN: f32 = 24.0;
-const OSD_TIMEOUT: Duration = Duration::from_secs(2);
 
 impl OsdPosition {
     fn is_vertical(self) -> bool {
         matches!(self, OsdPosition::Left | OsdPosition::Right)
     }
 
-    fn window_size(self) -> (f32, f32) {
+    fn window_size(self) -> Size<Pixels> {
+        let long = dimension(|s| s.osd_length);
+        let short = dimension(|s| s.osd_breadth);
         if self.is_vertical() {
-            (OSD_SHORT, OSD_LONG)
+            Size::new(short, long)
         } else {
-            (OSD_LONG, OSD_SHORT)
+            Size::new(long, short)
         }
     }
 
@@ -52,12 +47,13 @@ impl OsdPosition {
         }
     }
 
-    fn margin(self) -> (f32, f32, f32, f32) {
+    fn margin(self) -> (Pixels, Pixels, Pixels, Pixels) {
+        let (edge, none) = (Spacing::XXXLarge.pixels(), px(0.));
         match self {
-            OsdPosition::Top => (OSD_MARGIN, 0., 0., 0.),
-            OsdPosition::Bottom => (0., 0., OSD_MARGIN, 0.),
-            OsdPosition::Left => (0., 0., 0., OSD_MARGIN),
-            OsdPosition::Right => (0., OSD_MARGIN, 0., 0.),
+            OsdPosition::Top => (edge, none, none, none),
+            OsdPosition::Bottom => (none, none, edge, none),
+            OsdPosition::Left => (none, none, none, edge),
+            OsdPosition::Right => (none, edge, none, none),
         }
     }
 }
@@ -91,6 +87,11 @@ impl OsdView {
 impl Render for OsdView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         window.set_rem_size(cx.theme().font_size());
+        // A theme reload that changes the OSD tokens resizes it in place.
+        let wanted = self.position.window_size();
+        if window.viewport_size() != wanted {
+            window.resize(wanted);
+        }
 
         let (icon, level, muted) = self.icon_and_level();
 
@@ -100,7 +101,7 @@ impl Render for OsdView {
             OsdIndicator::new(icon, level)
                 .vertical(self.position.is_vertical())
                 .muted(muted)
-                .background(cx.theme().surface(Config::global(cx).osd.opacity)),
+                .background(cx.theme().surface(cx.theme().tokens().surface.osd)),
         )
     }
 }
@@ -112,14 +113,13 @@ pub(crate) struct OsdWindowState {
 }
 
 fn window_options(position: OsdPosition) -> WindowOptions {
-    let (w, h) = position.window_size();
     let margin = position.margin();
 
     WindowOptions {
         titlebar: None,
         window_bounds: Some(WindowBounds::Windowed(Bounds {
             origin: Point::new(px(0.), px(0.)),
-            size: Size::new(px(w), px(h)),
+            size: position.window_size(),
         })),
         app_id: Some("gpuishell-osd".to_string()),
         window_background: WindowBackgroundAppearance::Transparent,
@@ -128,7 +128,7 @@ fn window_options(position: OsdPosition) -> WindowOptions {
             layer: Layer::Overlay,
             anchor: position.anchor(),
             exclusive_zone: None,
-            margin: Some((px(margin.0), px(margin.1), px(margin.2), px(margin.3))),
+            margin: Some(margin),
             keyboard_interactivity: KeyboardInteractivity::None,
             ..Default::default()
         }),
@@ -198,7 +198,7 @@ fn schedule_dismiss(cx: &mut App) {
     let generation = DISMISS_GENERATION.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
 
     cx.spawn(async move |cx| {
-        cx.background_executor().timer(OSD_TIMEOUT).await;
+        cx.background_executor().timer(ui::motion::hold()).await;
 
         // Only dismiss if no newer show_osd call happened
         let current = DISMISS_GENERATION.load(std::sync::atomic::Ordering::SeqCst);

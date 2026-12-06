@@ -271,11 +271,16 @@ fn wallpaper(scheme: &'static str, hero: bool) -> Lead {
             .rounded(px(radius))
             .bg(p.base00)
             .children(shapes.map(|(icon, color, left, top, size)| {
-                div().absolute().left(px(left * x)).top(px(top * y)).child(
-                    Icon::new(icon)
-                        .size(IconSize::Exact(size * side))
-                        .color(Color::Custom(color)),
-                )
+                div()
+                    .absolute()
+                    .left(px(left * x))
+                    .top(px(top * y))
+                    .size(px(size * side))
+                    .child(
+                        Icon::new(icon)
+                            .size(IconSize::Fill)
+                            .color(Color::Custom(color)),
+                    )
             }))
             .into_any_element()
     })

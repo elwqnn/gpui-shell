@@ -1,5 +1,6 @@
 //! Application configuration stored as a GPUI global.
 
+pub(crate) mod legacy;
 mod persistence;
 mod signals;
 mod state;
@@ -12,7 +13,7 @@ use std::path::PathBuf;
 use gpui::{App, Global};
 use serde::{Deserialize, Serialize};
 use services::{FileWatcher, LocalSlot, ServiceMode};
-use ui::{StoredTheme, Theme};
+use ui::{ActiveTheme, StoredTheme, Theme};
 
 pub use signals::ConfigSignals;
 pub use state::State;
@@ -99,7 +100,7 @@ impl Config {
             }
         };
 
-        let theme = match theme::persistence::load_theme() {
+        let mut theme = match theme::persistence::load_theme() {
             Ok(theme) => theme,
             Err(err) => {
                 tracing::warn!("Failed to load theme, using defaults: {err:#}");
@@ -107,6 +108,7 @@ impl Config {
             }
         };
 
+        legacy::apply(&config, &mut theme);
         Theme::set(theme, cx);
         cx.set_global(config);
         State::init(cx);
@@ -125,6 +127,11 @@ impl Config {
     pub fn reload(cx: &mut App) {
         match persistence::load() {
             Ok(config) => {
+                let mut theme = cx.theme().clone();
+                legacy::apply(&config, &mut theme);
+                if theme.token_fallback() != cx.theme().token_fallback() {
+                    Theme::set(theme, cx);
+                }
                 *cx.global_mut::<Config>() = config;
                 ConfigSignals::publish(cx);
                 AppState::notification(cx).clear_local(LocalSlot::ConfigError);
@@ -139,7 +146,8 @@ impl Config {
     /// Reload theme from disk and replace the global theme.
     fn reload_theme(cx: &mut App) {
         match theme::persistence::load_theme() {
-            Ok(theme) => {
+            Ok(mut theme) => {
+                legacy::apply(cx.config(), &mut theme);
                 Theme::set(theme, cx);
                 AppState::notification(cx).clear_local(LocalSlot::ThemeError);
             }
@@ -239,7 +247,7 @@ pub fn validate() -> bool {
     /// `notes` lists what parsed but is not used as written.
     fn check<T: serde::de::DeserializeOwned>(
         path: anyhow::Result<PathBuf>,
-        notes: fn(&T) -> Vec<String>,
+        notes: impl Fn(&T) -> Vec<String>,
     ) -> bool {
         let verdict = path.and_then(|path| {
             let parsed = persistence::parse_toml::<T>(&path)?;
@@ -249,7 +257,7 @@ pub fn validate() -> bool {
                 "absent, defaults apply"
             };
             println!("{}: {verdict}", path.display());
-            for note in parsed.as_ref().map(notes).unwrap_or_default() {
+            for note in parsed.as_ref().map(&notes).unwrap_or_default() {
                 println!("  {note}");
             }
             Ok(())
@@ -265,15 +273,17 @@ pub fn validate() -> bool {
     }
 
     // `&`, not `&&`: report every file rather than stopping at the first bad one.
-    check::<Config>(persistence::config_path(), |_| Vec::new())
-        & check::<StoredTheme>(theme::persistence::theme_path(), |theme| {
-            theme
-                .clamped()
-                .iter()
-                .map(|c| format!("clamped: {c}"))
-                .collect()
-        })
-        & check::<State>(state::state_path(), |_| Vec::new())
+    // The old keys' notes depend on what theme.toml already sets.
+    let theme = theme::persistence::load_theme().unwrap_or_default();
+    check::<Config>(persistence::config_path(), |config| {
+        legacy::fold(config, &theme).1
+    }) & check::<StoredTheme>(theme::persistence::theme_path(), |theme| {
+        theme
+            .clamped()
+            .iter()
+            .map(|c| format!("clamped: {c}"))
+            .collect()
+    }) & check::<State>(state::state_path(), |_| Vec::new())
 }
 
 /// Notify about anything [`Config::init`] could not parse. Called once the

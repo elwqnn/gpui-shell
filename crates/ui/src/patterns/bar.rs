@@ -12,7 +12,7 @@ use gpui::{
 };
 
 use crate::motion::{self, mix};
-use crate::theme::{border_width, dimension};
+use crate::theme::border_width;
 use crate::{ActiveTheme, Radius, Spacing, StyledExt, TextSize};
 
 /// Which screen edge the bar is anchored to.
@@ -438,19 +438,15 @@ fn hovered_fill(
     }
 }
 
-/// The bar's spacing grid, derived from the thickness a segment has across
-/// it. One unit sets every other distance, so a bar of any size reads as one
-/// rhythm:
+/// The bar's spacing grid: keyed spacing steps around the thickness a
+/// segment has across it, so a bar of any size reads as one rhythm:
 ///
-/// | name        | ratio                  | 32px bar |
-/// |-------------|------------------------|----------|
-/// | `unit`      | thickness / 16, 1..=4  | 2        |
-/// | `breath`    | 2 × unit               | 4        |
-/// | chip        | thickness − 2 × breath | 24       |
+/// | name        | value                         | 36px bar |
+/// |-------------|-------------------------------|----------|
+/// | `unit`      | `Spacing::XXSmall`            | 2        |
+/// | `breath`    | `Spacing::XSmall`             | 4        |
+/// | chip        | thickness − 2 × breath        | 28       |
 /// | chip ends   | 2 × breath (single), breath + unit (group), unit when the chip draws no chrome | 8 / 6 / 2 |
-/// | icon        | chip × 2 / 3           | 16       |
-/// | cell        | chip − 2 × unit        | 20       |
-/// | icon gap    | 2 × breath             | 8        |
 ///
 /// `breath` is the space above a chip, between two chips (one `unit` of
 /// margin each) and between the first chip and the bar's end (its `unit` of
@@ -466,13 +462,10 @@ pub struct BarRhythm {
 
 impl BarRhythm {
     pub fn derive(thickness: Pixels) -> Self {
-        // A sixteenth of the bar in half grid units, from one half to two.
-        let half = Spacing::XXSmall.pixels();
-        let unit = half * (thickness / 16. / half).round().clamp(1., 2.);
         Self {
             thickness,
-            unit,
-            breath: unit * 2.,
+            unit: Spacing::XXSmall.pixels(),
+            breath: Spacing::XSmall.pixels(),
         }
     }
 
@@ -530,7 +523,7 @@ impl ChipGeometry {
         }
     }
 
-    /// The chip of a 32px bar, for stories and callers without a bar.
+    /// The chip of a default bar, for stories and callers without a bar.
     pub fn standard(vertical: bool, grouped: bool) -> Self {
         let rhythm = BarRhythm::derive(Self::standard_thickness());
         let radius = if vertical {
@@ -541,9 +534,9 @@ impl ChipGeometry {
         Self::derive(&rhythm, grouped, radius)
     }
 
-    /// What a default bar leaves a segment after its hairline.
+    /// What a default bar gives a segment; the hairline is drawn over it.
     pub fn standard_thickness() -> Pixels {
-        dimension(|s| s.bar_thickness) - border_width()
+        BarCtx::island()
     }
 }
 
@@ -673,22 +666,16 @@ impl RenderOnce for BarChip {
 mod tests {
     use super::*;
 
-    /// The rhythm table in the docs, pinned: a 32px bar with a hairline
-    /// gives unit 2, breath 4 and a 23px chip.
+    /// The rhythm table in the docs, pinned: a 36px bar gives unit 2,
+    /// breath 4 and a 28px chip, on the grid.
     #[test]
     fn rhythm_of_the_default_bar() {
-        let rhythm = BarRhythm::derive(px(31.));
+        let rhythm = BarRhythm::derive(ChipGeometry::standard_thickness());
+        assert_eq!(rhythm.thickness, px(36.));
         assert_eq!((rhythm.unit, rhythm.breath), (px(2.), px(4.)));
-        assert_eq!(rhythm.chip(), px(23.));
-        assert_eq!(BarRhythm::derive(px(32.)).chip(), px(24.));
-
-        // The unit is clamped: a tiny bar still breathes, a huge one does
-        // not drown its content.
-        assert_eq!(BarRhythm::derive(px(12.)).unit, px(2.));
-        assert_eq!(BarRhythm::derive(px(120.)).unit, px(4.));
-        // Between, the unit snaps to a half grid unit.
-        assert_eq!(BarRhythm::derive(px(40.)).unit, px(2.));
-        assert_eq!(BarRhythm::derive(px(48.)).unit, px(4.));
+        assert_eq!(rhythm.chip(), px(28.));
+        // A bar thinner than its breath has no chip left, never a negative one.
+        assert_eq!(BarRhythm::derive(px(6.)).chip(), px(0.));
     }
 
     #[test]

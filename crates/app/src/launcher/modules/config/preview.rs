@@ -5,7 +5,9 @@ use std::rc::Rc;
 
 use gpui::{AnyElement, App, Div, Pixels, SharedString, div, prelude::*, px};
 use serde::Serialize;
-use ui::{ActiveTheme, Color, Fade, Label, LabelCommon, Opacity, Radius, Spacing, TextSize};
+use ui::{
+    ActiveTheme, Color, Fade, Label, LabelCommon, Opacity, Radius, Spacing, TextSize, border_width,
+};
 
 use super::schema::{ConfigPath, to_value};
 
@@ -41,7 +43,7 @@ pub fn screen(cx: &App) -> Div {
         .w(px(SCREEN_WIDTH))
         .h(px(SCREEN_HEIGHT))
         .rounded(Radius::Large.pixels())
-        .border_1()
+        .border(border_width())
         .border_color(colors.border)
         .bg(colors.background)
         .overflow_hidden()

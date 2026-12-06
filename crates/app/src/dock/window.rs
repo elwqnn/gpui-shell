@@ -139,7 +139,7 @@ pub fn init(cx: &mut App) {
         .signal_ref(|dock| {
             let thickness = dock
                 .reserve_space
-                .then(|| (dock.icon_size.to_bits(), dock.hover_effect));
+                .then(|| (super::icon_px().to_bits(), dock.hover_effect));
             (
                 dock.position,
                 dock.monitors,
