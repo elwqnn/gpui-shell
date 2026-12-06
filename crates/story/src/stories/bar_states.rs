@@ -70,7 +70,13 @@ fn bar(fixture: &Fixture, vertical: bool, cx: &App) -> BarSurface {
 
     let launcher = parts::launcher_button(ctx, IconName::GlyphQuatrefoil);
     let workspaces = (1..=fixture.workspaces).fold(parts::workspace_strip(ctx), |strip, n| {
-        strip.child(parts::workspace_cell(ctx, n, n == fixture.active, false))
+        strip.child(parts::workspace_cell(
+            ctx,
+            ("workspace", n as usize),
+            n,
+            n == fixture.active,
+            false,
+        ))
     });
     let stats = parts::stats(ctx)
         .child(parts::stat(ctx, IconName::Cpu, percent(12), None))
@@ -110,7 +116,7 @@ fn bar(fixture: &Fixture, vertical: bool, cx: &App) -> BarSurface {
     } else {
         vec!["Mon 19 Oct  14:32".into()]
     };
-    let bell = parts::bell(ctx, IconName::Bell, fixture.unread);
+    let bell = parts::bell(ctx, IconName::Bell, fixture.unread, 0);
 
     BarSurface::new(if vertical {
         BarEdge::Left

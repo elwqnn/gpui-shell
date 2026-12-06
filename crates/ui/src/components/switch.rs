@@ -1,21 +1,17 @@
 //! Switch - a two-state toggle (on / off) with optional inline label.
 
 use std::rc::Rc;
-use std::time::Duration;
 
-use crate::theme::{ActiveTheme, Color, Radius, Spacing};
+use crate::theme::{ActiveTheme, Color, Radius, Spacing, motion};
 use gpui::{
-    Animation, AnimationExt as _, App, ElementId, IntoElement, Pixels, RenderOnce, SharedString,
-    Window, div, prelude::*, px,
+    AnimationExt as _, App, ElementId, IntoElement, Pixels, RenderOnce, SharedString,
+    SpringAnimation, Window, div, prelude::*, px,
 };
 
 use crate::components::label::{Label, LabelCommon};
 use crate::components::stack::h_flex;
 use crate::theme::TextSize;
 use crate::traits::{Disableable, ToggleHandler, ToggleState, Toggleable};
-
-/// How long the knob takes to slide between positions.
-const SLIDE_DURATION: Duration = Duration::from_millis(150);
 
 /// Size variants for the switch.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -95,33 +91,12 @@ impl Toggleable for Switch {
 }
 
 impl RenderOnce for Switch {
-    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let is_on = self.state.selected();
-
-        // Remembers the state the knob was last painted at, so a render that
-        // flips it can animate instead of teleporting.
-        let previous = window.use_keyed_state((self.id.clone(), "switch-state"), cx, |_, _| is_on);
+        let disabled = self.disabled;
         let colors = *cx.theme().colors();
 
-        let track_bg = if self.disabled {
-            colors.element_disabled
-        } else if is_on {
-            colors.accent
-        } else {
-            colors.element_background
-        };
-
-        let track_border = if is_on { colors.accent } else { colors.border };
-
-        let thumb_bg = if self.disabled {
-            colors.text_disabled
-        } else if is_on {
-            colors.background
-        } else {
-            colors.text_muted
-        };
-
-        let label_color = if self.disabled {
+        let label_color = if disabled {
             Color::Disabled
         } else {
             Color::Default
@@ -131,75 +106,55 @@ impl RenderOnce for Switch {
         let inset = px(2.0);
         let travel = track_width - thumb_size - inset * 2.0;
 
-        let knob = div()
-            .absolute()
-            .size(thumb_size)
-            .rounded(Radius::Full.pixels())
-            .bg(thumb_bg)
-            .shadow_md();
-
-        let was_on = *previous.read(cx);
-        let animating = !self.disabled && was_on != is_on;
-
-        if animating {
-            // Record the new position once the slide has played out, so the
-            // next render treats it as settled rather than replaying.
-            let previous = previous.clone();
-            cx.spawn(async move |cx| {
-                cx.background_executor().timer(SLIDE_DURATION).await;
-                previous.update(cx, |state, _| *state = is_on);
-            })
-            .detach();
-        }
-
-        let knob = if animating {
-            knob.with_animation(
-                ElementId::NamedInteger("switch-slide".into(), is_on as u64),
-                Animation::new(SLIDE_DURATION),
-                move |this, delta| {
-                    let x = if is_on {
-                        travel * delta
-                    } else {
-                        travel * (1.0 - delta)
-                    };
-                    this.left(x)
-                },
-            )
-            .into_any_element()
-        } else {
-            knob.left(if is_on { travel } else { px(0.0) })
-                .into_any_element()
-        };
-
         let switch = div()
             .id((self.id.clone(), "switch-track"))
             .w(track_width)
             .h(track_height)
             .rounded(Radius::Full.pixels())
-            .bg(track_bg)
             .border(inset)
-            .border_color(track_border)
             .relative()
             .flex()
             .items_center()
-            .child(knob);
+            .with_spring(
+                (self.id.clone(), "switch-slide"),
+                SpringAnimation::new(motion::SMOOTH).to(is_on),
+                move |this, t| {
+                    let t = t.0;
+                    let (track, thumb) = if disabled {
+                        (colors.element_disabled, colors.text_disabled)
+                    } else {
+                        (
+                            motion::mix(colors.element_background, colors.accent, t),
+                            motion::mix(colors.text_muted, colors.background, t),
+                        )
+                    };
+                    this.bg(track)
+                        .border_color(motion::mix(colors.border, colors.accent, t))
+                        .child(
+                            div()
+                                .absolute()
+                                .left(travel * t)
+                                .size(thumb_size)
+                                .rounded(Radius::Full.pixels())
+                                .bg(thumb)
+                                .shadow_md(),
+                        )
+                },
+            );
 
         h_flex()
             .id(self.id)
             .gap(Spacing::Small.pixels())
-            .when(!self.disabled, |this| this.cursor_pointer())
+            .when(!disabled, |this| this.cursor_pointer())
             .child(switch)
             .when_some(self.label, |this, label| {
                 this.child(Label::new(label).size(TextSize::Small).color(label_color))
             })
             .when_some(
-                (!self.disabled).then_some(self.on_click).flatten(),
+                (!disabled).then_some(self.on_click).flatten(),
                 |this, handler| {
                     let next = self.state.inverse();
-                    this.on_click(move |_event, window, cx| {
-                        previous.update(cx, |state, _| *state = is_on);
-                        handler(&next, window, cx)
-                    })
+                    this.on_click(move |_event, window, cx| handler(&next, window, cx))
                 },
             )
     }

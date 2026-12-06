@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 mod base16;
 mod color_string;
 mod colors;
+pub mod motion;
 #[macro_use]
 mod refineable;
 mod refinement;
@@ -64,6 +65,8 @@ pub struct Theme {
     pub radius_scale: f32,
     /// Shell-wide surface opacity, `0.0..=1.0`; see [`surface`](Self::surface).
     pub opacity: f32,
+    /// Whether transitions run; see [`motion`].
+    pub animations: bool,
 }
 
 impl Global for Theme {}
@@ -86,6 +89,7 @@ impl Theme {
             font_size: Self::DEFAULT_FONT_SIZE,
             radius_scale: Self::DEFAULT_RADIUS_SCALE,
             opacity: Self::DEFAULT_OPACITY,
+            animations: true,
         }
     }
 
@@ -166,6 +170,7 @@ impl Theme {
     /// look until something else dirtied them.
     pub fn set(theme: Theme, cx: &mut App) {
         tokens::set_radius_scale(theme.radius_scale);
+        cx.set_reduce_motion(!theme.animations);
         cx.set_global(theme);
         cx.refresh_windows();
     }
@@ -203,6 +208,8 @@ pub struct StoredTheme {
     /// Surface opacity for the bar, panels, launcher, OSD, popups and dock,
     /// `0.0..=1.0`. Each surface can override it in `config.toml`.
     pub opacity: f32,
+    /// `false` snaps every transition to its end.
+    pub animations: bool,
     pub base16: Base16Palette,
     #[serde(skip_serializing_if = "ThemeColorsRefinement::is_empty")]
     pub colors: ThemeColorsRefinement,
@@ -221,6 +228,7 @@ impl StoredTheme {
             font_size: theme.font_size.into(),
             radius_scale: theme.radius_scale,
             opacity: theme.opacity,
+            animations: theme.animations,
             base16: theme.palette,
             colors: theme.overrides,
         }
@@ -247,6 +255,7 @@ impl StoredTheme {
         theme.font_size = px(self.font_size);
         theme.set_radius_scale(self.radius_scale);
         theme.set_opacity(self.opacity);
+        theme.animations = self.animations;
         theme.set_overrides(self.colors);
         theme
     }
@@ -338,15 +347,18 @@ mod tests {
         let mut theme = Theme::default();
         theme.set_radius_scale(0.0);
         theme.set_opacity(0.8);
+        theme.animations = false;
         theme.set_palette("Other", Base16Palette::default());
         assert_eq!(theme.radius_scale, 0.0);
         assert_eq!(theme.opacity, 0.8);
+        assert!(!theme.animations);
 
         let encoded = toml::to_string_pretty(&StoredTheme::from_theme(&theme)).unwrap();
         let restored: StoredTheme = toml::from_str(&encoded).unwrap();
         let restored = restored.into_theme();
         assert_eq!(restored.radius_scale, 0.0);
         assert_eq!(restored.opacity, 0.8);
+        assert!(!restored.animations);
     }
 
     #[test]
@@ -384,6 +396,7 @@ mod tests {
         let theme = theme.into_theme();
         assert_eq!(theme.radius_scale, Theme::DEFAULT_RADIUS_SCALE);
         assert_eq!(theme.opacity, Theme::DEFAULT_OPACITY);
+        assert!(theme.animations);
     }
 
     #[test]

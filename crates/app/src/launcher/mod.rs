@@ -8,11 +8,13 @@ mod route;
 
 use std::ops::Range;
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 use gpui::{
-    AnyElement, App, Bounds, ClickEvent, Context, EntityId, FocusHandle, Focusable, MouseButton,
-    Point, SharedString, Size, Subscription, Window, WindowBackgroundAppearance, WindowBounds,
-    WindowKind, WindowOptions, div, layer_shell::*, prelude::*, px,
+    Animation, AnimationExt as _, AnyElement, App, Bounds, ClickEvent, Context, ElementId,
+    EntityId, FocusHandle, Focusable, MouseButton, Point, SharedString, Size, Subscription, Window,
+    WindowBackgroundAppearance, WindowBounds, WindowKind, WindowOptions, div, layer_shell::*,
+    point, prelude::*, px,
 };
 use ui::patterns::{
     ActionBar, ActionHint, CELL_GAP, CELL_HEIGHT, Facets as FacetsView, IndexRow, LauncherFrame,
@@ -20,7 +22,7 @@ use ui::patterns::{
 };
 use ui::{
     ActiveTheme, IconName, InputBuffer, SectionLabel, ThumbnailCache, VariableList,
-    VariableListScrollHandle, render_query_line,
+    VariableListScrollHandle, motion, render_query_line,
 };
 
 use self::action::{Action, ActionPanel, Outcome};
@@ -38,6 +40,10 @@ use crate::keybinds::{
 /// Rows to jump on Page Up/Down.
 const ROWS_PER_PAGE: usize = 7;
 const GRID_COLUMNS: usize = 2;
+/// How far a row rises as it cascades in.
+const CASCADE_RISE: f32 = 4.;
+/// A selection change sooner than this after the last one skips the inspector fade.
+const INSPECTOR_REPEAT: Duration = Duration::from_millis(150);
 const PLACEHOLDER: &str = "Search apps, modules and settings…";
 /// Universal search groups in order, with their row limit.
 const GROUPS: [(&str, usize); 5] = [
@@ -119,6 +125,14 @@ pub struct Launcher {
     searched: Vec<Option<Section>>,
     /// Only the rows of an `alone` section show: nothing matched.
     unmatched: bool,
+    /// Bumped with each new body, so its rows cascade in once.
+    cascade: usize,
+    /// When the current body's rows first drew.
+    cascade_since: Option<Instant>,
+    /// The inspected item and when the selection reached it.
+    inspected: (SharedString, Instant),
+    /// Off under key repeat, so a held arrow key does not keep it dim.
+    inspector_fade: bool,
 }
 
 impl Launcher {
@@ -156,6 +170,16 @@ impl Launcher {
             menu: None,
             ranker: Ranker::default(),
             modules_first: false,
+            cascade: 0,
+            cascade_since: None,
+            // Backdated, so the first item fades in.
+            inspected: (
+                SharedString::default(),
+                Instant::now()
+                    .checked_sub(INSPECTOR_REPEAT)
+                    .unwrap_or_else(Instant::now),
+            ),
+            inspector_fade: true,
         };
         if let Some(input) = initial_input {
             launcher.set_input(input, cx);
@@ -190,7 +214,8 @@ impl Launcher {
     fn set_modules_first(&mut self, on: bool) {
         if self.modules_first != on {
             self.modules_first = on;
-            self.clear_body();
+            // A keystroke toggles this, and typing must not replay the cascade.
+            self.reset_body();
         }
     }
 
@@ -282,7 +307,12 @@ impl Launcher {
             self.route = route;
             if module_changed || self.body.is_none() {
                 self.build_root(cx);
-                self.clear_body();
+                // Whoever else emptied the body already started its cascade.
+                if module_changed {
+                    self.clear_body();
+                } else {
+                    self.reset_body();
+                }
                 self.invalidate(true, cx);
                 return;
             }
@@ -309,7 +339,14 @@ impl Launcher {
         cx.notify();
     }
 
+    /// A new body whose rows cascade in.
     fn clear_body(&mut self) {
+        self.cascade += 1;
+        self.cascade_since = None;
+        self.reset_body();
+    }
+
+    fn reset_body(&mut self) {
         self.body = None;
         self.entries.clear();
         self.rows.clear();
@@ -917,15 +954,21 @@ impl Launcher {
         let (Some(row), Some(body)) = (self.rows.get(ix), &self.body) else {
             return div().into_any_element();
         };
+        let since = self.cascade_since.unwrap_or_else(Instant::now);
+        let rise = point(px(0.), px(CASCADE_RISE));
+        let row_id = (
+            SharedString::from(format!("launcher-row-{}", self.cascade)),
+            ix,
+        );
         let range = match row {
             Row::Header(section, count) => {
                 let title = body.sections[*section].title.clone().unwrap_or_default();
-                return SectionLabel::new(title)
-                    .count(count.clone())
-                    .into_any_element();
+                let label = div().child(SectionLabel::new(title).count(count.clone()));
+                return motion::cascade(label, row_id, since, ix, rise).into_any_element();
             }
             Row::Items(range) => range.clone(),
         };
+        let first = range.start;
 
         let cells = range.clone().map(|entry_ix| {
             let entry = &self.entries[entry_ix];
@@ -956,7 +999,7 @@ impl Launcher {
                     .on_click(select)
                     .into_any_element()
             };
-            div()
+            let entry = div()
                 .id(("launcher-entry", entry_ix))
                 .on_mouse_down(
                     MouseButton::Right,
@@ -966,7 +1009,17 @@ impl Launcher {
                         this.toggle_menu(cx);
                     }),
                 )
-                .child(content)
+                .child(content);
+            if body.grid {
+                let cell_id = (
+                    SharedString::from(format!("launcher-cell-{}", self.cascade)),
+                    entry_ix,
+                );
+                let step = ix + entry_ix - first;
+                motion::cascade(entry, cell_id, since, step, rise).into_any_element()
+            } else {
+                entry.into_any_element()
+            }
         });
         if body.grid {
             div()
@@ -976,7 +1029,7 @@ impl Launcher {
                 .children(cells)
                 .into_any_element()
         } else {
-            div().children(cells).into_any_element()
+            motion::cascade(div().children(cells), row_id, since, ix, rise).into_any_element()
         }
     }
 
@@ -1063,7 +1116,27 @@ impl Launcher {
                     .ok();
             }
         });
-        render_inspector(&inspector, menu, Some(on_related), window, cx)
+        let panel = div().size_full().child(render_inspector(
+            &inspector,
+            menu,
+            Some(on_related),
+            window,
+            cx,
+        ));
+        if !self.inspector_fade {
+            return panel.into_any_element();
+        }
+        // Keyed by the item, so a new selection fades in.
+        panel
+            .with_animation(
+                (
+                    ElementId::from("launcher-inspector"),
+                    self.inspected.0.clone(),
+                ),
+                Animation::new(motion::FAST).with_easing(motion::ease_out()),
+                |el, t| el.opacity(t),
+            )
+            .into_any_element()
     }
 
     fn render_act(&self, cx: &mut Context<Self>) -> ActionBar {
@@ -1159,10 +1232,21 @@ impl Render for Launcher {
             self.focus_handle.focus(window, cx);
         }
         self.refresh(cx);
+        if self.cascade_since.is_none() && !self.rows.is_empty() {
+            self.cascade_since = Some(Instant::now());
+        }
 
         let query = render_query_line(&self.input, &self.placeholder(), cx);
         let trailing = self.render_trailing(cx);
         let index = self.render_index(cx);
+        let key = self
+            .selected_item()
+            .map_or(SharedString::default(), |item| item.id.clone());
+        if key != self.inspected.0 {
+            let now = Instant::now();
+            self.inspector_fade = now - self.inspected.1 > INSPECTOR_REPEAT;
+            self.inspected = (key, now);
+        }
         let inspector = self.render_inspector(window, cx);
         let act = self.render_act(cx);
 

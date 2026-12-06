@@ -3,7 +3,7 @@
 
 use std::rc::Rc;
 
-use crate::theme::{ActiveTheme, Color, Radius, Spacing};
+use crate::theme::{ActiveTheme, Color, Radius, Spacing, motion};
 use gpui::{App, ElementId, IntoElement, RenderOnce, SharedString, Window, div, prelude::*, px};
 
 use crate::components::icon::{Icon, IconName, IconSize};
@@ -105,49 +105,41 @@ impl Toggleable for Checkbox {
 }
 
 impl RenderOnce for Checkbox {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let colors = cx.theme().colors();
-        let selected = matches!(self.state, ToggleState::Selected);
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let colors = *cx.theme().colors();
         let indeterminate = matches!(self.state, ToggleState::Indeterminate);
-        let active = selected || indeterminate;
+        let active = self.state.selected() || indeterminate;
+        let disabled = self.disabled;
 
-        let (bg, border, glyph) = if self.disabled {
-            (
-                colors.element_disabled,
-                colors.border_variant,
-                active.then_some(if indeterminate {
-                    IconName::Dash
-                } else {
-                    IconName::Check
-                }),
-            )
-        } else if active {
-            (
-                colors.accent,
-                colors.accent,
-                Some(if indeterminate {
-                    IconName::Dash
-                } else {
-                    IconName::Check
-                }),
-            )
+        // (background, border) unchecked and checked.
+        let (off, on) = if disabled {
+            let tone = (colors.element_disabled, colors.border_variant);
+            (tone, tone)
         } else {
-            (colors.element_background, colors.border, None)
+            (
+                (colors.element_background, colors.border),
+                (colors.accent, colors.accent),
+            )
+        };
+        let glyph = if indeterminate {
+            IconName::Dash
+        } else {
+            IconName::Check
+        };
+        // On the filled accent background we need a contrasting glyph.
+        let glyph_color = if disabled {
+            colors.text_disabled
+        } else {
+            colors.background
         };
 
         let box_size = self.size.box_size();
         let icon_size = self.size.icon_size();
         let label_size = self.size.label_size();
-        let label_color = if self.disabled {
+        let label_color = if disabled {
             Color::Disabled
         } else {
             Color::Default
-        };
-        // On the filled accent background we need a contrasting glyph.
-        let glyph_color = if self.disabled {
-            Color::Disabled
-        } else {
-            Color::Custom(colors.background)
         };
 
         let checkbox_box = div()
@@ -158,22 +150,34 @@ impl RenderOnce for Checkbox {
             .justify_center()
             .rounded(Radius::XSmall.pixels())
             .border_1()
-            .border_color(border)
-            .bg(bg)
-            .when(!self.disabled, |this| {
-                this.cursor_pointer()
-                    .hover(|s| s.border_color(colors.border_focused))
-            })
-            .when_some(glyph, |this, icon| {
-                this.child(Icon::new(icon).size(icon_size).color(glyph_color))
-            })
+            .when(!disabled, |this| this.cursor_pointer())
             .when_some(
-                (!self.disabled).then_some(self.on_click).flatten(),
+                (!disabled).then_some(self.on_click).flatten(),
                 |this, handler| {
                     let next_state = self.state.inverse();
                     this.on_click(move |_event, window, cx| handler(&next_state, window, cx))
                 },
             );
+        let checkbox_box =
+            motion::hover_toggle(checkbox_box, active, window, cx, move |this, hovered, t| {
+                let border = motion::mix(off.1, on.1, t);
+                let hover = if disabled {
+                    border
+                } else {
+                    colors.border_focused
+                };
+                this.bg(motion::mix(off.0, on.0, t))
+                    .border_color(motion::mix(border, hover, hovered))
+                    .child(
+                        Icon::new(glyph)
+                            .size(icon_size)
+                            .color(Color::Custom(motion::mix(
+                                gpui::transparent_black(),
+                                glyph_color,
+                                t,
+                            ))),
+                    )
+            });
 
         h_flex()
             .gap(Spacing::Small.pixels())

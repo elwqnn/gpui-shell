@@ -1,15 +1,19 @@
 //! Bar widget content from plain data, shared by the shell and the stories.
 
+use std::rc::Rc;
+
 use gpui::{
-    AnyElement, Div, FontStyle, FontWeight, Hsla, IntoElement, Pixels, SharedString, StyledText,
-    TextRun, div, font, prelude::*, px,
+    AnimationExt as _, AnyElement, App, ClickEvent, Div, ElementId, FontStyle, FontWeight, Hsla,
+    IntoElement, Pixels, RenderOnce, SharedString, SpringAnimation, StyledText, TextRun, Window,
+    div, font, prelude::*, px,
 };
 
 use super::{BarCtx, BarSegment, IslandEnds};
 use crate::{
-    Color, FontFamily, Icon, IconName, IconSource, Label, LabelCommon, StyledExt, TextRole, h_flex,
-    v_flex,
+    ClickHandler, Color, FontFamily, Icon, IconName, IconSize, IconSource, Label, LabelCommon,
+    StyledExt, TextRole, h_flex, motion, v_flex,
 };
+use motion::mix;
 
 pub const WORKSPACE_GLYPHS: [IconName; 10] = [
     IconName::GlyphCircle,
@@ -77,35 +81,89 @@ pub fn workspace_strip(ctx: &BarCtx) -> Div {
     stack(ctx).gap(ctx.metrics.cell_gap)
 }
 
-pub fn workspace_cell(ctx: &BarCtx, n: i32, active: bool, urgent: bool) -> Div {
+pub fn workspace_cell(
+    ctx: &BarCtx,
+    id: impl Into<ElementId>,
+    n: i32,
+    active: bool,
+    urgent: bool,
+) -> WorkspaceCell {
     let cell = ctx.metrics.cell;
     let ink = ctx.ink;
-    let (width, height) = match (active, ctx.vertical) {
-        (true, false) => (cell.width_active, cell.height),
-        (true, true) => (cell.height, cell.width_active),
-        (false, _) => (cell.width, cell.height),
-    };
-    let glyph = if active {
-        ink.on_accent
-    } else if urgent {
-        ink.status.error
-    } else {
-        ink.muted
-    };
-    div()
-        .flex()
-        .flex_none()
-        .items_center()
-        .justify_center()
-        .w(width)
-        .h(height)
-        .rounded(cell.radius)
-        .when(active, |el| el.bg(ink.workspace(n)))
-        .child(
-            Icon::new(workspace_glyph(n))
-                .size(ctx.metrics.glyph)
-                .color(Color::Custom(glyph)),
-        )
+    WorkspaceCell {
+        id: id.into(),
+        n,
+        active,
+        idle: (cell.width, cell.height),
+        lit: if ctx.vertical {
+            (cell.height, cell.width_active)
+        } else {
+            (cell.width_active, cell.height)
+        },
+        radius: cell.radius,
+        glyph_size: ctx.metrics.glyph,
+        fill: ink.workspace(n),
+        hover: ink.hover,
+        glyph: if urgent { ink.status.error } else { ink.muted },
+        glyph_active: ink.on_accent,
+        on_click: None,
+    }
+}
+
+/// One workspace; it grows and fills as it turns active.
+#[derive(IntoElement)]
+#[must_use = "WorkspaceCell does nothing unless rendered"]
+pub struct WorkspaceCell {
+    id: ElementId,
+    n: i32,
+    active: bool,
+    idle: (Pixels, Pixels),
+    lit: (Pixels, Pixels),
+    radius: Pixels,
+    glyph_size: IconSize,
+    fill: Hsla,
+    hover: Hsla,
+    glyph: Hsla,
+    glyph_active: Hsla,
+    on_click: Option<ClickHandler>,
+}
+
+impl WorkspaceCell {
+    pub fn on_click(
+        mut self,
+        handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.on_click = Some(Rc::new(handler));
+        self
+    }
+}
+
+impl RenderOnce for WorkspaceCell {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let cell = div()
+            .id(self.id)
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .rounded(self.radius)
+            .when_some(self.on_click, |el, handler| {
+                el.cursor_pointer()
+                    .on_click(move |event, window, cx| handler(event, window, cx))
+            });
+        let lerp = |a: Pixels, b: Pixels, t: f32| a + (b - a) * t;
+        motion::hover_toggle(cell, self.active, window, cx, move |el, hovered, on| {
+            let hover = mix(gpui::transparent_black(), self.hover, hovered);
+            el.w(lerp(self.idle.0, self.lit.0, on))
+                .h(lerp(self.idle.1, self.lit.1, on))
+                .bg(mix(hover, self.fill, on))
+                .child(
+                    Icon::new(workspace_glyph(self.n))
+                        .size(self.glyph_size)
+                        .color(Color::Custom(mix(self.glyph, self.glyph_active, on))),
+                )
+        })
+    }
 }
 
 pub fn stats(ctx: &BarCtx) -> Div {
@@ -286,7 +344,8 @@ pub fn battery(
         }))
 }
 
-pub fn bell(ctx: &BarCtx, name: impl Into<IconSource>, unread: usize) -> Div {
+/// Each rise of `pops` hops the count once.
+pub fn bell(ctx: &BarCtx, name: impl Into<IconSource>, unread: usize, pops: usize) -> Div {
     if unread == 0 {
         return chip(ctx, ctx.ink.chip, true).child(small_icon(ctx, name, ctx.ink.muted));
     }
@@ -294,10 +353,22 @@ pub fn bell(ctx: &BarCtx, name: impl Into<IconSource>, unread: usize) -> Div {
         .gap(ctx.metrics.bell_gap)
         .child(small_icon(ctx, name, ctx.ink.text))
         .child(
-            Label::new(unread_count(unread))
-                .role(ctx.metrics.small_value)
-                .color(Color::Custom(ctx.ink.text))
-                .single_line(),
+            div()
+                .relative()
+                .child(
+                    Label::new(unread_count(unread))
+                        .role(ctx.metrics.small_value)
+                        .color(Color::Custom(ctx.ink.text))
+                        .single_line(),
+                )
+                .with_spring(
+                    ("notification-bell-pop", pops),
+                    SpringAnimation::new(motion::BOUNCY)
+                        .to(0.)
+                        .from(if pops > 0 { -4. } else { 0. })
+                        .with_epsilon(0.05),
+                    |count, y| count.top(px(y)),
+                ),
         )
 }
 
@@ -425,11 +496,12 @@ impl IslandMember {
 pub fn section(ctx: &BarCtx, entries: Vec<Vec<IslandMember>>, shrink: bool) -> Vec<AnyElement> {
     entries
         .into_iter()
-        .filter_map(|members| entry(ctx, members, shrink))
+        .enumerate()
+        .filter_map(|(ix, members)| entry(ctx, ix, members, shrink))
         .collect()
 }
 
-fn entry(ctx: &BarCtx, members: Vec<IslandMember>, shrink: bool) -> Option<AnyElement> {
+fn entry(ctx: &BarCtx, ix: usize, members: Vec<IslandMember>, shrink: bool) -> Option<AnyElement> {
     let mut members: Vec<_> = members.into_iter().filter(|m| !m.hidden).collect();
     if let [member] = members.as_slice()
         && member.bare
@@ -440,7 +512,11 @@ fn entry(ctx: &BarCtx, members: Vec<IslandMember>, shrink: bool) -> Option<AnyEl
         [member] if ctx.islands && member.interactive => Some(ctx.ink.chip),
         _ => None,
     };
-    (!members.is_empty()).then(|| island(ctx, members, hover, shrink).into_any_element())
+    (!members.is_empty()).then(|| {
+        island(ctx, members, hover, shrink)
+            .id(("island", ix))
+            .into_any_element()
+    })
 }
 
 fn island(

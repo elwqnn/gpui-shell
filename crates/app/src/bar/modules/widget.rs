@@ -192,6 +192,7 @@ impl gpui::Render for WidgetHost {
             BarWidgetShell::Hidden | BarWidgetShell::Bare => content,
             BarWidgetShell::Standard | BarWidgetShell::Group if ctx.islands => content,
             BarWidgetShell::Standard | BarWidgetShell::Group => BarChip::new(content)
+                .id(("bar-chip", cx.entity_id().as_u64()))
                 .vertical(ctx.vertical)
                 .geometry(if shell == BarWidgetShell::Group {
                     ctx.chip.group

@@ -9,10 +9,11 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use crate::theme::{ActiveTheme, Color, Radius, Spacing, TextRole};
+use crate::theme::{ActiveTheme, Color, Radius, Spacing, TextRole, motion};
 use gpui::{
-    App, Bounds, DragMoveEvent, ElementId, EntityId, IntoElement, MouseButton, Pixels, Render,
-    RenderOnce, SharedString, Styled, Window, canvas, div, point, prelude::*, px, relative, size,
+    AnimationExt as _, App, Bounds, DragMoveEvent, ElementId, EntityId, IntoElement, MouseButton,
+    Pixels, Render, RenderOnce, SharedString, SpringAnimation, SpringPlayback, Styled, Window,
+    canvas, div, point, prelude::*, px, relative, size,
 };
 
 use crate::components::label::{Label, LabelCommon};
@@ -127,7 +128,8 @@ impl RenderOnce for Slider {
         let drag_value = window.use_keyed_state((self.id.clone(), "slider-drag"), cx, |_, _| {
             DragValue::default()
         });
-        let displayed = drag_value.read(cx).0.unwrap_or(self.value);
+        let drag = drag_value.read(cx).0;
+        let displayed = drag.unwrap_or(self.value);
         let colors = *cx.theme().colors();
 
         let range = self.max - self.min;
@@ -154,6 +156,7 @@ impl RenderOnce for Slider {
             colors.text_muted
         };
 
+        let disabled = self.disabled;
         let track_height = px(4.0);
         let thumb_size = px(12.0);
 
@@ -194,31 +197,44 @@ impl RenderOnce for Slider {
                         .size_full(),
                     )
                     // Filled portion
-                    .child(
-                        div()
-                            .absolute()
-                            .left_0()
-                            .top_0()
-                            .h_full()
-                            .w(relative(fraction))
-                            .rounded_l(track_height / 2.)
-                            .bg(fill_bg),
-                    )
-                    .when(!self.disabled, |this| {
-                        this.child(
-                            div()
-                                .absolute()
-                                .top(-(thumb_size - track_height) / 2.0)
-                                .left(relative(fraction))
-                                .ml(-thumb_size / 2.0)
-                                .size(thumb_size)
-                                .rounded(Radius::Full.pixels())
-                                .bg(colors.text)
-                                .cursor_pointer()
-                                .invisible()
-                                .group_hover(SLIDER_GROUP, |s| s.visible()),
-                        )
-                    }),
+                    // A value set from outside springs; a drag stays on the pointer.
+                    .with_spring(
+                        (self.id.clone(), "fill"),
+                        SpringAnimation::new(motion::SNAPPY).to(fraction).playback(
+                            if drag.is_some() {
+                                SpringPlayback::Completed
+                            } else {
+                                SpringPlayback::Running
+                            },
+                        ),
+                        move |this, fraction| {
+                            this.child(
+                                div()
+                                    .absolute()
+                                    .left_0()
+                                    .top_0()
+                                    .h_full()
+                                    .w(relative(fraction))
+                                    .rounded_l(track_height / 2.)
+                                    .bg(fill_bg),
+                            )
+                            .when(!disabled, |this| {
+                                this.child(
+                                    div()
+                                        .absolute()
+                                        .top(-(thumb_size - track_height) / 2.0)
+                                        .left(relative(fraction))
+                                        .ml(-thumb_size / 2.0)
+                                        .size(thumb_size)
+                                        .rounded(Radius::Full.pixels())
+                                        .bg(colors.text)
+                                        .cursor_pointer()
+                                        .invisible()
+                                        .group_hover(SLIDER_GROUP, |s| s.visible()),
+                                )
+                            })
+                        },
+                    ),
             )
             .when_some(
                 (!self.disabled).then_some(self.on_change).flatten(),

@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use crate::theme::{ActiveTheme, Color, Radius, Spacing};
+use crate::theme::{ActiveTheme, Color, Radius, Spacing, motion};
 use gpui::{App, ElementId, IntoElement, RenderOnce, SharedString, Window, div, prelude::*, px};
 
 use crate::components::label::{Label, LabelCommon};
@@ -62,16 +62,16 @@ impl Toggleable for Radio {
 }
 
 impl RenderOnce for Radio {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let colors = cx.theme().colors();
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let colors = *cx.theme().colors();
         let selected = self.state.selected();
+        let disabled = self.disabled;
 
-        let ring_border = if self.disabled {
-            colors.border_variant
-        } else if selected {
-            colors.accent
+        // Ring border unselected and selected.
+        let (ring_off, ring_on) = if disabled {
+            (colors.border_variant, colors.border_variant)
         } else {
-            colors.border
+            (colors.border, colors.accent)
         };
 
         let ring_bg = if self.disabled {
@@ -100,18 +100,11 @@ impl RenderOnce for Radio {
             .size(outer)
             .rounded(Radius::Full.pixels())
             .border_1()
-            .border_color(ring_border)
             .bg(ring_bg)
             .flex()
             .items_center()
             .justify_center()
-            .when(!self.disabled, |this| {
-                this.cursor_pointer()
-                    .hover(|s| s.border_color(colors.border_focused))
-            })
-            .when(selected, |this| {
-                this.child(div().size(dot).rounded(Radius::Full.pixels()).bg(dot_color))
-            })
+            .when(!disabled, |this| this.cursor_pointer())
             .when_some(
                 (!self.disabled).then_some(self.on_click).flatten(),
                 |this, handler| {
@@ -119,6 +112,29 @@ impl RenderOnce for Radio {
                     this.on_click(move |_event, window, cx| handler(&next, window, cx))
                 },
             );
+        let radio_circle = motion::hover_toggle(
+            radio_circle,
+            selected,
+            window,
+            cx,
+            move |this, hovered, t| {
+                let ring = motion::mix(ring_off, ring_on, t);
+                let hover = if disabled {
+                    ring
+                } else {
+                    colors.border_focused
+                };
+                this.border_color(motion::mix(ring, hover, hovered))
+                    .when(t > 0.01, |this| {
+                        this.child(
+                            div()
+                                .size(dot * t)
+                                .rounded(Radius::Full.pixels())
+                                .bg(dot_color),
+                        )
+                    })
+            },
+        );
 
         h_flex()
             .gap(Spacing::Small.pixels())

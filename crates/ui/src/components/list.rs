@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use crate::theme::{ActiveTheme, Color, Radius, Spacing, TextRole};
+use crate::theme::{ActiveTheme, Color, Radius, Spacing, TextRole, motion};
 use gpui::{
     AnyElement, AnyView, App, ClickEvent, CursorStyle, Div, ElementId, IntoElement, MouseButton,
     MouseDownEvent, ParentElement, Pixels, RenderOnce, SharedString, Window, div, prelude::*, px,
@@ -231,7 +231,7 @@ impl ParentElement for ListItem {
 }
 
 impl RenderOnce for ListItem {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let colors = cx.theme().colors();
         let interactive = !self.disabled;
         let indent = self.indent_level as f32 * self.indent_step_size;
@@ -244,7 +244,7 @@ impl RenderOnce for ListItem {
             ListItemSpacing::Sparse => Spacing::Small.pixels(),
         };
 
-        let background = self.selected.then_some(colors.element_hover);
+        let (fill, accent) = (colors.element_hover, colors.accent);
         let (label_color, sublabel_color) = if self.disabled {
             (Color::Disabled, Color::Disabled)
         } else {
@@ -272,17 +272,18 @@ impl RenderOnce for ListItem {
                     )
                 })
         });
-        let accent_bar = self.selected.then(|| {
+        // Grows from its centre as the row is selected.
+        let accent_bar = move |on: f32| {
             div()
                 .absolute()
                 .left_0()
                 .top(relative(0.5))
-                .mt(px(-8.))
+                .mt(px(-8. * on))
                 .w(px(2.))
-                .h(px(16.))
+                .h(px(16. * on))
                 .rounded(Radius::XSmall.pixels() / 2.)
-                .bg(colors.accent)
-        });
+                .bg(accent)
+        };
 
         let end_slot_visibility = self.end_slot_visibility;
         let end_slot_group = group_name.clone();
@@ -307,12 +308,7 @@ impl RenderOnce for ListItem {
                     .border_color(colors.border)
                     .overflow_hidden()
             })
-            .when_some(background, |this, bg| this.bg(bg))
-            .when(interactive, |this| {
-                this.cursor(self.cursor_style)
-                    .hover(|s| s.bg(colors.element_hover))
-            })
-            .children(accent_bar)
+            .when(interactive, |this| this.cursor(self.cursor_style))
             .when_some(self.icon, |this, icon| {
                 this.child(
                     Icon::new(icon)
@@ -351,14 +347,25 @@ impl RenderOnce for ListItem {
             .when_some(self.tooltip, |this, builder| {
                 this.tooltip(move |window, cx| builder(window, cx))
             })
-            .when_some(self.on_hover, |this, handler| {
-                this.on_hover(move |state, window, cx| handler(state, window, cx))
-            })
             .when_some(self.on_secondary_mouse_down, |this, handler| {
                 this.on_mouse_down(MouseButton::Right, move |event, window, cx| {
                     handler(event, window, cx)
                 })
             });
+        let inner = motion::hover_toggle_with(
+            inner,
+            self.on_hover,
+            self.selected,
+            window,
+            cx,
+            move |this, hovered, on| {
+                let on = on.clamp(0., 1.);
+                let rest = motion::mix(gpui::transparent_black(), fill, on);
+                let hover = if interactive { fill } else { rest };
+                this.bg(motion::mix(rest, hover, hovered))
+                    .when(on > 0., |this| this.child(accent_bar(on)))
+            },
+        );
 
         div()
             .when(self.inset && self.indent_level > 0, |this| this.ml(indent))

@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use crate::theme::{ActiveTheme, Fade, Opacity, Radius};
+use crate::theme::{ActiveTheme, Fade, Opacity, Radius, motion};
 use gpui::{
     AnyElement, AnyView, App, ClickEvent, CursorStyle, DefiniteLength, Div, ElementId, FocusHandle,
     Hsla, IntoElement, MouseButton, ParentElement, Pixels, RenderOnce, StyleRefinement, Window,
@@ -456,7 +456,7 @@ impl ButtonCommon for ButtonLike {
 }
 
 impl RenderOnce for ButtonLike {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         // When `selected` is true but no explicit `selected_style` was set,
         // fall back to a tinted-accent palette so selection is visible even
         // on low-contrast base styles (Subtle, Transparent).
@@ -467,10 +467,13 @@ impl RenderOnce for ButtonLike {
             self.style
         };
 
-        let enabled = style.enabled(cx);
-        let hovered = style.hovered(cx);
+        let (rest, hovered) = if self.disabled {
+            let disabled = style.disabled_styles(cx);
+            (disabled, disabled)
+        } else {
+            (style.enabled(cx), style.hovered(cx))
+        };
         let active = style.active(cx);
-        let disabled_palette = style.disabled_styles(cx);
         let is_outlined = style.is_outlined();
         let is_disabled = self.disabled;
         let cursor = self.cursor_style;
@@ -484,7 +487,8 @@ impl RenderOnce for ButtonLike {
         let horizontal_padding = self.horizontal_padding;
         let vertical_padding = self.vertical_padding;
 
-        self.base
+        let button = self
+            .base
             .id(self.id)
             .group(BUTTON_GROUP)
             .h_flex()
@@ -504,39 +508,15 @@ impl RenderOnce for ButtonLike {
             .when_some(horizontal_padding, |this, p| this.px(p))
             .when_some(vertical_padding, |this, p| this.py(p))
             .when(is_outlined, |this| this.border_1())
-            .map(|this| {
-                if is_disabled {
-                    let this = this.bg(disabled_palette.background);
+            .when(!is_disabled, |this| {
+                this.cursor(cursor).active(move |s: StyleRefinement| {
+                    let s = s.bg(active.background);
                     if is_outlined {
-                        this.border_color(disabled_palette.border)
+                        s.border_color(active.border)
                     } else {
-                        this
+                        s
                     }
-                } else {
-                    let this = this.bg(enabled.background);
-                    let this = if is_outlined {
-                        this.border_color(enabled.border)
-                    } else {
-                        this
-                    };
-                    this.cursor(cursor)
-                        .hover(move |s: StyleRefinement| {
-                            let s = s.bg(hovered.background);
-                            if is_outlined {
-                                s.border_color(hovered.border)
-                            } else {
-                                s
-                            }
-                        })
-                        .active(move |s: StyleRefinement| {
-                            let s = s.bg(active.background);
-                            if is_outlined {
-                                s.border_color(active.border)
-                            } else {
-                                s
-                            }
-                        })
-                }
+                })
             })
             .when_some(tab_index, |this, ix| this.tab_index(ix))
             .when_some(focus_handle, |this, fh| this.track_focus(&fh))
@@ -553,6 +533,12 @@ impl RenderOnce for ButtonLike {
                         handler(event, window, cx)
                     })
             })
-            .children(children)
+            .children(children);
+        motion::hover(button, window, cx, move |this, t| {
+            this.bg(motion::mix(rest.background, hovered.background, t))
+                .when(is_outlined, |this| {
+                    this.border_color(motion::mix(rest.border, hovered.border, t))
+                })
+        })
     }
 }

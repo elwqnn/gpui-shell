@@ -9,7 +9,7 @@ use gpui::{
 use crate::components::icon::{Icon, IconName, IconSize};
 use crate::components::label::{Label, LabelCommon};
 use crate::components::stack::{h_flex, v_flex};
-use crate::theme::{ActiveTheme, Color, Radius, Spacing, TextRole};
+use crate::theme::{ActiveTheme, Color, Radius, Spacing, TextRole, motion};
 use crate::traits::{ClickHandler, ToggleState, Toggleable};
 
 #[derive(IntoElement)]
@@ -75,92 +75,86 @@ impl Toggleable for ToggleTile {
 }
 
 impl RenderOnce for ToggleTile {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let colors = cx.theme().colors();
-        let ink = |color: Color| {
-            if self.on {
-                Color::Custom(colors.background)
-            } else {
-                color
-            }
-        };
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let colors = *cx.theme().colors();
         let open = self.expanded == Some(true);
-
-        h_flex()
-            .id(self.id.clone())
+        let tile = h_flex()
+            .id(self.id)
             .flex_1()
             .min_w_0()
             .items_stretch()
             .overflow_hidden()
             .rounded(Radius::Large.pixels())
-            .bg(if self.on {
-                colors.accent
-            } else {
-                colors.background
-            })
             .when(open && !self.on, |this| {
                 this.border_1().border_color(colors.accent)
-            })
-            .child(
-                h_flex()
-                    .id("toggle")
-                    .flex_1()
-                    .min_w_0()
-                    .gap(px(10.))
-                    .pl(px(10.))
-                    .pr(Spacing::XSmall.pixels())
-                    .py(Spacing::Small.pixels())
-                    .cursor_pointer()
-                    .child(
-                        Icon::new(self.icon)
-                            .size(IconSize::design(16.))
-                            .color(ink(Color::Default)),
-                    )
-                    .child(
-                        v_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .child(
-                                Label::new(self.label)
-                                    .role(TextRole::Action)
-                                    .color(ink(Color::Default))
-                                    .truncate(),
-                            )
-                            .when_some(self.status, |this, status| {
-                                this.child(
-                                    Label::new(status)
-                                        .role(TextRole::Tag)
-                                        .color(ink(Color::Muted))
-                                        .truncate(),
-                                )
-                            }),
-                    )
-                    .when_some(self.on_click, |this, handler| {
-                        this.on_click(move |event, window, cx| handler(event, window, cx))
-                    }),
-            )
-            .when_some(self.expanded, |this, open| {
-                let icon = if open {
-                    IconName::ChevronUp
-                } else {
-                    IconName::ChevronDown
-                };
-                this.child(
+            });
+
+        motion::hover_toggle(tile, self.on, window, cx, move |this, hovered, on| {
+            let rest = motion::mix(colors.background, colors.accent, on);
+            let hover = motion::mix(colors.element_hover, colors.accent.opacity(0.9), on);
+            let ink = |color| Color::Custom(motion::mix(color, colors.background, on));
+            this.bg(motion::mix(rest, hover, hovered))
+                .child(
                     h_flex()
-                        .id("expand")
-                        .w(px(28.))
-                        .flex_none()
-                        .justify_center()
+                        .id("toggle")
+                        .flex_1()
+                        .min_w_0()
+                        .gap(px(10.))
+                        .pl(px(10.))
+                        .pr(Spacing::XSmall.pixels())
+                        .py(Spacing::Small.pixels())
                         .cursor_pointer()
                         .child(
-                            Icon::new(icon)
-                                .size(IconSize::design(14.))
-                                .color(ink(Color::Default)),
+                            Icon::new(self.icon)
+                                .size(IconSize::design(16.))
+                                .color(ink(colors.text)),
                         )
-                        .when_some(self.on_expand, |this, handler| {
+                        .child(
+                            v_flex()
+                                .flex_1()
+                                .min_w_0()
+                                .child(
+                                    Label::new(self.label)
+                                        .role(TextRole::Action)
+                                        .color(ink(colors.text))
+                                        .truncate(),
+                                )
+                                .when_some(self.status, |this, status| {
+                                    this.child(
+                                        Label::new(status)
+                                            .role(TextRole::Tag)
+                                            .color(ink(colors.text_muted))
+                                            .truncate(),
+                                    )
+                                }),
+                        )
+                        .when_some(self.on_click, |this, handler| {
                             this.on_click(move |event, window, cx| handler(event, window, cx))
                         }),
                 )
-            })
+                .when_some(self.expanded, |this, open| {
+                    let icon = if open {
+                        IconName::ChevronUp
+                    } else {
+                        IconName::ChevronDown
+                    };
+                    this.child(
+                        h_flex()
+                            .id("expand")
+                            .w(px(28.))
+                            .flex_none()
+                            .justify_center()
+                            .cursor_pointer()
+                            .child(
+                                Icon::new(icon)
+                                    .size(IconSize::design(14.))
+                                    .color(ink(colors.text)),
+                            )
+                            .when_some(self.on_expand, |this, handler| {
+                                this.on_click(move |event, window, cx| handler(event, window, cx))
+                            }),
+                    )
+                })
+        })
     }
 }
