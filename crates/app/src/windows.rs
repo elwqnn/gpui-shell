@@ -112,12 +112,10 @@ pub fn panel_placement_under(
     cx: &App,
     panel_size: Size<Pixels>,
 ) -> (Anchor, (f32, f32, f32, f32)) {
-    let (display_bounds, usable_bounds) = ShellWindows::display(cx, window)
-        .map(|display| (display.bounds(), display.visible_bounds()))
-        .unwrap_or_else(|| {
-            let bounds = window.bounds();
-            (bounds, bounds)
-        });
+    // gpui's Wayland displays have no visible bounds of their own.
+    let display_bounds =
+        ShellWindows::display_bounds(cx, window).unwrap_or_else(|| window.bounds());
+    let usable_bounds = display_bounds;
     let gap = panel_gaps(cx);
     let usable_bounds = Bounds {
         origin: point(
@@ -375,8 +373,8 @@ impl WindowFit {
             .height;
 
         let mut cap = max_height;
-        if let Some(display) = ShellWindows::display(cx, window) {
-            let usable = display.visible_bounds().size.height - vertical_margin;
+        if let Some(display) = ShellWindows::display_bounds(cx, window) {
+            let usable = display.size.height - vertical_margin;
             if usable > px(0.) {
                 cap = cap.min(usable);
             }
@@ -517,6 +515,15 @@ impl ShellWindows {
         Self::display_for_window(cx, window)
             .and_then(|display_id| cx.find_display(display_id))
             .or_else(|| window.display(cx))
+    }
+
+    /// `window`'s output in logical pixels: gpui sizes it by the integer
+    /// `wl_output.scale`, two thirds of the truth on a screen at 1.5.
+    pub fn display_bounds(cx: &App, window: &Window) -> Option<Bounds<Pixels>> {
+        let display = Self::display(cx, window)?;
+        let bounds = display.bounds();
+        let size = crate::state::logical_display_size(Some(display.id()), cx);
+        Some(Bounds::new(bounds.origin, size.unwrap_or(bounds.size)))
     }
 
     /// How deep the shell's own exclusive zones are on each edge: the bar,
