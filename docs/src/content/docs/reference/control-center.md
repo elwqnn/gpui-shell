@@ -8,9 +8,12 @@ The `[control_center]` section configures the control center panel. The
 
 ## Layout
 
-The panel is 340 px wide. It opens 12 px under the Settings island, centred
-on it, and stays on the monitor. Its height follows the content up to 900 px,
-then the content scrolls. Other panels opened from an island keep the same
+The panel is 340 px wide (`[tokens.size] control_center_width`, 85 units, in
+`theme.toml`). It opens 12 px under the Settings island, centred on it, and
+stays on the monitor. Its height follows the content up to 900 px
+(`control_center_max_height`, 225 units), then the content scrolls. The
+opacity of every panel is `[tokens.surface] panel`, unset following
+`opacity`; `[panels] opacity` in `config.toml` is deprecated. For one release the old key still applies, with a warning and a `gpuishell --validate` note; a token set in `theme.toml` wins over it. See the [theme reference](/gpui-shell/reference/theme/#moved-from-configtoml). A theme hot reload resizes an open panel. Other panels opened from an island keep the same
 12 px.
 
 - **Header**: battery level and status, then the charge limit (only when the

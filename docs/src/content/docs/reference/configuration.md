@@ -14,15 +14,12 @@ If the file does not exist, it is created with defaults on startup. Changes are 
 
 ```toml
 [bar]
-size = 36.0
 position = "top"
 start = ["LauncherBtn", "Workspaces", "SysInfo"]
 center = ["ActiveWindow"]
 end = ["Mpris", ["Systray", "KeyboardLayout"], "Settings", ["Clock", "Notifications"]]
 
 [launcher]
-width = 1100.0
-height = 720.0
 margin_top = 100.0
 margin_right = 0.0
 margin_bottom = 0.0
@@ -36,7 +33,6 @@ position = "bottom"
 monitors = "primaryonly"
 visibility = "intelligent-hide"
 hover_effect = "lift"
-icon_size = 40.0
 pinned = ["firefox.desktop"]
 
 [control_center.power_actions]
@@ -44,6 +40,37 @@ sleep = "systemctl suspend"
 reboot = "systemctl reboot"
 poweroff = "systemctl poweroff"
 ```
+
+## Sizes and opacity live in `theme.toml`
+
+`config.toml` holds placement, behaviour and content: positions, edges,
+alignment, monitors, margins, gaps, styles and widgets. The sizes of the
+shell surfaces (bar thickness and padding, bubbles spacing, launcher and
+notification sizes, dock and tray icons, the OSD) and their per-surface
+opacity are design tokens in `theme.toml` under `[tokens.size]`,
+`[tokens.radius]` and `[tokens.surface]`; editing them there resizes the
+windows on a hot reload.
+
+```toml
+# theme.toml
+[tokens.size]
+bar_thickness = 10    # 40 px at the default 4 px grid unit
+dock_icon = 12        # 48 px
+
+[tokens.surface]
+bar = 0.9
+```
+
+The old `config.toml` keys (`bar.size`, `bar.padding`, `bar.segments.*`,
+`bar.floating.radius`, `bar.frame.radius`, `bar.frame.thickness`,
+`bar.modules.tray.icon_size`, `dock.icon_size`, `launcher.width`,
+`launcher.height`, `notification.center_width`, `center_height`,
+`popup_width`, `popup_height`, and the `opacity` of `[bar]`, `[dock]`,
+`[launcher]`, `[notification]`, `[osd]` and `[panels]`) are deprecated. For
+one release each still applies, with a warning in the log and a note from
+`gpuishell --validate` naming its token; when `theme.toml` sets that token
+too, the token wins. The shell never writes them back. The full table is in
+the [theme reference](/gpui-shell/reference/theme/#moved-from-configtoml).
 
 ## Frame
 
@@ -79,9 +106,12 @@ reserve_space = false     # true keeps windows off the dock, like the bar; it th
 monitors = "primaryonly"  # "primaryonly" or "all"
 visibility = "intelligent-hide"
 hover_effect = "lift"     # "none", "lift", "magnify", "glow", or "magnify-lift"
-icon_size = 40.0
 pinned = ["firefox.desktop"]
 ```
+
+The icon size is `[tokens.size] dock_icon` (10 units, 40 px) and the
+opacity `[tokens.surface] dock`, both in `theme.toml`; `dock.icon_size` and
+`dock.opacity` are deprecated.
 
 `style = "attached"` with `stretch = true`, `align = "start"`, `launcher =
 true` and `reserve_space = true` is a taskbar: a strip along the edge that

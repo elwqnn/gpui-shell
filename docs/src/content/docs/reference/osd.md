@@ -17,7 +17,12 @@ warning colour.
 | Option     | Type     | Default   | Description                                                                      |
 | ---------- | -------- | --------- | -------------------------------------------------------------------------------- |
 | `position` | `string` | `"right"` | Screen edge for the OSD indicator: `top`, `bottom`, `left`, or `right`.          |
-| `opacity`  | `float`  | unset     | Opacity of the pill, from 0.0 to 1.0. Unset, it follows `opacity` in `theme.toml`. |
+
+The pill is `[tokens.size] osd_length` by `osd_breadth` (70 by 14 units, 280
+by 56 px) in `theme.toml`, 24 px (`[tokens.spacing] xxxlarge`) off its edge,
+and stays up for `[tokens.motion] hold_ms` (2000 ms). Its opacity is
+`[tokens.surface] osd`, unset following `opacity`. A theme hot reload
+resizes it. `osd.opacity` is deprecated. For one release the old key still applies, with a warning and a `gpuishell --validate` note; a token set in `theme.toml` wins over it. See the [theme reference](/gpui-shell/reference/theme/#moved-from-configtoml).
 
 ## Example
 

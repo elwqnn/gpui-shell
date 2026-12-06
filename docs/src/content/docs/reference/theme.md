@@ -116,8 +116,9 @@ Gaps, padding and margins, in units, each 0-32: `xxsmall` 0.5, `xsmall` 1,
 ### `[tokens.radius]`
 
 Corner radii in units, each 0-32: `xsmall` 0.5, `small` 1, `large` 2,
-`xlarge` 3, `xxlarge` 4, and `surface` 5 for the bar islands, panels and
-the launcher.
+`xlarge` 3, `xxlarge` 4, `surface` 5 for the bar islands, panels and the
+launcher, `bar_floating` 3 for a floating bar and `bar_frame` 4 for the
+inner corners of the screen frame. Like every radius they follow `scale`.
 
 | Key | Default | Range | Unit |
 |-----|---------|-------|------|
@@ -167,23 +168,43 @@ dimensions: they do not follow `[tokens.text] base_size`.
 
 ### `[tokens.size]`
 
-Named component dimensions in units, each 0-500: the bar, the launcher,
-the panels, the dock, notifications, menus, tooltips, scrollbars and the
-controls read them: `bar_thickness` 8, `bar_island` 9, `bar_island_margin`
-3, `bar_island_gap` 2, `bar_title_width` 140, `launcher_width` 275,
-`launcher_height` 180, `launcher_query_height` 14, `launcher_act_height`
+Named component dimensions in units, each 0-500. The shell surfaces read
+these, and a theme hot reload resizes their windows:
+
+| Key | Default | Used by |
+|-----|---------|---------|
+| `bar_thickness` | `9` (36 px) | the bar across, or each island of a `bubbles` bar; the bar's icons and chips derive from it |
+| `bar_padding` | unset | padding at the bar's two ends; unset, the bar's rhythm decides |
+| `bar_island_margin` | `3` | between a `bubbles` island and the screen edge |
+| `bar_island_gap` | `2` | between two `bubbles` islands |
+| `bar_segment_padding` | unset | inside a segment's two ends; unset, each widget's own |
+| `bar_frame_thickness` | `1.5` | the frame of `bar.style = "frame"` on its three free edges |
+| `bar_title_width` | `140` | the active window title, at most |
+| `tray_icon` | `4` | a tray icon in the bar |
+| `dock_icon` | `10` | a dock icon at rest |
+| `launcher_width`, `launcher_height` | `275`, `180` | the launcher window |
+| `notification_center_width`, `notification_center_height` | `105`, `135` | the notification center panel |
+| `toast_width` | `90` | a toast and a notification popup |
+| `notification_popup_height` | `80` | the window a popup stack may grow to |
+| `osd_length`, `osd_breadth` | `70`, `14` | the OSD window, along and across its slider |
+| `media_width`, `media_max_height` | `95`, `150` | the media panel |
+| `control_center_width`, `control_center_max_height` | `85`, `225` | the control center panel |
+| `tray_width`, `tray_max_height` | `65`, `130` | the tray menu panel |
+| `dock_menu_width` | `55` | the dock context menu |
+
+`bar_island_margin`, `bar_island_gap` apply to the `bubbles` style; the
+flush styles keep their islands against each other and the edge.
+
+The parts inside them: `launcher_query_height` 14, `launcher_act_height`
 11, `launcher_index_width` 80, `launcher_cell_width` 37,
 `launcher_cell_height` 26, `launcher_cell_gap` 2, `launcher_thumb_height`
 21, `launcher_hero_width` 128, `launcher_hero_height` 36, `inspector_room`
 110, `inspector_gap` 4, `inspector_fact_width` 62, `inspector_fact_label`
-23, `media_width` 95, `media_max_height` 150, `artwork` 14,
-`control_center_width` 85, `control_center_max_height` 225, `tray_width`
-65, `tray_max_height` 130, `tray_submenu_indent` 3,
-`notification_center_width` 105, `notification_center_height` 135,
+23, `artwork` 14, `tray_submenu_indent` 3,
 `notification_popup_rest_height` 26, `notification_peek_height` 2,
 `notification_peek_inset` 3, `osd_value_width` 9, `dock_line` 1,
 `dock_indicator_pill` 2, `dock_indicator_bar` 5, `dock_lift` 2,
-`dock_hidden_strip` 2, `dock_menu_width` 55, `dock_menu_header_height` 10,
+`dock_hidden_strip` 2, `dock_menu_header_height` 10,
 `dock_menu_header_inset` 3, `dock_handle_length` 12, `menu_row_inset` 3,
 `tooltip_anchor_gap` 2, `tooltip_window_edge` 1, `popover_offset` 1,
 `panel_enter` 1, `scrollbar_thickness` 2, `control_xsmall` 5,
@@ -194,7 +215,7 @@ controls read them: `bar_thickness` 8, `bar_island` 9, `bar_island_margin`
 1, `meter_length` 10, `slider_thumb` 3, `slider_height` 4, `switch_width`
 9, `switch_height` 5, `switch_small_width` 7, `switch_small_height` 4,
 `skeleton_width` 30, `skeleton_height` 4, `skeleton_line_height` 3,
-`text_field_width` 55, `toast_min_width` 70, `toast_width` 90.
+`text_field_width` 55, `toast_min_width` 70.
 
 ### `[tokens.state]`
 
@@ -239,11 +260,7 @@ place of their dark counterparts.
 | Key | Default | Range | Unit |
 |-----|---------|-------|------|
 | `opacity` | `1` | 0-1 | alpha of every shell surface; text, icons and cards inside stay opaque |
-| `bar`, `launcher`, `panel`, `osd`, `notification`, `dock` | unset | 0-1 | alpha of that surface, used by each surface as it is wired to it; unset follows `opacity` |
-
-The `opacity` key of each surface's section in `config.toml` (`[bar]`,
-`[launcher]`, `[panels]`, `[osd]`, `[notification]`, `[dock]`) still
-overrides `opacity`.
+| `bar`, `launcher`, `panel`, `osd`, `notification`, `dock` | unset | 0-1 | alpha of that surface (`panel` is every popup panel); unset follows `opacity` |
 
 ### `[tokens.shadow]`
 
@@ -281,6 +298,34 @@ target; `bounce` (0-0.9) is its overshoot as a share of the travel.
 `true` by default: `hover`, `toggle`, `value`, `enter`, `cascade`, `fade`
 and `bounce`. `animations = false` snaps every one whatever these say.
 
+## Moved from `config.toml`
+
+These keys used to live in `config.toml`. For one release the old key is
+still read: it is applied as if set under `[tokens]` (px divided by the
+grid unit), the shell logs one warning naming its replacement, and
+`gpuishell --validate` lists it as a note under `config.toml`. When
+`theme.toml` sets the token too, the token wins and the old key is ignored,
+with a warning and a note. The shell never writes the old keys back.
+
+| Old `config.toml` key | `theme.toml` key | Old default | Token default |
+|-----------------------|------------------|-------------|---------------|
+| `bar.size` | `tokens.size.bar_thickness` | 36 px | 9 (36 px) |
+| `bar.padding` | `tokens.size.bar_padding` | unset | unset |
+| `bar.segments.gap` | `tokens.size.bar_island_gap` | 8 px | 2 (8 px) |
+| `bar.segments.inset` | `tokens.size.bar_island_margin` | 12 px | 3 (12 px) |
+| `bar.segments.padding` | `tokens.size.bar_segment_padding` | unset | unset |
+| `bar.floating.radius` | `tokens.radius.bar_floating` | 12 px | 3 (12 px) |
+| `bar.frame.radius` | `tokens.radius.bar_frame` | 16 px | 4 (16 px) |
+| `bar.frame.thickness` | `tokens.size.bar_frame_thickness` | 6 px | 1.5 (6 px) |
+| `bar.modules.tray.icon_size` | `tokens.size.tray_icon` | 15 px | 4 (16 px) |
+| `dock.icon_size` | `tokens.size.dock_icon` | 40 px | 10 (40 px) |
+| `launcher.width`, `launcher.height` | `tokens.size.launcher_width`, `launcher_height` | 1100, 720 px | 275, 180 |
+| `notification.center_width`, `center_height` | `tokens.size.notification_center_width`, `notification_center_height` | 420, 540 px | 105, 135 |
+| `notification.popup_width` | `tokens.size.toast_width` | 360 px | 90 |
+| `notification.popup_height` | `tokens.size.notification_popup_height` | 320 px | 80 |
+| `bar.opacity`, `dock.opacity`, `launcher.opacity`, `notification.opacity`, `osd.opacity` | `tokens.surface.bar`, `dock`, `launcher`, `notification`, `osd` | unset | unset |
+| `panels.opacity` | `tokens.surface.panel` | unset | unset |
+
 ## Example
 
 ```toml
@@ -314,4 +359,5 @@ Every text size is a ratio of `[tokens.text] base_size`:
 | Large | 1.23 | 16 |
 | XLarge | 1.38 | 18 |
 
-Bar icon sizes follow `bar.size`, not the font: see the bar reference.
+Bar icon sizes follow `[tokens.size] bar_thickness`, not the font: see the
+bar reference.

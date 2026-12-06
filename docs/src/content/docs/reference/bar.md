@@ -9,7 +9,6 @@ The `[bar]` section controls the status bar position, size, style and widget lay
 
 | Option     | Type       | Default                                            | Description                                        |
 | ---------- | ---------- | -------------------------------------------------- | -------------------------------------------------- |
-| `size`     | `float`    | `36.0`                                             | Thickness in pixels of the bar, or of each island with `bubbles`. |
 | `position` | `string`   | `"top"`                                            | Screen edge: `left`, `right`, `top`, or `bottom`.  |
 | `style`    | `string`   | `"bubbles"`                                        | `bubbles` (floating islands), `attached`, `floating` or `frame`. |
 | `start`    | `array`    | `["LauncherBtn", "Workspaces", "SysInfo"]`         | Widgets in the start section.                      |
@@ -18,12 +17,37 @@ The `[bar]` section controls the status bar position, size, style and widget lay
 
 Vertical layout is used when `position` is `left` or `right`. Horizontal layout is used for `top` or `bottom`.
 
+## Size
+
+The bar's sizes are theme tokens in `theme.toml`, not `[bar]` keys:
+`[tokens.size] bar_thickness` (9 units, 36 px: the bar, or each island with
+`bubbles`), `bar_padding` (its two ends), `bar_island_gap`,
+`bar_island_margin`, `bar_segment_padding`, `bar_frame_thickness`,
+`tray_icon`, and `[tokens.radius] bar_floating` and `bar_frame`. The chips,
+islands and icons derive from `bar_thickness` on the grid. A theme hot
+reload resizes the bar and its exclusive zone.
+
+```toml
+# theme.toml
+[tokens.size]
+bar_thickness = 10   # 40 px
+```
+
+`bar.size`, `bar.padding`, `[bar.segments]` `gap`/`inset`/`padding`,
+`bar.floating.radius`, `bar.frame.radius`, `bar.frame.thickness`,
+`bar.opacity` (now `[tokens.surface] bar`) and
+`bar.modules.tray.icon_size` are deprecated: for one release they still
+apply with a warning and a `gpuishell --validate` note, and a token set in
+`theme.toml` wins over them. See the
+[theme reference](/gpui-shell/reference/theme/#moved-from-configtoml).
+
 ## Islands
 
 With `style = "bubbles"`, the default, the bar has no surface. Each entry of
-`start`, `center` and `end` is its own island: a pill `size` px thick, 12 px
-from the screen edge and 8 px from the next island. The layer and the
-exclusive zone are `size` plus both margins: 60 px by default.
+`start`, `center` and `end` is its own island: a pill `bar_thickness` thick,
+`bar_island_margin` (12 px) from the screen edge and `bar_island_gap` (8 px)
+from the next island. The layer and the exclusive zone are the thickness
+plus both margins: 60 px by default.
 
 A nested list puts several widgets in one island. A 1 px divider separates
 them, except next to a chip such as the notification bell:
@@ -36,16 +60,20 @@ A plain name is an island of its own, so a layout without nested lists keeps
 one island per widget. An island with nothing to show (no media player, no
 tray icon, no focused window) is hidden.
 
-`[bar.segments]` changes the islands: `gap` between islands, `inset` between
-an island and the screen, `padding` inside both ends of every island (unset,
-each widget uses its own).
+`bar_segment_padding` sets the padding inside both ends of every island
+(unset, each widget uses its own). The flush styles (`attached`, `floating`,
+`frame`) ignore the island gap and margin.
 
 The `;cfg` Look presets are **Floating** (the islands, the stock look) and
-**Blocky** (an attached bar with flush, square segments). The Rounded preset
+**Blocky** (an attached bar with flush, square segments). They write their
+`[bar]` keys to `config.toml` and their tokens (`[tokens.radius] scale`,
+`bar_padding`, the island spacing, and for Floating `bar_thickness`) to
+`theme.toml`. The Rounded preset
 is removed: its keys are the Floating keys, and `style = "rounded"` loads as
 `bubbles` with a warning.
 
-The Floating preset now means the islands (`style = "bubbles"`, `size = 36`),
+The Floating preset now means the islands (`style = "bubbles"` at the default
+`bar_thickness`),
 not `style = "floating"`. A config with the keys of the old Floating preset
 keeps its floating bar and shows as Custom. Islands draw no chips, so they
 ignore `widget_background` and `widget_border`.
@@ -54,7 +82,6 @@ ignore `widget_background` and `widget_border`.
 
 ```toml
 [bar]
-size = 40.0
 position = "top"
 start = ["LauncherBtn", "Workspaces"]
 center = ["Clock"]
@@ -117,9 +144,8 @@ ignored with a warning.
 
 ### System Tray Module
 
-| Option      | Type    | Default | Description           |
-| ----------- | ------- | ------- | --------------------- |
-| `icon_size` | `float` | `15.0`  | Tray icon size in pixels. |
+The tray has no options. Its icon size is `[tokens.size] tray_icon` in
+`theme.toml` (4 units, 16 px); `icon_size` here is deprecated.
 
 ### Media Player Module (Mpris)
 
@@ -177,7 +203,6 @@ no mark. The Settings module has no configuration options.
 
 ```toml
 [bar]
-size = 40.0
 position = "top"
 start = ["LauncherBtn", "Workspaces"]
 center = ["Clock"]
