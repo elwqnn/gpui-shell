@@ -243,6 +243,7 @@ fn section(
         // claims the leftover space; start and end stay at their content
         // height and hug their ends.
         div()
+            .id(align as usize)
             .flex()
             .w_full()
             .flex_col()
@@ -257,6 +258,7 @@ fn section(
             .into_any_element()
     } else {
         div()
+            .id(align as usize)
             .flex()
             .h_full()
             .items_center()

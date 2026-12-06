@@ -8,7 +8,7 @@ mod route;
 
 use std::ops::Range;
 use std::rc::Rc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use gpui::{
     Animation, AnimationExt as _, AnyElement, App, Bounds, ClickEvent, Context, ElementId,
@@ -42,6 +42,8 @@ const ROWS_PER_PAGE: usize = 7;
 const GRID_COLUMNS: usize = 2;
 /// How far a row rises as it cascades in.
 const CASCADE_RISE: f32 = 4.;
+/// A selection change sooner than this after the last one skips the inspector fade.
+const INSPECTOR_REPEAT: Duration = Duration::from_millis(150);
 const PLACEHOLDER: &str = "Search apps, modules and settings…";
 /// Universal search groups in order, with their row limit.
 const GROUPS: [(&str, usize); 5] = [
@@ -127,6 +129,10 @@ pub struct Launcher {
     cascade: usize,
     /// When the current body's rows first drew.
     cascade_since: Option<Instant>,
+    /// The inspected item and when the selection reached it.
+    inspected: (SharedString, Instant),
+    /// Off under key repeat, so a held arrow key does not keep it dim.
+    inspector_fade: bool,
 }
 
 impl Launcher {
@@ -166,6 +172,14 @@ impl Launcher {
             modules_first: false,
             cascade: 0,
             cascade_since: None,
+            // Backdated, so the first item fades in.
+            inspected: (
+                SharedString::default(),
+                Instant::now()
+                    .checked_sub(INSPECTOR_REPEAT)
+                    .unwrap_or_else(Instant::now),
+            ),
+            inspector_fade: true,
         };
         if let Some(input) = initial_input {
             launcher.set_input(input, cx);
@@ -200,7 +214,10 @@ impl Launcher {
     fn set_modules_first(&mut self, on: bool) {
         if self.modules_first != on {
             self.modules_first = on;
+            // A keystroke toggles this, and typing must not replay the cascade.
+            let cascade = (self.cascade, self.cascade_since);
             self.clear_body();
+            (self.cascade, self.cascade_since) = cascade;
         }
     }
 
@@ -1091,21 +1108,23 @@ impl Launcher {
                     .ok();
             }
         });
+        let panel = div().size_full().child(render_inspector(
+            &inspector,
+            menu,
+            Some(on_related),
+            window,
+            cx,
+        ));
+        if !self.inspector_fade {
+            return panel.into_any_element();
+        }
         // Keyed by the item, so a new selection fades in.
-        let key = self
-            .selected_item()
-            .map_or(SharedString::from(""), |item| item.id.clone());
-        div()
-            .size_full()
-            .child(render_inspector(
-                &inspector,
-                menu,
-                Some(on_related),
-                window,
-                cx,
-            ))
+        panel
             .with_animation(
-                (ElementId::from("launcher-inspector"), key),
+                (
+                    ElementId::from("launcher-inspector"),
+                    self.inspected.0.clone(),
+                ),
                 Animation::new(motion::FAST).with_easing(motion::ease_out()),
                 |el, t| el.opacity(t),
             )
@@ -1212,6 +1231,14 @@ impl Render for Launcher {
         let query = render_query_line(&self.input, &self.placeholder(), cx);
         let trailing = self.render_trailing(cx);
         let index = self.render_index(cx);
+        let key = self
+            .selected_item()
+            .map_or(SharedString::default(), |item| item.id.clone());
+        if key != self.inspected.0 {
+            let now = Instant::now();
+            self.inspector_fade = now - self.inspected.1 > INSPECTOR_REPEAT;
+            self.inspected = (key, now);
+        }
         let inspector = self.render_inspector(window, cx);
         let act = self.render_act(cx);
 

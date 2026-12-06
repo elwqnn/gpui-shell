@@ -34,10 +34,6 @@ const MENU_DIVIDER: f32 = 1.;
 const MENU_ROW_HEIGHT: f32 = 32.;
 const HANDLE_LENGTH: f32 = 48.;
 const HANDLE_THICKNESS: f32 = 4.;
-/// Where a lift settles, so the bouncy overshoot peaks at [`LIFT`].
-const LIFT_REST: f32 = 0.85;
-/// How much longer a focused app's indicator draws.
-const INDICATOR_FOCUS_GROWTH: f32 = 4.;
 
 /// Hover effect applied to a dock item under the cursor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -184,7 +180,7 @@ fn hover_style<S: Styled>(
     t: f32,
 ) -> S {
     let style = if hover.lifts() {
-        edge_offset(style, edge, px(LIFT * LIFT_REST * t.max(0.)))
+        edge_offset(style, edge, px(LIFT * t.max(0.)))
     } else {
         style
     };
@@ -293,46 +289,28 @@ impl DockCell {
 
         let vertical = edge.is_vertical();
         let (focused, idle) = (colors.accent, colors.text_muted);
-        let has_focus = self.windows.contains(&true);
         let segments = segments(&self.windows);
         let indicator_size = indicator_size(edge, segments.len());
-        let length = if vertical {
-            indicator_size.height
-        } else {
-            indicator_size.width
-        };
-        let length = f32::from(length)
-            + if has_focus && length > px(0.) {
-                INDICATOR_FOCUS_GROWTH
-            } else {
-                0.
-            };
-        let segments = segments.into_iter().map(|has_focus| {
+        let segments = segments.into_iter().enumerate().map(|(ix, has_focus)| {
             div()
                 .flex_1()
                 .map(|s| if vertical { s.w_full() } else { s.h_full() })
                 .rounded_full()
-                .bg(if has_focus { focused } else { idle })
+                .with_spring(
+                    (id.clone(), format!("focus-{ix}")),
+                    SpringAnimation::new(SMOOTH)
+                        .to(has_focus)
+                        .with_epsilon(0.005),
+                    move |segment, phase| segment.bg(mix(idle, focused, phase.0.clamp(0., 1.))),
+                )
         });
         let indicator = div()
             .flex()
             .when(vertical, |row| row.flex_col())
             .gap(px(INDICATOR_GAP))
-            .children(segments)
-            .with_spring(
-                (id.clone(), "indicator"),
-                SpringAnimation::new(if has_focus { BOUNCY } else { SMOOTH })
-                    .to(length)
-                    .with_epsilon(0.05),
-                move |indicator, length| {
-                    let length = px(length.max(0.));
-                    if vertical {
-                        indicator.w(px(INDICATOR_THICKNESS)).h(length)
-                    } else {
-                        indicator.w(length).h(px(INDICATOR_THICKNESS))
-                    }
-                },
-            );
+            .w(indicator_size.width)
+            .h(indicator_size.height)
+            .children(segments);
         let row = div()
             .flex()
             .flex_none()

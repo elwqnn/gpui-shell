@@ -79,7 +79,7 @@ impl NotificationPopupStack {
             .map(|(ix, n)| (ix, n.clone()))
             .collect();
         self.notifications = next;
-        if !gone.is_empty() {
+        if !gone.is_empty() && ui::motion::enabled(cx) {
             let ids: Vec<u32> = gone.iter().map(|(_, n)| n.id).collect();
             self.leaving.extend(gone);
             cx.spawn(async move |this, cx| {

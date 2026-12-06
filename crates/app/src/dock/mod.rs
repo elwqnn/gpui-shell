@@ -458,17 +458,19 @@ impl Dock {
     fn activate(&mut self, item: &DockItem, cx: &mut Context<Self>) {
         if item.windows.is_empty() {
             if let Some(exec) = &item.exec {
-                let key = item.key.clone();
-                self.launching.insert(key.clone());
-                cx.notify();
-                cx.spawn(async move |this, cx| {
-                    cx.background_executor().timer(LAUNCH_BOUNCE).await;
-                    let _ = this.update(cx, |this, cx| {
-                        this.launching.remove(&key);
-                        cx.notify();
-                    });
-                })
-                .detach();
+                if motion::enabled(cx) {
+                    let key = item.key.clone();
+                    self.launching.insert(key.clone());
+                    cx.notify();
+                    cx.spawn(async move |this, cx| {
+                        cx.background_executor().timer(LAUNCH_BOUNCE).await;
+                        let _ = this.update(cx, |this, cx| {
+                            this.launching.remove(&key);
+                            cx.notify();
+                        });
+                    })
+                    .detach();
+                }
                 services::Application {
                     name: item.name.clone(),
                     exec: exec.clone(),
