@@ -106,8 +106,7 @@ pub(super) fn dock_panel_placement_from_event(
     dock_size: Size<gpui::Pixels>,
     menu_size: Size<gpui::Pixels>,
 ) -> DockPanelPlacement {
-    let display = ShellWindows::display(cx, window)
-        .map(|display| display.bounds())
+    let display = ShellWindows::display_bounds(cx, window)
         .unwrap_or_else(|| Bounds::new(point(px(0.0), px(0.0)), window.viewport_size()));
     // The dock is laid out inside the bar's and the frame's zones; the menu
     // inside the dock's own as well, when it reserves its space.

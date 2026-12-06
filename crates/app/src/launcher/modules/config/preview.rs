@@ -27,9 +27,7 @@ pub fn scale(value: f32, lo: f32, hi: f32) -> Pixels {
 /// `value` config px as preview px against the real primary display, for a
 /// preview where true proportions matter more than legibility.
 pub fn scale_to_display(value: f32, lo: f32, hi: f32, cx: &App) -> Pixels {
-    let display_width = cx
-        .primary_display()
-        .map(|display| f32::from(display.bounds().size.width))
+    let display_width = Some(f32::from(crate::state::display_extent(None, cx).width))
         .filter(|width| *width > 0.)
         .unwrap_or(1920.);
     px((value * SCREEN_WIDTH / display_width).clamp(lo, hi))

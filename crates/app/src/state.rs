@@ -74,13 +74,14 @@ pub(crate) fn logical_display_size(
     ))
 }
 
-/// [`logical_display_size`], falling back to gpui's bounds and then 1080p.
+/// [`logical_display_size`] of `display_id` or the primary display, falling
+/// back to gpui's bounds and then 1080p.
 pub(crate) fn display_extent(display_id: Option<DisplayId>, cx: &App) -> gpui::Size<gpui::Pixels> {
+    let display_id = display_id.or_else(|| cx.primary_display().map(|display| display.id()));
     logical_display_size(display_id, cx)
         .or_else(|| {
             display_id
                 .and_then(|id| cx.find_display(id))
-                .or_else(|| cx.primary_display())
                 .map(|display| display.bounds().size)
         })
         .unwrap_or_else(|| gpui::size(gpui::px(1920.), gpui::px(1080.)))
