@@ -1338,13 +1338,13 @@ pub fn init(cx: &mut App) {
 }
 
 fn launcher_size(cfg: &config::LauncherConfig, cx: &App) -> Size<gpui::Pixels> {
-    let mut width = cfg.width;
-    let mut height = cfg.height;
-    if let Some(display) = cx.primary_display() {
-        let bounds = display.bounds();
-        width = width.min(f32::from(bounds.size.width) - cfg.margin_left - cfg.margin_right);
-        height = height.min(f32::from(bounds.size.height) - cfg.margin_top - cfg.margin_bottom);
-    }
+    let screen = crate::state::display_extent(None, cx);
+    let width = cfg
+        .width
+        .min(f32::from(screen.width) - cfg.margin_left - cfg.margin_right);
+    let height = cfg
+        .height
+        .min(f32::from(screen.height) - cfg.margin_top - cfg.margin_bottom);
     Size::new(px(width.max(1.)), px(height.max(1.)))
 }
 
