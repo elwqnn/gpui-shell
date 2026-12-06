@@ -9,7 +9,7 @@ use futures_signals::signal::{Mutable, Signal};
 use gpui::{
     AnyElement, AnyWindowHandle, App, AvailableSpace, Bounds, Context, DisplayId, Entity, Global,
     Pixels, PlatformDisplay, Point, Render, Size, Window, WindowBackgroundAppearance, WindowBounds,
-    WindowHandle, WindowKind, WindowOptions, div, layer_shell::*, point, prelude::*, px, size,
+    WindowHandle, WindowKind, WindowOptions, div, layer_shell::*, prelude::*, px, size,
 };
 use serde::{Deserialize, Serialize};
 use ui::ActiveTheme;
@@ -115,21 +115,8 @@ pub fn panel_placement_under(
     // gpui's Wayland displays have no visible bounds of their own.
     let display_bounds =
         ShellWindows::display_bounds(cx, window).unwrap_or_else(|| window.bounds());
-    let usable_bounds = display_bounds;
-    let gap = panel_gaps(cx);
-    let usable_bounds = Bounds {
-        origin: point(
-            usable_bounds.origin.x + gap.left,
-            usable_bounds.origin.y + gap.top,
-        ),
-        size: size(
-            (usable_bounds.size.width - gap.left - gap.right).max(px(0.)),
-            (usable_bounds.size.height - gap.top - gap.bottom).max(px(0.)),
-        ),
-    };
-    let origin = window.bounds().origin;
-    let island = island.map(|island| Bounds::new(island.origin + origin, island.size));
-    let click = island.map_or(at + origin, |island| island.center());
+    let usable_bounds = ui::patterns::frame::frame_hole(display_bounds, panel_gaps(cx));
+    let click = island.map_or(at, |island| island.center());
     panel_placement_from_click(
         bar_position,
         click,
@@ -302,7 +289,27 @@ fn align_to_island(
 
 #[cfg(test)]
 mod tests {
-    use super::align_to_island;
+    use super::{align_to_island, panel_placement_from_click};
+    use crate::config::BarPosition;
+    use gpui::{Bounds, Edges, point, px, size};
+    use ui::patterns::frame::frame_hole;
+
+    #[test]
+    fn a_panel_centres_on_its_click_wherever_the_output_sits() {
+        let place = |origin: f32| {
+            let display = Bounds::new(point(px(origin), px(0.)), size(px(1920.), px(1280.)));
+            panel_placement_from_click(
+                BarPosition::Top,
+                point(px(origin + 1416.), px(20.)),
+                None,
+                size(px(380.), px(600.)),
+                display,
+                frame_hole(display, Edges::all(px(12.))),
+            )
+        };
+        assert_eq!(place(0.), place(1920.));
+        assert_eq!(place(0.).1, (12., 314., 0., 0.));
+    }
 
     #[test]
     fn a_panel_near_a_screen_edge_lines_up_with_its_island() {
@@ -517,13 +524,16 @@ impl ShellWindows {
             .or_else(|| window.display(cx))
     }
 
-    /// `window`'s output in logical pixels: gpui sizes it by the integer
-    /// `wl_output.scale`, two thirds of the truth on a screen at 1.5.
+    /// `window`'s output in logical pixels and in its own coordinates, as a
+    /// layer surface sees them: gpui sizes it by the integer `wl_output.scale`
+    /// (two thirds of the truth at 1.5) and places it by that scale too.
     pub fn display_bounds(cx: &App, window: &Window) -> Option<Bounds<Pixels>> {
         let display = Self::display(cx, window)?;
-        let bounds = display.bounds();
         let size = crate::state::logical_display_size(Some(display.id()), cx);
-        Some(Bounds::new(bounds.origin, size.unwrap_or(bounds.size)))
+        Some(Bounds::new(
+            Point::default(),
+            size.unwrap_or(display.bounds().size),
+        ))
     }
 
     /// How deep the shell's own exclusive zones are on each edge: the bar,
