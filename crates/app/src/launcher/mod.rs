@@ -215,9 +215,7 @@ impl Launcher {
         if self.modules_first != on {
             self.modules_first = on;
             // A keystroke toggles this, and typing must not replay the cascade.
-            let cascade = (self.cascade, self.cascade_since);
-            self.clear_body();
-            (self.cascade, self.cascade_since) = cascade;
+            self.reset_body();
         }
     }
 
@@ -309,7 +307,12 @@ impl Launcher {
             self.route = route;
             if module_changed || self.body.is_none() {
                 self.build_root(cx);
-                self.clear_body();
+                // Whoever else emptied the body already started its cascade.
+                if module_changed {
+                    self.clear_body();
+                } else {
+                    self.reset_body();
+                }
                 self.invalidate(true, cx);
                 return;
             }
@@ -336,9 +339,14 @@ impl Launcher {
         cx.notify();
     }
 
+    /// A new body whose rows cascade in.
     fn clear_body(&mut self) {
         self.cascade += 1;
         self.cascade_since = None;
+        self.reset_body();
+    }
+
+    fn reset_body(&mut self) {
         self.body = None;
         self.entries.clear();
         self.rows.clear();
