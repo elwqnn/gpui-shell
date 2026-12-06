@@ -25,11 +25,11 @@
 1 crates/app/src/notification/popup.rs
 4 crates/app/src/osd/mod.rs
 2 crates/app/src/state.rs
-# the IconSize::Exact arm, kept for app until phase 3
-1 crates/ui/src/components/icon.rs
 # a thumb-to-track ratio, not a dimension
 1 crates/ui/src/components/scroll_metrics.rs
 # undoes the 1 px pointer offset gpui adds to a tooltip
 2 crates/ui/src/components/tooltip.rs
 # magnify, icon and glyph fill ratios, not dimensions
 3 crates/ui/src/patterns/dock.rs
+# preview miniatures drawn in grid units
+43 crates/ui/src/patterns/launcher/hero.rs

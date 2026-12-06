@@ -3,7 +3,7 @@
 //! right. Clicking a corner moves the popups there.
 
 use gpui::{AnyElement, App, Div, div, prelude::*, px};
-use ui::patterns::notification::popup_rest_height;
+use ui::dimension;
 use ui::{ActiveTheme, Fade, Opacity, Radius};
 
 use super::preview::{Zone, frame, hit_zones, scale, screen, set_field};
@@ -23,7 +23,11 @@ pub fn notification_preview(path: &ConfigPath<NotificationConfig>, cx: &App) -> 
     let mut screen = screen(cx).child(center_panel(&config, cx));
 
     let card_width = scale(config.popup_width, 24., 100.);
-    let card_height = scale(popup_rest_height(), 6., 20.);
+    let card_height = scale(
+        dimension(|s| s.notification_popup_rest_height).as_f32(),
+        6.,
+        20.,
+    );
     let stack_height = scale(config.popup_height, 10., 110.);
     // As many cards as the stack height holds, within the stack limit.
     let fits = ((f32::from(stack_height) + CARD_GAP) / (f32::from(card_height) + CARD_GAP)).floor()

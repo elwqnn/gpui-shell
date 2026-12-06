@@ -1,4 +1,4 @@
-use crate::theme::{border_width, dimension, grid};
+use crate::theme::{border_width, dimension};
 use gpui::{AnyElement, App, IntoElement, Pixels, SharedString, Window, div, prelude::*};
 
 use super::{Hero, IndexRow, Lead, Meta, RowHandler, row_height};
@@ -6,11 +6,6 @@ use crate::{
     ActiveTheme, Chip, ChipStyle, Color, Icon, IconName, IconSize, Indicator, Label, LabelCommon,
     Radius, SectionLabel, Spacing, StyledExt, TextRole, motion,
 };
-
-/// The inspector's content height, less its padding.
-fn room() -> f32 {
-    dimension(|s| s.inspector_room).as_f32()
-}
 
 fn gap() -> Pixels {
     dimension(|s| s.inspector_gap)
@@ -169,8 +164,12 @@ impl<A> Inspector<A> {
         } else {
             0.
         };
-        let title = if self.subtitle.is_some() { 46. } else { 24. };
-        room() - hero - title
+        let mut title = TextRole::Heading.line_pixels();
+        if self.subtitle.is_some() {
+            title += Spacing::XSmall.pixels() + TextRole::Body.line_pixels();
+        }
+        // The inspector's content height, less its padding.
+        (dimension(|s| s.inspector_room) - title).as_f32() - hero
     }
 
     /// Height left under the facts: 4 facts leave room for 3 related rows.
@@ -330,18 +329,21 @@ pub fn render_inspector<A>(
 
 fn render_fact(fact: &Fact) -> impl IntoElement {
     div()
-        .w(grid(62.))
+        .w(dimension(|s| s.inspector_fact_width))
         .h(dimension(|s| s.control_small))
         .flex()
         .items_center()
         .gap(Spacing::Medium.pixels())
         .child(
-            div().w(grid(23.)).flex_none().child(
-                Label::new(fact.label.clone())
-                    .role(TextRole::Tag)
-                    .color(Color::Muted)
-                    .truncate(),
-            ),
+            div()
+                .w(dimension(|s| s.inspector_fact_label))
+                .flex_none()
+                .child(
+                    Label::new(fact.label.clone())
+                        .role(TextRole::Tag)
+                        .color(Color::Muted)
+                        .truncate(),
+                ),
         )
         .child(
             div()
@@ -383,11 +385,14 @@ fn render_menu(menu: MenuView, room: f32, cx: &App) -> AnyElement {
         }
         lines.push(Line::Row(ix));
     }
+    let header = dimension(|s| s.control_medium).as_f32();
+    let row = row_height().as_f32();
     let height = |line: &Line| match line {
-        Line::Header(..) => 28.,
-        Line::Row(_) => 36.,
+        Line::Header(..) => header,
+        Line::Row(_) => row,
     };
-    let room = room - 40.;
+    // Less the filter box and the gap under it.
+    let room = room - (dimension(|s| s.control_large) + Spacing::Medium.pixels()).as_f32();
     let selected = lines
         .iter()
         .position(|line| matches!(line, Line::Row(ix) if *ix == menu.selected))

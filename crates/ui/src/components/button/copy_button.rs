@@ -49,7 +49,7 @@ impl CopyButton {
         Self {
             id: id.into(),
             message: message.into(),
-            icon_size: IconSize::XSmall,
+            icon_size: IconSize::Medium,
             disabled: false,
             tooltip_label: "Copy".into(),
         }

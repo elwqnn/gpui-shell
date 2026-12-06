@@ -16,14 +16,6 @@ use crate::{
     tooltip_above, v_flex,
 };
 
-pub fn panel_width() -> f32 {
-    dimension(|s| s.control_center_width).as_f32()
-}
-
-pub fn panel_max_height() -> f32 {
-    dimension(|s| s.control_center_max_height).as_f32()
-}
-
 pub fn icon_button(
     id: impl Into<SharedString>,
     icon: IconName,

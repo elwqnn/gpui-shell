@@ -7,7 +7,9 @@ use gpui::{AnyElement, Context, Window, prelude::*};
 use services::{CompositorCommand, CompositorState};
 use ui::patterns::IslandEnds;
 use ui::patterns::bar::parts;
-use ui::{ButtonCommon, ButtonLike, ButtonStyle, Clickable, IconName, LabelLike};
+use ui::{
+    ButtonCommon, ButtonLike, ButtonStyle, Clickable, IconName, LabelCommon, LabelLike, TextSize,
+};
 
 use super::{BarCtx, BarWidget, BarWidgetDescriptor, BarWidgetMeta, boxed};
 use crate::config::ActiveConfig;
@@ -162,9 +164,7 @@ impl KeyboardLayout {
                     .gap(ctx.metrics.stat_gap)
                     .children(flag.map(|flag| {
                         // A country emoji is a glyph, not an icon asset, so it is sized as text.
-                        LabelLike::new()
-                            .size_rems(ctx.metrics.icon.rems())
-                            .child(flag)
+                        LabelLike::new().size(TextSize::Large).child(flag)
                     }))
                     .child(parts::layout_code(ctx, short_name)),
             )

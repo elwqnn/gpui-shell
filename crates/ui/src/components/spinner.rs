@@ -27,7 +27,7 @@ impl Spinner {
     pub fn new() -> Self {
         Self {
             icon: IconName::LoaderCircle,
-            size: IconSize::XSmall,
+            size: IconSize::Medium,
             color: Color::Muted,
         }
     }
@@ -59,7 +59,7 @@ impl RenderOnce for Spinner {
             other => other.hsla(colors),
         };
 
-        let size = self.size.rems();
+        let size = self.size.pixels();
 
         gpui::svg()
             .size(size)

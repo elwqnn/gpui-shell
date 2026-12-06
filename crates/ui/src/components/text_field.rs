@@ -1165,7 +1165,7 @@ impl Element for TextElement {
                 (li, cursor - rows[li].byte_start)
             };
             let cursor_x = rows[line_idx].line.x_for_index(local);
-            let caret_width = dimension(|s| s.caret_width);
+            let caret_width = dimension(|s| s.accent_line);
             let caret_height = dimension(|s| s.caret_height).min(line_height);
             let caret_y =
                 bounds.top() + line_height * line_idx as f32 + (line_height - caret_height) / 2.;

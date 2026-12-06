@@ -19,37 +19,37 @@ fn ms(ms: f32) -> Duration {
     Duration::from_secs_f32(ms.max(0.) / 1000.)
 }
 
-/// One spinner turn. `[tokens.motion] spin_ms`.
+/// One spinner turn.
 pub fn spin() -> Duration {
     ms(tokens::with(|t| t.motion.spin_ms))
 }
 
-/// One skeleton pulse. `[tokens.motion] pulse_ms`.
+/// One skeleton pulse.
 pub fn pulse() -> Duration {
     ms(tokens::with(|t| t.motion.pulse_ms))
 }
 
-/// How long a transient confirmation stays. `[tokens.motion] hold_ms`.
+/// How long a transient confirmation stays.
 pub fn hold() -> Duration {
     ms(tokens::with(|t| t.motion.hold_ms))
 }
 
-/// Hover in, fades. `[tokens.motion] fast_ms`.
+/// Hover in, fades.
 pub fn fast() -> Duration {
     ms(tokens::with(|t| t.motion.fast_ms))
 }
 
-/// Hover out and state changes. `[tokens.motion] normal_ms`.
+/// Hover out and state changes.
 pub fn normal() -> Duration {
     ms(tokens::with(|t| t.motion.normal_ms))
 }
 
-/// Enters. `[tokens.motion] slow_ms`.
+/// Enters.
 pub fn slow() -> Duration {
     ms(tokens::with(|t| t.motion.slow_ms))
 }
 
-/// Between two parts of a cascade. `[tokens.motion] stagger_ms`.
+/// Between two parts of a cascade.
 pub fn stagger() -> Duration {
     ms(tokens::with(|t| t.motion.stagger_ms))
 }
@@ -104,23 +104,22 @@ fn settle_ms(config: SpringConfig) -> f32 {
         * 1000.
 }
 
-/// Colours and positions in, no overshoot. `[tokens.motion.snappy]`.
+/// Colours and positions in, no overshoot.
 pub fn snappy() -> SpringConfig {
     spring_config(&tokens::with(|t| t.motion.snappy.clone()))
 }
 
-/// Hover out and state changes, no overshoot. `[tokens.motion.smooth]`.
+/// Hover out and state changes, no overshoot.
 pub fn smooth() -> SpringConfig {
     spring_config(&tokens::with(|t| t.motion.smooth.clone()))
 }
 
-/// Lifts and pops. `[tokens.motion.bouncy]`.
+/// Lifts and pops.
 pub fn bouncy() -> SpringConfig {
     spring_config(&tokens::with(|t| t.motion.bouncy.clone()))
 }
 
-/// A kind of transition, each with its switch in
-/// `[tokens.motion.transitions]`.
+/// A kind of transition, each with its own switch.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Transition {
     /// Hover in and out.

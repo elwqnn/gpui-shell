@@ -1,6 +1,6 @@
 //! The UI fonts and the Figma text styles: the one place to switch to Booton.
 
-use gpui::{FontFeatures, FontWeight, Rems, rems};
+use gpui::{FontFeatures, FontWeight, Pixels, Rems, px, rems};
 
 use super::tokens::{self, RoleSpec, Tokens, Weight};
 
@@ -101,7 +101,6 @@ impl TextRole {
         }
     }
 
-    /// Its `[tokens.roles.<role>]` entry.
     pub fn spec(self, tokens: &Tokens) -> &RoleSpec {
         let r = &tokens.roles;
         match self {
@@ -147,6 +146,11 @@ impl TextRole {
                 spec.size * t.text.auto_line_height
             }
         }))
+    }
+
+    /// The line height in px at the base size, for layout that counts lines.
+    pub fn line_pixels(self) -> Pixels {
+        px(self.line_height().0 * tokens::with(|t| t.text.base_size))
     }
 
     pub fn weight(self) -> FontWeight {

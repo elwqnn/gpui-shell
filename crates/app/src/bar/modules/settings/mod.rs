@@ -9,9 +9,9 @@ use services::{
     ActiveConnectionInfo, AudioData, BluetoothData, BluetoothState, NetworkData, PrivacyData,
     UPowerData,
 };
+use ui::dimension;
 use ui::patterns::IslandEnds;
 use ui::patterns::bar::parts;
-use ui::patterns::control_center::{panel_max_height, panel_width};
 use ui::{ButtonCommon, ButtonLike, ButtonStyle, Clickable, IconName};
 
 mod config;
@@ -94,8 +94,8 @@ impl Settings {
         let at = self.bounds.get().map_or(at, |bounds| bounds.center());
         let config = Config::global(cx);
         let size = PanelSize::FitHeight {
-            width: panel_width(),
-            max_height: panel_max_height(),
+            width: dimension(|s| s.control_center_width).as_f32(),
+            max_height: dimension(|s| s.control_center_max_height).as_f32(),
         };
         let (anchor, margin) =
             panel_placement_from_event(config.bar.position, at, window, cx, size.initial());

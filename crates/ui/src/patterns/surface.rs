@@ -12,7 +12,7 @@ use smallvec::SmallVec;
 use super::bar::BarEdge;
 use super::launcher::Handler;
 
-use crate::{ActiveTheme, Scrollbar, Spacing, StyledExt, motion, nested_radius, radius_px, v_flex};
+use crate::{ActiveTheme, Radius, Scrollbar, Spacing, StyledExt, motion, nested_radius, v_flex};
 
 /// The bar edge the open panel hangs from; the app sets it as a panel opens.
 #[derive(Clone, Copy)]
@@ -99,7 +99,7 @@ pub fn panel_scrollbar(handle: ScrollHandle) -> impl IntoElement {
 /// Every top-level shell surface - floating bar, panel, launcher, OSD,
 /// notification popup, dock - shares this corner.
 pub fn surface_radius() -> Pixels {
-    radius_px(dimension(|s| s.surface_radius).as_f32())
+    Radius::Surface.pixels()
 }
 
 /// The inset a surface keeps between its edge and its content.

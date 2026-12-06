@@ -22,6 +22,11 @@ fn hero_height() -> Pixels {
 
 const CHART_BARS: usize = 12;
 
+/// An icon that fills a box of `side`.
+fn icon_box(side: Pixels, icon: Icon) -> Div {
+    div().size(side).child(icon.size(IconSize::Fill))
+}
+
 #[derive(Clone)]
 pub struct MediaControls {
     pub previous: Handler,
@@ -100,6 +105,8 @@ impl Hero {
             .rounded(Radius::XLarge.pixels())
             .overflow_hidden()
             .bg(colors.background);
+        // The picture in an app tile, in a strip tile, and a media cover.
+        let (app, strip, artwork) = (grid(14.), grid(10.), grid(28.));
         // A tile's corner is a quarter of its side, like an app icon.
         let tile = |side: Pixels| {
             div()
@@ -119,15 +126,13 @@ impl Hero {
                 .flex()
                 .items_center()
                 .justify_center()
-                .child(
-                    tile(grid(22.)).child(div().size(grid(14.)).child(render_picture(
-                        lead,
-                        size(grid(14.), grid(14.)),
-                        px(0.),
-                        window,
-                        cx,
-                    ))),
-                )
+                .child(tile(grid(22.)).child(div().size(app).child(render_picture(
+                    lead,
+                    size(app, app),
+                    px(0.),
+                    window,
+                    cx,
+                ))))
                 .into_any_element(),
             Hero::Strip(leads) => well
                 .flex()
@@ -135,9 +140,9 @@ impl Hero {
                 .justify_center()
                 .gap(Spacing::XLarge.pixels())
                 .children(leads.iter().take(5).map(|lead| {
-                    tile(grid(18.)).child(div().size(grid(10.)).child(render_picture(
+                    tile(grid(18.)).child(div().size(strip).child(render_picture(
                         lead,
-                        size(grid(10.), grid(10.)),
+                        size(strip, strip),
                         px(0.),
                         window,
                         cx,
@@ -274,14 +279,14 @@ impl Hero {
                     .pr(Spacing::XXLarge.pixels())
                     .child(
                         div()
-                            .size(grid(28.))
+                            .size(artwork)
                             .flex_none()
                             .rounded(Radius::Large.pixels())
                             .overflow_hidden()
                             .bg(colors.surface_background)
                             .child(render_picture(
                                 cover,
-                                size(grid(28.), grid(28.)),
+                                size(artwork, artwork),
                                 Radius::Large.pixels(),
                                 window,
                                 cx,
@@ -350,7 +355,7 @@ impl Hero {
                 let bars = history.iter().enumerate().skip(shown).map(|(ix, value)| {
                     let floor = Spacing::XSmall.pixels();
                     let height = if peak > 0. {
-                        floor + grid(12.5) * (value / peak)
+                        floor + grid(12.) * (value / peak)
                     } else {
                         floor
                     };
@@ -366,7 +371,7 @@ impl Hero {
                 });
                 let dial = grid(24.);
                 // The ring's stroke straddles the dial edge.
-                let stroke = grid(1.5);
+                let stroke = dimension(|s| s.track_thickness);
                 well.flex()
                     .items_center()
                     .gap(Spacing::XXXLarge.pixels())
@@ -509,13 +514,7 @@ impl Hero {
                 .items_center()
                 .gap(Spacing::XXLarge.pixels())
                 .px(Spacing::XXXLarge.pixels())
-                .child(
-                    tile(grid(18.)).child(
-                        div()
-                            .size(grid(9.))
-                            .child(Icon::new(icon.clone()).size(IconSize::Fill)),
-                    ),
-                )
+                .child(tile(grid(18.)).child(icon_box(grid(9.), Icon::new(icon.clone()))))
                 .child(
                     div()
                         .flex_1()
@@ -623,11 +622,7 @@ impl Hero {
                         .rounded_full()
                         .border(border_width() * 3.)
                         .border_color(color.hsla(&colors))
-                        .child(
-                            div()
-                                .size(grid(8.))
-                                .child(Icon::new(*glyph).size(IconSize::Fill).color(*color)),
-                        ),
+                        .child(icon_box(grid(8.), Icon::new(*glyph).color(*color))),
                 )
                 .child(
                     div()
@@ -682,19 +677,15 @@ fn palette_rows(p: &Base16Palette) -> [[Hsla; 8]; 2] {
 
 pub fn mini_bar(palette: &Base16Palette, scale: f32, corners: BarCorners) -> Div {
     // A miniature bar drawn in grid units, times the scale.
+    const BAR: f32 = 6.;
     let s = |units: f32| grid(units * scale);
     let corner = |height: f32| match corners {
         BarCorners::Square => px(0.),
         BarCorners::Round => s(1.),
         BarCorners::Pill => s(height / 2.),
     };
-    let glyph = |icon: IconName, color: Hsla| {
-        div().size(s(2.)).child(
-            Icon::new(icon)
-                .size(IconSize::Fill)
-                .color(Color::Custom(color)),
-        )
-    };
+    let glyph =
+        |icon: IconName, color: Hsla| icon_box(s(2.), Icon::new(icon).color(Color::Custom(color)));
     let workspace = |icon: IconName| {
         div()
             .size(s(4.))
@@ -704,35 +695,32 @@ pub fn mini_bar(palette: &Base16Palette, scale: f32, corners: BarCorners) -> Div
             .child(glyph(icon, palette.base04))
     };
     div()
-        .h(s(5.5))
+        .h(s(BAR))
         .flex()
         .items_center()
         .gap(s(1.))
         .child(
             div()
-                .size(s(5.5))
+                .size(s(BAR))
                 .flex_none()
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(corner(5.5))
+                .rounded(corner(BAR))
                 .bg(palette.base09)
-                .child(
-                    div().size(s(3.)).child(
-                        Icon::new(IconName::GlyphQuatrefoil)
-                            .size(IconSize::Fill)
-                            .color(Color::Custom(palette.base05)),
-                    ),
-                ),
+                .child(icon_box(
+                    s(3.),
+                    Icon::new(IconName::GlyphQuatrefoil).color(Color::Custom(palette.base05)),
+                )),
         )
         .child(
             div()
-                .h(s(5.5))
+                .h(s(BAR))
                 .flex()
                 .items_center()
-                .gap(s(0.25))
+                .gap(s(0.5))
                 .px(s(0.5))
-                .rounded(corner(5.5))
+                .rounded(corner(BAR))
                 .bg(palette.base01)
                 .border(border_width() * scale)
                 .border_color(palette.base02)
@@ -741,10 +729,10 @@ pub fn mini_bar(palette: &Base16Palette, scale: f32, corners: BarCorners) -> Div
                 .child(
                     div()
                         .h(s(4.))
-                        .px(s(1.25))
+                        .px(s(1.))
                         .flex()
                         .items_center()
-                        .gap(s(0.75))
+                        .gap(s(0.5))
                         .rounded(corner(4.))
                         .bg(palette.base0d)
                         .child(glyph(IconName::GlyphPie, palette.base00))
@@ -761,22 +749,23 @@ pub fn mini_bar(palette: &Base16Palette, scale: f32, corners: BarCorners) -> Div
         .child(div().flex_1())
         .child(
             div()
-                .h(s(5.5))
+                .h(s(BAR))
                 .px(s(2.))
                 .flex()
                 .items_center()
-                .rounded(corner(5.5))
+                .rounded(corner(BAR))
                 .bg(palette.base01)
                 .border(border_width() * scale)
                 .border_color(palette.base02)
                 .font_family(crate::FontFamily::Mono.name())
-                .text_size(s(2.25))
+                .text_size(s(2.))
                 .text_color(palette.base05)
                 .child("14:32"),
         )
 }
 
 pub fn theme_thumbnail(palette: &Base16Palette) -> AnyElement {
+    let inset = grid(3.);
     div()
         .relative()
         .size_full()
@@ -786,26 +775,26 @@ pub fn theme_thumbnail(palette: &Base16Palette) -> AnyElement {
         .child(
             mini_bar(palette, 0.425, BarCorners::Pill)
                 .absolute()
-                .left(grid(1.5))
+                .left(grid(2.))
                 .top(grid(2.))
-                .w(grid(34.)),
+                .w(grid(33.)),
         )
         .child(
             div()
                 .absolute()
-                .left(grid(2.5))
+                .left(inset)
                 .top(grid(9.))
                 .flex()
-                .gap(grid(1.5))
+                .gap(grid(1.))
                 .children(
                     palette_rows(palette)[1]
-                        .map(|color| div().size(grid(2.5)).rounded_full().bg(color)),
+                        .map(|color| div().size(grid(3.)).rounded_full().bg(color)),
                 ),
         )
         .child(
             div()
                 .absolute()
-                .left(grid(2.5))
+                .left(inset)
                 .top(grid(15.))
                 .w(grid(21.))
                 .h(Spacing::XSmall.pixels())
@@ -815,8 +804,8 @@ pub fn theme_thumbnail(palette: &Base16Palette) -> AnyElement {
         .child(
             div()
                 .absolute()
-                .left(grid(2.5))
-                .top(grid(17.5))
+                .left(inset)
+                .top(grid(18.))
                 .w(grid(14.))
                 .h(Spacing::XSmall.pixels())
                 .rounded(Radius::XSmall.pixels())

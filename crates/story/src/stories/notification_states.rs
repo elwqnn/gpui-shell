@@ -3,8 +3,7 @@ use std::rc::Rc;
 
 use gpui::div;
 use ui::patterns::notification::{
-    NotificationCenterPanel, NotificationItem, NotificationPopup, PEEK_COUNT, center_height,
-    center_width, popup_stack, popup_width,
+    NotificationCenterPanel, NotificationItem, NotificationPopup, PEEK_COUNT, popup_stack,
 };
 use ui::patterns::{Handler, Lead};
 
@@ -109,8 +108,8 @@ fn steam() -> NotificationItem {
 
 fn center(dnd: bool, items: fn() -> Vec<NotificationItem>, cx: &mut App) -> AnyView {
     panel_story(
-        center_width(),
-        Some(center_height()),
+        ui::dimension(|s| s.notification_center_width).as_f32(),
+        Some(ui::dimension(|s| s.notification_center_height).as_f32()),
         move |scroll| NotificationCenterPanel {
             scroll: scroll.clone(),
             opacity: None,
@@ -158,18 +157,21 @@ impl Render for PopupState {
         let compact = !self.hovered;
         let popups = (self.popups)();
         let peeks = if compact { PEEK_COUNT } else { 0 };
-        div().w(px(popup_width())).h_full().child(popup_stack(
-            popups.into_iter().map(|(item, expiry)| NotificationPopup {
-                item,
-                compact,
-                expiry,
-                opacity: None,
-                leaving: false,
-            }),
-            peeks,
-            None,
-            cx,
-        ))
+        div()
+            .w(ui::dimension(|s| s.toast_width))
+            .h_full()
+            .child(popup_stack(
+                popups.into_iter().map(|(item, expiry)| NotificationPopup {
+                    item,
+                    compact,
+                    expiry,
+                    opacity: None,
+                    leaving: false,
+                }),
+                peeks,
+                None,
+                cx,
+            ))
     }
 }
 

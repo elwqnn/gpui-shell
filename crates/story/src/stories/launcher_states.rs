@@ -2,8 +2,7 @@ use gpui::{AnyElement, Hsla, div, rgb};
 use ui::patterns::{
     ActionBar, ActionHint, BarCorners, Facets, Fact, Hero, IndexRow, Inspector, LauncherFrame,
     Lead, MediaControls, MenuEntry, MenuView, Meta, Related, RelatedRow, ScopeChip, ThumbCell,
-    cell_gap, cell_height, launcher_height, launcher_width, render_inspector, scope_count,
-    theme_thumbnail,
+    cell_gap, cell_height, render_inspector, scope_count, theme_thumbnail,
 };
 
 use crate::prelude::*;
@@ -81,8 +80,8 @@ impl Render for LauncherState {
         });
         let inspector = render_inspector(&state.inspector, menu, None, window, cx);
         div()
-            .w(px(launcher_width()))
-            .h(px(launcher_height()))
+            .w(ui::dimension(|s| s.launcher_width))
+            .h(ui::dimension(|s| s.launcher_height))
             .child(
                 LauncherFrame::new(scope_chip(state.scope), query)
                     .trailing(trailing)

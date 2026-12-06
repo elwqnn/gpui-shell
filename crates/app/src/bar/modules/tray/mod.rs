@@ -17,7 +17,7 @@ use ui::{ButtonCommon, ButtonLike, ButtonStyle, Clickable, Color, Icon, IconName
 
 use ui::patterns::IslandEnds;
 use ui::patterns::bar::parts;
-use ui::patterns::tray::{self, TrayMenu, TrayMenuItem, TrayRow, menu_check};
+use ui::patterns::tray::{TrayMenu, TrayMenuItem, TrayRow, menu_check};
 
 use super::{BarCtx, BarWidget, BarWidgetDescriptor, BarWidgetMeta, BarWidgetShell, boxed};
 use crate::config::{ActiveConfig, Config};
@@ -163,8 +163,8 @@ impl Tray {
             });
             let config = Config::global(cx);
             let size = PanelSize::FitHeight {
-                width: tray::panel_width(),
-                max_height: tray::panel_max_height(),
+                width: ui::dimension(|s| s.tray_width).as_f32(),
+                max_height: ui::dimension(|s| s.tray_max_height).as_f32(),
             };
             let (anchor, margin) =
                 panel_placement_from_event(config.bar.position, at, window, cx, size.initial());

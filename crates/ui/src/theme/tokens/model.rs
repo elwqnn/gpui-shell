@@ -309,6 +309,8 @@ families! {
         scale: f32 = Theme::DEFAULT_RADIUS_SCALE, [0.0, super::Radius::MAX_SCALE];
         /// Units a nested corner never goes below while its surface is rounded.
         nested_floor: f32 = 2.0, [0.0, 32.0];
+        /// A shell surface: bar island, panel, launcher.
+        surface: f32 = 5.0, [0.0, 32.0];
     }
 
     /// `[tokens.border]`.
@@ -378,7 +380,7 @@ families! {
     }
 
     /// `[tokens.icon]`: [`IconSize`](super::IconSize) presets in grid units,
-    /// 0..=64, at the default base font size; icons scale with the base.
+    /// 0..=64. Icons are grid dimensions: they do not follow `text.base_size`.
     IconTokens / IconTokensPartial {
         xsmall: f32 = 3.0, [0.0, 64.0];
         medium: f32 = 4.0, [0.0, 64.0];
@@ -393,10 +395,12 @@ families! {
         bar_island: f32 = 9.0, [0.0, 500.0];
         bar_island_margin: f32 = 3.0, [0.0, 500.0];
         bar_island_gap: f32 = 2.0, [0.0, 500.0];
+        bar_title_width: f32 = 140.0, [0.0, 500.0];
         launcher_width: f32 = 275.0, [0.0, 500.0];
         launcher_height: f32 = 180.0, [0.0, 500.0];
+        launcher_query_height: f32 = 14.0, [0.0, 500.0];
+        launcher_act_height: f32 = 11.0, [0.0, 500.0];
         launcher_index_width: f32 = 80.0, [0.0, 500.0];
-        launcher_row_height: f32 = 9.0, [0.0, 500.0];
         launcher_cell_width: f32 = 37.0, [0.0, 500.0];
         launcher_cell_height: f32 = 26.0, [0.0, 500.0];
         launcher_cell_gap: f32 = 2.0, [0.0, 500.0];
@@ -405,9 +409,12 @@ families! {
         launcher_hero_height: f32 = 36.0, [0.0, 500.0];
         inspector_room: f32 = 110.0, [0.0, 500.0];
         inspector_gap: f32 = 4.0, [0.0, 500.0];
+        inspector_fact_width: f32 = 62.0, [0.0, 500.0];
+        inspector_fact_label: f32 = 23.0, [0.0, 500.0];
         media_width: f32 = 95.0, [0.0, 500.0];
         media_max_height: f32 = 150.0, [0.0, 500.0];
-        media_cover: f32 = 14.0, [0.0, 500.0];
+        /// An album cover or notification image.
+        artwork: f32 = 14.0, [0.0, 500.0];
         control_center_width: f32 = 85.0, [0.0, 500.0];
         control_center_max_height: f32 = 225.0, [0.0, 500.0];
         tray_width: f32 = 65.0, [0.0, 500.0];
@@ -415,24 +422,20 @@ families! {
         tray_submenu_indent: f32 = 3.0, [0.0, 500.0];
         notification_center_width: f32 = 105.0, [0.0, 500.0];
         notification_center_height: f32 = 135.0, [0.0, 500.0];
-        notification_popup_width: f32 = 90.0, [0.0, 500.0];
         notification_popup_rest_height: f32 = 26.0, [0.0, 500.0];
-        notification_image: f32 = 14.0, [0.0, 500.0];
         notification_peek_height: f32 = 2.0, [0.0, 500.0];
         notification_peek_inset: f32 = 3.0, [0.0, 500.0];
         osd_value_width: f32 = 9.0, [0.0, 500.0];
-        dock_indicator_thickness: f32 = 1.0, [0.0, 500.0];
+        /// The dock's window indicator and its hidden handle, across.
+        dock_line: f32 = 1.0, [0.0, 500.0];
         dock_indicator_pill: f32 = 2.0, [0.0, 500.0];
         dock_indicator_bar: f32 = 5.0, [0.0, 500.0];
-        dock_indicator_gap: f32 = 0.5, [0.0, 500.0];
         dock_lift: f32 = 2.0, [0.0, 500.0];
         dock_hidden_strip: f32 = 2.0, [0.0, 500.0];
         dock_menu_width: f32 = 55.0, [0.0, 500.0];
         dock_menu_header_height: f32 = 10.0, [0.0, 500.0];
         dock_menu_header_inset: f32 = 3.0, [0.0, 500.0];
-        dock_menu_row_height: f32 = 8.0, [0.0, 500.0];
         dock_handle_length: f32 = 12.0, [0.0, 500.0];
-        dock_handle_thickness: f32 = 1.0, [0.0, 500.0];
         menu_row_inset: f32 = 3.0, [0.0, 500.0];
         tooltip_anchor_gap: f32 = 2.0, [0.0, 500.0];
         tooltip_window_edge: f32 = 1.0, [0.0, 500.0];
@@ -445,11 +448,10 @@ families! {
         control_large: f32 = 8.0, [0.0, 500.0];
         control_xlarge: f32 = 9.0, [0.0, 500.0];
         dot: f32 = 2.0, [0.0, 500.0];
-        indicator_bar: f32 = 1.0, [0.0, 500.0];
         accent_bar: f32 = 4.0, [0.0, 500.0];
+        /// A tab underline, a selected row's accent and the text caret.
         accent_line: f32 = 0.5, [0.0, 500.0];
         fade_width: f32 = 12.0, [0.0, 500.0];
-        caret_width: f32 = 0.5, [0.0, 500.0];
         caret_height: f32 = 4.0, [0.0, 500.0];
         query_caret_height: f32 = 6.0, [0.0, 500.0];
         menu_min_width: f32 = 45.0, [0.0, 500.0];
@@ -469,8 +471,8 @@ families! {
         skeleton_line_height: f32 = 3.0, [0.0, 500.0];
         text_field_width: f32 = 55.0, [0.0, 500.0];
         toast_min_width: f32 = 70.0, [0.0, 500.0];
-        toast_max_width: f32 = 90.0, [0.0, 500.0];
-        surface_radius: f32 = 5.0, [0.0, 500.0];
+        /// A toast and a notification popup.
+        toast_width: f32 = 90.0, [0.0, 500.0];
     }
 
     /// `[tokens.state]`: which base16 slot each semantic colour takes, the
@@ -583,23 +585,24 @@ families! {
         bounce: bool = true;
     }
 
-    /// `[tokens.motion]`: durations in ms (0..=2000), springs, switches and
-    /// the budget the motion test holds them to.
+    /// `[tokens.motion]`: durations in ms, springs, switches and the budget
+    /// the motion test holds them to. gpui divides by an animation's
+    /// duration, so those floor at 1 ms.
     MotionTokens / MotionTokensPartial {
         /// Hover in, fades.
-        fast_ms: f32 = 120.0, [0.0, 2000.0];
+        fast_ms: f32 = 120.0, [1.0, 2000.0];
         /// Hover out and state changes.
-        normal_ms: f32 = 180.0, [0.0, 2000.0];
+        normal_ms: f32 = 180.0, [1.0, 2000.0];
         /// Enters.
-        slow_ms: f32 = 260.0, [0.0, 2000.0];
+        slow_ms: f32 = 260.0, [1.0, 2000.0];
         /// Between two parts of a cascade.
         stagger_ms: f32 = 15.0, [0.0, 2000.0];
         /// Parts after this many land together, 0..=32.
         stagger_steps: f32 = 6.0, [0.0, 32.0];
         /// One turn of a spinner; loops, outside the budget.
-        spin_ms: f32 = 1000.0, [0.0, 5000.0];
+        spin_ms: f32 = 1000.0, [1.0, 5000.0];
         /// One skeleton pulse; loops, outside the budget.
-        pulse_ms: f32 = 1500.0, [0.0, 5000.0];
+        pulse_ms: f32 = 1500.0, [1.0, 5000.0];
         /// How long a transient confirmation ("Copied") stays.
         hold_ms: f32 = 2000.0, [0.0, 5000.0];
         /// Colours and positions in, no overshoot.

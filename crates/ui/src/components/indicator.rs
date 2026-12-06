@@ -75,7 +75,7 @@ impl RenderOnce for Indicator {
                 .bg(fg)
                 .into_any_element(),
             IndicatorKind::Bar => container
-                .h(dimension(|s| s.indicator_bar))
+                .h(dimension(|s| s.track_thickness))
                 .w_full()
                 .rounded(Radius::XSmall.pixels())
                 .bg(fg)

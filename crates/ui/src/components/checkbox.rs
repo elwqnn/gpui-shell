@@ -32,7 +32,9 @@ impl CheckboxSize {
 
     const fn icon_size(self) -> IconSize {
         match self {
-            Self::Small | Self::Default => IconSize::XSmall,
+            // The 12 px box has no room for a 12 px glyph inside its border.
+            Self::Small => IconSize::Fill,
+            Self::Default => IconSize::XSmall,
             Self::Large => IconSize::Medium,
         }
     }

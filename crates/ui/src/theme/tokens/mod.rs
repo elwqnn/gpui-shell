@@ -5,7 +5,7 @@ use std::sync::{Arc, LazyLock, PoisonError, RwLock};
 
 use gpui::{BoxShadow, Hsla, Pixels, Rems, point, px, rems};
 
-use super::{Appearance, Theme};
+use super::Appearance;
 
 mod model;
 
@@ -36,32 +36,32 @@ pub fn grid(units: f32) -> Pixels {
     px(with(|t| units * t.grid.unit))
 }
 
-/// A named `[tokens.size]` dimension in px: `dimension(|s| s.bar_island)`.
+/// A named size token in px: `dimension(|s| s.bar_island)`.
 pub fn dimension(pick: impl FnOnce(&SizeTokens) -> f32) -> Pixels {
     px(with(|t| pick(&t.size) * t.grid.unit))
 }
 
-/// `[tokens.border] width`: every border and hairline.
+/// Every border and hairline.
 pub fn border_width() -> Pixels {
     px(with(|t| t.border.width))
 }
 
-/// The `[tokens.shadow]` popover shadow under tooltips and floating cards.
+/// The shadow under tooltips and floating cards.
 pub fn popover_shadow(color: Hsla) -> Vec<BoxShadow> {
     with(|t| shadow(color, t.shadow.popover_y, t.shadow.popover_blur, 0.))
 }
 
-/// The `[tokens.shadow]` hard edge under keys, thumbs and split buttons.
+/// The hard edge under keys, thumbs and split buttons.
 pub fn edge_shadow(color: Hsla) -> Vec<BoxShadow> {
     with(|t| shadow(color, t.shadow.edge_y, 0., 0.))
 }
 
-/// The `[tokens.shadow]` glow around a focused element.
+/// The glow around a focused element.
 pub fn glow_shadow(color: Hsla) -> Vec<BoxShadow> {
     with(|t| shadow(color, 0., t.shadow.glow_blur, t.shadow.glow_spread))
 }
 
-/// `[tokens.shadow] edge_alpha`: the ink of an [`edge_shadow`].
+/// The ink of an [`edge_shadow`].
 pub fn edge_alpha() -> f32 {
     with(|t| t.shadow.edge_alpha)
 }
@@ -76,8 +76,7 @@ fn shadow(color: Hsla, y: f32, blur: f32, spread: f32) -> Vec<BoxShadow> {
     }]
 }
 
-/// Semantic spacing step used for gaps, padding, and margins; each is
-/// `[tokens.spacing]` grid units.
+/// Semantic spacing step used for gaps, padding, and margins.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Spacing {
     None,
@@ -116,7 +115,7 @@ impl Spacing {
     }
 }
 
-/// Semantic text size; each is a `[tokens.text]` ratio of the base font size.
+/// Semantic text size, a ratio of the base font size.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TextSize {
     XSmall,
@@ -134,7 +133,7 @@ impl TextSize {
         rems(self.ratio())
     }
 
-    /// This size's multiplier over the base font size, from `[tokens.text]`.
+    /// This size's multiplier over the base font size.
     pub fn ratio(self) -> f32 {
         with(|t| self.ratio_in(t))
     }
@@ -158,8 +157,7 @@ impl TextSize {
     }
 }
 
-/// Semantic icon size; each preset is `[tokens.icon]` grid units at the
-/// default base font size (12 · 16 · 20 · 24 · 48 px).
+/// Semantic icon size, a grid dimension: it does not follow the base font size.
 #[derive(Debug, Default, Clone, Copy, PartialEq)]
 pub enum IconSize {
     XSmall,
@@ -168,8 +166,7 @@ pub enum IconSize {
     Large,
     XLarge,
     XXLarge,
-    /// A caller-specified size in absolute pixels, which does *not* scale
-    /// with the window's rem size.
+    /// A caller-specified size in px.
     Exact(f32),
     /// The whole of the parent, for an icon inside a box that is sized -
     /// or resized on hover - by its container.
@@ -177,15 +174,8 @@ pub enum IconSize {
 }
 
 impl IconSize {
-    /// The size at the default base font size.
     pub fn pixels(self) -> Pixels {
         px(self.value())
-    }
-
-    /// Size in rems over the default base, so icons scale with the window's
-    /// rem size the way text does and land on the grid at the default.
-    pub fn rems(self) -> Rems {
-        rems(self.value() / f32::from(Theme::DEFAULT_FONT_SIZE))
     }
 
     /// The raw pixel count of a preset; `Fill` has none and reads as `Medium`.
@@ -207,10 +197,8 @@ impl IconSize {
     }
 }
 
-/// Semantic border radius; each step is `[tokens.radius]` grid units.
-///
-/// Every value is multiplied by `[tokens.radius] scale`, so `0` is square
-/// everywhere (pills and circles included) and `>1` is rounder.
+/// Semantic border radius. Every value goes through the radius scale, so
+/// `0` is square everywhere (pills and circles included).
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Radius {
     None,
@@ -222,6 +210,8 @@ pub enum Radius {
     XXLarge,
     /// Fully rounded (pill).
     Full,
+    /// A shell surface: bar island, panel, launcher.
+    Surface,
 }
 
 /// The multiplier every [`Radius`] currently resolves through.
@@ -258,6 +248,7 @@ impl Radius {
             Self::XLarge => r.xlarge,
             Self::XXLarge => r.xxlarge,
             Self::Full => return 9999.0,
+            Self::Surface => r.surface,
         };
         units * tokens.grid.unit
     }
@@ -290,7 +281,7 @@ pub fn nested_radius(outer: Pixels, padding: Pixels) -> Pixels {
 
 /// Semantic alpha for UI states. These fade text, borders and fills within a
 /// surface; the surface's own translucency is `Theme::surface` and is never
-/// multiplied into content. Values from `[tokens.opacity]`.
+/// multiplied into content.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Opacity {
     /// A gradient's transparent end.

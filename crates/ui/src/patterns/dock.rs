@@ -25,27 +25,6 @@ const ICON_FILL: f32 = 0.75;
 /// Share of the cell a glyph fills.
 const GLYPH_FILL: f32 = 0.6;
 
-fn indicator_thickness() -> f32 {
-    dimension(|s| s.dock_indicator_thickness).as_f32()
-}
-
-fn indicator_gap() -> f32 {
-    dimension(|s| s.dock_indicator_gap).as_f32()
-}
-
-fn lift() -> f32 {
-    dimension(|s| s.dock_lift).as_f32()
-}
-
-/// The strip a hidden dock leaves on its edge to catch the pointer.
-pub fn hidden_strip_size() -> f32 {
-    dimension(|s| s.dock_hidden_strip).as_f32()
-}
-
-pub fn menu_width() -> f32 {
-    dimension(|s| s.dock_menu_width).as_f32()
-}
-
 /// Hover effect applied to a dock item under the cursor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "kebab-case")]
@@ -97,7 +76,10 @@ pub fn dock_padding() -> Pixels {
 
 /// The chrome across its edge: the cell, the indicator row and the padding.
 pub fn chrome_thickness(icon_size: f32) -> f32 {
-    icon_size + indicator_gap() + indicator_thickness() + 2. * f32::from(dock_padding())
+    icon_size
+        + Spacing::XXSmall.value()
+        + dimension(|s| s.dock_line).as_f32()
+        + 2. * f32::from(dock_padding())
 }
 
 /// The chrome along its edge for `cells` cells, the launcher cell included.
@@ -111,7 +93,11 @@ pub fn magnify_growth(icon_size: f32) -> f32 {
 }
 
 fn hover_reach(hover: DockHoverEffect, icon_size: f32) -> f32 {
-    let lift = if hover.lifts() { lift() } else { 0. };
+    let lift = if hover.lifts() {
+        dimension(|s| s.dock_lift).as_f32()
+    } else {
+        0.
+    };
     let grow = if hover.magnifies() {
         magnify_growth(icon_size)
     } else {
@@ -131,7 +117,7 @@ pub fn indicator_size(edge: BarEdge, windows: usize) -> Size<Pixels> {
         1 => dimension(|s| s.dock_indicator_pill),
         _ => dimension(|s| s.dock_indicator_bar),
     };
-    let thickness = dimension(|s| s.dock_indicator_thickness);
+    let thickness = dimension(|s| s.dock_line);
     if edge.is_vertical() {
         size(thickness, length)
     } else {
@@ -192,7 +178,7 @@ fn hover_style<S: Styled>(
     t: f32,
 ) -> S {
     let style = if hover.lifts() {
-        edge_offset(style, edge, px(lift() * t.max(0.)))
+        edge_offset(style, edge, dimension(|s| s.dock_lift) * t.max(0.))
     } else {
         style
     };
@@ -294,7 +280,7 @@ impl DockCell {
                 (id.clone(), "bounce"),
                 motion::spring(Transition::Bounce, if bounce { bouncy() } else { smooth() })
                     .to(bounce),
-                move |area, phase| edge_offset(area, edge, px(lift() * phase.0)),
+                move |area, phase| edge_offset(area, edge, dimension(|s| s.dock_lift) * phase.0),
             );
 
         let vertical = edge.is_vertical();
@@ -315,7 +301,7 @@ impl DockCell {
         let indicator = div()
             .flex()
             .when(vertical, |row| row.flex_col())
-            .gap(px(indicator_gap()))
+            .gap(Spacing::XXSmall.pixels())
             .w(indicator_size.width)
             .h(indicator_size.height)
             .children(segments);
@@ -326,9 +312,9 @@ impl DockCell {
             .justify_center()
             .map(|row| {
                 if vertical {
-                    row.w(px(indicator_thickness())).h(px(icon_size))
+                    row.w(dimension(|s| s.dock_line)).h(px(icon_size))
                 } else {
-                    row.h(px(indicator_thickness())).w(px(icon_size))
+                    row.h(dimension(|s| s.dock_line)).w(px(icon_size))
                 }
             })
             .child(indicator);
@@ -336,7 +322,7 @@ impl DockCell {
         let item = reach_away(div(), edge, px(hover_reach(hover, icon_size)))
             .flex()
             .flex_none()
-            .gap(px(indicator_gap()))
+            .gap(Spacing::XXSmall.pixels())
             .when(!vertical, |item| item.flex_col());
         match edge {
             BarEdge::Bottom | BarEdge::Right => item.child(cell_area).child(row),
@@ -440,7 +426,7 @@ fn dock_chrome(style: ChromeStyle, opacity: Option<f32>, cx: &App) -> Div {
 /// What is left of a hidden dock: a strip with a handle to reveal it.
 pub fn hidden_strip(edge: BarEdge, cx: &App) -> Div {
     let length = dimension(|s| s.dock_handle_length);
-    let thickness = dimension(|s| s.dock_handle_thickness);
+    let thickness = dimension(|s| s.dock_line);
     let handle = if edge.is_vertical() {
         size(thickness, length)
     } else {
@@ -495,8 +481,8 @@ pub fn menu_size(rows: usize) -> Size<Pixels> {
         + gap
         + hairline
         + gap
-        + rows as f32 * dimension(|s| s.dock_menu_row_height).as_f32();
-    size(px(menu_width()), px(height))
+        + rows as f32 * dimension(|s| s.control_large).as_f32();
+    size(dimension(|s| s.dock_menu_width), px(height))
 }
 
 pub type IndexHandler = Rc<dyn Fn(usize, &mut Window, &mut App)>;
@@ -603,7 +589,7 @@ impl RenderOnce for DockMenu {
             .collect::<Vec<_>>();
 
         v_flex()
-            .w(px(menu_width()))
+            .w(dimension(|s| s.dock_menu_width))
             .panel_surface_with(self.opacity, cx)
             .p(surface_padding())
             .gap(surface_gap())

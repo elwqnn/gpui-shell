@@ -3,7 +3,7 @@
 use gpui::{Hsla, Pixels, px};
 
 use super::{BarRhythm, ChipGeometry};
-use crate::theme::{dimension, grid};
+use crate::theme::dimension;
 use crate::{IconSize, Radius, Spacing, StatusColors, TextRole, Theme};
 
 /// The role map of the bar notes `272:8089`.
@@ -105,8 +105,8 @@ pub struct BarMetrics {
 
 impl BarMetrics {
     pub fn new(vertical: bool) -> Self {
-        let pick = |horizontal: f32, vertical_units: f32| {
-            grid(if vertical { vertical_units } else { horizontal })
+        let pick = |horizontal: Spacing, vertical_step: Spacing| {
+            if vertical { vertical_step } else { horizontal }.pixels()
         };
         let cell = dimension(|s| s.control_medium);
         Self {
@@ -116,11 +116,7 @@ impl BarMetrics {
             logo: IconSize::Large,
             launcher: BarCtx::island(),
             chip: dimension(|s| s.control_small),
-            chip_ends: if vertical {
-                (grid(1.5), grid(1.5))
-            } else {
-                (Spacing::Medium.pixels(), Spacing::Medium.pixels())
-            },
+            chip_ends: (Spacing::Medium.pixels(), Spacing::Medium.pixels()),
             cover: dimension(|s| s.control_medium),
             value: if vertical {
                 TextRole::ValueXs
@@ -132,18 +128,18 @@ impl BarMetrics {
             } else {
                 TextRole::ValueSm
             },
-            stat_gap: pick(1.5, 1.),
+            stat_gap: pick(Spacing::Medium, Spacing::XSmall),
             stats_gap: Spacing::Large.pixels(),
             item_gap: Spacing::Large.pixels(),
-            chip_gap: pick(3., 2.),
+            chip_gap: pick(Spacing::Large, Spacing::Medium),
             title_gap: Spacing::Medium.pixels(),
             media_gap: Spacing::Medium.pixels(),
             clock_gap: Spacing::Medium.pixels(),
             battery_gap: Spacing::XSmall.pixels(),
-            bell_gap: pick(1., 0.5),
+            bell_gap: pick(Spacing::XSmall, Spacing::XXSmall),
             cell_gap: Spacing::XXSmall.pixels(),
             divider: IconSize::Medium.pixels(),
-            title_width: grid(140.),
+            title_width: dimension(|s| s.bar_title_width),
             cell: CellMetrics {
                 width: cell,
                 width_active: dimension(|s| s.control_xlarge),
@@ -154,40 +150,58 @@ impl BarMetrics {
     }
 }
 
-/// The padding at an island's two ends, as the bar states draw each widget,
-/// in grid units so a grid change reaches it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum End {
+    Step(Spacing),
+    /// A chip at the end sits as far from it as from the island's sides,
+    /// so the two round ends are concentric.
+    Chip,
+}
+
+impl End {
+    fn pixels(self) -> Pixels {
+        match self {
+            Self::Step(step) => step.pixels(),
+            Self::Chip => (BarCtx::island() - dimension(|s| s.control_small)) / 2.,
+        }
+    }
+}
+
+/// The padding at an island's two ends, as the bar states draw each widget.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct IslandEnds {
-    horizontal: (f32, f32),
-    vertical: (f32, f32),
+    horizontal: (End, End),
+    vertical: (End, End),
 }
 
 impl IslandEnds {
-    pub const WORKSPACES: Self = Self::new((1., 1.), (1., 1.));
-    pub const STATS: Self = Self::new((4., 4.), (3., 3.));
-    pub const TITLE: Self = Self::new((4., 4.), (0., 0.));
-    pub const MEDIA: Self = Self::new((1., 4.), (1., 3.));
-    pub const ICONS: Self = Self::new((3., 3.), (3., 3.));
-    pub const STATUS: Self = Self::new((4., 4.), (4., 4.));
-    pub const CLOCK: Self = Self::new((4., 4.), (3., 3.));
-    pub const CHIP: Self = Self::new((1.5, 1.5), (1.5, 1.5));
+    pub const WORKSPACES: Self = Self::new((XS, XS), (XS, XS));
+    pub const STATS: Self = Self::new((XL, XL), (L, L));
+    pub const TITLE: Self = Self::new((XL, XL), (Spacing::None, Spacing::None));
+    pub const MEDIA: Self = Self::new((XS, XL), (XS, L));
+    pub const ICONS: Self = Self::new((L, L), (L, L));
+    pub const STATUS: Self = Self::new((XL, XL), (XL, XL));
+    pub const CLOCK: Self = Self::new((XL, XL), (L, L));
+    pub const CHIP: Self = Self {
+        horizontal: (End::Chip, End::Chip),
+        vertical: (End::Chip, End::Chip),
+    };
 
-    pub const fn new(horizontal: (f32, f32), vertical: (f32, f32)) -> Self {
+    pub const fn new(horizontal: (Spacing, Spacing), vertical: (Spacing, Spacing)) -> Self {
         Self {
-            horizontal,
-            vertical,
+            horizontal: (End::Step(horizontal.0), End::Step(horizontal.1)),
+            vertical: (End::Step(vertical.0), End::Step(vertical.1)),
         }
     }
 
     pub fn with_chips(mut self, start: bool, end: bool) -> Self {
-        let chip = Self::CHIP;
         if start {
-            self.horizontal.0 = chip.horizontal.0;
-            self.vertical.0 = chip.vertical.0;
+            self.horizontal.0 = End::Chip;
+            self.vertical.0 = End::Chip;
         }
         if end {
-            self.horizontal.1 = chip.horizontal.1;
-            self.vertical.1 = chip.vertical.1;
+            self.horizontal.1 = End::Chip;
+            self.vertical.1 = End::Chip;
         }
         self
     }
@@ -198,9 +212,13 @@ impl IslandEnds {
         } else {
             self.horizontal
         };
-        (grid(start), grid(end))
+        (start.pixels(), end.pixels())
     }
 }
+
+const XS: Spacing = Spacing::XSmall;
+const L: Spacing = Spacing::Large;
+const XL: Spacing = Spacing::XLarge;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SegmentStyle {

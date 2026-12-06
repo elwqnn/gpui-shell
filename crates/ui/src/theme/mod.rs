@@ -129,7 +129,7 @@ impl Theme {
         *key(&mut self.token_file) = key(&mut self.tokens.to_partial()).take();
     }
 
-    /// Base font size, the window rem. `[tokens.text] base_size`.
+    /// Base font size, the window rem.
     pub fn font_size(&self) -> Pixels {
         px(self.tokens.text.base_size)
     }
@@ -139,7 +139,6 @@ impl Theme {
     }
 
     /// Multiplier on every [`Radius`]: `0` square, `1` the token values.
-    /// `[tokens.radius] scale`.
     pub fn radius_scale(&self) -> f32 {
         self.tokens.radius.scale
     }
@@ -148,8 +147,7 @@ impl Theme {
         self.set_token(|f| &mut f.radius.scale, scale);
     }
 
-    /// Shell-wide surface opacity, `0.0..=1.0`; see [`surface`](Self::surface).
-    /// `[tokens.surface] opacity`.
+    /// Shell-wide surface opacity; see [`surface`](Self::surface).
     pub fn opacity(&self) -> f32 {
         self.tokens.surface.opacity
     }

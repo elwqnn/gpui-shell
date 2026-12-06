@@ -215,7 +215,7 @@ impl RenderOnce for Notification {
         let has_description = self.description.is_some();
         h_flex()
             .min_w(dimension(|s| s.toast_min_width))
-            .max_w(dimension(|s| s.toast_max_width))
+            .max_w(dimension(|s| s.toast_width))
             .when(has_description, |this| this.items_start())
             .gap(Spacing::Medium.pixels())
             .p(Spacing::Medium.pixels())

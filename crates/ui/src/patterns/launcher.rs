@@ -1,7 +1,7 @@
 mod hero;
 mod inspector;
 
-use crate::theme::{border_width, dimension, grid, inset_radius};
+use crate::theme::{border_width, dimension, inset_radius};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::SystemTime;
@@ -24,21 +24,13 @@ use crate::{
 };
 use motion::mix;
 
-pub fn launcher_width() -> f32 {
-    dimension(|s| s.launcher_width).as_f32()
-}
-
-pub fn launcher_height() -> f32 {
-    dimension(|s| s.launcher_height).as_f32()
-}
-
 /// The index pane, its right hairline included.
 pub fn index_width() -> Pixels {
     dimension(|s| s.launcher_index_width)
 }
 
 pub fn row_height() -> Pixels {
-    dimension(|s| s.launcher_row_height)
+    dimension(|s| s.control_xlarge)
 }
 
 pub fn cell_width() -> Pixels {
@@ -844,7 +836,7 @@ impl RenderOnce for LauncherFrame {
             .child(
                 div()
                     .w_full()
-                    .h(grid(14.))
+                    .h(dimension(|s| s.launcher_query_height))
                     .flex_none()
                     .flex()
                     .items_center()
@@ -894,7 +886,7 @@ impl RenderOnce for LauncherFrame {
             .child(
                 div()
                     .w_full()
-                    .h(grid(11.))
+                    .h(dimension(|s| s.launcher_act_height))
                     .flex_none()
                     .border_t(border_width())
                     .border_color(border)

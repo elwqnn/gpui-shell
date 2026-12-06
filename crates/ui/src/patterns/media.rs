@@ -14,16 +14,6 @@ use crate::{
     Toggleable, dimension, format_track_time, h_flex, v_flex,
 };
 
-/// `size.media_width` in px.
-pub fn panel_width() -> f32 {
-    dimension(|s| s.media_width).as_f32()
-}
-
-/// `size.media_max_height` in px.
-pub fn panel_max_height() -> f32 {
-    dimension(|s| s.media_max_height).as_f32()
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum PlayerStatus {
     Playing,
@@ -97,7 +87,7 @@ fn track_progress(position_us: i64, duration_us: i64) -> impl IntoElement {
 fn cover(source: Option<ImageSource>, cx: &App) -> impl IntoElement {
     let well = h_flex()
         .flex_none()
-        .size(dimension(|s| s.media_cover))
+        .size(dimension(|s| s.artwork))
         .justify_center()
         .rounded(Radius::Large.pixels())
         .overflow_hidden()

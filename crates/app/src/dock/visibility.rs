@@ -81,12 +81,9 @@ pub(super) fn hidden_strip_size(
     dock_size: Size<gpui::Pixels>,
 ) -> Size<gpui::Pixels> {
     if position.is_vertical() {
-        Size::new(
-            px(ui::patterns::dock::hidden_strip_size()),
-            dock_size.height,
-        )
+        Size::new(ui::dimension(|s| s.dock_hidden_strip), dock_size.height)
     } else {
-        Size::new(dock_size.width, px(ui::patterns::dock::hidden_strip_size()))
+        Size::new(dock_size.width, ui::dimension(|s| s.dock_hidden_strip))
     }
 }
 

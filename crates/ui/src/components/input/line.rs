@@ -6,7 +6,7 @@ use crate::{ActiveTheme, Radius, Spacing, StyledExt, TextRole, dimension};
 fn caret(cx: &App) -> gpui::Div {
     div()
         .flex_none()
-        .w(dimension(|s| s.caret_width))
+        .w(dimension(|s| s.accent_line))
         .h(dimension(|s| s.caret_height))
         .rounded(Radius::Full.pixels())
         .bg(cx.theme().colors().accent)

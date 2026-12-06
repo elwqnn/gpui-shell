@@ -19,23 +19,6 @@ use crate::{
 const PEEK_RADIUS: Radius = Radius::Large;
 pub const PEEK_COUNT: usize = 2;
 
-pub fn center_width() -> f32 {
-    dimension(|s| s.notification_center_width).as_f32()
-}
-
-pub fn center_height() -> f32 {
-    dimension(|s| s.notification_center_height).as_f32()
-}
-
-pub fn popup_width() -> f32 {
-    dimension(|s| s.notification_popup_width).as_f32()
-}
-
-/// A popup at rest, as the config preview draws it.
-pub fn popup_rest_height() -> f32 {
-    dimension(|s| s.notification_popup_rest_height).as_f32()
-}
-
 pub struct NotificationItem {
     pub id: u32,
     pub app_name: SharedString,
@@ -119,7 +102,7 @@ fn body(item: NotificationItem, compact: bool, window: &mut Window, cx: &mut App
         });
     let image = item.image.map(|lead| {
         let radius = Radius::Large.pixels();
-        let side = dimension(|s| s.notification_image);
+        let side = dimension(|s| s.artwork);
         div()
             .flex_none()
             .size(side)

@@ -14,7 +14,7 @@ impl Render for SpinnerStory {
                         .items_center()
                         .child(Spinner::new().size(IconSize::XSmall))
                         .child(Spinner::new().size(IconSize::Medium))
-                        .child(Spinner::new())
+                        .child(Spinner::new().size(IconSize::Large))
                         .child(Spinner::new().size(IconSize::XLarge))
                         .into_any_element(),
                 ),

@@ -6,16 +6,6 @@ use super::launcher::Handler;
 use super::surface::PanelFrame;
 use crate::{Divider, EmptyState, MenuCheck, MenuRow, Spacing, dimension, menu_row_inset, v_flex};
 
-/// `size.tray_width` in px.
-pub fn panel_width() -> f32 {
-    dimension(|s| s.tray_width).as_f32()
-}
-
-/// `size.tray_max_height` in px.
-pub fn panel_max_height() -> f32 {
-    dimension(|s| s.tray_max_height).as_f32()
-}
-
 /// The mark of a DBusMenu `toggle-type` and `toggle-state`.
 pub fn menu_check(toggle_type: Option<&str>, toggle_state: Option<i32>) -> MenuCheck {
     let checked = toggle_state == Some(1);

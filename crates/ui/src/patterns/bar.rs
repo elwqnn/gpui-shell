@@ -466,7 +466,9 @@ pub struct BarRhythm {
 
 impl BarRhythm {
     pub fn derive(thickness: Pixels) -> Self {
-        let unit = px((f32::from(thickness) / 16.).round().clamp(1., 4.));
+        // A sixteenth of the bar in half grid units, from one half to two.
+        let half = Spacing::XXSmall.pixels();
+        let unit = half * (thickness / 16. / half).round().clamp(1., 2.);
         Self {
             thickness,
             unit,
@@ -477,16 +479,6 @@ impl BarRhythm {
     /// Cross-axis size of a chip that breathes on both sides.
     pub fn chip(&self) -> Pixels {
         (self.thickness - self.breath * 2.).max(px(0.))
-    }
-
-    /// Icon size for this bar, in whole pixels.
-    pub fn icon(&self) -> Pixels {
-        px((f32::from(self.chip()) * 2. / 3.).round())
-    }
-
-    /// Distance between the icons of a widget that shows several.
-    pub fn icon_gap(&self) -> Pixels {
-        self.breath * 2.
     }
 }
 
@@ -682,23 +674,21 @@ mod tests {
     use super::*;
 
     /// The rhythm table in the docs, pinned: a 32px bar with a hairline
-    /// gives unit 2, breath 4, a 23px chip and 16px icons.
+    /// gives unit 2, breath 4 and a 23px chip.
     #[test]
     fn rhythm_of_the_default_bar() {
         let rhythm = BarRhythm::derive(px(31.));
         assert_eq!((rhythm.unit, rhythm.breath), (px(2.), px(4.)));
         assert_eq!(rhythm.chip(), px(23.));
-        assert_eq!(rhythm.icon(), px(15.));
-        assert_eq!(rhythm.icon_gap(), px(8.));
-
-        let borderless = BarRhythm::derive(px(32.));
-        assert_eq!(borderless.chip(), px(24.));
-        assert_eq!(borderless.icon(), px(16.));
+        assert_eq!(BarRhythm::derive(px(32.)).chip(), px(24.));
 
         // The unit is clamped: a tiny bar still breathes, a huge one does
         // not drown its content.
-        assert_eq!(BarRhythm::derive(px(12.)).unit, px(1.));
+        assert_eq!(BarRhythm::derive(px(12.)).unit, px(2.));
         assert_eq!(BarRhythm::derive(px(120.)).unit, px(4.));
+        // Between, the unit snaps to a half grid unit.
+        assert_eq!(BarRhythm::derive(px(40.)).unit, px(2.));
+        assert_eq!(BarRhythm::derive(px(48.)).unit, px(4.));
     }
 
     #[test]

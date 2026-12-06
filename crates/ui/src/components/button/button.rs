@@ -1,6 +1,6 @@
 //! [`Button`] - text button with an optional leading icon and trailing mark.
 
-use crate::theme::{Color, Radius, Spacing, TextRole, dimension, grid};
+use crate::theme::{Color, Radius, Spacing, TextRole, dimension};
 use gpui::{
     AnyView, App, ClickEvent, CursorStyle, ElementId, FocusHandle, IntoElement, ParentElement,
     Pixels, RenderOnce, SharedString, Styled, Window, prelude::FluentBuilder, px,
@@ -133,7 +133,7 @@ impl RenderOnce for Button {
             .padding(metrics.padding_x, px(0.))
             .child(
                 h_flex()
-                    .when(has_end_icon, |this| this.mr(-grid(0.5)))
+                    .when(has_end_icon, |this| this.mr(-Spacing::XXSmall.pixels()))
                     .gap(if has_end_icon {
                         Spacing::Medium.pixels()
                     } else {

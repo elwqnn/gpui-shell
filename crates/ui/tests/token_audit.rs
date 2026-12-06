@@ -85,7 +85,8 @@ fn count_line(line: &str) -> usize {
         let free = !method;
         let lit = literal(arg);
         n += usize::from(match name {
-            "px" if free => lit.is_some_and(|v| v != 0.),
+            // `s` is the scaled grid of a preview miniature.
+            "px" | "grid" | "s" if free => lit.is_some_and(|v| v != 0.),
             "rems" | "radius_px" if free => lit.is_some(),
             "hsla" | "rgb" | "rgba" if free => true,
             "black" | "white" | "red" | "green" | "blue" | "yellow" if free => arg.starts_with(')'),
@@ -236,8 +237,13 @@ fn the_scanner_counts_what_it_should() {
         "Duration::from_secs_f32(0.2)",
         "div().gap(\n    px(6.),\n)",
         "size(\n    px(\n        12.,\n    ),\n    px(2.))",
+        "div().w(grid(140.))",
+        "div().mr(-grid(0.5))",
+        "text_size(s(2.))",
     ];
-    let expected = [1, 1, 1, 1, 1, 1, 2, 1, 1, 1, 1, 1, 1, 2, 1, 1, 1, 1, 1, 2];
+    let expected = [
+        1, 1, 1, 1, 1, 1, 2, 1, 1, 1, 1, 1, 1, 2, 1, 1, 1, 1, 1, 2, 1, 1, 1,
+    ];
     for (text, want) in hits.iter().zip(expected) {
         assert_eq!(count_text(text), want, "{text}");
     }
@@ -255,6 +261,10 @@ fn the_scanner_counts_what_it_should() {
         "theme.white()",
         "Duration::from_millis(0)",
         "Duration::from_millis(ms)",
+        "grid(units)",
+        "grid(0.)",
+        "x.grid(2.)",
+        "s(scale)",
         "// px(\n4.)",
     ] {
         assert_eq!(count_text(miss), 0, "{miss}");
