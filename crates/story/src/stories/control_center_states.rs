@@ -2,9 +2,9 @@ use std::rc::Rc;
 
 use gpui::{AnyElement, Bounds, Div, Entity, ScrollHandle, div, point, size};
 use ui::patterns::control_center::{
-    BluetoothCard, DeviceRow, Header, Level, NetworkRow, NetworkState, PANEL_WIDTH, PasswordPrompt,
-    PowerActions, Tile, Toggles, VpnRow, WifiCard, bluetooth_card, levels_card, password_card,
-    power_card, toggles, vpn_card, wifi_card,
+    BluetoothCard, DeviceRow, Header, Level, NetworkRow, NetworkState, PasswordPrompt,
+    PowerActions, Tile, Toggles, VpnRow, WifiCard, bluetooth_card, levels_card, panel_width,
+    password_card, power_card, toggles, vpn_card, wifi_card,
 };
 use ui::patterns::{Handler, PanelFrame};
 
@@ -329,7 +329,7 @@ impl Render for ControlCenterState {
 
         div()
             .relative()
-            .w(px(PANEL_WIDTH))
+            .w(px(panel_width()))
             .h_full()
             .child(
                 PanelFrame::new(&self.scroll)
@@ -346,7 +346,7 @@ fn view(fixture: Fixture, cx: &mut App) -> AnyView {
     let tooltip = (fixture.section == Section::Tooltip).then(|| {
         let (x, y, side) = FORGET;
         let forget = Bounds::new(point(px(x), px(y)), size(px(side), px(side)));
-        let panel = Bounds::new(point(px(0.), px(0.)), size(px(PANEL_WIDTH), px(482.)));
+        let panel = Bounds::new(point(px(0.), px(0.)), size(px(panel_width()), px(482.)));
         cx.new(|_| {
             Tooltip::new("Forget network")
                 .above(forget, forget.center())

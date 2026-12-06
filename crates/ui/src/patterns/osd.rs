@@ -1,5 +1,6 @@
 //! On-screen display: the pill that flashes up on a volume or brightness change.
 
+use crate::theme::{border_width, dimension};
 use gpui::{
     AnimationExt as _, AnyElement, App, Hsla, IntoElement, RenderOnce, Window, div, prelude::*, px,
 };
@@ -32,7 +33,7 @@ fn crossfade(glyph: (IconName, Color), window: &mut Window, cx: &mut App) -> Any
         (swap.previous, swap.swaps)
     });
     let icon = |(name, color): (IconName, Color)| {
-        div().child(Icon::new(name).size(IconSize::design(18.)).color(color))
+        div().child(Icon::new(name).size(IconSize::Large).color(color))
     };
     let fade = || motion::animation(motion::Transition::Fade, motion::fast(), motion::ease_out());
     match swap {
@@ -51,10 +52,6 @@ fn crossfade(glyph: (IconName, Color), window: &mut Window, cx: &mut App) -> Any
         (None, _) => icon(glyph).flex_none().into_any_element(),
     }
 }
-
-/// Room for the widest value (`100%`), so the pill does not twitch between
-/// 9% and 100%.
-const VALUE_WIDTH: f32 = 36.;
 
 /// A level readout: icon, track, percentage.
 #[derive(IntoElement)]
@@ -125,8 +122,10 @@ impl RenderOnce for OsdIndicator {
         let track = ProgressBar::new(f32::from(self.level.min(100)), 100.)
             .id("osd-level")
             .tone(tone)
-            .thickness(Spacing::XSmall.pixels());
+            .thickness(dimension(|s| s.track_thickness));
 
+        // Room for the widest value (`100%`), so the pill does not twitch.
+        let value_width = dimension(|s| s.osd_value_width);
         let pill = div()
             .size_full()
             .flex()
@@ -134,21 +133,21 @@ impl RenderOnce for OsdIndicator {
             .items_center()
             .gap(Spacing::Large.pixels())
             .bg(background)
-            .border_1()
+            .border(border_width())
             .border_color(colors.border)
             .rounded(Radius::Full.pixels())
             .map(|el| {
                 if vertical {
                     el.flex_col()
                         .py(Spacing::Large.pixels())
-                        .child(value.w(px(40.)).text_center())
+                        .child(value.w(value_width).text_center())
                         .child(div().flex_1().min_h(px(0.)).child(track.vertical()))
                         .child(icon)
                 } else {
                     el.px(Spacing::Large.pixels())
                         .child(icon)
                         .child(div().flex_1().min_w(px(0.)).child(track))
-                        .child(value.w(px(VALUE_WIDTH)).text_right())
+                        .child(value.w(value_width).text_right())
                 }
             });
         motion::enter(pill, "osd-enter")

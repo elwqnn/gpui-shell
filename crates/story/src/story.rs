@@ -894,7 +894,7 @@ impl Render for Gallery {
                             .overflow_y_scroll()
                             .p(Spacing::Medium.pixels())
                             .pt_0()
-                            .gap(Spacing::Small.pixels())
+                            .gap(Spacing::Medium.pixels())
                             .children(self.render_sidebar_groups(&weak)),
                     ),
             )

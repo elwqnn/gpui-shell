@@ -1,3 +1,4 @@
+use crate::theme::border_width;
 use std::time::{Duration, Instant};
 
 use gpui::{
@@ -11,19 +12,29 @@ use super::{PanelSurface, panel_fill, panel_scrollbar, surface_gap, surface_padd
 use crate::{
     ActiveTheme, Avatar, AvatarSize, Button, ButtonCommon, ButtonSize, ButtonStyle, Clickable,
     Color, EmptyState, IconButton, IconSource, Label, LabelCommon, PanelHeader, ProgressBar,
-    Radius, StyledExt, TextRole, Toggleable, h_flex, motion, tooltip_above, v_flex,
+    Radius, Spacing, StyledExt, TextRole, Toggleable, dimension, h_flex, motion, tooltip_above,
+    v_flex,
 };
 
-const IMAGE_SIZE: f32 = 56.;
-const PEEK_HEIGHT: f32 = 6.;
-const PEEK_INSET: f32 = 10.;
-const PEEK_RADIUS: Radius = Radius::Medium;
+const PEEK_RADIUS: Radius = Radius::Large;
 pub const PEEK_COUNT: usize = 2;
-pub const CENTER_WIDTH: f32 = 420.;
-pub const CENTER_HEIGHT: f32 = 540.;
-pub const POPUP_WIDTH: f32 = 360.;
+
+pub fn center_width() -> f32 {
+    dimension(|s| s.notification_center_width).as_f32()
+}
+
+pub fn center_height() -> f32 {
+    dimension(|s| s.notification_center_height).as_f32()
+}
+
+pub fn popup_width() -> f32 {
+    dimension(|s| s.notification_popup_width).as_f32()
+}
+
 /// A popup at rest, as the config preview draws it.
-pub const POPUP_REST_HEIGHT: f32 = 104.;
+pub fn popup_rest_height() -> f32 {
+    dimension(|s| s.notification_popup_rest_height).as_f32()
+}
 
 pub struct NotificationItem {
     pub id: u32,
@@ -78,7 +89,7 @@ fn body(item: NotificationItem, compact: bool, window: &mut Window, cx: &mut App
     let text = v_flex()
         .flex_1()
         .min_w_0()
-        .gap(px(2.))
+        .gap(Spacing::XXSmall.pixels())
         .child(
             div()
                 .text_role(TextRole::Action)
@@ -108,18 +119,13 @@ fn body(item: NotificationItem, compact: bool, window: &mut Window, cx: &mut App
         });
     let image = item.image.map(|lead| {
         let radius = Radius::Large.pixels();
+        let side = dimension(|s| s.notification_image);
         div()
             .flex_none()
-            .size(px(IMAGE_SIZE))
+            .size(side)
             .rounded(radius)
             .overflow_hidden()
-            .child(render_picture(
-                &lead,
-                size(px(IMAGE_SIZE), px(IMAGE_SIZE)),
-                radius,
-                window,
-                cx,
-            ))
+            .child(render_picture(&lead, size(side, side), radius, window, cx))
     });
 
     v_flex()
@@ -136,7 +142,7 @@ fn body(item: NotificationItem, compact: bool, window: &mut Window, cx: &mut App
         )
         .when(!compact && !item.actions.is_empty(), |body| {
             body.child(
-                h_flex().flex_wrap().gap(px(6.)).children(
+                h_flex().flex_wrap().gap(Spacing::Medium.pixels()).children(
                     item.actions
                         .into_iter()
                         .enumerate()
@@ -184,7 +190,9 @@ impl RenderOnce for NotificationCard {
 }
 
 /// How long a dismissed popup takes to leave before the stack drops it.
-pub const POPUP_LEAVE: Duration = Duration::from_millis(150);
+pub fn popup_leave() -> Duration {
+    motion::fast()
+}
 
 /// `expiry` is the share of its time left. A `leaving` popup fades out; at
 /// rest it lies over the card that replaces it.
@@ -212,30 +220,30 @@ impl RenderOnce for NotificationPopup {
         let popup = clickable(popup, on_click)
             .child(body(item, self.compact, window, cx))
             .when_some(self.expiry, |popup, left| {
-                popup.child(ProgressBar::new(left, 1.).thickness(px(2.)))
+                popup.child(ProgressBar::new(left, 1.).thickness(Spacing::XXSmall.pixels()))
             });
         if !self.leaving {
             return motion::enter(popup, ("notification-popup-enter", id));
         }
         let compact = self.compact;
-        let leave = motion::animation(motion::Transition::Fade, POPUP_LEAVE, motion::ease_out());
+        let leave = motion::animation(motion::Transition::Fade, popup_leave(), motion::ease_out());
         popup.with_animation(("notification-popup-leave", id), leave, move |popup, t| {
             let popup = if compact {
                 popup.absolute().left_0().w_full()
             } else {
                 popup.relative()
             };
-            popup.opacity(1. - t).top(px(-8. * t))
+            popup.opacity(1. - t).top(-(Spacing::Medium.pixels() * t))
         })
     }
 }
 
 pub fn peek(depth: usize, opacity: Option<f32>, cx: &App) -> Div {
     div()
-        .h(px(PEEK_HEIGHT))
-        .mx(px(PEEK_INSET * (depth + 1) as f32))
+        .h(dimension(|s| s.notification_peek_height))
+        .mx(dimension(|s| s.notification_peek_inset) * (depth + 1) as f32)
         .bg(panel_fill(opacity, cx))
-        .border_1()
+        .border(border_width())
         .border_t_0()
         .border_color(cx.theme().colors().border)
         .rounded_b(PEEK_RADIUS.pixels())
@@ -283,7 +291,7 @@ impl RenderOnce for NotificationCenterPanel {
             .when_some(on_click(self.on_dnd), Clickable::on_click);
         let header = PanelHeader::new("Notifications").child(
             h_flex()
-                .gap(px(4.))
+                .gap(Spacing::XSmall.pixels())
                 .child(tooltip_above("notification-dnd-tip", "Do not disturb", dnd))
                 .when(!empty, |trailing| {
                     trailing.child(

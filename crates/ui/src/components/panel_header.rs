@@ -2,14 +2,13 @@
 
 use gpui::{
     AnyElement, App, IntoElement, ParentElement, RenderOnce, SharedString, Window, div, prelude::*,
-    px,
 };
 use smallvec::SmallVec;
 
 use crate::components::icon::{Icon, IconName, IconSize};
 use crate::components::label::{Label, LabelCommon};
 use crate::components::stack::h_flex;
-use crate::theme::{Color, Spacing, TextRole};
+use crate::theme::{Color, Spacing, TextRole, dimension};
 
 #[derive(IntoElement)]
 #[must_use = "PanelHeader does nothing unless rendered"]
@@ -44,15 +43,11 @@ impl RenderOnce for PanelHeader {
     fn render(self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
         h_flex()
             .w_full()
-            .min_h(px(32.))
-            .pl(px(10.))
+            .min_h(dimension(|s| s.control_large))
+            .pl(Spacing::Large.pixels())
             .gap(Spacing::Medium.pixels())
             .when_some(self.glyph, |this, glyph| {
-                this.child(
-                    Icon::new(glyph)
-                        .size(IconSize::design(14.))
-                        .color(Color::Accent),
-                )
+                this.child(Icon::new(glyph).size(IconSize::Medium).color(Color::Accent))
             })
             .child(
                 div()

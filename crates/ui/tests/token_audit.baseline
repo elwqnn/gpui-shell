@@ -1,5 +1,6 @@
 # Hardcoded design values per file; see tests/token_audit.rs.
 # Regenerate with TOKEN_AUDIT_UPDATE=1 cargo test -p ui --test token_audit
+# A `# why` line right above an entry justifies it and survives regeneration.
 2 crates/app/src/bar/modules/ctx.rs
 1 crates/app/src/bar/modules/mpris/panel.rs
 1 crates/app/src/bar/modules/tray/config.rs
@@ -24,65 +25,11 @@
 1 crates/app/src/notification/popup.rs
 4 crates/app/src/osd/mod.rs
 2 crates/app/src/state.rs
-1 crates/ui/src/components/accordion.rs
-10 crates/ui/src/components/banner.rs
-10 crates/ui/src/components/button/button.rs
-2 crates/ui/src/components/button/button_like.rs
-1 crates/ui/src/components/button/button_link.rs
-1 crates/ui/src/components/button/copy_button.rs
-9 crates/ui/src/components/button/icon_button.rs
-5 crates/ui/src/components/button/split_button.rs
-6 crates/ui/src/components/button/toggle_button.rs
-4 crates/ui/src/components/callout.rs
-4 crates/ui/src/components/checkbox.rs
-3 crates/ui/src/components/decorated_icon.rs
-1 crates/ui/src/components/description_list.rs
-2 crates/ui/src/components/divider.rs
-1 crates/ui/src/components/empty_state.rs
-1 crates/ui/src/components/gradient_fade.rs
-1 crates/ui/src/components/hover_card.rs
+# the IconSize::Exact arm, kept for app until phase 3
 1 crates/ui/src/components/icon.rs
-3 crates/ui/src/components/indicator.rs
-4 crates/ui/src/components/input/field.rs
-10 crates/ui/src/components/input/line.rs
-4 crates/ui/src/components/keybinding.rs
-3 crates/ui/src/components/keybinding_hint.rs
-5 crates/ui/src/components/label/headline.rs
-1 crates/ui/src/components/label/label_like.rs
-9 crates/ui/src/components/list.rs
-7 crates/ui/src/components/menu.rs
-3 crates/ui/src/components/modal.rs
-3 crates/ui/src/components/pagination.rs
-3 crates/ui/src/components/panel_header.rs
-2 crates/ui/src/components/popover.rs
-2 crates/ui/src/components/progress.rs
-3 crates/ui/src/components/radio.rs
-2 crates/ui/src/components/scroll_metrics.rs
-3 crates/ui/src/components/scrollbar.rs
-2 crates/ui/src/components/section_label.rs
-4 crates/ui/src/components/sheet.rs
-4 crates/ui/src/components/skeleton.rs
-7 crates/ui/src/components/slider.rs
-1 crates/ui/src/components/spinner.rs
-1 crates/ui/src/components/squircle.rs
-4 crates/ui/src/components/stepper.rs
-8 crates/ui/src/components/switch.rs
-4 crates/ui/src/components/tab.rs
-10 crates/ui/src/components/text_field.rs
-7 crates/ui/src/components/toggle_tile.rs
-7 crates/ui/src/components/tooltip.rs
-6 crates/ui/src/components/tree_view_item.rs
-9 crates/ui/src/patterns/bar.rs
-24 crates/ui/src/patterns/bar/ctx.rs
-3 crates/ui/src/patterns/bar/parts.rs
-16 crates/ui/src/patterns/control_center.rs
-27 crates/ui/src/patterns/dock.rs
-6 crates/ui/src/patterns/frame.rs
-59 crates/ui/src/patterns/launcher.rs
-109 crates/ui/src/patterns/launcher/hero.rs
-24 crates/ui/src/patterns/launcher/inspector.rs
-6 crates/ui/src/patterns/media.rs
-14 crates/ui/src/patterns/notification.rs
-4 crates/ui/src/patterns/osd.rs
-8 crates/ui/src/patterns/surface.rs
-3 crates/ui/src/patterns/tray.rs
+# a thumb-to-track ratio, not a dimension
+1 crates/ui/src/components/scroll_metrics.rs
+# undoes the 1 px pointer offset gpui adds to a tooltip
+2 crates/ui/src/components/tooltip.rs
+# magnify, icon and glyph fill ratios, not dimensions
+3 crates/ui/src/patterns/dock.rs

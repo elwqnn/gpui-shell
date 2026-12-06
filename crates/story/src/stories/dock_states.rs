@@ -3,8 +3,8 @@ use std::rc::Rc;
 
 use gpui::{Div, div};
 use ui::patterns::dock::{
-    CellContent, ChromeStyle, DockCell, DockHoverEffect, DockMenu, DockMenuWindow, HIDDEN_STRIP,
-    MENU_WIDTH, chrome_length, chrome_thickness, dock_padding, dock_row, hidden_strip,
+    CellContent, ChromeStyle, DockCell, DockHoverEffect, DockMenu, DockMenuWindow, chrome_length,
+    chrome_thickness, dock_padding, dock_row, hidden_strip, hidden_strip_size, menu_width,
 };
 use ui::patterns::{BarEdge, Handler, surface_gap};
 
@@ -243,7 +243,7 @@ impl Render for HiddenState {
         div().p(PAD.pixels()).child(
             div()
                 .w(px(chrome_length(ICON, apps(false).len())))
-                .h(px(HIDDEN_STRIP))
+                .h(px(hidden_strip_size()))
                 .child(hidden_strip(BarEdge::Bottom, cx)),
         )
     }
@@ -277,7 +277,7 @@ impl Render for MenuState {
         };
         let gap = surface_gap();
         let indent = self.over.map(|index| {
-            dock_padding() + (px(ICON) + gap) * index as f32 + px(ICON / 2. - MENU_WIDTH / 2.)
+            dock_padding() + (px(ICON) + gap) * index as f32 + px(ICON / 2. - menu_width() / 2.)
         });
         v_flex()
             .p(PAD.pixels())

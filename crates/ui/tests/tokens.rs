@@ -33,7 +33,7 @@ fn a_partial_tokens_table_round_trips() {
 #[test]
 fn changed_values_round_trip_through_their_partial() {
     let mut tokens = Tokens::default();
-    tokens.radius.medium = 3.0;
+    tokens.radius.large = 3.0;
     tokens.surface.dock = Some(0.5);
     tokens.motion.bouncy.bounce = 0.1;
     let encoded = toml::to_string_pretty(&tokens.to_partial()).unwrap();
@@ -130,7 +130,6 @@ fn every_default_dimension_is_on_the_half_unit_grid() {
     let units = [
         s.xxsmall,
         s.xsmall,
-        s.small,
         s.medium,
         s.large,
         s.xlarge,
@@ -138,14 +137,11 @@ fn every_default_dimension_is_on_the_half_unit_grid() {
         s.xxxlarge,
         r.xsmall,
         r.small,
-        r.medium,
         r.large,
         r.xlarge,
         r.xxlarge,
         r.nested_floor,
-        i.indicator,
         i.xsmall,
-        i.small,
         i.medium,
         i.large,
         i.xlarge,

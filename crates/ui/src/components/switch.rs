@@ -2,10 +2,12 @@
 
 use std::rc::Rc;
 
-use crate::theme::{ActiveTheme, Color, Radius, Spacing, motion};
+use crate::theme::{
+    ActiveTheme, Color, Fade, Opacity, Radius, Spacing, dimension, motion, popover_shadow,
+};
 use gpui::{
     AnimationExt as _, App, ElementId, IntoElement, Pixels, RenderOnce, SharedString, Window, div,
-    prelude::*, px,
+    prelude::*,
 };
 
 use crate::components::label::{Label, LabelCommon};
@@ -16,19 +18,25 @@ use crate::traits::{Disableable, ToggleHandler, ToggleState, Toggleable};
 /// Size variants for the switch.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum SwitchSize {
-    /// 28x16 track with a 12px knob.
+    /// `size.switch_small_*` track.
     Small,
-    /// 36x20 track with a 16px knob.
+    /// `size.switch_*` track.
     #[default]
     Medium,
 }
 
 impl SwitchSize {
-    /// `(track width, track height, knob size)`.
-    const fn dimensions(self) -> (Pixels, Pixels, Pixels) {
+    /// `(track width, track height)`.
+    fn dimensions(self) -> (Pixels, Pixels) {
         match self {
-            Self::Small => (px(28.0), px(16.0), px(12.0)),
-            Self::Medium => (px(36.0), px(20.0), px(16.0)),
+            Self::Small => (
+                dimension(|s| s.switch_small_width),
+                dimension(|s| s.switch_small_height),
+            ),
+            Self::Medium => (
+                dimension(|s| s.switch_width),
+                dimension(|s| s.switch_height),
+            ),
         }
     }
 }
@@ -102,8 +110,10 @@ impl RenderOnce for Switch {
             Color::Default
         };
 
-        let (track_width, track_height, thumb_size) = self.size.dimensions();
-        let inset = px(2.0);
+        let (track_width, track_height) = self.size.dimensions();
+        let inset = Spacing::XXSmall.pixels();
+        let thumb_size = track_height - inset * 2.0;
+        let shadow = popover_shadow(cx.theme().ink().fade(Opacity::Shadow));
         let travel = track_width - thumb_size - inset * 2.0;
 
         let switch = div()
@@ -137,14 +147,14 @@ impl RenderOnce for Switch {
                                 .size(thumb_size)
                                 .rounded(Radius::Full.pixels())
                                 .bg(thumb)
-                                .shadow_md(),
+                                .shadow(shadow.clone()),
                         )
                 },
             );
 
         h_flex()
             .id(self.id)
-            .gap(Spacing::Small.pixels())
+            .gap(Spacing::Medium.pixels())
             .when(!disabled, |this| this.cursor_pointer())
             .child(switch)
             .when_some(self.label, |this, label| {

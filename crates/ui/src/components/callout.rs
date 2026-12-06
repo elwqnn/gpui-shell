@@ -1,8 +1,8 @@
 //! Callout - a highlighted info/warning/error block for important messages
 //! that require user attention.
 
-use crate::theme::{ActiveTheme, Color, Spacing};
-use gpui::{AnyElement, App, IntoElement, ParentElement, RenderOnce, Window, div, prelude::*, px};
+use crate::theme::{ActiveTheme, Color, Spacing, border_width};
+use gpui::{AnyElement, App, IntoElement, ParentElement, RenderOnce, Window, div, prelude::*};
 
 use crate::components::banner::Severity;
 use crate::components::icon::{Icon, IconName, IconSize};
@@ -105,23 +105,23 @@ impl RenderOnce for Callout {
             .gap(Spacing::Medium.pixels())
             .items_start()
             .map(|this| match self.border_position {
-                BorderPosition::Top => this.border_t_1(),
-                BorderPosition::Bottom => this.border_b_1(),
+                BorderPosition::Top => this.border_t(border_width()),
+                BorderPosition::Bottom => this.border_b(border_width()),
             })
             .border_color(colors.border)
             .bg(bg_color)
             .overflow_x_hidden()
             .when(self.icon.is_some(), |this| {
-                this.child(Icon::new(icon).size(IconSize::Small).color(icon_color))
+                this.child(Icon::new(icon).size(IconSize::XSmall).color(icon_color))
             })
             .child(
                 v_flex()
                     .w_full()
-                    .gap(px(2.0))
+                    .gap(Spacing::XXSmall.pixels())
                     .child(
                         h_flex()
                             .w_full()
-                            .gap(Spacing::Small.pixels())
+                            .gap(Spacing::Medium.pixels())
                             .justify_between()
                             .flex_wrap()
                             .when_some(self.title, |this, title| {
@@ -135,7 +135,7 @@ impl RenderOnce for Callout {
                             .when(has_actions, |this| {
                                 this.child(
                                     h_flex()
-                                        .gap(px(2.0))
+                                        .gap(Spacing::XXSmall.pixels())
                                         .when_some(self.actions_slot, |this, action| {
                                             this.child(action)
                                         })

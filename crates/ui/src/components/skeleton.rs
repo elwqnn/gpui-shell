@@ -1,11 +1,8 @@
 //! Skeleton - an animated placeholder that signals content is loading.
 
-use std::time::Duration;
-
-use crate::theme::{ActiveTheme, Radius, Spacing};
+use crate::theme::{ActiveTheme, Radius, Spacing, dimension, motion};
 use gpui::{
     Animation, AnimationExt, App, IntoElement, Pixels, RenderOnce, Styled, Window, div, prelude::*,
-    px,
 };
 
 use crate::components::stack::v_flex;
@@ -32,8 +29,8 @@ pub struct Skeleton {
 impl Skeleton {
     pub fn new() -> Self {
         Self {
-            width: px(120.0),
-            height: px(16.0),
+            width: dimension(|s| s.skeleton_width),
+            height: dimension(|s| s.skeleton_height),
             shape: SkeletonShape::default(),
         }
     }
@@ -86,7 +83,7 @@ impl RenderOnce for Skeleton {
         // Pulse animation: oscillate opacity between 0.4 and 1.0.
         shaped.with_animation(
             "skeleton-pulse",
-            Animation::new(Duration::from_millis(1500)).repeat(),
+            Animation::new(motion::pulse()).repeat(),
             |el, delta| {
                 // Sine wave: 0->1->0 over one cycle, mapped to 0.4-1.0
                 let t = (delta * std::f32::consts::PI * 2.0).sin() * 0.5 + 0.5;
@@ -108,6 +105,8 @@ pub fn skeleton_text(lines: usize, line_width: Pixels) -> impl IntoElement {
             } else {
                 line_width
             };
-            Skeleton::new().width(w).height(px(12.0))
+            Skeleton::new()
+                .width(w)
+                .height(dimension(|s| s.skeleton_line_height))
         }))
 }

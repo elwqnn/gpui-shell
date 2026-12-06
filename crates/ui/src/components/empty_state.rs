@@ -39,7 +39,7 @@ impl RenderOnce for EmptyState {
             .when(self.glyph, |this| {
                 this.child(
                     Icon::new(IconName::GlyphRing)
-                        .size(IconSize::design(20.))
+                        .size(IconSize::Large)
                         .color(Color::Disabled),
                 )
             })

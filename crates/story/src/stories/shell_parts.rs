@@ -601,7 +601,7 @@ pub fn divider(_: &mut Window, cx: &mut App) -> AnyView {
                             .gap(Spacing::Medium.pixels())
                             .child(value("EN", Color::Default))
                             .child(Divider::vertical().length(px(16.)))
-                            .child(Icon::new(IconName::Wifi).size(IconSize::Small)),
+                            .child(Icon::new(IconName::Wifi).size(IconSize::Medium)),
                     ),
                 ),
             ],

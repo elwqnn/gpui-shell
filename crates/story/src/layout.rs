@@ -36,7 +36,7 @@ impl RenderOnce for StoryExample {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let colors = cx.theme().colors();
         v_flex()
-            .gap(Spacing::Small.pixels())
+            .gap(Spacing::Medium.pixels())
             .child(
                 v_flex()
                     .child(Label::new(self.name).size(TextSize::Small))
@@ -84,7 +84,7 @@ impl RenderOnce for StoryExampleGroup {
             .child(
                 h_flex()
                     .items_center()
-                    .gap(Spacing::Small.pixels())
+                    .gap(Spacing::Medium.pixels())
                     .child(
                         Label::new(SharedString::from(self.title.to_uppercase()))
                             .size(TextSize::XSmall)

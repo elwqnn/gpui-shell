@@ -2,7 +2,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use ui::patterns::Handler;
-use ui::patterns::media::{MediaPanel, MediaPlayer, PANEL_WIDTH, PlayerControls, PlayerStatus};
+use ui::patterns::media::{MediaPanel, MediaPlayer, PlayerControls, PlayerStatus, panel_width};
 
 use crate::prelude::*;
 
@@ -87,7 +87,7 @@ fn no_controls() -> Vec<MediaPlayer> {
 
 fn media(players: fn() -> Vec<MediaPlayer>, cx: &mut App) -> AnyView {
     panel_story(
-        PANEL_WIDTH,
+        panel_width(),
         None,
         move |scroll| MediaPanel {
             scroll: scroll.clone(),

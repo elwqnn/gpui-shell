@@ -1,8 +1,8 @@
 use gpui::{AnyElement, Hsla, div, rgb};
 use ui::patterns::{
-    ActionBar, ActionHint, BarCorners, CELL_GAP, CELL_HEIGHT, Facets, Fact, Hero, IndexRow,
-    Inspector, LAUNCHER_HEIGHT, LAUNCHER_WIDTH, LauncherFrame, Lead, MediaControls, MenuEntry,
-    MenuView, Meta, Related, RelatedRow, ScopeChip, ThumbCell, render_inspector, scope_count,
+    ActionBar, ActionHint, BarCorners, Facets, Fact, Hero, IndexRow, Inspector, LauncherFrame,
+    Lead, MediaControls, MenuEntry, MenuView, Meta, Related, RelatedRow, ScopeChip, ThumbCell,
+    cell_gap, cell_height, launcher_height, launcher_width, render_inspector, scope_count,
     theme_thumbnail,
 };
 
@@ -80,13 +80,16 @@ impl Render for LauncherState {
             on_click: None,
         });
         let inspector = render_inspector(&state.inspector, menu, None, window, cx);
-        div().w(px(LAUNCHER_WIDTH)).h(px(LAUNCHER_HEIGHT)).child(
-            LauncherFrame::new(scope_chip(state.scope), query)
-                .trailing(trailing)
-                .index(index)
-                .inspector(inspector)
-                .act(state.act),
-        )
+        div()
+            .w(px(launcher_width()))
+            .h(px(launcher_height()))
+            .child(
+                LauncherFrame::new(scope_chip(state.scope), query)
+                    .trailing(trailing)
+                    .index(index)
+                    .inspector(inspector)
+                    .act(state.act),
+            )
     }
 }
 
@@ -114,8 +117,8 @@ fn render_line(ix: usize, line: Line) -> AnyElement {
             .into_any_element(),
         Line::Cells(cells) => div()
             .flex()
-            .gap(CELL_GAP)
-            .h(CELL_HEIGHT + CELL_GAP)
+            .gap(cell_gap())
+            .h(cell_height() + cell_gap())
             .children(cells.into_iter().enumerate().map(|(cell_ix, cell)| {
                 ThumbCell::new(("cell", ix * 2 + cell_ix), cell.picture, cell.name)
                     .meta(cell.meta.map(SharedString::from), false)

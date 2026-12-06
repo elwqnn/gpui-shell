@@ -11,9 +11,12 @@ use crate::components::overlay::{
 };
 use crate::components::stack::v_flex;
 use crate::patterns::{PanelSurface, surface_padding};
+use crate::theme::{Spacing, dimension};
 
-/// Default offset between a popover and the trigger element it's anchored to.
-pub const POPOVER_OFFSET: Pixels = px(4.0);
+/// Offset between a popover and the trigger element it's anchored to.
+pub fn popover_offset() -> Pixels {
+    dimension(|s| s.popover_offset)
+}
 
 /// A floating panel: the shell panel chrome around its children.
 #[derive(IntoElement)]
@@ -84,13 +87,12 @@ pub fn anchored_popover(
         Anchor::RightCenter => Anchor::LeftCenter,
     };
     let anchor_point = trigger_bounds.corner(attach_corner);
+    let gap = popover_offset();
     let offset: Point<Pixels> = match corner {
-        Anchor::TopLeft | Anchor::TopRight | Anchor::TopCenter => point(px(0.0), POPOVER_OFFSET),
-        Anchor::BottomLeft | Anchor::BottomRight | Anchor::BottomCenter => {
-            point(px(0.0), -POPOVER_OFFSET)
-        }
-        Anchor::LeftCenter => point(POPOVER_OFFSET, px(0.0)),
-        Anchor::RightCenter => point(-POPOVER_OFFSET, px(0.0)),
+        Anchor::TopLeft | Anchor::TopRight | Anchor::TopCenter => point(px(0.0), gap),
+        Anchor::BottomLeft | Anchor::BottomRight | Anchor::BottomCenter => point(px(0.0), -gap),
+        Anchor::LeftCenter => point(gap, px(0.0)),
+        Anchor::RightCenter => point(-gap, px(0.0)),
     };
 
     overlay_shell(
@@ -103,7 +105,7 @@ pub fn anchored_popover(
                 corner,
                 origin: anchor_point,
                 offset,
-                snap_margin: px(8.0),
+                snap_margin: Spacing::Medium.pixels(),
             },
         },
         on_dismiss,

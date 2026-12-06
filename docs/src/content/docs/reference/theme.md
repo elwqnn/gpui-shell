@@ -110,14 +110,13 @@ multiple of the base font size, *px* is logical pixels, *alpha* is `0` to
 
 ### `[tokens.spacing]`
 
-Gaps, padding and margins, in units, each 0-32: `xxsmall` 0.5, `xsmall`
-1, `small` 2, `medium` 2, `large` 3, `xlarge` 4, `xxlarge` 5, `xxxlarge`
-6.
+Gaps, padding and margins, in units, each 0-32: `xxsmall` 0.5, `xsmall` 1,
+`medium` 2, `large` 3, `xlarge` 4, `xxlarge` 5, `xxxlarge` 6.
 
 ### `[tokens.radius]`
 
-Corner radii in units, each 0-32: `xsmall` 0.5, `small` 1, `medium` 2,
-`large` 2, `xlarge` 3, `xxlarge` 4.
+Corner radii in units, each 0-32: `xsmall` 0.5, `small` 1, `large` 2,
+`xlarge` 3, `xxlarge` 4.
 
 | Key | Default | Range | Unit |
 |-----|---------|-------|------|
@@ -161,17 +160,18 @@ The number behind each weight name, each 100-900: `normal` 400, `medium`
 
 ### `[tokens.icon]`
 
-Icon presets in units, each 0-64: `indicator` 3, `xsmall` 3, `small` 4,
-`medium` 4, `large` 5, `xlarge` 5, `xxlarge` 12.
+Icon presets in units, each 0-64, at the default 13 px base (icons scale
+with `[tokens.text] base_size`): `xsmall` 3, `medium` 4, `large` 5,
+`xlarge` 6, `xxlarge` 12 (12, 16, 20, 24 and 48 px).
 
 ### `[tokens.size]`
 
-Named component dimensions in units, each 0-500, used by the bar, the
-launcher, the panels, the dock, notifications, menus, tooltips and
-scrollbars as each is wired to them: `bar_thickness` 8, `bar_island` 9,
-`bar_island_margin` 3, `bar_island_gap` 2, `launcher_width` 275,
-`launcher_height` 180, `launcher_index_width` 80, `launcher_row_height` 9,
-`launcher_cell_width` 37, `launcher_cell_height` 26, `launcher_cell_gap` 2,
+Named component dimensions in units, each 0-500: the bar, the launcher,
+the panels, the dock, notifications, menus, tooltips, scrollbars and the
+controls read them: `bar_thickness` 8, `bar_island` 9, `bar_island_margin`
+3, `bar_island_gap` 2, `launcher_width` 275, `launcher_height` 180,
+`launcher_index_width` 80, `launcher_row_height` 9, `launcher_cell_width`
+37, `launcher_cell_height` 26, `launcher_cell_gap` 2,
 `launcher_thumb_height` 21, `launcher_hero_width` 128,
 `launcher_hero_height` 36, `inspector_room` 110, `inspector_gap` 4,
 `media_width` 95, `media_max_height` 150, `media_cover` 14,
@@ -181,13 +181,22 @@ scrollbars as each is wired to them: `bar_thickness` 8, `bar_island` 9,
 `notification_popup_width` 90, `notification_popup_rest_height` 26,
 `notification_image` 14, `notification_peek_height` 2,
 `notification_peek_inset` 3, `osd_value_width` 9,
-`dock_indicator_thickness` 1, `dock_indicator_pill` 2, `dock_indicator_bar`
-5, `dock_indicator_gap` 0.5, `dock_lift` 2, `dock_hidden_strip` 2,
-`dock_menu_width` 55, `dock_menu_header_height` 10,
+`dock_indicator_thickness` 1, `dock_indicator_pill` 2,
+`dock_indicator_bar` 5, `dock_indicator_gap` 0.5, `dock_lift` 2,
+`dock_hidden_strip` 2, `dock_menu_width` 55, `dock_menu_header_height` 10,
 `dock_menu_header_inset` 3, `dock_menu_row_height` 8, `dock_handle_length`
 12, `dock_handle_thickness` 1, `menu_row_inset` 3, `tooltip_anchor_gap` 2,
 `tooltip_window_edge` 1, `popover_offset` 1, `panel_enter` 1,
-`scrollbar_thickness` 2.
+`scrollbar_thickness` 2, `control_xsmall` 5, `control_small` 6,
+`control_medium` 7, `control_large` 8, `control_xlarge` 9, `dot` 2,
+`indicator_bar` 1, `accent_bar` 4, `accent_line` 0.5, `fade_width` 12,
+`caret_width` 0.5, `caret_height` 4, `query_caret_height` 6,
+`menu_min_width` 45, `modal_width` 105, `sheet_width` 90, `sheet_height`
+75, `track_thickness` 1, `meter_length` 10, `slider_thumb` 3,
+`slider_height` 4, `switch_width` 9, `switch_height` 5,
+`switch_small_width` 7, `switch_small_height` 4, `skeleton_width` 30,
+`skeleton_height` 4, `skeleton_line_height` 3, `text_field_width` 55,
+`toast_min_width` 70, `toast_max_width` 90, `surface_radius` 5.
 
 ### `[tokens.state]`
 
@@ -222,9 +231,10 @@ result.
 ### `[tokens.opacity]`
 
 Content alphas, each 0-1: `hidden` 0, `shadow` 0.08, `faint` 0.15,
-`subtle` 0.3, `muted` 0.5, `soft` 0.7. Light schemes use `shadow_light`
-0.04, `subtle_light` 0.45 and `muted_light` 0.65 in place of their dark
-counterparts.
+`subtle` 0.3, `muted` 0.5, `soft` 0.7, `scrim` 0.45 (the backdrop behind a
+modal or sheet), `hover` 0.9 (a filled control on hover). Light schemes
+use `shadow_light` 0.04, `subtle_light` 0.45 and `muted_light` 0.65 in
+place of their dark counterparts.
 
 ### `[tokens.surface]`
 
@@ -258,6 +268,9 @@ overrides `opacity`.
 | `stagger_ms` | `15` | 0-2000 | ms between two parts of a cascade |
 | `stagger_steps` | `6` | 0-32 | parts after this many land together |
 | `max_duration_ms` | `300` | 0-5000 | ms, the longest any transition may run |
+| `spin_ms` | `1000` | 0-5000 | ms, one spinner turn; loops, outside `max_duration_ms` |
+| `pulse_ms` | `1500` | 0-5000 | ms, one skeleton pulse; loops, outside `max_duration_ms` |
+| `hold_ms` | `2000` | 0-5000 | ms a transient confirmation ("Copied") stays |
 | `max_bounce` | `0.15` | 0-0.9 | the largest overshoot any spring may have |
 
 The springs are `[tokens.motion.snappy]` (colours and positions in;

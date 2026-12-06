@@ -84,7 +84,7 @@ pub use label::{
     Headline, HeadlineSize, HighlightedLabel, Label, LabelCommon, LabelLike, LineHeightStyle,
 };
 pub use list::{EndSlotVisibility, List, ListItem, ListItemSpacing, swap_on_row_hover};
-pub use menu::{MENU_ROW_INSET, Menu, MenuCheck, MenuItem, MenuRow};
+pub use menu::{Menu, MenuCheck, MenuItem, MenuRow, menu_row_inset};
 pub use modal::{Modal, modal_overlay};
 pub use navigable::{Navigable, NavigableEntry};
 pub use pagination::Pagination;

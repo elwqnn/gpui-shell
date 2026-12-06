@@ -1,3 +1,4 @@
+use crate::theme::{border_width, dimension};
 use std::rc::Rc;
 
 use gpui::{
@@ -16,24 +17,34 @@ use crate::{
     LabelCommon, MenuCheck, MenuRow, Radius, Spacing, TextRole, h_flex, nested_radius, v_flex,
 };
 
-pub const INDICATOR_THICKNESS: f32 = 3.;
-const INDICATOR_PILL: f32 = 6.;
-const INDICATOR_BAR: f32 = 20.;
-pub const INDICATOR_GAP: f32 = 2.;
-pub const LIFT: f32 = 8.;
 const MAX_SEGMENTS: usize = 5;
+/// Share of the icon a magnified cell grows by.
 const MAGNIFY: f32 = 0.3;
+/// Share of the cell an app image fills.
 const ICON_FILL: f32 = 0.75;
+/// Share of the cell a glyph fills.
 const GLYPH_FILL: f32 = 0.6;
-pub const HIDDEN_STRIP: f32 = 6.;
-pub const MENU_WIDTH: f32 = 220.;
-const MENU_BORDER: f32 = 1.;
-const MENU_HEADER_HEIGHT: f32 = 40.;
-const MENU_HEADER_INSET: f32 = 10.;
-const MENU_DIVIDER: f32 = 1.;
-const MENU_ROW_HEIGHT: f32 = 32.;
-const HANDLE_LENGTH: f32 = 48.;
-const HANDLE_THICKNESS: f32 = 4.;
+
+fn indicator_thickness() -> f32 {
+    dimension(|s| s.dock_indicator_thickness).as_f32()
+}
+
+fn indicator_gap() -> f32 {
+    dimension(|s| s.dock_indicator_gap).as_f32()
+}
+
+fn lift() -> f32 {
+    dimension(|s| s.dock_lift).as_f32()
+}
+
+/// The strip a hidden dock leaves on its edge to catch the pointer.
+pub fn hidden_strip_size() -> f32 {
+    dimension(|s| s.dock_hidden_strip).as_f32()
+}
+
+pub fn menu_width() -> f32 {
+    dimension(|s| s.dock_menu_width).as_f32()
+}
 
 /// Hover effect applied to a dock item under the cursor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -86,7 +97,7 @@ pub fn dock_padding() -> Pixels {
 
 /// The chrome across its edge: the cell, the indicator row and the padding.
 pub fn chrome_thickness(icon_size: f32) -> f32 {
-    icon_size + INDICATOR_GAP + INDICATOR_THICKNESS + 2. * f32::from(dock_padding())
+    icon_size + indicator_gap() + indicator_thickness() + 2. * f32::from(dock_padding())
 }
 
 /// The chrome along its edge for `cells` cells, the launcher cell included.
@@ -100,7 +111,7 @@ pub fn magnify_growth(icon_size: f32) -> f32 {
 }
 
 fn hover_reach(hover: DockHoverEffect, icon_size: f32) -> f32 {
-    let lift = if hover.lifts() { LIFT } else { 0. };
+    let lift = if hover.lifts() { lift() } else { 0. };
     let grow = if hover.magnifies() {
         magnify_growth(icon_size)
     } else {
@@ -116,14 +127,15 @@ pub fn hover_reserve(hover: DockHoverEffect, icon_size: f32) -> f32 {
 
 pub fn indicator_size(edge: BarEdge, windows: usize) -> Size<Pixels> {
     let length = match windows {
-        0 => 0.,
-        1 => INDICATOR_PILL,
-        _ => INDICATOR_BAR,
+        0 => px(0.),
+        1 => dimension(|s| s.dock_indicator_pill),
+        _ => dimension(|s| s.dock_indicator_bar),
     };
+    let thickness = dimension(|s| s.dock_indicator_thickness);
     if edge.is_vertical() {
-        size(px(INDICATOR_THICKNESS), px(length))
+        size(thickness, length)
     } else {
-        size(px(length), px(INDICATOR_THICKNESS))
+        size(length, thickness)
     }
 }
 
@@ -180,7 +192,7 @@ fn hover_style<S: Styled>(
     t: f32,
 ) -> S {
     let style = if hover.lifts() {
-        edge_offset(style, edge, px(LIFT * t.max(0.)))
+        edge_offset(style, edge, px(lift() * t.max(0.)))
     } else {
         style
     };
@@ -262,7 +274,7 @@ impl DockCell {
                             .absolute()
                             .inset_0()
                             .rounded(radius)
-                            .border_2()
+                            .border(border_width() * 2.)
                             .border_color(mix(
                                 colors.border_transparent,
                                 colors.accent,
@@ -282,7 +294,7 @@ impl DockCell {
                 (id.clone(), "bounce"),
                 motion::spring(Transition::Bounce, if bounce { bouncy() } else { smooth() })
                     .to(bounce),
-                move |area, phase| edge_offset(area, edge, px(LIFT * phase.0)),
+                move |area, phase| edge_offset(area, edge, px(lift() * phase.0)),
             );
 
         let vertical = edge.is_vertical();
@@ -303,7 +315,7 @@ impl DockCell {
         let indicator = div()
             .flex()
             .when(vertical, |row| row.flex_col())
-            .gap(px(INDICATOR_GAP))
+            .gap(px(indicator_gap()))
             .w(indicator_size.width)
             .h(indicator_size.height)
             .children(segments);
@@ -314,9 +326,9 @@ impl DockCell {
             .justify_center()
             .map(|row| {
                 if vertical {
-                    row.w(px(INDICATOR_THICKNESS)).h(px(icon_size))
+                    row.w(px(indicator_thickness())).h(px(icon_size))
                 } else {
-                    row.h(px(INDICATOR_THICKNESS)).w(px(icon_size))
+                    row.h(px(indicator_thickness())).w(px(icon_size))
                 }
             })
             .child(indicator);
@@ -324,7 +336,7 @@ impl DockCell {
         let item = reach_away(div(), edge, px(hover_reach(hover, icon_size)))
             .flex()
             .flex_none()
-            .gap(px(INDICATOR_GAP))
+            .gap(px(indicator_gap()))
             .when(!vertical, |item| item.flex_col());
         match edge {
             BarEdge::Bottom | BarEdge::Right => item.child(cell_area).child(row),
@@ -366,21 +378,21 @@ impl ChromeStyle {
 
     fn hairline<S: Styled>(self, style: S) -> S {
         if !self.attached && !self.stretch {
-            return style.border_1();
+            return style.border(border_width());
         }
         let style = match self.edge {
-            BarEdge::Top => style.border_b_1(),
-            BarEdge::Bottom => style.border_t_1(),
-            BarEdge::Left => style.border_r_1(),
-            BarEdge::Right => style.border_l_1(),
+            BarEdge::Top => style.border_b(border_width()),
+            BarEdge::Bottom => style.border_t(border_width()),
+            BarEdge::Left => style.border_r(border_width()),
+            BarEdge::Right => style.border_l(border_width()),
         };
         if self.stretch {
             return style;
         }
         if self.edge.is_vertical() {
-            style.border_t_1().border_b_1()
+            style.border_t(border_width()).border_b(border_width())
         } else {
-            style.border_l_1().border_r_1()
+            style.border_l(border_width()).border_r(border_width())
         }
     }
 }
@@ -427,10 +439,12 @@ fn dock_chrome(style: ChromeStyle, opacity: Option<f32>, cx: &App) -> Div {
 
 /// What is left of a hidden dock: a strip with a handle to reveal it.
 pub fn hidden_strip(edge: BarEdge, cx: &App) -> Div {
+    let length = dimension(|s| s.dock_handle_length);
+    let thickness = dimension(|s| s.dock_handle_thickness);
     let handle = if edge.is_vertical() {
-        size(px(HANDLE_THICKNESS), px(HANDLE_LENGTH))
+        size(thickness, length)
     } else {
-        size(px(HANDLE_LENGTH), px(HANDLE_THICKNESS))
+        size(length, thickness)
     };
     div()
         .size_full()
@@ -475,13 +489,14 @@ pub fn menu_rows(windows: usize, launchable: bool, pinnable: bool) -> Vec<DockMe
 pub fn menu_size(rows: usize) -> Size<Pixels> {
     let padding = f32::from(surface_padding());
     let gap = f32::from(surface_gap());
-    let height = 2. * (MENU_BORDER + padding)
-        + MENU_HEADER_HEIGHT
+    let hairline = border_width().as_f32();
+    let height = 2. * (hairline + padding)
+        + dimension(|s| s.dock_menu_header_height).as_f32()
         + gap
-        + MENU_DIVIDER
+        + hairline
         + gap
-        + rows as f32 * MENU_ROW_HEIGHT;
-    size(px(MENU_WIDTH), px(height))
+        + rows as f32 * dimension(|s| s.dock_menu_row_height).as_f32();
+    size(px(menu_width()), px(height))
 }
 
 pub type IndexHandler = Rc<dyn Fn(usize, &mut Window, &mut App)>;
@@ -522,10 +537,10 @@ impl RenderOnce for DockMenu {
         };
         let avatar = Avatar::new(self.name.clone()).size(AvatarSize::Small);
         let header = h_flex()
-            .h(px(MENU_HEADER_HEIGHT))
-            .px(px(MENU_HEADER_INSET))
+            .h(dimension(|s| s.dock_menu_header_height))
+            .px(dimension(|s| s.dock_menu_header_inset))
             .py(Spacing::XSmall.pixels())
-            .gap(px(MENU_HEADER_INSET))
+            .gap(Spacing::Medium.pixels())
             .child(match self.icon {
                 Some(icon) => avatar.image(icon),
                 None => avatar,
@@ -588,7 +603,7 @@ impl RenderOnce for DockMenu {
             .collect::<Vec<_>>();
 
         v_flex()
-            .w(px(MENU_WIDTH))
+            .w(px(menu_width()))
             .panel_surface_with(self.opacity, cx)
             .p(surface_padding())
             .gap(surface_gap())
@@ -604,18 +619,18 @@ mod tests {
 
     #[test]
     fn the_chrome_fits_its_cells() {
-        assert_eq!(chrome_thickness(40.), 61.);
+        assert_eq!(chrome_thickness(40.), 62.);
         assert_eq!(chrome_length(40., 6), 296.);
         assert_eq!(chrome_length(40., 7), 344.);
     }
 
     #[test]
     fn the_indicator_lies_along_the_edge() {
-        assert_eq!(indicator_size(BarEdge::Bottom, 1), size(px(6.), px(3.)));
-        assert_eq!(indicator_size(BarEdge::Top, 3), size(px(20.), px(3.)));
-        assert_eq!(indicator_size(BarEdge::Left, 1), size(px(3.), px(6.)));
-        assert_eq!(indicator_size(BarEdge::Right, 2), size(px(3.), px(20.)));
-        assert_eq!(indicator_size(BarEdge::Bottom, 0), size(px(0.), px(3.)));
+        assert_eq!(indicator_size(BarEdge::Bottom, 1), size(px(8.), px(4.)));
+        assert_eq!(indicator_size(BarEdge::Top, 3), size(px(20.), px(4.)));
+        assert_eq!(indicator_size(BarEdge::Left, 1), size(px(4.), px(8.)));
+        assert_eq!(indicator_size(BarEdge::Right, 2), size(px(4.), px(20.)));
+        assert_eq!(indicator_size(BarEdge::Bottom, 0), size(px(0.), px(4.)));
     }
 
     #[test]

@@ -1,13 +1,15 @@
 mod hero;
 mod inspector;
 
+use crate::theme::{border_width, dimension, grid, inset_radius};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::SystemTime;
 
 use gpui::{
-    AnyElement, App, ClickEvent, ElementId, EntityId, Hsla, ImageSource, IntoElement, ObjectFit,
-    Pixels, RenderOnce, SharedString, Size, Window, div, img, prelude::*, px, size,
+    AnyElement, App, ClickEvent, Div, ElementId, EntityId, Hsla, ImageSource, IntoElement,
+    ObjectFit, Pixels, RenderOnce, SharedString, Size, Window, div, img, prelude::*, relative,
+    size,
 };
 
 pub use hero::{BarCorners, Hero, MediaControls, mini_bar, theme_thumbnail};
@@ -17,20 +19,43 @@ use super::{panel_fill, surface_radius};
 use crate::{
     ActiveTheme, Button, ButtonCommon, ButtonStyle, ClickHandler, Clickable, Color,
     HighlightedLabel, Icon, IconName, IconSize, IconSource, Indicator, KeyBinding, Label,
-    LabelCommon, ListItem, ProgressBar, StyledExt, TextRole, Toggleable, motion, radius_px,
+    LabelCommon, ListItem, ProgressBar, Radius, Spacing, StyledExt, TextRole, Toggleable, motion,
     thumbnail,
 };
 use motion::mix;
 
-pub const LAUNCHER_WIDTH: f32 = 1100.;
-pub const LAUNCHER_HEIGHT: f32 = 720.;
+pub fn launcher_width() -> f32 {
+    dimension(|s| s.launcher_width).as_f32()
+}
+
+pub fn launcher_height() -> f32 {
+    dimension(|s| s.launcher_height).as_f32()
+}
+
 /// The index pane, its right hairline included.
-pub const INDEX_WIDTH: Pixels = px(320.);
-pub const ROW_HEIGHT: Pixels = px(36.);
-pub const CELL_WIDTH: Pixels = px(148.);
-pub const CELL_HEIGHT: Pixels = px(106.);
-pub const CELL_GAP: Pixels = px(8.);
-const THUMB_HEIGHT: Pixels = px(84.);
+pub fn index_width() -> Pixels {
+    dimension(|s| s.launcher_index_width)
+}
+
+pub fn row_height() -> Pixels {
+    dimension(|s| s.launcher_row_height)
+}
+
+pub fn cell_width() -> Pixels {
+    dimension(|s| s.launcher_cell_width)
+}
+
+pub fn cell_height() -> Pixels {
+    dimension(|s| s.launcher_cell_height)
+}
+
+pub fn cell_gap() -> Pixels {
+    dimension(|s| s.launcher_cell_gap)
+}
+
+fn thumb_height() -> Pixels {
+    dimension(|s| s.launcher_thumb_height)
+}
 
 pub type ElementBuilder = Rc<dyn Fn(&mut Window, &mut App) -> AnyElement>;
 pub type RowHandler = Rc<dyn Fn(usize, &mut Window, &mut App)>;
@@ -91,39 +116,45 @@ pub fn render_lead(lead: &Lead, selected: bool, window: &mut Window, cx: &mut Ap
     };
     let slot = div()
         .flex_none()
-        .size(px(20.))
+        .size(IconSize::Large.pixels())
         .flex()
         .items_center()
         .justify_center();
     match lead {
         Lead::None => slot.into_any_element(),
         Lead::Icon(source) => slot
-            .child(
-                Icon::new(source.clone())
-                    .size(IconSize::design(20.))
-                    .color(ink),
-            )
+            .child(Icon::new(source.clone()).size(IconSize::Large).color(ink))
             .into_any_element(),
         Lead::Glyph(icon, color) => slot
             .child(
                 Icon::new(*icon)
-                    .size(IconSize::design(14.))
+                    .size(IconSize::Medium)
                     .color(color.unwrap_or(ink)),
             )
             .into_any_element(),
         Lead::Swatch(color) => slot
-            .child(div().size(px(14.)).rounded(radius_px(3.)).bg(*color))
+            .child(
+                div()
+                    .size(IconSize::Medium.pixels())
+                    .rounded(Radius::Small.pixels())
+                    .bg(*color),
+            )
             .into_any_element(),
         _ => slot
             .child(render_picture(
                 lead,
-                size(px(20.), px(20.)),
-                radius_px(4.),
+                size(IconSize::Large.pixels(), IconSize::Large.pixels()),
+                Radius::Small.pixels(),
                 window,
                 cx,
             ))
             .into_any_element(),
     }
+}
+
+/// An icon at half its slot, so it scales with the picture.
+fn half(icon: Icon) -> Div {
+    div().size(relative(0.5)).child(icon)
 }
 
 /// A clip does not round corners, so images take the radius themselves.
@@ -141,18 +172,18 @@ pub fn render_picture(
             .flex()
             .items_center()
             .justify_center()
-            .child(Icon::new(source.clone()).size(IconSize::Exact(f32::from(slot.height) * 0.5)))
+            .child(half(Icon::new(source.clone()).size(IconSize::Fill)))
             .into_any_element(),
         Lead::Glyph(icon, color) => div()
             .size_full()
             .flex()
             .items_center()
             .justify_center()
-            .child(
+            .child(half(
                 Icon::new(*icon)
-                    .size(IconSize::Exact(f32::from(slot.height) * 0.5))
+                    .size(IconSize::Fill)
                     .color(color.unwrap_or(Color::Muted)),
-            )
+            ))
             .into_any_element(),
         Lead::Image(source) => img(source.clone())
             .size_full()
@@ -229,7 +260,7 @@ impl Meta {
             .flex()
             .flex_none()
             .items_center()
-            .gap(px(6.))
+            .gap(Spacing::XSmall.pixels())
             .children(self.dot.map(|dot| Indicator::dot().color(dot)))
             .children(
                 self.meter
@@ -357,7 +388,7 @@ impl RenderOnce for IndexRow {
         if let Some(handler) = self.on_click {
             row = row.on_click(move |event, window, cx| handler(event, window, cx));
         }
-        div().h(ROW_HEIGHT).flex_none().w_full().child(row)
+        div().h(row_height()).flex_none().w_full().child(row)
     }
 }
 
@@ -408,11 +439,15 @@ impl ThumbCell {
 
 impl RenderOnce for ThumbCell {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let ring = if self.selected { 2. } else { 1. };
+        let ring_width = if self.selected {
+            border_width() * 2.
+        } else {
+            border_width()
+        };
         let picture = render_picture(
             &self.picture,
-            size(CELL_WIDTH, THUMB_HEIGHT),
-            radius_px(8. - ring),
+            size(cell_width(), thumb_height()),
+            inset_radius(Radius::Large.pixels(), ring_width),
             window,
             cx,
         );
@@ -425,12 +460,12 @@ impl RenderOnce for ThumbCell {
         let selected = self.selected;
         let cell = div()
             .id(self.id)
-            .w(CELL_WIDTH)
-            .h(CELL_HEIGHT)
+            .w(cell_width())
+            .h(cell_height())
             .flex_none()
             .flex()
             .flex_col()
-            .gap(px(6.))
+            .gap(Spacing::XSmall.pixels())
             .cursor_pointer()
             .when_some(self.on_click, |el, handler| {
                 el.on_click(move |event, window, cx| handler(event, window, cx))
@@ -439,7 +474,7 @@ impl RenderOnce for ThumbCell {
             .w_full()
             .flex()
             .items_center()
-            .gap(px(6.))
+            .gap(Spacing::Medium.pixels())
             .child(
                 div()
                     .flex_1()
@@ -455,19 +490,13 @@ impl RenderOnce for ThumbCell {
             let ring = mix(rest, mix(colors.border_focused, colors.accent, on), hovered);
             cell.child(
                 div()
-                    .w(CELL_WIDTH)
-                    .h(THUMB_HEIGHT)
+                    .w(cell_width())
+                    .h(thumb_height())
                     .flex_none()
-                    .rounded(radius_px(8.))
+                    .rounded(Radius::Large.pixels())
                     .overflow_hidden()
                     .bg(colors.background)
-                    .map(|el| {
-                        if selected {
-                            el.border_2()
-                        } else {
-                            el.border_1()
-                        }
-                    })
+                    .border(ring_width)
                     .border_color(ring)
                     .child(picture),
             )
@@ -499,10 +528,10 @@ impl RenderOnce for ScopeChip {
         let colors = cx.theme().colors();
         let chip = div()
             .flex_none()
-            .h(px(32.))
+            .h(dimension(|s| s.control_large))
             .flex()
             .items_center()
-            .rounded(radius_px(8.));
+            .rounded(Radius::Large.pixels());
         // Keyed by the scope, so it enters again each time the scope changes.
         let key = self
             .module
@@ -510,24 +539,20 @@ impl RenderOnce for ScopeChip {
             .map_or(SharedString::from("none"), |(_, name)| name.clone());
         let chip = match self.module {
             Some((glyph, name)) => chip
-                .gap(px(8.))
-                .pl(px(8.))
-                .pr(px(12.))
+                .gap(Spacing::Medium.pixels())
+                .pl(Spacing::Medium.pixels())
+                .pr(Spacing::Large.pixels())
                 .bg(colors.elevated_surface_background)
-                .child(
-                    Icon::new(glyph)
-                        .size(IconSize::design(16.))
-                        .color(Color::Accent),
-                )
+                .child(Icon::new(glyph).size(IconSize::Medium).color(Color::Accent))
                 .child(Label::new(name).role(TextRole::Action)),
             None => chip
-                .w(px(32.))
+                .w(dimension(|s| s.control_large))
                 .justify_center()
-                .border_1()
+                .border(border_width())
                 .border_color(colors.border)
                 .child(
                     Icon::new(IconName::GlyphRing)
-                        .size(IconSize::design(14.))
+                        .size(IconSize::Medium)
                         .color(Color::Muted),
                 ),
         };
@@ -566,9 +591,9 @@ impl RenderOnce for Facets {
             .flex()
             .flex_none()
             .items_center()
-            .gap(px(2.))
-            .p(px(2.))
-            .rounded(radius_px(8.))
+            .gap(Spacing::XXSmall.pixels())
+            .p(Spacing::XXSmall.pixels())
+            .rounded(Radius::Large.pixels())
             .bg(colors.background)
             .children(
                 self.items
@@ -579,12 +604,15 @@ impl RenderOnce for Facets {
                         let on_select = on_select.clone();
                         let facet = div()
                             .id(("facet", ix))
-                            .h(px(24.))
-                            .px(px(10.))
+                            .h(dimension(|s| s.control_small))
+                            .px(Spacing::Large.pixels())
                             .flex()
                             .items_center()
-                            .gap(px(6.))
-                            .rounded(radius_px(6.))
+                            .gap(Spacing::XSmall.pixels())
+                            .rounded(inset_radius(
+                                Radius::Large.pixels(),
+                                Spacing::XXSmall.pixels(),
+                            ))
                             .cursor_pointer()
                             .when_some(on_select, |el, on_select| {
                                 el.on_click(move |_, window, cx| on_select(ix, window, cx))
@@ -690,16 +718,16 @@ impl RenderOnce for ActionBar {
             .size_full()
             .flex()
             .items_center()
-            .gap(px(16.))
-            .pl(px(12.))
-            .pr(px(8.))
+            .gap(Spacing::XLarge.pixels())
+            .pl(Spacing::Large.pixels())
+            .pr(Spacing::Medium.pixels())
             .child(
                 div()
                     .id("launcher-back")
                     .flex()
                     .flex_none()
                     .items_center()
-                    .gap(px(8.))
+                    .gap(Spacing::Medium.pixels())
                     .when_some(on_back, |el, on_back| {
                         el.cursor_pointer()
                             .on_click(move |_, window, cx| on_back(window, cx))
@@ -720,7 +748,7 @@ impl RenderOnce for ActionBar {
                     .flex()
                     .flex_none()
                     .items_center()
-                    .gap(px(6.))
+                    .gap(Spacing::Medium.pixels())
                     .when_some(hint.on_click, |el, handler| {
                         el.cursor_pointer()
                             .on_click(move |_, window, cx| handler(window, cx))
@@ -809,21 +837,21 @@ impl RenderOnce for LauncherFrame {
             .ui_font()
             .overflow_hidden()
             .bg(background)
-            .border_1()
+            .border(border_width())
             .border_color(border)
             .rounded(surface_radius())
             .text_color(colors.text)
             .child(
                 div()
                     .w_full()
-                    .h(px(55.))
+                    .h(grid(14.))
                     .flex_none()
                     .flex()
                     .items_center()
-                    .gap(px(12.))
-                    .pl(px(12.))
-                    .pr(px(16.))
-                    .border_b_1()
+                    .gap(Spacing::Large.pixels())
+                    .pl(Spacing::Large.pixels())
+                    .pr(Spacing::XLarge.pixels())
+                    .border_b(border_width())
                     .border_color(border)
                     .child(self.scope)
                     .child(
@@ -845,13 +873,11 @@ impl RenderOnce for LauncherFrame {
                     .flex()
                     .child(
                         div()
-                            .w(INDEX_WIDTH - px(1.))
+                            .w(index_width() - border_width())
                             .h_full()
                             .flex_none()
-                            .pl(px(8.))
-                            .pr(px(6.))
-                            .py(px(8.))
-                            .border_r_1()
+                            .p(Spacing::Medium.pixels())
+                            .border_r(border_width())
                             .border_color(border)
                             .overflow_hidden()
                             .children(self.index),
@@ -868,9 +894,9 @@ impl RenderOnce for LauncherFrame {
             .child(
                 div()
                     .w_full()
-                    .h(px(43.))
+                    .h(grid(11.))
                     .flex_none()
-                    .border_t_1()
+                    .border_t(border_width())
                     .border_color(border)
                     .children(self.act),
             )

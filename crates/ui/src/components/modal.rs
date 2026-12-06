@@ -1,9 +1,9 @@
 //! Modal - centered overlay card with a dimmed backdrop.
 
-use crate::theme::{ActiveTheme, Radius, Spacing};
+use crate::theme::{ActiveTheme, Fade, Opacity, Radius, Spacing, border_width, dimension};
 use gpui::{
-    AnyElement, App, FocusHandle, Hsla, IntoElement, ParentElement, Pixels, RenderOnce,
-    SharedString, Window, hsla, prelude::*, px,
+    AnyElement, App, FocusHandle, IntoElement, ParentElement, Pixels, RenderOnce, SharedString,
+    Window, prelude::*,
 };
 use smallvec::SmallVec;
 
@@ -13,10 +13,6 @@ use crate::components::overlay::{
 };
 use crate::components::stack::v_flex;
 use crate::theme::TextSize;
-
-fn backdrop() -> Hsla {
-    hsla(0.0, 0.0, 0.0, 0.45)
-}
 
 /// A centered card with optional title, body children, and footer row.
 #[derive(IntoElement)]
@@ -34,7 +30,7 @@ impl Modal {
             title: None,
             children: SmallVec::new(),
             footer: None,
-            width: px(420.0),
+            width: dimension(|s| s.modal_width),
         }
     }
 
@@ -74,7 +70,7 @@ impl RenderOnce for Modal {
             .gap(Spacing::Medium.pixels())
             .p(Spacing::Large.pixels())
             .rounded(Radius::Large.pixels())
-            .border_1()
+            .border(border_width())
             .border_color(colors.border)
             .bg(colors.elevated_surface_background)
             .when_some(self.title, |this, title| {
@@ -82,7 +78,7 @@ impl RenderOnce for Modal {
             })
             .child(
                 v_flex()
-                    .gap(Spacing::Small.pixels())
+                    .gap(Spacing::Medium.pixels())
                     .children(self.children),
             )
             .when_some(self.footer, |this, footer| this.child(footer))
@@ -95,13 +91,14 @@ pub fn modal_overlay(
     focus_handle: FocusHandle,
     content: impl IntoElement,
     on_dismiss: impl Fn(&mut Window, &mut App) + 'static,
+    cx: &App,
 ) -> impl IntoElement {
     overlay_shell(
         OverlayConfig {
             id: "modal-backdrop",
             focus_handle,
             priority: OVERLAY_PRIORITY_MODAL,
-            backdrop: Some(backdrop()),
+            backdrop: Some(cx.theme().ink().fade(Opacity::Scrim)),
             placement: OverlayPlacement::Centered,
         },
         on_dismiss,

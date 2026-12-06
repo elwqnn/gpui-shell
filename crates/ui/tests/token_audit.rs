@@ -161,11 +161,28 @@ fn hardcoded_design_values_never_grow() {
     let baseline_path = manifest.join(BASELINE);
 
     if std::env::var_os("TOKEN_AUDIT_UPDATE").is_some() {
-        let mut out = String::from(
-            "# Hardcoded design values per file; see tests/token_audit.rs.\n\
-             # Regenerate with TOKEN_AUDIT_UPDATE=1 cargo test -p ui --test token_audit\n",
-        );
+        const HEADER: &str = "# Hardcoded design values per file; see tests/token_audit.rs.\n\
+             # Regenerate with TOKEN_AUDIT_UPDATE=1 cargo test -p ui --test token_audit\n\
+             # A `# why` line right above an entry justifies it and survives regeneration.\n";
+        // Keep each entry's justification line.
+        let old = std::fs::read_to_string(&baseline_path).unwrap_or_default();
+        let mut why = BTreeMap::new();
+        let mut pending = None;
+        for line in old.lines().filter(|line| !HEADER.contains(line)) {
+            match line.strip_prefix("# ") {
+                Some(note) => pending = Some(note.to_string()),
+                None => {
+                    if let (Some(note), Some((_, path))) = (pending.take(), line.split_once(' ')) {
+                        why.insert(path.to_string(), note);
+                    }
+                }
+            }
+        }
+        let mut out = String::from(HEADER);
         for (path, count) in &counts {
+            if let Some(note) = why.get(path) {
+                out += &format!("# {note}\n");
+            }
             out += &format!("{count} {path}\n");
         }
         std::fs::write(&baseline_path, out).unwrap();

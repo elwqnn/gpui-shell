@@ -1,15 +1,20 @@
-use gpui::{AnyElement, App, IntoElement, SharedString, Window, div, prelude::*, px};
+use crate::theme::{border_width, dimension, grid};
+use gpui::{AnyElement, App, IntoElement, Pixels, SharedString, Window, div, prelude::*};
 
-use super::{Hero, IndexRow, Lead, Meta, RowHandler};
+use super::{Hero, IndexRow, Lead, Meta, RowHandler, row_height};
 use crate::{
     ActiveTheme, Chip, ChipStyle, Color, Icon, IconName, IconSize, Indicator, Label, LabelCommon,
-    SectionLabel, StyledExt, TextRole, motion, radius_px,
+    Radius, SectionLabel, Spacing, StyledExt, TextRole, motion,
 };
 
-/// The inspector's content height: 476 less its 18 px padding.
-const ROOM: f32 = 440.;
-const GAP: f32 = 16.;
-const HERO: f32 = 144.;
+/// The inspector's content height, less its padding.
+fn room() -> f32 {
+    dimension(|s| s.inspector_room).as_f32()
+}
+
+fn gap() -> Pixels {
+    dimension(|s| s.inspector_gap)
+}
 
 #[derive(Clone)]
 pub struct Fact {
@@ -159,16 +164,22 @@ impl<A> Inspector<A> {
     }
 
     fn below_title(&self) -> f32 {
-        let hero = if self.hero.is_some() { HERO + GAP } else { 0. };
+        let hero = if self.hero.is_some() {
+            (dimension(|s| s.launcher_hero_height) + gap()).as_f32()
+        } else {
+            0.
+        };
         let title = if self.subtitle.is_some() { 46. } else { 24. };
-        ROOM - hero - title
+        room() - hero - title
     }
 
     /// Height left under the facts: 4 facts leave room for 3 related rows.
     fn below_facts(&self) -> f32 {
         let rows = self.facts.len().div_ceil(2) as f32;
         let facts = if rows > 0. {
-            GAP + 13. + rows * 24. + (rows - 1.) * 4.
+            let top = gap() + Spacing::Large.pixels() + border_width();
+            let row = dimension(|s| s.control_small);
+            (top + row * rows + Spacing::XSmall.pixels() * (rows - 1.)).as_f32()
         } else {
             0.
         };
@@ -203,13 +214,13 @@ pub fn render_inspector<A>(
         .w_full()
         .flex()
         .flex_col()
-        .gap(px(4.))
+        .gap(Spacing::XSmall.pixels())
         .child(
             div()
                 .w_full()
                 .flex()
                 .items_center()
-                .gap(px(8.))
+                .gap(Spacing::Medium.pixels())
                 .child(
                     div().min_w_0().child(
                         Label::new(inspector.title.clone())
@@ -235,17 +246,20 @@ pub fn render_inspector<A>(
         .size_full()
         .flex()
         .flex_col()
-        .gap(px(GAP))
-        .pl(px(24.))
-        .pr(px(23.))
-        .py(px(18.))
+        .gap(gap())
+        .px(Spacing::XXXLarge.pixels())
+        .py(Spacing::XLarge.pixels())
         .overflow_hidden()
         .children(inspector.hero.as_ref().map(|hero| hero.render(window, cx)))
         .child(title);
 
     if let Some(menu) = menu {
         return column
-            .child(render_menu(menu, inspector.below_title() - GAP, cx))
+            .child(render_menu(
+                menu,
+                inspector.below_title() - gap().as_f32(),
+                cx,
+            ))
             .into_any_element();
     }
 
@@ -255,10 +269,10 @@ pub fn render_inspector<A>(
                 .w_full()
                 .flex()
                 .flex_wrap()
-                .gap_x(px(16.))
-                .gap_y(px(4.))
-                .pt(px(12.))
-                .border_t_1()
+                .gap_x(Spacing::XLarge.pixels())
+                .gap_y(Spacing::XSmall.pixels())
+                .pt(Spacing::Large.pixels())
+                .border_t(border_width())
                 .border_color(colors.border)
                 .children(inspector.facts.iter().map(render_fact)),
         );
@@ -267,14 +281,16 @@ pub fn render_inspector<A>(
     let mut left = inspector.below_facts();
     let mut offset = 0;
     for related in &inspector.related {
-        let room = ((left - GAP - 28.) / 36.).floor().max(0.) as usize;
+        let label = (gap() + dimension(|s| s.control_medium)).as_f32();
+        let row = row_height().as_f32();
+        let room = ((left - label) / row).floor().max(0.) as usize;
         let shown = related.rows.len().min(room);
         let first = offset;
         offset += related.rows.len();
         if shown == 0 {
             continue;
         }
-        left -= GAP + 28. + 36. * shown as f32;
+        left -= label + row * shown as f32;
         let count = related
             .count
             .clone()
@@ -314,13 +330,13 @@ pub fn render_inspector<A>(
 
 fn render_fact(fact: &Fact) -> impl IntoElement {
     div()
-        .w(px(248.))
-        .h(px(24.))
+        .w(grid(62.))
+        .h(dimension(|s| s.control_small))
         .flex()
         .items_center()
-        .gap(px(8.))
+        .gap(Spacing::Medium.pixels())
         .child(
-            div().w(px(92.)).flex_none().child(
+            div().w(grid(23.)).flex_none().child(
                 Label::new(fact.label.clone())
                     .role(TextRole::Tag)
                     .color(Color::Muted)
@@ -333,7 +349,7 @@ fn render_fact(fact: &Fact) -> impl IntoElement {
                 .min_w_0()
                 .flex()
                 .items_center()
-                .gap(px(6.))
+                .gap(Spacing::XSmall.pixels())
                 .children(fact.dot.map(|dot| Indicator::dot().color(dot)))
                 .child(
                     div().min_w_0().child(
@@ -417,23 +433,23 @@ fn render_menu(menu: MenuView, room: f32, cx: &App) -> AnyElement {
         .w_full()
         .flex()
         .flex_col()
-        .gap(px(8.))
+        .gap(Spacing::Medium.pixels())
         .child(
             div()
                 .w_full()
-                .h(px(32.))
+                .h(dimension(|s| s.control_large))
                 .flex_none()
                 .flex()
                 .items_center()
-                .gap(px(8.))
-                .px(px(10.))
-                .rounded(radius_px(8.))
+                .gap(Spacing::Medium.pixels())
+                .px(Spacing::Large.pixels())
+                .rounded(Radius::Large.pixels())
                 .bg(colors.background)
-                .border_1()
+                .border(border_width())
                 .border_color(colors.border)
                 .child(
                     Icon::new(IconName::GlyphRing)
-                        .size(IconSize::design(12.))
+                        .size(IconSize::XSmall)
                         .color(Color::Placeholder),
                 )
                 .child(

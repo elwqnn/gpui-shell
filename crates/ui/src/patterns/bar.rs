@@ -12,6 +12,7 @@ use gpui::{
 };
 
 use crate::motion::{self, mix};
+use crate::theme::{border_width, dimension};
 use crate::{ActiveTheme, Radius, Spacing, StyledExt, TextSize};
 
 /// Which screen edge the bar is anchored to.
@@ -81,7 +82,9 @@ pub struct BarSurface {
 impl BarSurface {
     /// A vertical bar keeps this much between its long edges and the
     /// segments, on top of any inset, so full-width chips clear the hairline.
-    pub const VERTICAL_EDGE_PADDING: Pixels = px(1.);
+    pub fn vertical_edge_padding() -> Pixels {
+        border_width()
+    }
 
     pub fn new(edge: BarEdge) -> Self {
         Self {
@@ -175,7 +178,10 @@ impl RenderOnce for BarSurface {
                     BarShape::Floating { radius } => Some(radius),
                     BarShape::Attached | BarShape::Framed | BarShape::Islands => None,
                 },
-                |el, radius| el.rounded(radius).when(self.border, |el| el.border_1()),
+                |el, radius| {
+                    el.rounded(radius)
+                        .when(self.border, |el| el.border(border_width()))
+                },
             );
 
         let root = if islands {
@@ -191,16 +197,24 @@ impl RenderOnce for BarSurface {
         } else if vertical {
             root.flex_col()
                 .items_center()
-                .px(Self::VERTICAL_EDGE_PADDING + self.inset)
+                .px(Self::vertical_edge_padding() + self.inset)
                 .py(Spacing::Medium.pixels())
-                .when(border && edge == BarEdge::Left, |el| el.border_r_1())
-                .when(border && edge == BarEdge::Right, |el| el.border_l_1())
+                .when(border && edge == BarEdge::Left, |el| {
+                    el.border_r(border_width())
+                })
+                .when(border && edge == BarEdge::Right, |el| {
+                    el.border_l(border_width())
+                })
         } else {
             root.items_center()
                 .px(self.padding)
                 .py(self.inset)
-                .when(border && edge == BarEdge::Top, |el| el.border_b_1())
-                .when(border && edge == BarEdge::Bottom, |el| el.border_t_1())
+                .when(border && edge == BarEdge::Top, |el| {
+                    el.border_b(border_width())
+                })
+                .when(border && edge == BarEdge::Bottom, |el| {
+                    el.border_t(border_width())
+                })
         };
 
         let gap = self.segment_gap;
@@ -398,7 +412,9 @@ impl RenderOnce for BarSegment {
                 }
             })
             .rounded(self.radius)
-            .when_some(self.border, |el, color| el.border_1().border_color(color))
+            .when_some(self.border, |el, color| {
+                el.border(border_width()).border_color(color)
+            })
             .children(self.children);
         let fill = self.fill.unwrap_or_default();
         hovered_fill(segment, fill, self.hover, window, cx)
@@ -524,7 +540,7 @@ impl ChipGeometry {
 
     /// The chip of a 32px bar, for stories and callers without a bar.
     pub fn standard(vertical: bool, grouped: bool) -> Self {
-        let rhythm = BarRhythm::derive(Self::STANDARD_THICKNESS);
+        let rhythm = BarRhythm::derive(Self::standard_thickness());
         let radius = if vertical {
             Radius::Small.pixels()
         } else {
@@ -533,8 +549,10 @@ impl ChipGeometry {
         Self::derive(&rhythm, grouped, radius)
     }
 
-    /// What a 32px bar leaves a segment after its hairline.
-    pub const STANDARD_THICKNESS: Pixels = px(31.);
+    /// What a default bar leaves a segment after its hairline.
+    pub fn standard_thickness() -> Pixels {
+        dimension(|s| s.bar_thickness) - border_width()
+    }
 }
 
 /// The pill a bar widget lives in, plus the breathing room around it.
@@ -639,7 +657,9 @@ impl RenderOnce for BarChip {
             })
             .justify_center()
             .rounded(geometry.radius)
-            .when_some(self.border, |el, color| el.border_1().border_color(color))
+            .when_some(self.border, |el, color| {
+                el.border(border_width()).border_color(color)
+            })
             .child(self.content);
         let chip = hovered_fill(chip, self.background, self.hover, window, cx);
 

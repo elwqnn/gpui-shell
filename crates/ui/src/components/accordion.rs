@@ -5,7 +5,7 @@
 
 use std::rc::Rc;
 
-use crate::theme::{ActiveTheme, Color, Spacing};
+use crate::theme::{ActiveTheme, Color, Spacing, border_width};
 use gpui::{
     AnyElement, App, ClickEvent, ElementId, IntoElement, ParentElement, RenderOnce, SharedString,
     Styled, Window, div, prelude::*,
@@ -88,7 +88,7 @@ impl RenderOnce for AccordionItem {
         let header = div()
             .h_flex()
             .gap(Spacing::XSmall.pixels())
-            .py(Spacing::Small.pixels())
+            .py(Spacing::Medium.pixels())
             .child(disclosure)
             .child(
                 Label::new(self.title)
@@ -97,7 +97,7 @@ impl RenderOnce for AccordionItem {
             );
 
         v_flex()
-            .border_b_1()
+            .border_b(border_width())
             .border_color(colors.border_variant)
             .child(header)
             .when(self.is_expanded, |this| {
@@ -105,7 +105,7 @@ impl RenderOnce for AccordionItem {
                     this.child(
                         div()
                             .pl(Spacing::Large.pixels())
-                            .pb(Spacing::Small.pixels())
+                            .pb(Spacing::Medium.pixels())
                             .child(body),
                     )
                 })

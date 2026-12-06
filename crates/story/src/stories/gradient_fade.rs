@@ -19,13 +19,13 @@ impl Render for GradientFadeStory {
                         .bg(colors.surface_background)
                         .child(
                             h_flex()
-                                .gap(Spacing::Small.pixels())
+                                .gap(Spacing::Medium.pixels())
                                 .children((0..12).map(|i| {
                                     gpui::div()
                                         .flex_none()
-                                        .px(Spacing::Small.pixels())
+                                        .px(Spacing::Medium.pixels())
                                         .py(Spacing::XSmall.pixels())
-                                        .mt(Spacing::Small.pixels())
+                                        .mt(Spacing::Medium.pixels())
                                         .ml(Spacing::XSmall.pixels())
                                         .rounded(Radius::Small.pixels())
                                         .bg(colors.element_background)
@@ -52,13 +52,13 @@ impl Render for GradientFadeStory {
                         .bg(colors.surface_background)
                         .child(
                             h_flex()
-                                .gap(Spacing::Small.pixels())
+                                .gap(Spacing::Medium.pixels())
                                 .children((0..12).map(|i| {
                                     gpui::div()
                                         .flex_none()
-                                        .px(Spacing::Small.pixels())
+                                        .px(Spacing::Medium.pixels())
                                         .py(Spacing::XSmall.pixels())
-                                        .mt(Spacing::Small.pixels())
+                                        .mt(Spacing::Medium.pixels())
                                         .ml(Spacing::XSmall.pixels())
                                         .rounded(Radius::Small.pixels())
                                         .bg(colors.element_background)

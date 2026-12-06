@@ -243,7 +243,7 @@ fn preview(cx: &App) -> AnyElement {
             .bg(colors.elevated_surface_background)
             .border_1()
             .border_color(colors.border)
-            .child(Icon::new(icon).size(IconSize::Small))
+            .child(Icon::new(icon).size(IconSize::XSmall))
             .child(Label::new(text).size(TextSize::Small))
     };
 

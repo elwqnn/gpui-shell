@@ -163,8 +163,8 @@ impl Tray {
             });
             let config = Config::global(cx);
             let size = PanelSize::FitHeight {
-                width: tray::PANEL_WIDTH,
-                max_height: tray::PANEL_MAX_HEIGHT,
+                width: tray::panel_width(),
+                max_height: tray::panel_max_height(),
             };
             let (anchor, margin) =
                 panel_placement_from_event(config.bar.position, at, window, cx, size.initial());

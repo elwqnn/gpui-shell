@@ -19,6 +19,21 @@ fn ms(ms: f32) -> Duration {
     Duration::from_secs_f32(ms.max(0.) / 1000.)
 }
 
+/// One spinner turn. `[tokens.motion] spin_ms`.
+pub fn spin() -> Duration {
+    ms(tokens::with(|t| t.motion.spin_ms))
+}
+
+/// One skeleton pulse. `[tokens.motion] pulse_ms`.
+pub fn pulse() -> Duration {
+    ms(tokens::with(|t| t.motion.pulse_ms))
+}
+
+/// How long a transient confirmation stays. `[tokens.motion] hold_ms`.
+pub fn hold() -> Duration {
+    ms(tokens::with(|t| t.motion.hold_ms))
+}
+
 /// Hover in, fades. `[tokens.motion] fast_ms`.
 pub fn fast() -> Duration {
     ms(tokens::with(|t| t.motion.fast_ms))

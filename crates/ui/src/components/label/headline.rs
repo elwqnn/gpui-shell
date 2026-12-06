@@ -1,25 +1,23 @@
 //! [`Headline`] - a typographic step above [`Label`](super::label::Label).
 
 use crate::theme::{Color, TextSize};
-use gpui::{
-    App, FontWeight, IntoElement, ParentElement, Rems, RenderOnce, SharedString, Window, rems,
-};
+use gpui::{App, FontWeight, IntoElement, ParentElement, Rems, RenderOnce, SharedString, Window};
 
 use crate::components::label::label_like::{LabelCommon, LabelLike, LineHeightStyle};
 
 /// The size of a [`Headline`] element.
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Clone, Copy, Default)]
 pub enum HeadlineSize {
-    /// An extra small headline - `~14px` @16px/rem.
+    /// [`TextSize::Small`].
     XSmall,
-    /// A small headline - `16px` @16px/rem.
+    /// [`TextSize::Default`].
     Small,
-    /// A medium headline - `~18px` @16px/rem. The default.
+    /// [`TextSize::Medium`]. The default.
     #[default]
     Medium,
-    /// A large headline - `~20px` @16px/rem.
+    /// [`TextSize::Large`].
     Large,
-    /// An extra large headline - `~22px` @16px/rem.
+    /// [`TextSize::XLarge`].
     XLarge,
 }
 
@@ -27,12 +25,13 @@ impl HeadlineSize {
     /// Returns the headline size as rems.
     pub fn rems(self) -> Rems {
         match self {
-            Self::XSmall => rems(0.88),
-            Self::Small => rems(1.0),
-            Self::Medium => rems(1.125),
-            Self::Large => rems(1.27),
-            Self::XLarge => rems(1.43),
+            Self::XSmall => TextSize::Small,
+            Self::Small => TextSize::Default,
+            Self::Medium => TextSize::Medium,
+            Self::Large => TextSize::Large,
+            Self::XLarge => TextSize::XLarge,
         }
+        .rems()
     }
 }
 

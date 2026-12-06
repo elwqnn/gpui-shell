@@ -14,7 +14,7 @@ use gpui::{
 };
 use services::{Notification, NotificationCommand, NotificationSubscriber};
 use ui::ActiveTheme;
-use ui::patterns::notification::{NotificationPopup, PEEK_COUNT, POPUP_LEAVE, popup_stack};
+use ui::patterns::notification::{NotificationPopup, PEEK_COUNT, popup_leave, popup_stack};
 use ui::patterns::surface_padding;
 
 use crate::config::ActiveConfig;
@@ -83,7 +83,7 @@ impl NotificationPopupStack {
             let ids: Vec<u32> = gone.iter().map(|(_, n)| n.id).collect();
             self.leaving.extend(gone);
             cx.spawn(async move |this, cx| {
-                cx.background_executor().timer(POPUP_LEAVE).await;
+                cx.background_executor().timer(popup_leave()).await;
                 this.update(cx, |this, cx| {
                     this.leaving.retain(|(_, n)| !ids.contains(&n.id));
                     cx.notify();

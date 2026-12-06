@@ -22,7 +22,7 @@ impl Render for BannerStory {
                     example(
                         "Info (dismissible)",
                         v_flex()
-                            .gap(Spacing::Small.pixels())
+                            .gap(Spacing::Medium.pixels())
                             .when(self.info_visible, |this| {
                                 this.child(
                                     Banner::new(Severity::Info, "New version available")

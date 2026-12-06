@@ -2,10 +2,10 @@
 
 use std::rc::Rc;
 
-use crate::theme::{ActiveTheme, Color, Radius, Spacing, motion};
+use crate::theme::{ActiveTheme, Color, Radius, Spacing, border_width, dimension, motion};
 use gpui::{
     AnyElement, App, ClickEvent, ElementId, IntoElement, ParentElement, RenderOnce, SharedString,
-    Window, div, prelude::*, px,
+    Window, div, prelude::*,
 };
 use smallvec::SmallVec;
 
@@ -89,7 +89,7 @@ impl RenderOnce for Tab {
         };
         let row = h_flex()
             .id(self.id.clone())
-            .h(px(24.0))
+            .h(dimension(|s| s.control_small))
             .px(Spacing::Medium.pixels())
             .gap(Spacing::XSmall.pixels())
             .items_center()
@@ -99,7 +99,7 @@ impl RenderOnce for Tab {
             .when_some(self.icon, |this, icon| {
                 this.child(
                     Icon::new(icon)
-                        .size(IconSize::Small)
+                        .size(IconSize::XSmall)
                         .color(if self.disabled {
                             Color::Disabled
                         } else {
@@ -113,7 +113,7 @@ impl RenderOnce for Tab {
                 this.child(
                     div()
                         .id((id, "close"))
-                        .ml(px(4.0))
+                        .ml(Spacing::XSmall.pixels())
                         .cursor_pointer()
                         .hover(|s| s.bg(colors.ghost_element_active))
                         .rounded(Radius::XSmall.pixels())
@@ -144,9 +144,11 @@ impl RenderOnce for Tab {
                 motion::mix(colors.ghost_element_hover, rest, t)
             };
             this.child(row.bg(motion::mix(rest, hover, hovered))).child(
-                div()
-                    .h(px(2.0))
-                    .bg(motion::mix(colors.border, colors.accent, t)),
+                div().h(dimension(|s| s.accent_line)).bg(motion::mix(
+                    colors.border,
+                    colors.accent,
+                    t,
+                )),
             )
         })
     }
@@ -186,7 +188,7 @@ impl RenderOnce for TabBar {
             .w_full()
             .items_end()
             .bg(colors.background)
-            .border_b_1()
+            .border_b(border_width())
             .border_color(colors.border)
             .children(self.children)
     }

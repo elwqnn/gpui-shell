@@ -20,9 +20,10 @@ pub use theme::{
     RadiusTokens, RoleSpec, RoleTokens, ShadowTokens, SizeTokens, Slot, Spacing, SpacingTokens,
     SpringTokens, StateTokens, StatusColors, StatusColorsRefinement, StoredTheme, SurfaceTokens,
     TextRole, TextSize, TextTokens, Theme, ThemeColors, ThemeColorsRefinement, ThemeScheme, Token,
-    Tokens, TokensPartial, TransitionTokens, WallpaperPalettes, Weight, WeightTokens,
-    builtin_schemes, composite, contrast_ratio, contrast_violations, grid, inset_radius,
-    nested_radius, radius_px, radius_scale, state_backgrounds, tokens,
+    Tokens, TokensPartial, TransitionTokens, WallpaperPalettes, Weight, WeightTokens, border_width,
+    builtin_schemes, composite, contrast_ratio, contrast_violations, dimension, edge_alpha,
+    edge_shadow, glow_shadow, grid, inset_radius, nested_radius, popover_shadow, radius_px,
+    radius_scale, state_backgrounds, tokens,
 };
 pub use thumbnail::{Thumbnail, ThumbnailCache, ThumbnailKey};
 pub use traits::*;

@@ -3,7 +3,7 @@
 
 use std::sync::{Arc, LazyLock, PoisonError, RwLock};
 
-use gpui::{Hsla, Pixels, Rems, px, rems};
+use gpui::{BoxShadow, Hsla, Pixels, Rems, point, px, rems};
 
 use super::{Appearance, Theme};
 
@@ -36,8 +36,45 @@ pub fn grid(units: f32) -> Pixels {
     px(with(|t| units * t.grid.unit))
 }
 
-/// gpui's default rem size.
-const NOMINAL_REM_PX: f32 = 16.0;
+/// A named `[tokens.size]` dimension in px: `dimension(|s| s.bar_island)`.
+pub fn dimension(pick: impl FnOnce(&SizeTokens) -> f32) -> Pixels {
+    px(with(|t| pick(&t.size) * t.grid.unit))
+}
+
+/// `[tokens.border] width`: every border and hairline.
+pub fn border_width() -> Pixels {
+    px(with(|t| t.border.width))
+}
+
+/// The `[tokens.shadow]` popover shadow under tooltips and floating cards.
+pub fn popover_shadow(color: Hsla) -> Vec<BoxShadow> {
+    with(|t| shadow(color, t.shadow.popover_y, t.shadow.popover_blur, 0.))
+}
+
+/// The `[tokens.shadow]` hard edge under keys, thumbs and split buttons.
+pub fn edge_shadow(color: Hsla) -> Vec<BoxShadow> {
+    with(|t| shadow(color, t.shadow.edge_y, 0., 0.))
+}
+
+/// The `[tokens.shadow]` glow around a focused element.
+pub fn glow_shadow(color: Hsla) -> Vec<BoxShadow> {
+    with(|t| shadow(color, 0., t.shadow.glow_blur, t.shadow.glow_spread))
+}
+
+/// `[tokens.shadow] edge_alpha`: the ink of an [`edge_shadow`].
+pub fn edge_alpha() -> f32 {
+    with(|t| t.shadow.edge_alpha)
+}
+
+fn shadow(color: Hsla, y: f32, blur: f32, spread: f32) -> Vec<BoxShadow> {
+    vec![BoxShadow {
+        color,
+        offset: point(px(0.), px(y)),
+        blur_radius: px(blur),
+        spread_radius: px(spread),
+        inset: false,
+    }]
+}
 
 /// Semantic spacing step used for gaps, padding, and margins; each is
 /// `[tokens.spacing]` grid units.
@@ -46,7 +83,6 @@ pub enum Spacing {
     None,
     XXSmall,
     XSmall,
-    Small,
     Medium,
     Large,
     XLarge,
@@ -71,7 +107,6 @@ impl Spacing {
             Self::None => 0.0,
             Self::XXSmall => s.xxsmall,
             Self::XSmall => s.xsmall,
-            Self::Small => s.small,
             Self::Medium => s.medium,
             Self::Large => s.large,
             Self::XLarge => s.xlarge,
@@ -123,20 +158,16 @@ impl TextSize {
     }
 }
 
-/// Semantic icon size; each preset is `[tokens.icon]` grid units.
+/// Semantic icon size; each preset is `[tokens.icon]` grid units at the
+/// default base font size (12 · 16 · 20 · 24 · 48 px).
 #[derive(Debug, Default, Clone, Copy, PartialEq)]
 pub enum IconSize {
-    /// Status dots and other decorations.
-    Indicator,
     XSmall,
-    Small,
     #[default]
     Medium,
     Large,
     XLarge,
     XXLarge,
-    /// A caller-specified size in [`Rems`], bypassing the preset ladder.
-    Custom(Rems),
     /// A caller-specified size in absolute pixels, which does *not* scale
     /// with the window's rem size.
     Exact(f32),
@@ -146,42 +177,25 @@ pub enum IconSize {
 }
 
 impl IconSize {
-    /// `px` at the default font size: the presets assume a 16px rem, not 13.
-    pub fn design(px: f32) -> Self {
-        Self::Custom(rems(px / f32::from(Theme::DEFAULT_FONT_SIZE)))
-    }
-
+    /// The size at the default base font size.
     pub fn pixels(self) -> Pixels {
-        match self {
-            // `Custom` is authored in rems; converting back assumes the
-            // nominal 16px rem. Prefer `rems()` when going through a
-            // rem-aware API.
-            Self::Custom(r) => px(r.0 * NOMINAL_REM_PX),
-            Self::Exact(p) => px(p),
-            other => px(other.value()),
-        }
+        px(self.value())
     }
 
-    /// Size in rems, so icons scale with the window's rem size the way text does.
+    /// Size in rems over the default base, so icons scale with the window's
+    /// rem size the way text does and land on the grid at the default.
     pub fn rems(self) -> Rems {
-        match self {
-            Self::Custom(r) => r,
-            Self::Exact(p) => rems(p / NOMINAL_REM_PX),
-            other => rems(other.value() / NOMINAL_REM_PX),
-        }
+        rems(self.value() / f32::from(Theme::DEFAULT_FONT_SIZE))
     }
 
     /// The raw pixel count of a preset; `Fill` has none and reads as `Medium`.
     pub fn value(self) -> f32 {
         match self {
-            Self::Custom(_) | Self::Fill => NOMINAL_REM_PX,
             Self::Exact(p) => p,
             preset => with(|t| {
                 let i = &t.icon;
                 let units = match preset {
-                    Self::Indicator => i.indicator,
                     Self::XSmall => i.xsmall,
-                    Self::Small => i.small,
                     Self::Large => i.large,
                     Self::XLarge => i.xlarge,
                     Self::XXLarge => i.xxlarge,
@@ -203,7 +217,6 @@ pub enum Radius {
     XSmall,
     Small,
     #[default]
-    Medium,
     Large,
     XLarge,
     XXLarge,
@@ -241,7 +254,6 @@ impl Radius {
             Self::None => 0.0,
             Self::XSmall => r.xsmall,
             Self::Small => r.small,
-            Self::Medium => r.medium,
             Self::Large => r.large,
             Self::XLarge => r.xlarge,
             Self::XXLarge => r.xxlarge,
@@ -293,6 +305,10 @@ pub enum Opacity {
     Muted,
     /// A disabled control, a strong border tint.
     Soft,
+    /// The dimmed backdrop behind a modal or sheet.
+    Scrim,
+    /// A filled control on hover.
+    Hover,
 }
 
 impl Opacity {
@@ -319,6 +335,8 @@ impl Opacity {
             Self::Muted if light => o.muted_light,
             Self::Muted => o.muted,
             Self::Soft => o.soft,
+            Self::Scrim => o.scrim,
+            Self::Hover => o.hover,
         }
     }
 }
@@ -344,14 +362,13 @@ impl Fade for Hsla {
 mod tests {
     use super::*;
 
-    /// Steps never shrink; `Small` and `Medium` share 8px since the grid.
+    /// Steps never shrink.
     #[test]
     fn spacing_never_decreases() {
         let steps = [
             Spacing::None,
             Spacing::XXSmall,
             Spacing::XSmall,
-            Spacing::Small,
             Spacing::Medium,
             Spacing::Large,
             Spacing::XLarge,
@@ -376,7 +393,6 @@ mod tests {
             Radius::None,
             Radius::XSmall,
             Radius::Small,
-            Radius::Medium,
             Radius::Large,
             Radius::XLarge,
             Radius::XXLarge,

@@ -1,9 +1,7 @@
 //! DecoratedIcon - an icon with an optional overlay decoration (badge dot).
 
-use crate::theme::Radius;
-use gpui::{
-    App, Hsla, IntoElement, ParentElement, Pixels, Point, RenderOnce, Styled, Window, div, px,
-};
+use crate::theme::{Radius, Spacing, dimension};
+use gpui::{App, Hsla, IntoElement, ParentElement, Pixels, Point, RenderOnce, Styled, Window, div};
 
 use crate::components::icon::{Icon, IconSize};
 
@@ -21,10 +19,10 @@ impl IconDecoration {
     pub fn dot(color: Hsla) -> Self {
         Self {
             color,
-            size: px(8.0),
+            size: dimension(|s| s.dot),
             position: Point {
-                x: px(-1.0),
-                y: px(-1.0),
+                x: -Spacing::XXSmall.pixels(),
+                y: -Spacing::XXSmall.pixels(),
             },
         }
     }

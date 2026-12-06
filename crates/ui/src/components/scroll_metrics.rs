@@ -7,7 +7,13 @@
 
 use gpui::{Pixels, px};
 
-pub(crate) const SCROLLBAR_THICKNESS: Pixels = px(10.0);
+use crate::theme::dimension;
+
+pub(crate) fn scrollbar_thickness() -> Pixels {
+    dimension(|s| s.scrollbar_thickness)
+}
+
+/// Minimum thumb length as a fraction of the track, so the thumb stays grabbable.
 pub(crate) const SCROLLBAR_MIN_THUMB_RATIO: f32 = 0.08;
 
 /// Thumb sizing + bidirectional mapping between thumb-top and content scroll offset.

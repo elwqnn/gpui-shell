@@ -1057,11 +1057,11 @@ mod tests {
 
         assert_eq!(
             hidden_strip_size(BarPosition::Bottom, dock_size),
-            Size::new(px(200.0), px(6.0))
+            Size::new(px(200.0), px(8.0))
         );
         assert_eq!(
             hidden_strip_size(BarPosition::Left, dock_size),
-            Size::new(px(6.0), px(61.0))
+            Size::new(px(8.0), px(61.0))
         );
     }
 
@@ -1132,14 +1132,14 @@ mod tests {
     fn dock_window_size_matches_horizontal_item_extent() {
         let size = dock_window_size(BarPosition::Bottom, 40.0, 2, DockHoverEffect::None);
 
-        assert_eq!(size, Size::new(px(104.0), px(61.0)));
+        assert_eq!(size, Size::new(px(104.0), px(62.0)));
     }
 
     #[test]
     fn dock_window_size_puts_the_indicator_across_a_vertical_dock() {
         let size = dock_window_size(BarPosition::Left, 40.0, 2, DockHoverEffect::None);
 
-        assert_eq!(size, Size::new(px(61.0), px(104.0)));
+        assert_eq!(size, Size::new(px(62.0), px(104.0)));
     }
 
     #[test]
@@ -1147,8 +1147,8 @@ mod tests {
         let horizontal = dock_window_size(BarPosition::Bottom, 40.0, 2, DockHoverEffect::Lift);
         let vertical = dock_window_size(BarPosition::Left, 40.0, 2, DockHoverEffect::Lift);
 
-        assert_eq!(horizontal, Size::new(px(104.0), px(61.0)));
-        assert_eq!(vertical, Size::new(px(61.0), px(104.0)));
+        assert_eq!(horizontal, Size::new(px(104.0), px(62.0)));
+        assert_eq!(vertical, Size::new(px(62.0), px(104.0)));
     }
 
     /// Stretched, the dock runs the length of its edge less the gap at both
@@ -1162,7 +1162,7 @@ mod tests {
         };
         assert_eq!(
             dock_extent(&fitted, 2, display),
-            Size::new(px(104.0), px(61.0))
+            Size::new(px(104.0), px(62.0))
         );
 
         let floating = DockConfig {
@@ -1170,8 +1170,8 @@ mod tests {
             ..fitted.clone()
         };
         let size = dock_extent(&floating, 2, display);
-        assert_eq!(size, Size::new(px(1896.0), px(61.0)));
-        assert_eq!(dock_thickness(&floating, size), px(61.0));
+        assert_eq!(size, Size::new(px(1896.0), px(62.0)));
+        assert_eq!(dock_thickness(&floating, size), px(62.0));
 
         let attached = DockConfig {
             style: DockStyle::Attached,
@@ -1179,8 +1179,8 @@ mod tests {
             ..floating
         };
         let size = dock_extent(&attached, 2, display);
-        assert_eq!(size, Size::new(px(61.0), px(1080.0)));
-        assert_eq!(dock_thickness(&attached, size), px(61.0));
+        assert_eq!(size, Size::new(px(62.0), px(1080.0)));
+        assert_eq!(dock_thickness(&attached, size), px(62.0));
     }
 
     /// An attached dock sits on the edge itself, so the geometry the dodge
@@ -1218,8 +1218,8 @@ mod tests {
         let (gap, zero) = (px(12.0), px(0.0));
         assert_eq!(dock_margin(&floating), (gap, gap, zero, gap));
         let size = dock_window_extent(&floating, 2, display);
-        assert_eq!(size, Size::new(px(104.0), px(73.0)));
-        assert_eq!(dock_thickness(&floating, size), px(73.0));
+        assert_eq!(size, Size::new(px(104.0), px(74.0)));
+        assert_eq!(dock_thickness(&floating, size), px(74.0));
 
         let left = DockConfig {
             position: BarPosition::Left,
@@ -1240,7 +1240,7 @@ mod tests {
         assert_eq!(dock_margin(&attached), (zero, zero, zero, zero));
         assert_eq!(
             dock_window_extent(&attached, 2, display),
-            Size::new(px(61.0), px(104.0))
+            Size::new(px(62.0), px(104.0))
         );
     }
 
@@ -1268,8 +1268,8 @@ mod tests {
             dock_window_size(BarPosition::Bottom, 40.0, 2, DockHoverEffect::MagnifyLift);
         let vertical = dock_window_size(BarPosition::Left, 40.0, 2, DockHoverEffect::MagnifyLift);
 
-        assert_eq!(horizontal, Size::new(px(104.0), px(73.0)));
-        assert_eq!(vertical, Size::new(px(73.0), px(104.0)));
+        assert_eq!(horizontal, Size::new(px(104.0), px(74.0)));
+        assert_eq!(vertical, Size::new(px(74.0), px(104.0)));
     }
 
     #[test]
@@ -1342,19 +1342,19 @@ mod tests {
 
         assert_eq!(
             menu_anchor(BarPosition::Bottom, 40.0, item, click, horizontal),
-            point(px(84.0), px(4.0))
+            point(px(84.0), px(3.0))
         );
         assert_eq!(
             menu_anchor(BarPosition::Top, 40.0, item, click, horizontal),
-            point(px(84.0), px(61.0))
+            point(px(84.0), px(62.0))
         );
         assert_eq!(
             menu_anchor(BarPosition::Left, 40.0, item, click, vertical),
-            point(px(61.0), px(24.0))
+            point(px(62.0), px(24.0))
         );
         assert_eq!(
             menu_anchor(BarPosition::Right, 40.0, item, click, vertical),
-            point(px(4.0), px(24.0))
+            point(px(3.0), px(24.0))
         );
     }
 

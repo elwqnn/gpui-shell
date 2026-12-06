@@ -85,7 +85,7 @@ impl RenderOnce for Disclosure {
             .style(ButtonStyle::Subtle)
             .size(ButtonSize::Compact)
             .icon_color(Color::Muted)
-            .icon_size(IconSize::Small)
+            .icon_size(IconSize::XSmall)
             .disabled(self.disabled)
             .toggle_state(self.selected)
             .cursor_style(self.cursor_style)

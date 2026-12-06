@@ -301,7 +301,7 @@ pub struct ModulesConfig {
 impl Default for BarConfig {
     fn default() -> Self {
         Self {
-            size: f32::from(ui::patterns::BarCtx::ISLAND),
+            size: f32::from(ui::patterns::BarCtx::island()),
             padding: None,
             position: BarPosition::default(),
             style: BarStyle::default(),
@@ -388,7 +388,7 @@ impl BarConfig {
     /// bubbles bar keeps the same icons and chips as an attached one.
     pub fn content_thickness(&self) -> f32 {
         let edge = if self.is_vertical() {
-            f32::from(ui::patterns::BarSurface::VERTICAL_EDGE_PADDING) * 2.
+            f32::from(ui::patterns::BarSurface::vertical_edge_padding()) * 2.
         } else {
             0.
         };

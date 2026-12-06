@@ -40,7 +40,7 @@ impl Render for TabStory {
             vec![example(
                 "Interactive tabs",
                 v_flex()
-                    .gap(Spacing::Small.pixels())
+                    .gap(Spacing::Medium.pixels())
                     .child(
                         TabBar::new()
                             .child(self.tab("tab-overview", IconName::Eye, "Overview", 0, &weak))

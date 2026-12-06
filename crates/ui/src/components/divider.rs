@@ -1,7 +1,7 @@
 //! Thin separator line used to delineate regions.
 
-use crate::theme::ActiveTheme;
-use gpui::{App, Hsla, IntoElement, Pixels, RenderOnce, Window, div, prelude::*, px};
+use crate::theme::{ActiveTheme, border_width};
+use gpui::{App, Hsla, IntoElement, Pixels, RenderOnce, Window, div, prelude::*};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DividerOrientation {
@@ -53,14 +53,14 @@ impl RenderOnce for Divider {
         let color = self.color.unwrap_or_else(|| cx.theme().colors().border);
         match self.orientation {
             DividerOrientation::Horizontal => div()
-                .h(px(1.0))
+                .h(border_width())
                 .map(|el| match self.length {
                     Some(length) => el.w(length),
                     None => el.w_full(),
                 })
                 .bg(color),
             DividerOrientation::Vertical => div()
-                .w(px(1.0))
+                .w(border_width())
                 .map(|el| match self.length {
                     Some(length) => el.h(length),
                     None => el.h_full(),

@@ -20,7 +20,7 @@ impl Render for DisclosureStory {
                 example(
                     "Click to expand/collapse",
                     v_flex()
-                        .gap(Spacing::Small.pixels())
+                        .gap(Spacing::Medium.pixels())
                         .child(
                             h_flex()
                                 .gap(Spacing::XSmall.pixels())

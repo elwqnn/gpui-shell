@@ -57,7 +57,7 @@ impl Look {
                 bar.show_border = true;
                 bar.widget_stretch = false;
                 bar.padding = None;
-                bar.size = f32::from(ui::patterns::BarCtx::ISLAND);
+                bar.size = f32::from(ui::patterns::BarCtx::island());
             }
         }
         bar.segments = Default::default();

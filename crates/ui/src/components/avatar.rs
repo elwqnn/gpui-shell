@@ -5,7 +5,9 @@
 //! - [`Chip`]: a tag, filled when neutral, outlined in a status colour.
 //! - [`CountBadge`]: numeric badge, caps large counts at "99+".
 
-use crate::theme::{ActiveTheme, Color, Radius, Spacing, TextRole, TextSize, radius_px};
+use crate::theme::{
+    ActiveTheme, Color, Radius, Spacing, TextRole, TextSize, border_width, radius_px,
+};
 use gpui::{
     App, ImageSource, IntoElement, ParentElement, Pixels, RenderOnce, SharedString, Styled, Window,
     div, img, prelude::*, px,
@@ -227,7 +229,7 @@ impl RenderOnce for Chip {
             .rounded(Radius::Full.pixels())
             .map(|this| match self.style {
                 ChipStyle::Default => this.bg(colors.elevated_surface_background),
-                _ => this.border_1().border_color(color.hsla(colors)),
+                _ => this.border(border_width()).border_color(color.hsla(colors)),
             })
             .child(Label::new(self.label).role(TextRole::Tag).color(color))
     }

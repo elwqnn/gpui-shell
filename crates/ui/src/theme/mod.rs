@@ -26,8 +26,9 @@ pub use tokens::{
     BorderTokens, Clamped, Fade, GridTokens, IconSize, IconTokens, MotionTokens, Opacity,
     OpacityTokens, Radius, RadiusTokens, RoleSpec, RoleTokens, ShadowTokens, SizeTokens, Slot,
     Spacing, SpacingTokens, SpringTokens, StateTokens, SurfaceTokens, TextSize, TextTokens, Token,
-    Tokens, TokensPartial, TransitionTokens, Weight, WeightTokens, grid, inset_radius,
-    nested_radius, radius_px, radius_scale, tokens,
+    Tokens, TokensPartial, TransitionTokens, Weight, WeightTokens, border_width, dimension,
+    edge_alpha, edge_shadow, glow_shadow, grid, inset_radius, nested_radius, popover_shadow,
+    radius_px, radius_scale, tokens,
 };
 pub use typography::{FontFamily, TextRole};
 
@@ -181,6 +182,14 @@ impl Theme {
     #[inline(always)]
     pub fn appearance(&self) -> Appearance {
         self.appearance
+    }
+
+    /// The darkest colour of the scheme, which inks shadows and scrims.
+    pub fn ink(&self) -> Hsla {
+        match self.appearance {
+            Appearance::Light => self.colors.text,
+            Appearance::Dark => self.colors.background,
+        }
     }
 
     /// Swap the palette, keeping the current overrides and tokens.

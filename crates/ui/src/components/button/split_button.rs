@@ -2,10 +2,9 @@
 //! a secondary action (e.g. dropdown trigger) on the right, visually
 //! separated by a divider.
 
-use crate::theme::{ActiveTheme, Fade, Opacity, Radius};
+use crate::theme::{ActiveTheme, Fade, Opacity, Radius, border_width, edge_alpha, edge_shadow};
 use gpui::{
-    App, BoxShadow, IntoElement, ParentElement, RenderOnce, Styled, Window, div, hsla, point,
-    prelude::*, px, relative,
+    App, IntoElement, ParentElement, RenderOnce, Styled, Window, div, prelude::*, relative,
 };
 
 use crate::components::button::button_like::{ButtonCommon, ButtonLike, ButtonStyle};
@@ -93,26 +92,22 @@ impl RenderOnce for SplitButton {
             SplitButtonKind::IconButton(b) => b.into_any_element(),
         };
 
+        let ink = cx.theme().ink();
         h_flex()
             .rounded(Radius::Small.pixels())
             .overflow_hidden()
             .when(is_filled, |this| {
                 this.bg(colors.element_hover)
-                    .border_1()
+                    .border(border_width())
                     .border_color(colors.border)
-                    .shadow(vec![BoxShadow {
-                        color: hsla(0.0, 0.0, 0.0, 0.16),
-                        offset: point(px(0.), px(1.)),
-                        blur_radius: px(0.),
-                        spread_radius: px(0.),
-                        inset: false,
-                    }])
+                    .shadow(edge_shadow(ink.opacity(edge_alpha())))
             })
             .when(is_outlined, |this| {
-                this.border_1().border_color(colors.border_selected)
+                this.border(border_width())
+                    .border_color(colors.border_selected)
             })
             .child(div().flex_grow(1.).child(render_kind(left)))
-            .child(div().h(relative(0.8)).w_px().bg(divider_color))
+            .child(div().h(relative(0.8)).w(border_width()).bg(divider_color))
             .child(render_kind(right))
     }
 }

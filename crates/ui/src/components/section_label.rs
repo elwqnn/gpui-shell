@@ -1,10 +1,10 @@
 //! [`SectionLabel`] - the name and count of a group of rows.
 
-use gpui::{App, IntoElement, RenderOnce, SharedString, Window, prelude::*, px};
+use gpui::{App, IntoElement, RenderOnce, SharedString, Window, prelude::*};
 
 use crate::components::label::{Label, LabelCommon};
 use crate::components::stack::h_flex;
-use crate::theme::{Color, Spacing, TextRole};
+use crate::theme::{Color, Spacing, TextRole, dimension};
 
 #[derive(IntoElement)]
 #[must_use = "SectionLabel does nothing unless rendered"]
@@ -37,9 +37,9 @@ impl SectionLabel {
 impl RenderOnce for SectionLabel {
     fn render(self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
         h_flex()
-            .h(px(28.))
+            .h(dimension(|s| s.control_medium))
             .flex_none()
-            .when(!self.flush, |this| this.px(px(10.)))
+            .when(!self.flush, |this| this.px(Spacing::Large.pixels()))
             .gap(Spacing::Medium.pixels())
             .child(
                 Label::new(self.name.to_uppercase())

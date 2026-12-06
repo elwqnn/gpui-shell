@@ -11,7 +11,7 @@ use gpui::{
 use super::{BarCtx, BarSegment, IslandEnds};
 use crate::{
     ClickHandler, Color, FontFamily, Icon, IconName, IconSize, IconSource, Label, LabelCommon,
-    StyledExt, TextRole, h_flex, motion, v_flex,
+    StyledExt, TextRole, border_width, h_flex, motion, v_flex,
 };
 use motion::mix;
 
@@ -222,7 +222,7 @@ pub fn media_cover(ctx: &BarCtx) -> Div {
         .bg(ctx.ink.cover)
         .child(
             Icon::new(IconName::GlyphRings)
-                .size(crate::IconSize::Exact(f32::from(side)))
+                .size(IconSize::Fill)
                 .color(Color::Custom(ctx.ink.cover_glyph)),
         )
 }
@@ -274,9 +274,9 @@ pub fn layout_code(ctx: &BarCtx, code: impl Into<SharedString>) -> Label {
 pub fn divider(ctx: &BarCtx) -> Div {
     let line = div().flex_none().bg(ctx.divider_color());
     if ctx.vertical {
-        line.w(ctx.metrics.divider).h(px(1.))
+        line.w(ctx.metrics.divider).h(border_width())
     } else {
-        line.w(px(1.)).h(ctx.metrics.divider)
+        line.w(border_width()).h(ctx.metrics.divider)
     }
 }
 

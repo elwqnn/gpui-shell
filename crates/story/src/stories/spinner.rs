@@ -13,7 +13,7 @@ impl Render for SpinnerStory {
                         .gap(Spacing::Large.pixels())
                         .items_center()
                         .child(Spinner::new().size(IconSize::XSmall))
-                        .child(Spinner::new().size(IconSize::Small))
+                        .child(Spinner::new().size(IconSize::Medium))
                         .child(Spinner::new())
                         .child(Spinner::new().size(IconSize::XLarge))
                         .into_any_element(),
@@ -31,9 +31,9 @@ impl Render for SpinnerStory {
                 example(
                     "With label",
                     h_flex()
-                        .gap(Spacing::Small.pixels())
+                        .gap(Spacing::Medium.pixels())
                         .items_center()
-                        .child(Spinner::new().size(IconSize::Small))
+                        .child(Spinner::new().size(IconSize::Medium))
                         .child(Label::new("Loading...").color(Color::Muted))
                         .into_any_element(),
                 ),

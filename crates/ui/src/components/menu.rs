@@ -10,11 +10,11 @@
 //! by [`crate::init`] under the `Menu` key context. No submenus, no filter.
 use std::rc::Rc;
 
-use crate::theme::{ActiveTheme, Color, Radius, Spacing, TextRole, motion};
+use crate::theme::{ActiveTheme, Color, Radius, Spacing, TextRole, dimension, motion};
 use gpui::{
     AnyElement, App, ClickEvent, Context, DismissEvent, ElementId, Entity, EventEmitter,
     FocusHandle, Focusable, IntoElement, ParentElement, Pixels, Render, RenderOnce, SharedString,
-    Window, actions, div, prelude::*, px,
+    Window, actions, div, prelude::*,
 };
 use smallvec::SmallVec;
 
@@ -89,7 +89,7 @@ impl Menu {
         Self {
             focus_handle: cx.focus_handle(),
             items: SmallVec::new(),
-            min_width: Some(px(180.0)),
+            min_width: None,
             selected_index: None,
         }
     }
@@ -306,10 +306,10 @@ impl Focusable for Menu {
 
 impl Render for Menu {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let mut popover = Popover::new();
-        if let Some(w) = self.min_width {
-            popover = popover.min_width(w);
-        }
+        let min_width = self
+            .min_width
+            .unwrap_or_else(|| dimension(|s| s.menu_min_width));
+        let popover = Popover::new().min_width(min_width);
 
         let selected = self.selected_index;
         let rows: Vec<AnyElement> = self
@@ -384,7 +384,9 @@ pub enum MenuCheck {
 }
 
 /// The inset of a menu row's content; dividers between rows align to it.
-pub const MENU_ROW_INSET: f32 = 10.;
+pub fn menu_row_inset() -> Pixels {
+    dimension(|s| s.menu_row_inset)
+}
 
 #[derive(IntoElement)]
 #[must_use = "MenuRow does nothing unless rendered"]
@@ -490,24 +492,24 @@ impl RenderOnce for MenuRow {
         let row = h_flex()
             .id(self.id)
             .w_full()
-            .h(px(32.))
+            .h(dimension(|s| s.control_large))
             .gap(Spacing::Medium.pixels())
-            .px(px(MENU_ROW_INSET))
+            .px(menu_row_inset())
             .rounded(Radius::Large.pixels())
             .when(!disabled, |this| this.cursor_pointer())
             .when_some(mark, |this, (icon, color)| {
                 this.child(
-                    h_flex().size(px(16.)).flex_none().justify_center().child(
-                        Icon::new(icon)
-                            .size(IconSize::design(14.))
-                            .color(tone(color)),
-                    ),
+                    h_flex()
+                        .size(IconSize::Medium.pixels())
+                        .flex_none()
+                        .justify_center()
+                        .child(Icon::new(icon).size(IconSize::Medium).color(tone(color))),
                 )
             })
             .when_some(self.icon, |this, icon| {
                 this.child(
                     Icon::new(icon)
-                        .size(IconSize::design(16.))
+                        .size(IconSize::Medium)
                         .color(tone(Color::Default)),
                 )
             })
@@ -534,7 +536,7 @@ impl RenderOnce for MenuRow {
                 };
                 this.child(
                     Icon::new(icon)
-                        .size(IconSize::design(14.))
+                        .size(IconSize::Medium)
                         .color(tone(Color::Muted)),
                 )
             })

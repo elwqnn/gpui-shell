@@ -30,12 +30,12 @@ impl Render for VariableListStory {
                             let py = if tall {
                                 Spacing::Large.pixels()
                             } else {
-                                Spacing::Small.pixels()
+                                Spacing::Medium.pixels()
                             };
                             h_flex()
                                 .px(Spacing::Medium.pixels())
                                 .py(py)
-                                .gap(Spacing::Small.pixels())
+                                .gap(Spacing::Medium.pixels())
                                 .child(Label::new(format!(
                                     "row {ix:>5} - {}",
                                     if tall { "tall" } else { "short" }

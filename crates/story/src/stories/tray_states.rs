@@ -1,6 +1,6 @@
 use std::rc::Rc;
 
-use ui::patterns::tray::{PANEL_WIDTH, TrayMenu, TrayMenuItem, TrayRow};
+use ui::patterns::tray::{TrayMenu, TrayMenuItem, TrayRow, panel_width};
 
 use crate::prelude::*;
 
@@ -71,7 +71,7 @@ fn submenu() -> Vec<TrayRow> {
 
 fn tray(rows: fn() -> Vec<TrayRow>, cx: &mut App) -> AnyView {
     panel_story(
-        PANEL_WIDTH,
+        panel_width(),
         None,
         move |scroll| TrayMenu {
             scroll: scroll.clone(),

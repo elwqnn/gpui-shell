@@ -1,7 +1,7 @@
 //! Notification module configuration.
 
 use serde::{Deserialize, Serialize};
-use ui::patterns::notification::{CENTER_HEIGHT, CENTER_WIDTH, POPUP_WIDTH};
+use ui::patterns::notification::{center_height, center_width, popup_width};
 use ui::{IconName, IconSource};
 
 use crate::icons::{self, ConfigIcon};
@@ -68,10 +68,10 @@ pub struct NotificationConfig {
 impl Default for NotificationConfig {
     fn default() -> Self {
         Self {
-            center_width: CENTER_WIDTH,
-            center_height: CENTER_HEIGHT,
+            center_width: center_width(),
+            center_height: center_height(),
             popup_position: NotificationPopupPosition::TopRight,
-            popup_width: POPUP_WIDTH,
+            popup_width: popup_width(),
             popup_height: 320.0,
             popup_margin_top: 0.0,
             popup_margin_right: 0.0,

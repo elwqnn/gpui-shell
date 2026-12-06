@@ -10,7 +10,7 @@ impl Render for CopyButtonStory {
                 example(
                     "Default",
                     h_flex()
-                        .gap(Spacing::Small.pixels())
+                        .gap(Spacing::Medium.pixels())
                         .child(Label::new("some-api-key-1234").size(TextSize::Small))
                         .child(CopyButton::new("copy-default", "some-api-key-1234"))
                         .into_any_element(),
@@ -18,7 +18,7 @@ impl Render for CopyButtonStory {
                 example(
                     "Custom tooltip",
                     h_flex()
-                        .gap(Spacing::Small.pixels())
+                        .gap(Spacing::Medium.pixels())
                         .child(Label::new("secret value").size(TextSize::Small))
                         .child(
                             CopyButton::new("copy-tooltip", "secret value")
@@ -58,7 +58,7 @@ impl Render for CopyButtonStory {
                 example(
                     "Disabled",
                     h_flex()
-                        .gap(Spacing::Small.pixels())
+                        .gap(Spacing::Medium.pixels())
                         .child(Label::new("disabled").size(TextSize::Small))
                         .child(CopyButton::new("copy-disabled", "disabled").disabled(true))
                         .into_any_element(),

@@ -1,7 +1,7 @@
 //! KeyBinding - display-only keycap strip for keyboard shortcuts.
 
-use crate::theme::{ActiveTheme, Color, Spacing, TextRole, radius_px};
-use gpui::{IntoElement, RenderOnce, SharedString, prelude::*, px};
+use crate::theme::{ActiveTheme, Color, Radius, Spacing, TextRole, border_width, dimension};
+use gpui::{IntoElement, RenderOnce, SharedString, prelude::*};
 
 use crate::components::label::{Label, LabelCommon};
 use crate::components::stack::h_flex;
@@ -32,12 +32,12 @@ impl RenderOnce for KeyBinding {
             .gap(Spacing::XXSmall.pixels())
             .children(self.keys.into_iter().map(|key| {
                 h_flex()
-                    .h(px(20.))
-                    .min_w(px(20.))
+                    .h(dimension(|s| s.control_xsmall))
+                    .min_w(dimension(|s| s.control_xsmall))
                     .justify_center()
-                    .px(Spacing::Small.pixels())
-                    .rounded(radius_px(5.))
-                    .border_1()
+                    .px(Spacing::Medium.pixels())
+                    .rounded(Radius::Small.pixels())
+                    .border(border_width())
                     .border_color(colors.border)
                     .child(Label::new(key).role(TextRole::DataSm).color(Color::Muted))
             }))

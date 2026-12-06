@@ -2,14 +2,14 @@
 
 use std::rc::Rc;
 
-use gpui::{
-    App, ClickEvent, ElementId, IntoElement, RenderOnce, SharedString, Window, prelude::*, px,
-};
+use gpui::{App, ClickEvent, ElementId, IntoElement, RenderOnce, SharedString, Window, prelude::*};
 
 use crate::components::icon::{Icon, IconName, IconSize};
 use crate::components::label::{Label, LabelCommon};
 use crate::components::stack::{h_flex, v_flex};
-use crate::theme::{ActiveTheme, Color, Radius, Spacing, TextRole, motion};
+use crate::theme::{
+    ActiveTheme, Color, Fade, Opacity, Radius, Spacing, TextRole, border_width, dimension, motion,
+};
 use crate::traits::{ClickHandler, ToggleState, Toggleable};
 
 #[derive(IntoElement)]
@@ -86,12 +86,12 @@ impl RenderOnce for ToggleTile {
             .overflow_hidden()
             .rounded(Radius::Large.pixels())
             .when(open && !self.on, |this| {
-                this.border_1().border_color(colors.accent)
+                this.border(border_width()).border_color(colors.accent)
             });
 
         motion::hover_toggle(tile, self.on, window, cx, move |this, hovered, on| {
             let rest = motion::mix(colors.background, colors.accent, on);
-            let hover = motion::mix(colors.element_hover, colors.accent.opacity(0.9), on);
+            let hover = motion::mix(colors.element_hover, colors.accent.fade(Opacity::Hover), on);
             let ink = |color| Color::Custom(motion::mix(color, colors.background, on));
             this.bg(motion::mix(rest, hover, hovered))
                 .child(
@@ -99,14 +99,14 @@ impl RenderOnce for ToggleTile {
                         .id("toggle")
                         .flex_1()
                         .min_w_0()
-                        .gap(px(10.))
-                        .pl(px(10.))
+                        .gap(Spacing::Medium.pixels())
+                        .pl(Spacing::Large.pixels())
                         .pr(Spacing::XSmall.pixels())
-                        .py(Spacing::Small.pixels())
+                        .py(Spacing::Medium.pixels())
                         .cursor_pointer()
                         .child(
                             Icon::new(self.icon)
-                                .size(IconSize::design(16.))
+                                .size(IconSize::Medium)
                                 .color(ink(colors.text)),
                         )
                         .child(
@@ -141,13 +141,13 @@ impl RenderOnce for ToggleTile {
                     this.child(
                         h_flex()
                             .id("expand")
-                            .w(px(28.))
+                            .w(dimension(|s| s.control_medium))
                             .flex_none()
                             .justify_center()
                             .cursor_pointer()
                             .child(
                                 Icon::new(icon)
-                                    .size(IconSize::design(14.))
+                                    .size(IconSize::Medium)
                                     .color(ink(colors.text)),
                             )
                             .when_some(self.on_expand, |this, handler| {

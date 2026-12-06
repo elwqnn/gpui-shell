@@ -1,6 +1,6 @@
 //! DescriptionList - a key-value display for structured information.
 
-use crate::theme::{ActiveTheme, Color, Spacing};
+use crate::theme::{ActiveTheme, Color, Spacing, border_width};
 use gpui::{
     AnyElement, App, IntoElement, RenderOnce, SharedString, Styled, Window, div, prelude::*, px,
 };
@@ -85,7 +85,7 @@ impl RenderOnce for DescriptionList {
                 let row = h_flex()
                     .w_full()
                     .gap(Spacing::Medium.pixels())
-                    .py(Spacing::Small.pixels())
+                    .py(Spacing::Medium.pixels())
                     .child(
                         div().w(px(self.label_width)).flex_shrink_0().child(
                             Label::new(entry.label)
@@ -96,7 +96,7 @@ impl RenderOnce for DescriptionList {
                     .child(h_flex().flex_1().items_center().child(entry.value));
 
                 if self.bordered && i < entry_count - 1 {
-                    row.border_b_1().border_color(border_color)
+                    row.border_b(border_width()).border_color(border_color)
                 } else {
                     row
                 }

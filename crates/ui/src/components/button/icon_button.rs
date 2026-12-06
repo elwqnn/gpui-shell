@@ -1,9 +1,9 @@
 //! [`IconButton`] - icon-only button, square or round.
 
-use crate::theme::{Color, Radius, radius_px};
+use crate::theme::{Color, Radius, dimension};
 use gpui::{
     AnyView, App, ClickEvent, CursorStyle, ElementId, FocusHandle, IntoElement, ParentElement,
-    Pixels, RenderOnce, Window, px,
+    Pixels, RenderOnce, Window,
 };
 
 use crate::components::button::button_like::{
@@ -182,8 +182,20 @@ impl RenderOnce for IconButton {
 
 fn metrics_for(size: ButtonSize) -> (Pixels, Pixels, IconSize) {
     match size {
-        ButtonSize::Compact => (px(22.), radius_px(6.), IconSize::design(14.)),
-        ButtonSize::Default => (px(28.), radius_px(8.), IconSize::design(16.)),
-        ButtonSize::Large => (px(36.), radius_px(10.), IconSize::design(18.)),
+        ButtonSize::Compact => (
+            dimension(|s| s.control_small),
+            Radius::Small.pixels(),
+            IconSize::XSmall,
+        ),
+        ButtonSize::Default => (
+            dimension(|s| s.control_medium),
+            Radius::Large.pixels(),
+            IconSize::Medium,
+        ),
+        ButtonSize::Large => (
+            dimension(|s| s.control_xlarge),
+            Radius::XLarge.pixels(),
+            IconSize::Large,
+        ),
     }
 }

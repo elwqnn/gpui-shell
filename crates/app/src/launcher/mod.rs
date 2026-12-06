@@ -17,8 +17,8 @@ use gpui::{
     point, prelude::*, px,
 };
 use ui::patterns::{
-    ActionBar, ActionHint, CELL_GAP, CELL_HEIGHT, Facets as FacetsView, IndexRow, LauncherFrame,
-    MenuEntry, MenuView, ScopeChip, ThumbCell, panel_fill, render_inspector, scope_count,
+    ActionBar, ActionHint, Facets as FacetsView, IndexRow, LauncherFrame, MenuEntry, MenuView,
+    ScopeChip, ThumbCell, cell_gap, cell_height, panel_fill, render_inspector, scope_count,
 };
 use ui::{
     ActiveTheme, IconName, InputBuffer, SectionLabel, ThumbnailCache, VariableList,
@@ -1024,8 +1024,8 @@ impl Launcher {
         if body.grid {
             div()
                 .flex()
-                .gap(CELL_GAP)
-                .h(CELL_HEIGHT + CELL_GAP)
+                .gap(cell_gap())
+                .h(cell_height() + cell_gap())
                 .children(cells)
                 .into_any_element()
         } else {

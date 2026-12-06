@@ -35,7 +35,7 @@ impl Render for IconStory {
                     example(
                         "Small",
                         Icon::new(IconName::Settings)
-                            .size(IconSize::Small)
+                            .size(IconSize::Medium)
                             .into_any_element(),
                     ),
                     example(

@@ -9,11 +9,11 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use crate::theme::{ActiveTheme, Color, Radius, Spacing, TextRole, motion};
+use crate::theme::{ActiveTheme, Color, Radius, Spacing, TextRole, dimension, motion};
 use gpui::{
     AnimationExt as _, App, Bounds, DragMoveEvent, ElementId, EntityId, IntoElement, MouseButton,
-    Pixels, Render, RenderOnce, SharedString, SpringPlayback, Styled, Window, canvas, div, point,
-    prelude::*, px, relative, size,
+    Pixels, Render, RenderOnce, SharedString, SpringPlayback, Styled, Window, canvas, div,
+    prelude::*, relative,
 };
 
 use crate::components::label::{Label, LabelCommon};
@@ -157,15 +157,12 @@ impl RenderOnce for Slider {
         };
 
         let disabled = self.disabled;
-        let track_height = px(4.0);
-        let thumb_size = px(12.0);
+        let track_height = dimension(|s| s.track_thickness);
+        let thumb_size = dimension(|s| s.slider_thumb);
 
         // Capture the track bounds during paint so the click handler can
         // compute a value from the pointer's X position.
-        let track_bounds: Rc<Cell<Bounds<Pixels>>> = Rc::new(Cell::new(Bounds {
-            origin: point(px(0.0), px(0.0)),
-            size: size(px(1.0), px(1.0)),
-        }));
+        let track_bounds: Rc<Cell<Bounds<Pixels>>> = Rc::new(Cell::new(Bounds::default()));
 
         let paint_bounds = track_bounds.clone();
 
@@ -175,7 +172,7 @@ impl RenderOnce for Slider {
         let track = div()
             .id(self.id.clone())
             .w_full()
-            .h(px(16.0))
+            .h(dimension(|s| s.slider_height))
             .flex()
             .items_center()
             .child(
@@ -312,7 +309,7 @@ impl RenderOnce for Slider {
             let hover_color = colors.text;
             div()
                 .flex_none()
-                .min_w(px(32.))
+                .min_w(dimension(|s| s.control_large))
                 .text_right()
                 .text_role(TextRole::DataSm)
                 .text_color(value_color)
@@ -342,8 +339,12 @@ fn value_from_position(
     max: f32,
     step: Option<f32>,
 ) -> f32 {
-    let width = bounds.size.width.max(px(1.0));
-    let frac = ((pos_x - bounds.origin.x) / width).clamp(0.0, 1.0);
+    let width = bounds.size.width;
+    let frac = if width > Pixels::ZERO {
+        ((pos_x - bounds.origin.x) / width).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
     value_from_fraction(frac, min, max, step)
 }
 
@@ -362,6 +363,7 @@ fn value_from_fraction(frac: f32, min: f32, max: f32, step: Option<f32>) -> f32 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gpui::{point, px, size};
 
     #[test]
     fn zero_fraction_returns_min() {

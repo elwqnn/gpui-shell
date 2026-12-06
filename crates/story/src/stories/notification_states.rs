@@ -3,8 +3,8 @@ use std::rc::Rc;
 
 use gpui::div;
 use ui::patterns::notification::{
-    CENTER_HEIGHT, CENTER_WIDTH, NotificationCenterPanel, NotificationItem, NotificationPopup,
-    PEEK_COUNT, POPUP_WIDTH, popup_stack,
+    NotificationCenterPanel, NotificationItem, NotificationPopup, PEEK_COUNT, center_height,
+    center_width, popup_stack, popup_width,
 };
 use ui::patterns::{Handler, Lead};
 
@@ -109,8 +109,8 @@ fn steam() -> NotificationItem {
 
 fn center(dnd: bool, items: fn() -> Vec<NotificationItem>, cx: &mut App) -> AnyView {
     panel_story(
-        CENTER_WIDTH,
-        Some(CENTER_HEIGHT),
+        center_width(),
+        Some(center_height()),
         move |scroll| NotificationCenterPanel {
             scroll: scroll.clone(),
             opacity: None,
@@ -158,7 +158,7 @@ impl Render for PopupState {
         let compact = !self.hovered;
         let popups = (self.popups)();
         let peeks = if compact { PEEK_COUNT } else { 0 };
-        div().w(px(POPUP_WIDTH)).h_full().child(popup_stack(
+        div().w(px(popup_width())).h_full().child(popup_stack(
             popups.into_iter().map(|(item, expiry)| NotificationPopup {
                 item,
                 compact,

@@ -1,24 +1,35 @@
 use gpui::{AnyElement, App, div, prelude::*, px};
 
 use super::buffer::{CursorPlacement, InputBuffer};
-use crate::{ActiveTheme, Radius, StyledExt, TextRole};
+use crate::{ActiveTheme, Radius, Spacing, StyledExt, TextRole, dimension};
 
 fn caret(cx: &App) -> gpui::Div {
     div()
         .flex_none()
-        .w(px(2.))
-        .h(px(16.))
-        .rounded(px(1.))
+        .w(dimension(|s| s.caret_width))
+        .h(dimension(|s| s.caret_height))
+        .rounded(Radius::Full.pixels())
         .bg(cx.theme().colors().accent)
-        .ml(px(1.))
+        .ml(Spacing::XXSmall.pixels())
 }
 
 pub fn render_input_line(buffer: &InputBuffer, placeholder: &str, cx: &App) -> AnyElement {
-    input_line(buffer, placeholder, || caret(cx), px(3.), cx)
+    input_line(
+        buffer,
+        placeholder,
+        || caret(cx),
+        Spacing::XSmall.pixels(),
+        cx,
+    )
 }
 
 pub fn render_query_line(buffer: &InputBuffer, placeholder: &str, cx: &App) -> AnyElement {
-    let tall_caret = || caret(cx).h(px(22.)).ml_0().mr(px(2.));
+    let tall_caret = || {
+        caret(cx)
+            .h(dimension(|s| s.query_caret_height))
+            .ml_0()
+            .mr(Spacing::XXSmall.pixels())
+    };
     input_line(buffer, placeholder, tall_caret, px(0.), cx)
 }
 
@@ -60,7 +71,7 @@ fn input_line(
     if let Some(selected) = parts.selected {
         line = line.child(
             div()
-                .px(px(2.))
+                .px(Spacing::XXSmall.pixels())
                 .bg(colors.element_selected)
                 .rounded(Radius::Small.pixels())
                 .child(selected.to_string()),
@@ -94,7 +105,7 @@ pub fn render_masked_input_line(
             .child(cursor_el())
             .child(
                 div()
-                    .ml(px(3.))
+                    .ml(Spacing::XSmall.pixels())
                     .text_color(colors.text_placeholder)
                     .child(placeholder.to_string()),
             )
@@ -116,7 +127,7 @@ pub fn render_masked_input_line(
     if let Some(selected) = parts.selected {
         line = line.child(
             div()
-                .px(px(1.))
+                .px(Spacing::XXSmall.pixels())
                 .bg(colors.element_selected)
                 .rounded(Radius::XSmall.pixels())
                 .child(selected),

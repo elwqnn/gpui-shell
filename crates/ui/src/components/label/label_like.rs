@@ -1,10 +1,10 @@
 //! [`LabelLike`] - the shared chrome behind every label.
 
-use crate::theme::{ActiveTheme, Color, Fade, Opacity, TextRole, TextSize};
+use crate::theme::{ActiveTheme, Color, Fade, Opacity, TextRole, TextSize, border_width};
 use crate::traits::StyledExt;
 use gpui::{
     AnyElement, App, Div, FontWeight, IntoElement, ParentElement, Rems, RenderOnce, UnderlineStyle,
-    Window, div, prelude::*, px, relative,
+    Window, div, prelude::*, relative,
 };
 use smallvec::SmallVec;
 
@@ -196,7 +196,7 @@ impl RenderOnce for LabelLike {
             .when(self.italic, |this| this.italic())
             .when(self.underline, |mut this| {
                 this.text_style().underline = Some(UnderlineStyle {
-                    thickness: px(1.0),
+                    thickness: border_width(),
                     color: Some(underline_color),
                     wavy: false,
                 });

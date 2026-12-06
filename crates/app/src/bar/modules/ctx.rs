@@ -238,7 +238,7 @@ mod tests {
         let theme = Theme::default();
         let stock = BarConfig::default().ctx(&theme);
         assert_eq!(stock.metrics.chip, px(24.));
-        assert_eq!(stock.metrics.cell.width_active, px(34.));
+        assert_eq!(stock.metrics.cell.width_active, px(36.));
 
         let thin = BarConfig {
             size: 32.,
@@ -250,7 +250,7 @@ mod tests {
         assert_eq!(thin.metrics.cover, px(24.));
         assert_eq!(
             (thin.metrics.cell.height, thin.metrics.cell.width_active),
-            (px(24.), px(30.))
+            (px(24.), px(32.))
         );
     }
 

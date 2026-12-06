@@ -17,7 +17,7 @@ use gpui::{
     Window, div, px, uniform_list,
 };
 
-use super::scroll_metrics::{SCROLLBAR_THICKNESS, ThumbMetrics};
+use super::scroll_metrics::{ThumbMetrics, scrollbar_thickness};
 
 pub use gpui::ScrollStrategy;
 
@@ -93,7 +93,7 @@ impl VirtualList {
         let handle = self.scroll_handle.clone().unwrap();
         self.inner = self
             .inner
-            .pr(SCROLLBAR_THICKNESS)
+            .pr(scrollbar_thickness())
             .with_decoration(VirtualListScrollbar { handle });
         self.show_scrollbar = true;
         self
@@ -200,7 +200,7 @@ impl UniformListDecoration for VirtualListScrollbar {
                     .absolute()
                     .top(-scroll_offset.y)
                     .right_0()
-                    .w(SCROLLBAR_THICKNESS)
+                    .w(scrollbar_thickness())
                     .h(bounds.size.height)
                     .bg(colors.element_background)
                     .rounded(Radius::Full.pixels())

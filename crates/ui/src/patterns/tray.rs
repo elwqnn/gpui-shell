@@ -1,14 +1,20 @@
 //! The tray menu: the rows of one tray item's DBus menu.
 
-use gpui::{App, IntoElement, RenderOnce, ScrollHandle, SharedString, Window, div, prelude::*, px};
+use gpui::{App, IntoElement, RenderOnce, ScrollHandle, SharedString, Window, div, prelude::*};
 
 use super::launcher::Handler;
 use super::surface::PanelFrame;
-use crate::{Divider, EmptyState, MENU_ROW_INSET, MenuCheck, MenuRow, Spacing, v_flex};
+use crate::{Divider, EmptyState, MenuCheck, MenuRow, Spacing, dimension, menu_row_inset, v_flex};
 
-pub const PANEL_WIDTH: f32 = 260.;
-pub const PANEL_MAX_HEIGHT: f32 = 520.;
-const SUBMENU_INDENT: f32 = 12.;
+/// `size.tray_width` in px.
+pub fn panel_width() -> f32 {
+    dimension(|s| s.tray_width).as_f32()
+}
+
+/// `size.tray_max_height` in px.
+pub fn panel_max_height() -> f32 {
+    dimension(|s| s.tray_max_height).as_f32()
+}
 
 /// The mark of a DBusMenu `toggle-type` and `toggle-state`.
 pub fn menu_check(toggle_type: Option<&str>, toggle_state: Option<i32>) -> MenuCheck {
@@ -60,7 +66,7 @@ fn row(item: TrayMenuItem) -> impl IntoElement {
         .selected(item.selected)
         .on_click(move |_, window, cx| on_click(window, cx));
     div()
-        .pl(px(SUBMENU_INDENT) * item.depth as f32)
+        .pl(dimension(|s| s.tray_submenu_indent) * item.depth as f32)
         .child(match item.submenu {
             Some(open) => row.submenu(open),
             None => row,
@@ -76,7 +82,7 @@ impl RenderOnce for TrayMenu {
         panel.child(v_flex().children(self.rows.into_iter().map(|kind| {
             match kind {
                 TrayRow::Separator => div()
-                    .px(px(MENU_ROW_INSET))
+                    .px(menu_row_inset())
                     .py(Spacing::XSmall.pixels())
                     .child(Divider::horizontal())
                     .into_any_element(),

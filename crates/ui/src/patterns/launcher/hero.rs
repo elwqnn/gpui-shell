@@ -1,3 +1,4 @@
+use crate::theme::{border_width, dimension, grid, inset_radius};
 use std::rc::Rc;
 
 use gpui::{
@@ -8,11 +9,17 @@ use gpui::{
 use super::{ElementBuilder, Handler, Lead, render_picture};
 use crate::{
     ActiveTheme, Base16Palette, CircularProgress, Color, Icon, IconName, IconSize, IconSource,
-    Label, LabelCommon, StyledExt, TextRole, radius_px,
+    Label, LabelCommon, Radius, Spacing, StyledExt, TextRole, radius_px,
 };
 
-const HERO_WIDTH: Pixels = px(512.);
-const HERO_HEIGHT: Pixels = px(144.);
+fn hero_width() -> Pixels {
+    dimension(|s| s.launcher_hero_width)
+}
+
+fn hero_height() -> Pixels {
+    dimension(|s| s.launcher_hero_height)
+}
+
 const CHART_BARS: usize = 12;
 
 #[derive(Clone)]
@@ -88,22 +95,23 @@ impl Hero {
         let colors = *cx.theme().colors();
         let well = div()
             .w_full()
-            .h(HERO_HEIGHT)
+            .h(hero_height())
             .flex_none()
-            .rounded(radius_px(12.))
+            .rounded(Radius::XLarge.pixels())
             .overflow_hidden()
             .bg(colors.background);
-        let tile = |side: f32, radius: f32| {
+        // A tile's corner is a quarter of its side, like an app icon.
+        let tile = |side: Pixels| {
             div()
                 .flex_none()
-                .size(px(side))
+                .size(side)
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(radius_px(radius))
+                .rounded(radius_px((side / 4.).as_f32()))
                 .overflow_hidden()
                 .bg(colors.surface_background)
-                .border_1()
+                .border(border_width())
                 .border_color(colors.border)
         };
         match self {
@@ -112,9 +120,9 @@ impl Hero {
                 .items_center()
                 .justify_center()
                 .child(
-                    tile(88., 22.).child(div().size(px(56.)).child(render_picture(
+                    tile(grid(22.)).child(div().size(grid(14.)).child(render_picture(
                         lead,
-                        size(px(56.), px(56.)),
+                        size(grid(14.), grid(14.)),
                         px(0.),
                         window,
                         cx,
@@ -125,11 +133,11 @@ impl Hero {
                 .flex()
                 .items_center()
                 .justify_center()
-                .gap(px(16.))
+                .gap(Spacing::XLarge.pixels())
                 .children(leads.iter().take(5).map(|lead| {
-                    tile(72., 18.).child(div().size(px(40.)).child(render_picture(
+                    tile(grid(18.)).child(div().size(grid(10.)).child(render_picture(
                         lead,
-                        size(px(40.), px(40.)),
+                        size(grid(10.), grid(10.)),
                         px(0.),
                         window,
                         cx,
@@ -143,18 +151,22 @@ impl Hero {
                 result,
             } => well
                 .relative()
-                .px(px(24.))
+                .px(Spacing::XXXLarge.pixels())
                 .flex()
                 .flex_col()
                 .items_end()
                 .justify_center()
-                .gap(px(2.))
+                .gap(Spacing::XXSmall.pixels())
                 .child(
-                    div().absolute().left(px(20.)).top(px(20.)).child(
-                        Icon::new(*glyph)
-                            .size(IconSize::design(16.))
-                            .color(Color::Accent),
-                    ),
+                    div()
+                        .absolute()
+                        .left(Spacing::XXLarge.pixels())
+                        .top(Spacing::XXLarge.pixels())
+                        .child(
+                            Icon::new(*glyph)
+                                .size(IconSize::Medium)
+                                .color(Color::Accent),
+                        ),
                 )
                 .child(
                     Label::new(expression.clone())
@@ -169,8 +181,8 @@ impl Hero {
                 .child(Label::new(result.clone()).role(TextRole::Display))
                 .into_any_element(),
             Hero::Code { command, lines } => well
-                .px(px(20.))
-                .py(px(16.))
+                .px(Spacing::XXLarge.pixels())
+                .py(Spacing::XLarge.pixels())
                 .flex()
                 .flex_col()
                 .text_role(TextRole::Log)
@@ -204,7 +216,7 @@ impl Hero {
                 let button = |id: &'static str, icon: IconName, primary: bool| {
                     div()
                         .id(id)
-                        .size(px(28.))
+                        .size(dimension(|s| s.control_medium))
                         .flex()
                         .items_center()
                         .justify_center()
@@ -215,19 +227,15 @@ impl Hero {
                                 el.bg(colors.accent)
                             } else {
                                 el.bg(colors.surface_background)
-                                    .border_1()
+                                    .border(border_width())
                                     .border_color(colors.border)
                             }
                         })
-                        .child(
-                            Icon::new(icon)
-                                .size(IconSize::design(14.))
-                                .color(if primary {
-                                    Color::Custom(colors.background)
-                                } else {
-                                    Color::Default
-                                }),
-                        )
+                        .child(Icon::new(icon).size(IconSize::Medium).color(if primary {
+                            Color::Custom(colors.background)
+                        } else {
+                            Color::Default
+                        }))
                 };
                 let controls = controls.clone().map(|controls| {
                     let MediaControls {
@@ -237,7 +245,7 @@ impl Hero {
                     } = controls;
                     div()
                         .flex()
-                        .gap(px(8.))
+                        .gap(Spacing::Medium.pixels())
                         .child(
                             button("media-previous", IconName::SkipBack, false)
                                 .on_click(move |_, window, cx| previous(window, cx)),
@@ -261,20 +269,20 @@ impl Hero {
                 });
                 well.flex()
                     .items_center()
-                    .gap(px(20.))
-                    .pl(px(16.))
-                    .pr(px(20.))
+                    .gap(Spacing::XXLarge.pixels())
+                    .pl(Spacing::XLarge.pixels())
+                    .pr(Spacing::XXLarge.pixels())
                     .child(
                         div()
-                            .size(px(112.))
+                            .size(grid(28.))
                             .flex_none()
-                            .rounded(radius_px(8.))
+                            .rounded(Radius::Large.pixels())
                             .overflow_hidden()
                             .bg(colors.surface_background)
                             .child(render_picture(
                                 cover,
-                                size(px(112.), px(112.)),
-                                radius_px(8.),
+                                size(grid(28.), grid(28.)),
+                                Radius::Large.pixels(),
                                 window,
                                 cx,
                             )),
@@ -285,7 +293,7 @@ impl Hero {
                             .min_w_0()
                             .flex()
                             .flex_col()
-                            .gap(px(4.))
+                            .gap(Spacing::XSmall.pixels())
                             .child(Label::new(title.clone()).role(TextRole::Title).truncate())
                             .child(
                                 Label::new(subtitle.clone())
@@ -298,12 +306,12 @@ impl Hero {
                                     .w_full()
                                     .flex()
                                     .flex_col()
-                                    .gap(px(4.))
+                                    .gap(Spacing::XSmall.pixels())
                                     .child(
                                         div()
                                             .w_full()
-                                            .h(px(4.))
-                                            .rounded(px(2.))
+                                            .h(Spacing::XSmall.pixels())
+                                            .rounded(Radius::XSmall.pixels())
                                             .overflow_hidden()
                                             .bg(colors.border)
                                             .child(
@@ -340,38 +348,42 @@ impl Hero {
                 let last = history.len().saturating_sub(1);
                 let empty = (history.len()..CHART_BARS).map(|_| div().flex_1());
                 let bars = history.iter().enumerate().skip(shown).map(|(ix, value)| {
+                    let floor = Spacing::XSmall.pixels();
                     let height = if peak > 0. {
-                        4. + 50. * value / peak
+                        floor + grid(12.5) * (value / peak)
                     } else {
-                        4.
+                        floor
                     };
                     div()
                         .flex_1()
-                        .h(px(height))
-                        .rounded_t(px(2.))
+                        .h(height)
+                        .rounded_t(Radius::XSmall.pixels())
                         .bg(if ix == last {
                             colors.accent
                         } else {
                             colors.status.success
                         })
                 });
+                let dial = grid(24.);
+                // The ring's stroke straddles the dial edge.
+                let stroke = grid(1.5);
                 well.flex()
                     .items_center()
-                    .gap(px(24.))
-                    .px(px(20.))
+                    .gap(Spacing::XXXLarge.pixels())
+                    .px(Spacing::XXLarge.pixels())
                     .child(
                         div()
                             .relative()
-                            .size(px(96.))
+                            .size(dial)
                             .flex_none()
                             .child(
-                                div().absolute().left(px(-3.)).top(px(-3.)).child(
+                                div().absolute().left(-stroke / 2.).top(-stroke / 2.).child(
                                     CircularProgress::new(
                                         level.clamp(0., 1.) * 100.,
                                         100.,
-                                        px(102.),
+                                        dial + stroke,
                                     )
-                                    .stroke_width(px(6.))
+                                    .stroke_width(stroke)
                                     .bg_color(colors.border)
                                     .progress_color(tone),
                                 ),
@@ -392,7 +404,7 @@ impl Hero {
                             .min_w_0()
                             .flex()
                             .flex_col()
-                            .gap(px(8.))
+                            .gap(Spacing::Medium.pixels())
                             .child(
                                 div()
                                     .w_full()
@@ -412,12 +424,12 @@ impl Hero {
                             .child(
                                 div()
                                     .w_full()
-                                    .h(px(72.))
+                                    .h(grid(18.))
                                     .flex()
                                     .items_end()
-                                    .gap(px(3.))
+                                    .gap(Spacing::XSmall.pixels())
                                     .overflow_hidden()
-                                    .border_b_1()
+                                    .border_b(border_width())
                                     .border_color(colors.border)
                                     .children(empty)
                                     .children(bars),
@@ -428,59 +440,61 @@ impl Hero {
             Hero::Image(lead) => well
                 .child(render_picture(
                     lead,
-                    size(HERO_WIDTH, HERO_HEIGHT),
-                    radius_px(12.),
+                    size(hero_width(), hero_height()),
+                    Radius::XLarge.pixels(),
                     window,
                     cx,
                 ))
                 .into_any_element(),
-            Hero::Theme(palette) => well
-                .flex()
-                .flex_col()
-                .justify_center()
-                .gap(px(14.))
-                .px(px(16.))
-                .child(mini_bar(palette, 1.5, BarCorners::Pill).w(px(480.)))
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap(px(6.))
-                        .children(palette_rows(palette).map(|row| {
-                            div().flex().gap(px(8.)).children(row.map(|color| {
-                                div()
-                                    .w(px(53.))
-                                    .h(px(20.))
-                                    .rounded(radius_px(4.))
-                                    .bg(color)
-                                    .border_1()
-                                    .border_color(palette.base02)
-                            }))
-                        })),
-                )
-                .into_any_element(),
+            Hero::Theme(palette) => {
+                well.flex()
+                    .flex_col()
+                    .justify_center()
+                    .gap(Spacing::Large.pixels())
+                    .px(Spacing::XLarge.pixels())
+                    .child(mini_bar(palette, 1.5, BarCorners::Pill).w_full())
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(Spacing::Medium.pixels())
+                            .children(palette_rows(palette).map(|row| {
+                                div().flex().gap(Spacing::Medium.pixels()).children(row.map(
+                                    |color| {
+                                        div()
+                                            .flex_1()
+                                            .h(IconSize::Large.pixels())
+                                            .rounded(Radius::Small.pixels())
+                                            .bg(color)
+                                            .border(border_width())
+                                            .border_color(palette.base02)
+                                    },
+                                ))
+                            })),
+                    )
+                    .into_any_element()
+            }
             Hero::Bar(corners) => {
                 let palette = cx.theme().palette;
-                let window_box = |width: f32| {
+                let window_box = || {
                     div()
-                        .w(px(width))
-                        .h(px(64.))
-                        .rounded(radius_px(8.))
+                        .h(grid(16.))
+                        .rounded(Radius::Large.pixels())
                         .bg(colors.surface_background)
-                        .border_1()
+                        .border(border_width())
                         .border_color(colors.border)
                 };
                 well.flex()
                     .flex_col()
-                    .gap(px(15.))
-                    .p(px(16.))
-                    .child(mini_bar(&palette, 1.5, *corners).w(px(480.)))
+                    .gap(Spacing::Large.pixels())
+                    .p(Spacing::XLarge.pixels())
+                    .child(mini_bar(&palette, 1.5, *corners).w_full())
                     .child(
                         div()
                             .flex()
-                            .gap(px(12.))
-                            .child(window_box(300.))
-                            .child(window_box(168.)),
+                            .gap(Spacing::Large.pixels())
+                            .child(window_box().w(grid(75.)))
+                            .child(window_box().flex_1()),
                     )
                     .into_any_element()
             }
@@ -493,16 +507,22 @@ impl Hero {
             } => well
                 .flex()
                 .items_center()
-                .gap(px(20.))
-                .px(px(24.))
-                .child(tile(72., 18.).child(Icon::new(icon.clone()).size(IconSize::design(36.))))
+                .gap(Spacing::XXLarge.pixels())
+                .px(Spacing::XXXLarge.pixels())
+                .child(
+                    tile(grid(18.)).child(
+                        div()
+                            .size(grid(9.))
+                            .child(Icon::new(icon.clone()).size(IconSize::Fill)),
+                    ),
+                )
                 .child(
                     div()
                         .flex_1()
                         .min_w_0()
                         .flex()
                         .flex_col()
-                        .gap(px(6.))
+                        .gap(Spacing::Medium.pixels())
                         .child(Label::new(query.clone()).role(TextRole::Heading).truncate())
                         .child(
                             div()
@@ -527,57 +547,60 @@ impl Hero {
                     .flex_col()
                     .items_center()
                     .justify_center()
-                    .gap(px(10.))
-                    .py(px(12.))
-                    .child(mini_bar(&palette, 1., BarCorners::Pill).w(px(320.)))
-                    .child(
-                        div()
-                            .flex()
-                            .gap(px(12.))
-                            .children(windows.iter().take(2).map(|(lead, title)| {
-                                div()
-                                    .w(px(182.))
-                                    .h(px(84.))
-                                    .p(px(8.))
-                                    .flex()
-                                    .flex_col()
-                                    .gap(px(6.))
-                                    .rounded(radius_px(8.))
-                                    .bg(colors.surface_background)
-                                    .border_1()
-                                    .border_color(colors.border)
-                                    .child(
-                                        div()
-                                            .flex()
-                                            .items_center()
-                                            .gap(px(6.))
-                                            .child(div().size(px(14.)).flex_none().child(
-                                                render_picture(
+                    .gap(Spacing::Medium.pixels())
+                    .py(Spacing::Large.pixels())
+                    .child(mini_bar(&palette, 1., BarCorners::Pill).w(grid(80.)))
+                    .child(div().flex().gap(Spacing::Large.pixels()).children(
+                        windows.iter().take(2).map(|(lead, title)| {
+                            div()
+                                .w(grid(45.))
+                                .h(grid(21.))
+                                .p(Spacing::Medium.pixels())
+                                .flex()
+                                .flex_col()
+                                .gap(Spacing::Medium.pixels())
+                                .rounded(Radius::Large.pixels())
+                                .bg(colors.surface_background)
+                                .border(border_width())
+                                .border_color(colors.border)
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .gap(Spacing::XSmall.pixels())
+                                        .child(
+                                            div()
+                                                .size(IconSize::Medium.pixels())
+                                                .flex_none()
+                                                .child(render_picture(
                                                     lead,
-                                                    size(px(14.), px(14.)),
+                                                    size(
+                                                        IconSize::Medium.pixels(),
+                                                        IconSize::Medium.pixels(),
+                                                    ),
                                                     px(0.),
                                                     window,
                                                     cx,
-                                                ),
-                                            ))
-                                            .child(
-                                                div().min_w_0().child(
-                                                    Label::new(title.clone())
-                                                        .role(TextRole::Tag)
-                                                        .color(Color::Muted)
-                                                        .truncate(),
-                                                ),
+                                                )),
+                                        )
+                                        .child(
+                                            div().min_w_0().child(
+                                                Label::new(title.clone())
+                                                    .role(TextRole::Tag)
+                                                    .color(Color::Muted)
+                                                    .truncate(),
                                             ),
-                                    )
-                                    .children([0.8, 0.6, 0.7].map(|width| {
-                                        div()
-                                            .w(relative(width))
-                                            .h(px(4.))
-                                            .rounded(px(2.))
-                                            .bg(colors.border)
-                                    }))
-                            })),
-                    )
+                                        ),
+                                )
+                                .children([0.8, 0.6, 0.7].map(|width| {
+                                    div()
+                                        .w(relative(width))
+                                        .h(Spacing::XSmall.pixels())
+                                        .rounded(Radius::XSmall.pixels())
+                                        .bg(colors.border)
+                                }))
+                        }),
+                    ))
                     .into_any_element()
             }
             Hero::Status {
@@ -588,25 +611,29 @@ impl Hero {
             } => well
                 .flex()
                 .items_center()
-                .gap(px(24.))
-                .px(px(28.))
+                .gap(Spacing::XXXLarge.pixels())
+                .px(grid(7.))
                 .child(
                     div()
-                        .size(px(88.))
+                        .size(grid(22.))
                         .flex_none()
                         .flex()
                         .items_center()
                         .justify_center()
                         .rounded_full()
-                        .border(px(3.))
+                        .border(border_width() * 3.)
                         .border_color(color.hsla(&colors))
-                        .child(Icon::new(*glyph).size(IconSize::design(32.)).color(*color)),
+                        .child(
+                            div()
+                                .size(grid(8.))
+                                .child(Icon::new(*glyph).size(IconSize::Fill).color(*color)),
+                        ),
                 )
                 .child(
                     div()
                         .flex()
                         .flex_col()
-                        .gap(px(4.))
+                        .gap(Spacing::XSmall.pixels())
                         .child(
                             Label::new(label.clone())
                                 .role(TextRole::Heading)
@@ -654,72 +681,77 @@ fn palette_rows(p: &Base16Palette) -> [[Hsla; 8]; 2] {
 }
 
 pub fn mini_bar(palette: &Base16Palette, scale: f32, corners: BarCorners) -> Div {
-    let s = |value: f32| px(value * scale);
+    // A miniature bar drawn in grid units, times the scale.
+    let s = |units: f32| grid(units * scale);
     let corner = |height: f32| match corners {
         BarCorners::Square => px(0.),
-        BarCorners::Round => s(4.),
+        BarCorners::Round => s(1.),
         BarCorners::Pill => s(height / 2.),
     };
     let glyph = |icon: IconName, color: Hsla| {
-        Icon::new(icon)
-            .size(IconSize::Exact(8. * scale))
-            .color(Color::Custom(color))
+        div().size(s(2.)).child(
+            Icon::new(icon)
+                .size(IconSize::Fill)
+                .color(Color::Custom(color)),
+        )
     };
     let workspace = |icon: IconName| {
         div()
-            .size(s(16.))
+            .size(s(4.))
             .flex()
             .items_center()
             .justify_center()
             .child(glyph(icon, palette.base04))
     };
     div()
-        .h(s(22.))
+        .h(s(5.5))
         .flex()
         .items_center()
-        .gap(s(4.))
+        .gap(s(1.))
         .child(
             div()
-                .size(s(22.))
+                .size(s(5.5))
                 .flex_none()
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(corner(22.))
+                .rounded(corner(5.5))
                 .bg(palette.base09)
                 .child(
-                    Icon::new(IconName::GlyphQuatrefoil)
-                        .size(IconSize::Exact(12. * scale))
-                        .color(Color::Custom(palette.base05)),
+                    div().size(s(3.)).child(
+                        Icon::new(IconName::GlyphQuatrefoil)
+                            .size(IconSize::Fill)
+                            .color(Color::Custom(palette.base05)),
+                    ),
                 ),
         )
         .child(
             div()
-                .h(s(22.))
+                .h(s(5.5))
                 .flex()
                 .items_center()
-                .gap(s(1.))
-                .px(s(2.))
-                .rounded(corner(22.))
+                .gap(s(0.25))
+                .px(s(0.5))
+                .rounded(corner(5.5))
                 .bg(palette.base01)
-                .border(s(1.))
+                .border(border_width() * scale)
                 .border_color(palette.base02)
                 .child(workspace(IconName::GlyphCircle))
                 .child(workspace(IconName::GlyphSquircle))
                 .child(
                     div()
-                        .h(s(16.))
-                        .px(s(5.))
+                        .h(s(4.))
+                        .px(s(1.25))
                         .flex()
                         .items_center()
-                        .gap(s(3.))
-                        .rounded(corner(16.))
+                        .gap(s(0.75))
+                        .rounded(corner(4.))
                         .bg(palette.base0d)
                         .child(glyph(IconName::GlyphPie, palette.base00))
                         .child(
                             div()
                                 .font_family(crate::FontFamily::Mono.name())
-                                .text_size(s(8.))
+                                .text_size(s(2.))
                                 .text_color(palette.base00)
                                 .child("3"),
                         ),
@@ -729,16 +761,16 @@ pub fn mini_bar(palette: &Base16Palette, scale: f32, corners: BarCorners) -> Div
         .child(div().flex_1())
         .child(
             div()
-                .h(s(22.))
-                .px(s(8.))
+                .h(s(5.5))
+                .px(s(2.))
                 .flex()
                 .items_center()
-                .rounded(corner(22.))
+                .rounded(corner(5.5))
                 .bg(palette.base01)
-                .border(s(1.))
+                .border(border_width() * scale)
                 .border_color(palette.base02)
                 .font_family(crate::FontFamily::Mono.name())
-                .text_size(s(9.))
+                .text_size(s(2.25))
                 .text_color(palette.base05)
                 .child("14:32"),
         )
@@ -748,45 +780,46 @@ pub fn theme_thumbnail(palette: &Base16Palette) -> AnyElement {
     div()
         .relative()
         .size_full()
-        .rounded(radius_px(7.))
+        // Sits inside a thumb cell's 1 px ring.
+        .rounded(inset_radius(Radius::Large.pixels(), border_width()))
         .bg(palette.base00)
         .child(
             mini_bar(palette, 0.425, BarCorners::Pill)
                 .absolute()
-                .left(px(6.))
-                .top(px(8.))
-                .w(px(136.)),
+                .left(grid(1.5))
+                .top(grid(2.))
+                .w(grid(34.)),
         )
         .child(
             div()
                 .absolute()
-                .left(px(10.))
-                .top(px(36.))
+                .left(grid(2.5))
+                .top(grid(9.))
                 .flex()
-                .gap(px(6.))
+                .gap(grid(1.5))
                 .children(
                     palette_rows(palette)[1]
-                        .map(|color| div().size(px(10.)).rounded_full().bg(color)),
+                        .map(|color| div().size(grid(2.5)).rounded_full().bg(color)),
                 ),
         )
         .child(
             div()
                 .absolute()
-                .left(px(10.))
-                .top(px(60.))
-                .w(px(84.))
-                .h(px(4.))
-                .rounded(px(2.))
+                .left(grid(2.5))
+                .top(grid(15.))
+                .w(grid(21.))
+                .h(Spacing::XSmall.pixels())
+                .rounded(Radius::XSmall.pixels())
                 .bg(palette.base03),
         )
         .child(
             div()
                 .absolute()
-                .left(px(10.))
-                .top(px(70.))
-                .w(px(56.))
-                .h(px(4.))
-                .rounded(px(2.))
+                .left(grid(2.5))
+                .top(grid(17.5))
+                .w(grid(14.))
+                .h(Spacing::XSmall.pixels())
+                .rounded(Radius::XSmall.pixels())
                 .bg(palette.base02),
         )
         .into_any_element()

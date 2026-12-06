@@ -23,7 +23,7 @@ use std::rc::Rc;
 
 use crate::components::icon::{Icon, IconName, IconSize};
 use crate::components::input::field_chrome;
-use crate::theme::{ActiveTheme, Color, Spacing};
+use crate::theme::{ActiveTheme, Color, Spacing, border_width, dimension};
 use gpui::{
     App, Bounds, ClipboardItem, Context, Element, ElementId, ElementInputHandler, Entity,
     EntityInputHandler, EventEmitter, FocusHandle, Focusable, GlobalElementId, InspectorElementId,
@@ -130,7 +130,8 @@ pub struct TextField {
     is_selecting: bool,
     multi_line: bool,
     min_lines: usize,
-    width: Pixels,
+    /// `None` reads `size.text_field_width` at render.
+    width: Option<Pixels>,
     icon: Option<IconName>,
     /// Preserved column for up/down navigation, in pixels from line start.
     goal_x: Option<Pixels>,
@@ -159,7 +160,7 @@ impl TextField {
             is_selecting: false,
             multi_line: false,
             min_lines: 3,
-            width: px(220.0),
+            width: None,
             icon: None,
             goal_x: None,
             on_change: None,
@@ -191,7 +192,7 @@ impl TextField {
     }
 
     pub fn width(mut self, width: Pixels) -> Self {
-        self.width = width;
+        self.width = Some(width);
         self
     }
 
@@ -348,7 +349,9 @@ impl TextField {
         if position.y < bounds.top() {
             return 0;
         }
-        let line_height = self.last_line_height.unwrap_or(px(20.0));
+        let Some(line_height) = self.last_line_height else {
+            return 0;
+        };
         let dy = (position.y - bounds.top()).max(px(0.0));
         let row_idx = ((dy / line_height) as usize).min(self.last_rows.len() - 1);
         let row = &self.last_rows[row_idx];
@@ -941,7 +944,7 @@ impl EntityInputHandler for TextField {
         if self.last_rows.is_empty() {
             return None;
         }
-        let line_height = self.last_line_height.unwrap_or(px(20.0));
+        let line_height = self.last_line_height?;
         let range = self.range_from_utf16(&range_utf16);
         let start_line = self.line_index_for_offset(range.start);
         let start_x = self.x_for_offset(range.start);
@@ -1127,7 +1130,7 @@ impl Element for TextElement {
                     len: local_end - local_start,
                     underline: Some(UnderlineStyle {
                         color: Some(base.color),
-                        thickness: px(1.0),
+                        thickness: border_width(),
                         wavy: false,
                     }),
                     ..base.clone()
@@ -1162,7 +1165,8 @@ impl Element for TextElement {
                 (li, cursor - rows[li].byte_start)
             };
             let cursor_x = rows[line_idx].line.x_for_index(local);
-            let caret_height = px(16.).min(line_height);
+            let caret_width = dimension(|s| s.caret_width);
+            let caret_height = dimension(|s| s.caret_height).min(line_height);
             let caret_y =
                 bounds.top() + line_height * line_idx as f32 + (line_height - caret_height) / 2.;
             (
@@ -1170,11 +1174,11 @@ impl Element for TextElement {
                     fill(
                         Bounds::new(
                             point(bounds.left() + cursor_x, caret_y),
-                            size(px(2.), caret_height),
+                            size(caret_width, caret_height),
                         ),
                         caret_color,
                     )
-                    .corner_radii(px(1.)),
+                    .corner_radii(caret_width / 2.),
                 ),
                 Vec::new(),
             )
@@ -1194,7 +1198,11 @@ impl Element for TextElement {
                 // following row, so the highlight visually covers the
                 // newline.
                 let extend_eol = selected_range.end > row_end && row_idx + 1 < rows.len();
-                let right = if extend_eol { x1 + px(6.0) } else { x1 };
+                let right = if extend_eol {
+                    x1 + Spacing::XSmall.pixels()
+                } else {
+                    x1
+                };
                 let top = bounds.top() + line_height * row_idx as f32;
                 quads.push(fill(
                     Bounds::from_corners(
@@ -1330,24 +1338,22 @@ impl Render for TextField {
             .on_mouse_move(cx.listener(Self::on_mouse_move))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_mouse_up))
-            .w(self.width)
+            .w(self
+                .width
+                .unwrap_or_else(|| dimension(|s| s.text_field_width)))
             .map(|el| {
                 if self.multi_line {
                     // Auto-grow: the inner TextElement reports a height of
                     // (lines * line_height), and the outer box follows.
-                    el.py(Spacing::Small.pixels()).items_start()
+                    el.py(Spacing::Medium.pixels()).items_start()
                 } else {
-                    el.h(px(32.0)).items_center()
+                    el.h(dimension(|s| s.control_large)).items_center()
                 }
             })
             .map(|el| field_chrome(el, is_focused, false, cx))
             .cursor_text()
             .when_some(self.icon, |el, icon| {
-                el.child(
-                    Icon::new(icon)
-                        .size(IconSize::design(14.))
-                        .color(Color::Muted),
-                )
+                el.child(Icon::new(icon).size(IconSize::Medium).color(Color::Muted))
             })
             .child(
                 div()

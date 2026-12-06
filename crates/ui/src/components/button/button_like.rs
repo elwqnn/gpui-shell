@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use crate::theme::{ActiveTheme, Fade, Opacity, Radius, motion};
+use crate::theme::{ActiveTheme, Fade, Opacity, Radius, border_width, motion};
 use gpui::{
     AnyElement, AnyView, App, ClickEvent, CursorStyle, DefiniteLength, Div, ElementId, FocusHandle,
     Hsla, IntoElement, MouseButton, ParentElement, Pixels, RenderOnce, StyleRefinement, Window,
@@ -145,7 +145,7 @@ impl ButtonStyle {
         let colors = cx.theme().colors();
         match self {
             ButtonStyle::Filled => ButtonLikeStyles {
-                background: colors.accent.opacity(0.9),
+                background: colors.accent.fade(Opacity::Hover),
                 border: transparent_black(),
             },
             // Tinted backgrounds are alpha-blended from the status foreground
@@ -507,7 +507,7 @@ impl RenderOnce for ButtonLike {
             })
             .when_some(horizontal_padding, |this, p| this.px(p))
             .when_some(vertical_padding, |this, p| this.py(p))
-            .when(is_outlined, |this| this.border_1())
+            .when(is_outlined, |this| this.border(border_width()))
             .when(!is_disabled, |this| {
                 this.cursor(cursor).active(move |s: StyleRefinement| {
                     let s = s.bg(active.background);

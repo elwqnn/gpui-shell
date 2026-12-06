@@ -290,7 +290,6 @@ families! {
     SpacingTokens / SpacingTokensPartial {
         xxsmall: f32 = 0.5, [0.0, 32.0];
         xsmall: f32 = 1.0, [0.0, 32.0];
-        small: f32 = 2.0, [0.0, 32.0];
         medium: f32 = 2.0, [0.0, 32.0];
         large: f32 = 3.0, [0.0, 32.0];
         xlarge: f32 = 4.0, [0.0, 32.0];
@@ -302,7 +301,6 @@ families! {
     RadiusTokens / RadiusTokensPartial {
         xsmall: f32 = 0.5, [0.0, 32.0];
         small: f32 = 1.0, [0.0, 32.0];
-        medium: f32 = 2.0, [0.0, 32.0];
         large: f32 = 2.0, [0.0, 32.0];
         xlarge: f32 = 3.0, [0.0, 32.0];
         xxlarge: f32 = 4.0, [0.0, 32.0];
@@ -379,19 +377,17 @@ families! {
         bold: f32 = 700.0, [100.0, 900.0];
     }
 
-    /// `[tokens.icon]`: [`IconSize`](super::IconSize) presets in grid units, 0..=64.
+    /// `[tokens.icon]`: [`IconSize`](super::IconSize) presets in grid units,
+    /// 0..=64, at the default base font size; icons scale with the base.
     IconTokens / IconTokensPartial {
-        indicator: f32 = 3.0, [0.0, 64.0];
         xsmall: f32 = 3.0, [0.0, 64.0];
-        small: f32 = 4.0, [0.0, 64.0];
         medium: f32 = 4.0, [0.0, 64.0];
         large: f32 = 5.0, [0.0, 64.0];
-        xlarge: f32 = 5.0, [0.0, 64.0];
+        xlarge: f32 = 6.0, [0.0, 64.0];
         xxlarge: f32 = 12.0, [0.0, 64.0];
     }
 
     /// `[tokens.size]`: named component dimensions in grid units, 0..=500.
-    /// Not read by the components yet.
     SizeTokens / SizeTokensPartial {
         bar_thickness: f32 = 8.0, [0.0, 500.0];
         bar_island: f32 = 9.0, [0.0, 500.0];
@@ -443,6 +439,38 @@ families! {
         popover_offset: f32 = 1.0, [0.0, 500.0];
         panel_enter: f32 = 1.0, [0.0, 500.0];
         scrollbar_thickness: f32 = 2.0, [0.0, 500.0];
+        control_xsmall: f32 = 5.0, [0.0, 500.0];
+        control_small: f32 = 6.0, [0.0, 500.0];
+        control_medium: f32 = 7.0, [0.0, 500.0];
+        control_large: f32 = 8.0, [0.0, 500.0];
+        control_xlarge: f32 = 9.0, [0.0, 500.0];
+        dot: f32 = 2.0, [0.0, 500.0];
+        indicator_bar: f32 = 1.0, [0.0, 500.0];
+        accent_bar: f32 = 4.0, [0.0, 500.0];
+        accent_line: f32 = 0.5, [0.0, 500.0];
+        fade_width: f32 = 12.0, [0.0, 500.0];
+        caret_width: f32 = 0.5, [0.0, 500.0];
+        caret_height: f32 = 4.0, [0.0, 500.0];
+        query_caret_height: f32 = 6.0, [0.0, 500.0];
+        menu_min_width: f32 = 45.0, [0.0, 500.0];
+        modal_width: f32 = 105.0, [0.0, 500.0];
+        sheet_width: f32 = 90.0, [0.0, 500.0];
+        sheet_height: f32 = 75.0, [0.0, 500.0];
+        track_thickness: f32 = 1.0, [0.0, 500.0];
+        meter_length: f32 = 10.0, [0.0, 500.0];
+        slider_thumb: f32 = 3.0, [0.0, 500.0];
+        slider_height: f32 = 4.0, [0.0, 500.0];
+        switch_width: f32 = 9.0, [0.0, 500.0];
+        switch_height: f32 = 5.0, [0.0, 500.0];
+        switch_small_width: f32 = 7.0, [0.0, 500.0];
+        switch_small_height: f32 = 4.0, [0.0, 500.0];
+        skeleton_width: f32 = 30.0, [0.0, 500.0];
+        skeleton_height: f32 = 4.0, [0.0, 500.0];
+        skeleton_line_height: f32 = 3.0, [0.0, 500.0];
+        text_field_width: f32 = 55.0, [0.0, 500.0];
+        toast_min_width: f32 = 70.0, [0.0, 500.0];
+        toast_max_width: f32 = 90.0, [0.0, 500.0];
+        surface_radius: f32 = 5.0, [0.0, 500.0];
     }
 
     /// `[tokens.state]`: which base16 slot each semantic colour takes, the
@@ -502,6 +530,8 @@ families! {
         subtle: f32 = 0.3, [0.0, 1.0];
         muted: f32 = 0.5, [0.0, 1.0];
         soft: f32 = 0.7, [0.0, 1.0];
+        scrim: f32 = 0.45, [0.0, 1.0];
+        hover: f32 = 0.9, [0.0, 1.0];
         shadow_light: f32 = 0.04, [0.0, 1.0];
         subtle_light: f32 = 0.45, [0.0, 1.0];
         muted_light: f32 = 0.65, [0.0, 1.0];
@@ -566,6 +596,12 @@ families! {
         stagger_ms: f32 = 15.0, [0.0, 2000.0];
         /// Parts after this many land together, 0..=32.
         stagger_steps: f32 = 6.0, [0.0, 32.0];
+        /// One turn of a spinner; loops, outside the budget.
+        spin_ms: f32 = 1000.0, [0.0, 5000.0];
+        /// One skeleton pulse; loops, outside the budget.
+        pulse_ms: f32 = 1500.0, [0.0, 5000.0];
+        /// How long a transient confirmation ("Copied") stays.
+        hold_ms: f32 = 2000.0, [0.0, 5000.0];
         /// Colours and positions in, no overshoot.
         snappy: SpringTokens = spring(190.0, 0.0);
         /// Hover out and state changes, no overshoot.

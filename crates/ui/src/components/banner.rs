@@ -3,10 +3,10 @@
 
 use std::rc::Rc;
 
-use crate::theme::{ActiveTheme, Color, Radius, Spacing, TextRole};
+use crate::theme::{ActiveTheme, Color, Radius, Spacing, TextRole, border_width, dimension};
 use gpui::{
     AnyElement, App, ClickEvent, IntoElement, ParentElement, RenderOnce, SharedString, Window, div,
-    prelude::*, px,
+    prelude::*,
 };
 use smallvec::SmallVec;
 
@@ -100,10 +100,10 @@ impl RenderOnce for Banner {
         let severity_color = self.severity.color();
         if self.line {
             return h_flex()
-                .gap(Spacing::Small.pixels())
+                .gap(Spacing::Medium.pixels())
                 .child(
                     Icon::new(self.severity.icon())
-                        .size(IconSize::design(14.))
+                        .size(IconSize::Medium)
                         .color(severity_color),
                 )
                 .child(
@@ -115,18 +115,18 @@ impl RenderOnce for Banner {
         }
         // Indent the description so it lines up under the title text
         // (skipping past where the icon sits in the row above).
-        let description_indent = px(16.) + Spacing::Medium.pixels();
+        let description_indent = IconSize::Medium.pixels() + Spacing::Medium.pixels();
         div()
             .w_full()
-            .px(px(10.))
+            .px(Spacing::Large.pixels())
             .py(Spacing::Medium.pixels())
             .rounded(Radius::Large.pixels())
-            .border_1()
+            .border(border_width())
             .border_color(severity_color.hsla(colors))
             .bg(colors.background)
             .child(
                 v_flex()
-                    .gap(px(2.0))
+                    .gap(Spacing::XXSmall.pixels())
                     .child(
                         // Title row: icon, title, spacer, actions, dismiss
                         // all on one line so they stay vertically aligned.
@@ -135,7 +135,7 @@ impl RenderOnce for Banner {
                             .gap(Spacing::Medium.pixels())
                             .child(
                                 Icon::new(self.severity.icon())
-                                    .size(IconSize::design(16.))
+                                    .size(IconSize::Medium)
                                     .color(severity_color),
                             )
                             .child(
@@ -149,10 +149,10 @@ impl RenderOnce for Banner {
                                     div()
                                         .id("banner-dismiss")
                                         .cursor_pointer()
-                                        .ml(Spacing::Small.pixels())
+                                        .ml(Spacing::Medium.pixels())
                                         .child(
                                             Icon::new(IconName::Close)
-                                                .size(IconSize::Small)
+                                                .size(IconSize::XSmall)
                                                 .color(Color::Muted),
                                         )
                                         .on_click(move |event, window, cx| {
@@ -211,28 +211,28 @@ impl RenderOnce for Notification {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let colors = cx.theme().colors();
         let severity_color = self.severity.color();
-        let description_indent = IconSize::Small.pixels() + Spacing::Medium.pixels();
+        let description_indent = IconSize::XSmall.pixels() + Spacing::Medium.pixels();
         let has_description = self.description.is_some();
         h_flex()
-            .min_w(px(280.0))
-            .max_w(px(360.0))
+            .min_w(dimension(|s| s.toast_min_width))
+            .max_w(dimension(|s| s.toast_max_width))
             .when(has_description, |this| this.items_start())
             .gap(Spacing::Medium.pixels())
             .p(Spacing::Medium.pixels())
             .rounded(Radius::Small.pixels())
-            .border_1()
+            .border(border_width())
             .border_color(colors.border)
             .bg(colors.elevated_surface_background)
             .child(
                 v_flex()
                     .flex_grow(1.)
-                    .gap(px(2.0))
+                    .gap(Spacing::XXSmall.pixels())
                     .child(
                         h_flex()
                             .gap(Spacing::Medium.pixels())
                             .child(
                                 Icon::new(self.severity.icon())
-                                    .size(IconSize::Small)
+                                    .size(IconSize::XSmall)
                                     .color(severity_color),
                             )
                             .child(Label::new(self.title)),
@@ -250,10 +250,10 @@ impl RenderOnce for Notification {
                     div()
                         .id("notification-dismiss")
                         .cursor_pointer()
-                        .ml(Spacing::Small.pixels())
+                        .ml(Spacing::Medium.pixels())
                         .child(
                             Icon::new(IconName::Close)
-                                .size(IconSize::Small)
+                                .size(IconSize::XSmall)
                                 .color(Color::Muted),
                         )
                         .on_click(move |event, window, cx| dismiss(event, window, cx)),

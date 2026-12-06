@@ -2,10 +2,10 @@
 
 use std::rc::Rc;
 
-use crate::theme::{ActiveTheme, Color, Fade, Opacity, Radius, Spacing};
+use crate::theme::{ActiveTheme, Color, Fade, Opacity, Radius, Spacing, border_width, dimension};
 use gpui::{
     App, ClickEvent, ElementId, IntoElement, MouseButton, ParentElement, RenderOnce, SharedString,
-    Window, div, prelude::*, px,
+    Window, div, prelude::*,
 };
 
 use crate::components::disclosure::Disclosure;
@@ -112,23 +112,27 @@ impl RenderOnce for TreeViewItem {
         let selected_border = colors.border.fade(Opacity::Muted);
 
         let indentation_line = h_flex()
-            .h(px(24.0))
-            .w(px(22.0))
+            .size(dimension(|s| s.control_small))
             .flex_none()
             .justify_center()
-            .child(div().w_px().h_full().bg(colors.border.fade(Opacity::Muted)));
+            .child(
+                div()
+                    .w(border_width())
+                    .h_full()
+                    .bg(colors.border.fade(Opacity::Muted)),
+            );
 
         h_flex().id(self.id).w_full().child(
             h_flex()
                 .id("inner_tree_view_item")
                 .cursor_pointer()
                 .size_full()
-                .h(px(24.0))
-                .pl(px(2.0))
-                .pr(Spacing::Small.pixels())
+                .h(dimension(|s| s.control_small))
+                .pl(Spacing::XXSmall.pixels())
+                .pr(Spacing::Medium.pixels())
                 .gap(Spacing::Medium.pixels())
                 .rounded(Radius::XSmall.pixels())
-                .border_1()
+                .border(border_width())
                 .border_color(gpui::transparent_black())
                 .when(self.selected, |this| {
                     this.border_color(selected_border).bg(selected_bg)
