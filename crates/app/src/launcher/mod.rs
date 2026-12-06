@@ -11,8 +11,8 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use gpui::{
-    Animation, AnimationExt as _, AnyElement, App, Bounds, ClickEvent, Context, ElementId,
-    EntityId, FocusHandle, Focusable, MouseButton, Point, SharedString, Size, Subscription, Window,
+    AnimationExt as _, AnyElement, App, Bounds, ClickEvent, Context, ElementId, EntityId,
+    FocusHandle, Focusable, MouseButton, Point, SharedString, Size, Subscription, Window,
     WindowBackgroundAppearance, WindowBounds, WindowKind, WindowOptions, div, layer_shell::*,
     point, prelude::*, px,
 };
@@ -1133,7 +1133,7 @@ impl Launcher {
                     ElementId::from("launcher-inspector"),
                     self.inspected.0.clone(),
                 ),
-                Animation::new(motion::FAST).with_easing(motion::ease_out()),
+                motion::animation(motion::Transition::Fade, motion::fast(), motion::ease_out()),
                 |el, t| el.opacity(t),
             )
             .into_any_element()
@@ -1227,7 +1227,7 @@ impl Focusable for Launcher {
 
 impl Render for Launcher {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        window.set_rem_size(cx.theme().font_size);
+        window.set_rem_size(cx.theme().font_size());
         if !self.focus_handle.is_focused(window) {
             self.focus_handle.focus(window, cx);
         }

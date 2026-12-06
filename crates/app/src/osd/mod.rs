@@ -90,7 +90,7 @@ impl OsdView {
 
 impl Render for OsdView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        window.set_rem_size(cx.theme().font_size);
+        window.set_rem_size(cx.theme().font_size());
 
         let (icon, level, muted) = self.icon_and_level();
 

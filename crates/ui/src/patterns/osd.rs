@@ -1,8 +1,7 @@
 //! On-screen display: the pill that flashes up on a volume or brightness change.
 
 use gpui::{
-    Animation, AnimationExt as _, AnyElement, App, Hsla, IntoElement, RenderOnce, Window, div,
-    prelude::*, px,
+    AnimationExt as _, AnyElement, App, Hsla, IntoElement, RenderOnce, Window, div, prelude::*, px,
 };
 
 use crate::{
@@ -35,7 +34,7 @@ fn crossfade(glyph: (IconName, Color), window: &mut Window, cx: &mut App) -> Any
     let icon = |(name, color): (IconName, Color)| {
         div().child(Icon::new(name).size(IconSize::design(18.)).color(color))
     };
-    let fade = || Animation::new(motion::FAST).with_easing(motion::ease_out());
+    let fade = || motion::animation(motion::Transition::Fade, motion::fast(), motion::ease_out());
     match swap {
         (Some(previous), swaps) => div()
             .relative()

@@ -459,7 +459,10 @@ fn inspector(entry: &Entry, more: Related, cx: &App) -> Inspector {
         .fact("Source", entry.source.label().to_lowercase())
         .fact("Variant", variant)
         .fact("Colours", "16")
-        .fact("Font size", format!("{:.0} px", f32::from(theme.font_size)))
+        .fact(
+            "Font size",
+            format!("{:.0} px", f32::from(theme.font_size())),
+        )
         .related(more);
     if palette_is_active(&palette, theme) {
         inspector.tag("Active", ChipStyle::Accent)

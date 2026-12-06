@@ -1548,7 +1548,7 @@ fn main() {
                     ..Default::default()
                 },
                 |window, cx| {
-                    window.set_rem_size(cx.theme().font_size);
+                    window.set_rem_size(cx.theme().font_size());
                     cx.new(Showcase::new)
                 },
             )

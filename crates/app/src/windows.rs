@@ -663,7 +663,7 @@ impl ShellWindows {
 
         let size = config.size;
         let Ok(handle) = cx.open_window(window_options, move |window, cx| {
-            window.set_rem_size(cx.theme().font_size);
+            window.set_rem_size(cx.theme().font_size());
             let handle = window.window_handle();
             cx.new(|cx| {
                 // Panels also close themselves (Escape, picking an entry).

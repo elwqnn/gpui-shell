@@ -1,8 +1,8 @@
 use std::time::{Duration, Instant};
 
 use gpui::{
-    Animation, AnimationExt as _, AnyElement, App, Div, ImageSource, IntoElement, ParentElement,
-    RenderOnce, ScrollHandle, SharedString, Stateful, Window, div, prelude::*, px, size,
+    AnimationExt as _, AnyElement, App, Div, ImageSource, IntoElement, ParentElement, RenderOnce,
+    ScrollHandle, SharedString, Stateful, Window, div, prelude::*, px, size,
 };
 
 use super::launcher::{Handler, Lead, render_picture};
@@ -218,7 +218,7 @@ impl RenderOnce for NotificationPopup {
             return motion::enter(popup, ("notification-popup-enter", id));
         }
         let compact = self.compact;
-        let leave = Animation::new(POPUP_LEAVE).with_easing(motion::ease_out());
+        let leave = motion::animation(motion::Transition::Fade, POPUP_LEAVE, motion::ease_out());
         popup.with_animation(("notification-popup-leave", id), leave, move |popup, t| {
             let popup = if compact {
                 popup.absolute().left_0().w_full()

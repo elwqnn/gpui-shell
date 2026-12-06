@@ -2,15 +2,15 @@ use std::rc::Rc;
 
 use gpui::{
     AnimationExt as _, AnyElement, App, Div, ElementId, ImageSource, IntoElement, Pixels,
-    RenderOnce, SharedString, Size, SpringAnimation, Stateful, Styled, Window, div, img,
-    prelude::*, px, relative, size,
+    RenderOnce, SharedString, Size, Stateful, Styled, Window, div, img, prelude::*, px, relative,
+    size,
 };
 
 use serde::{Deserialize, Serialize};
 
 use super::bar::BarEdge;
 use super::{Handler, PanelSurface, panel_fill, surface_gap, surface_padding, surface_radius};
-use crate::motion::{BOUNCY, SMOOTH, mix};
+use crate::motion::{self, Transition, bouncy, mix, smooth};
 use crate::{
     ActiveTheme, Avatar, AvatarSize, Color, Divider, Icon, IconName, IconSize, IconSource, Label,
     LabelCommon, MenuCheck, MenuRow, Radius, Spacing, TextRole, h_flex, nested_radius, v_flex,
@@ -253,9 +253,8 @@ impl DockCell {
             .child(lead)
             .with_spring(
                 (id.clone(), "lift"),
-                SpringAnimation::new(if hovered { BOUNCY } else { SMOOTH })
-                    .to(hovered)
-                    .with_epsilon(0.005),
+                motion::spring(Transition::Hover, if hovered { bouncy() } else { smooth() })
+                    .to(hovered),
                 move |cell, phase| {
                     let t = phase.0;
                     let ring = glow.then(|| {
@@ -281,9 +280,8 @@ impl DockCell {
             .child(cell)
             .with_spring(
                 (id.clone(), "bounce"),
-                SpringAnimation::new(if bounce { BOUNCY } else { SMOOTH })
-                    .to(bounce)
-                    .with_epsilon(0.005),
+                motion::spring(Transition::Bounce, if bounce { bouncy() } else { smooth() })
+                    .to(bounce),
                 move |area, phase| edge_offset(area, edge, px(LIFT * phase.0)),
             );
 
@@ -298,9 +296,7 @@ impl DockCell {
                 .rounded_full()
                 .with_spring(
                     (id.clone(), format!("focus-{ix}")),
-                    SpringAnimation::new(SMOOTH)
-                        .to(has_focus)
-                        .with_epsilon(0.005),
+                    motion::spring(Transition::Fade, smooth()).to(has_focus),
                     move |segment, phase| segment.bg(mix(idle, focused, phase.0.clamp(0., 1.))),
                 )
         });

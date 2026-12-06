@@ -13,7 +13,7 @@ pub use window::{init, reload};
 
 use gpui::{
     AnimationExt as _, AnyElement, App, Bounds, Context, DisplayId, Pixels, Point, Render, Size,
-    SpringAnimation, Window, canvas, div, point, prelude::*, px,
+    Window, canvas, div, point, prelude::*, px,
 };
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
@@ -458,7 +458,7 @@ impl Dock {
     fn activate(&mut self, item: &DockItem, cx: &mut Context<Self>) {
         if item.windows.is_empty() {
             if let Some(exec) = &item.exec {
-                if motion::enabled(cx) {
+                if motion::Transition::Bounce.runs(cx) {
                     let key = item.key.clone();
                     self.launching.insert(key.clone());
                     cx.notify();
@@ -645,7 +645,7 @@ impl Render for Dock {
     #[allow(refining_impl_trait)]
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         use crate::bar::config::BarPosition;
-        window.set_rem_size(cx.theme().font_size);
+        window.set_rem_size(cx.theme().font_size());
         let position = cx.config().dock.position;
         let items = self.items(cx);
         let dock_size = self.dock_size(items.len(), cx);
@@ -723,10 +723,9 @@ impl Render for Dock {
         let edge = position.edge();
         let chrome = chrome.with_spring(
             ("dock-reveal", self.reveals),
-            SpringAnimation::new(motion::SMOOTH)
+            motion::spring(motion::Transition::Enter, motion::smooth())
                 .to(1.)
-                .from(if self.reveals > 0 { 0. } else { 1. })
-                .with_epsilon(0.005),
+                .from(if self.reveals > 0 { 0. } else { 1. }),
             move |chrome, t| {
                 let shift = edge.toward(away * (1. - t));
                 chrome.left(shift.x).top(shift.y)

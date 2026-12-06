@@ -5,8 +5,7 @@ use std::f32::consts::PI;
 use crate::theme::{ActiveTheme, motion};
 use gpui::{
     AnimationExt as _, App, ElementId, Hsla, IntoElement, PathBuilder, PathStyle, Pixels,
-    RenderOnce, SpringAnimation, StrokeOptions, Styled, Window, canvas, div, point, prelude::*, px,
-    relative,
+    RenderOnce, StrokeOptions, Styled, Window, canvas, div, point, prelude::*, px, relative,
 };
 use lyon::tessellation::LineCap;
 
@@ -161,7 +160,7 @@ impl RenderOnce for ProgressBar {
             Some(id) => track
                 .with_spring(
                     id,
-                    SpringAnimation::new(motion::SNAPPY).to(level),
+                    motion::spring(motion::Transition::Value, motion::snappy()).to(level),
                     move |track, level| track.child(fill(level)),
                 )
                 .into_any_element(),

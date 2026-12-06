@@ -79,7 +79,7 @@ impl NotificationPopupStack {
             .map(|(ix, n)| (ix, n.clone()))
             .collect();
         self.notifications = next;
-        if !gone.is_empty() && ui::motion::enabled(cx) {
+        if !gone.is_empty() && ui::motion::Transition::Fade.runs(cx) {
             let ids: Vec<u32> = gone.iter().map(|(_, n)| n.id).collect();
             self.leaving.extend(gone);
             cx.spawn(async move |this, cx| {
@@ -151,7 +151,7 @@ impl NotificationPopupStack {
 
 impl Render for NotificationPopupStack {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl gpui::IntoElement {
-        window.set_rem_size(cx.theme().font_size);
+        window.set_rem_size(cx.theme().font_size());
         let config = cx.config().notification.clone();
         self.held_since_ms = self.subscriber.popups_held_since_ms();
 

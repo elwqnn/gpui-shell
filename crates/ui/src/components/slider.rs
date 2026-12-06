@@ -12,8 +12,8 @@ use std::rc::Rc;
 use crate::theme::{ActiveTheme, Color, Radius, Spacing, TextRole, motion};
 use gpui::{
     AnimationExt as _, App, Bounds, DragMoveEvent, ElementId, EntityId, IntoElement, MouseButton,
-    Pixels, Render, RenderOnce, SharedString, SpringAnimation, SpringPlayback, Styled, Window,
-    canvas, div, point, prelude::*, px, relative, size,
+    Pixels, Render, RenderOnce, SharedString, SpringPlayback, Styled, Window, canvas, div, point,
+    prelude::*, px, relative, size,
 };
 
 use crate::components::label::{Label, LabelCommon};
@@ -200,13 +200,13 @@ impl RenderOnce for Slider {
                     // A value set from outside springs; a drag stays on the pointer.
                     .with_spring(
                         (self.id.clone(), "fill"),
-                        SpringAnimation::new(motion::SNAPPY).to(fraction).playback(
-                            if drag.is_some() {
+                        motion::spring(motion::Transition::Value, motion::snappy())
+                            .to(fraction)
+                            .playback(if drag.is_some() {
                                 SpringPlayback::Completed
                             } else {
-                                SpringPlayback::Running
-                            },
-                        ),
+                                motion::Transition::Value.playback()
+                            }),
                         move |this, fraction| {
                             this.child(
                                 div()

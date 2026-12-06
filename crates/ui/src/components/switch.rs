@@ -4,8 +4,8 @@ use std::rc::Rc;
 
 use crate::theme::{ActiveTheme, Color, Radius, Spacing, motion};
 use gpui::{
-    AnimationExt as _, App, ElementId, IntoElement, Pixels, RenderOnce, SharedString,
-    SpringAnimation, Window, div, prelude::*, px,
+    AnimationExt as _, App, ElementId, IntoElement, Pixels, RenderOnce, SharedString, Window, div,
+    prelude::*, px,
 };
 
 use crate::components::label::{Label, LabelCommon};
@@ -117,7 +117,7 @@ impl RenderOnce for Switch {
             .items_center()
             .with_spring(
                 (self.id.clone(), "switch-slide"),
-                SpringAnimation::new(motion::SMOOTH).to(is_on),
+                motion::spring(motion::Transition::Toggle, motion::smooth()).to(is_on),
                 move |this, t| {
                     let t = t.0;
                     let (track, thumb) = if disabled {

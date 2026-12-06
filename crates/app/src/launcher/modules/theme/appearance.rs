@@ -38,8 +38,8 @@ const FONT: Knob = Knob {
     subtitle: "Base size every text size scales from",
     icon: IconName::FileText,
     keywords: "font text size scale",
-    get: |theme| f32::from(theme.font_size),
-    set: |theme, value| theme.font_size = px(value),
+    get: |theme| f32::from(theme.font_size()),
+    set: |theme, value| theme.set_font_size(px(value)),
     presets: &[
         ("11 px", 11.0),
         ("12 px", 12.0),
@@ -59,7 +59,7 @@ const RADIUS: Knob = Knob {
     subtitle: "Square at 0, rounder past 1; applies to every surface and chip",
     icon: IconName::Square,
     keywords: "corner radius round square blocky rounded shape",
-    get: |theme| theme.radius_scale,
+    get: |theme| theme.radius_scale(),
     set: Theme::set_radius_scale,
     presets: &[
         ("Square", 0.0),
@@ -85,7 +85,7 @@ const OPACITY: Knob = Knob {
     subtitle: "Bar, panels, launcher, OSD, popups and dock; each can override it in config.toml",
     icon: IconName::Eye,
     keywords: "opacity transparent translucent blur alpha background",
-    get: |theme| theme.opacity,
+    get: |theme| theme.opacity(),
     set: Theme::set_opacity,
     presets: &[
         ("100%", 1.0),
@@ -137,7 +137,7 @@ pub(super) fn items<V: 'static>(cx: &Context<V>) -> Vec<Item> {
 /// keys and the radius scale together.
 fn look_row<V: 'static>(cx: &Context<V>) -> Item {
     let bar = &crate::config::Config::global(cx).bar;
-    let current = crate::bar::look::Look::current(bar, cx.theme().radius_scale)
+    let current = crate::bar::look::Look::current(bar, cx.theme().radius_scale())
         .map_or("Custom", |look| look.label());
     let prefix = crate::config::Config::global(cx)
         .launcher

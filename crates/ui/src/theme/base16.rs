@@ -8,6 +8,9 @@ use serde::{Deserialize, Serialize};
 
 use super::color_string;
 use super::colors::{StatusColors, ThemeColors};
+use super::contrast::{contrast_ratio, state_backgrounds};
+use super::motion::mix;
+use super::tokens::{Slot, StateTokens};
 use super::{Appearance, Theme};
 
 /// Fully transparent, for the token slots that are meant to be invisible.
@@ -17,11 +20,6 @@ const TRANSPARENT: Hsla = Hsla {
     l: 0.0,
     a: 0.0,
 };
-
-/// Alpha of a status color when used as a surface fill.
-const STATUS_BACKGROUND_ALPHA: f32 = 0.12;
-/// Alpha of a status color when used as that surface's border.
-const STATUS_BORDER_ALPHA: f32 = 0.30;
 
 /// A Base16 color palette: the 16 slots, parsed into [`Hsla`].
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -119,62 +117,91 @@ impl Base16Palette {
         ]
     }
 
-    /// Expand this palette into the full semantic token set.
-    pub fn into_colors(self) -> ThemeColors {
-        let fg = self.base05;
-        let accent = self.base0a;
+    /// The colour in `slot`.
+    pub fn slot(&self, slot: Slot) -> Hsla {
+        self.swatches()[slot as usize]
+    }
 
-        ThemeColors {
-            // Surfaces climb base00 → base01 → base02.
-            background: self.base00,
-            surface_background: self.base01,
-            elevated_surface_background: self.base02,
+    /// Expand this palette into the full semantic colour set, on the
+    /// default state rules.
+    pub fn into_colors(self) -> ThemeColors {
+        self.into_colors_with(&StateTokens::default())
+    }
+
+    /// Expand this palette into the full semantic colour set, on `state`.
+    pub fn into_colors_with(self, state: &StateTokens) -> ThemeColors {
+        let at = |slot| self.slot(slot);
+        let fg = at(state.text);
+        let accent = at(state.accent);
+
+        let mut colors = ThemeColors {
+            background: at(state.background),
+            surface_background: at(state.surface),
+            elevated_surface_background: at(state.elevated),
 
             // `border_variant` is the *subtler* of the two - it separates
             // related content, so it sits one step closer to the surface than
             // `border` does.
-            border: self.base02,
-            border_variant: self.base01,
+            border: at(state.border),
+            border_variant: at(state.border_variant),
             border_focused: accent,
             border_selected: accent,
-            border_disabled: self.base01,
+            border_disabled: at(state.border_disabled),
             border_transparent: TRANSPARENT,
 
-            // Foreground ramp base05 → base04 → base03.
             text: fg,
-            text_muted: self.base04,
-            text_placeholder: self.base03,
-            text_disabled: self.base03,
+            text_muted: at(state.text_muted),
+            text_placeholder: at(state.text_placeholder),
+            text_disabled: at(state.text_disabled),
             text_accent: accent,
 
-            icon: fg,
-            icon_muted: self.base04,
-            icon_disabled: self.base03,
+            icon: at(state.icon),
+            icon_muted: at(state.icon_muted),
+            icon_disabled: at(state.icon_disabled),
             icon_accent: accent,
 
             // Filled controls reuse the surface ramp so they read as raised
             // chips against the background.
-            element_background: self.base01,
-            element_hover: self.base02,
-            element_active: self.base03,
-            element_selected: accent.alpha(0.20),
-            element_disabled: self.base01,
+            element_background: at(state.element_background),
+            element_hover: at(state.element_hover),
+            element_active: at(state.element_active),
+            element_selected: accent.alpha(state.element_selected_alpha),
+            element_disabled: at(state.element_disabled),
 
             // Ghost controls tint with the foreground, so the same alphas
             // darken on a light scheme and lighten on a dark one.
             ghost_element_background: TRANSPARENT,
-            ghost_element_hover: fg.alpha(0.06),
-            ghost_element_active: fg.alpha(0.10),
-            ghost_element_selected: accent.alpha(0.15),
+            ghost_element_hover: fg.alpha(state.ghost_hover_alpha),
+            ghost_element_active: fg.alpha(state.ghost_active_alpha),
+            ghost_element_selected: accent.alpha(state.ghost_selected_alpha),
             ghost_element_disabled: TRANSPARENT,
 
-            status: self.status_colors(),
+            status: self.status_colors(state),
 
             accent,
+        };
+        if state.lift_muted {
+            let backgrounds: Vec<Hsla> = state_backgrounds(&colors)
+                .into_iter()
+                .map(|(_, bg)| bg)
+                .collect();
+            colors.text_muted = lift(
+                colors.text_muted,
+                colors.text,
+                &backgrounds,
+                state.min_text_contrast,
+            );
+            colors.icon_muted = lift(
+                colors.icon_muted,
+                colors.icon,
+                &backgrounds,
+                state.min_icon_contrast,
+            );
         }
+        colors
     }
 
-    fn status_colors(self) -> StatusColors {
+    fn status_colors(self, state: &StateTokens) -> StatusColors {
         // Each status flavor gets its foreground straight from the palette,
         // then a surface fill and a border derived by alpha.
         let [
@@ -186,15 +213,15 @@ impl Base16Palette {
             (hidden, hidden_background, hidden_border),
             (ignored, ignored_background, ignored_border),
         ] = [
-            self.base0c, // cyan
-            self.base0b, // green
-            self.base09, // orange
-            self.base08, // red
-            self.base0d, // blue
-            self.base03, // comment grey
-            self.base03,
+            state.info,
+            state.success,
+            state.warning,
+            state.error,
+            state.hint,
+            state.hidden,
+            state.ignored,
         ]
-        .map(status_triplet);
+        .map(|slot| status_triplet(self.slot(slot), state));
 
         StatusColors {
             info,
@@ -296,12 +323,34 @@ pub struct WallpaperPalettes {
     pub light: Base16Palette,
 }
 
-fn status_triplet(fg: Hsla) -> (Hsla, Hsla, Hsla) {
+fn status_triplet(fg: Hsla, state: &StateTokens) -> (Hsla, Hsla, Hsla) {
     (
         fg,
-        fg.alpha(STATUS_BACKGROUND_ALPHA),
-        fg.alpha(STATUS_BORDER_ALPHA),
+        fg.alpha(state.status_background_alpha),
+        fg.alpha(state.status_border_alpha),
     )
+}
+
+/// `muted` mixed toward `full` just enough to reach `min` on every one of
+/// `backgrounds`; `full` itself when even that falls short.
+fn lift(muted: Hsla, full: Hsla, backgrounds: &[Hsla], min: f32) -> Hsla {
+    let passes = |c: Hsla| backgrounds.iter().all(|bg| contrast_ratio(c, *bg) >= min);
+    if passes(muted) {
+        return muted;
+    }
+    if !passes(full) {
+        return full;
+    }
+    let (mut lo, mut hi) = (0., 1.);
+    for _ in 0..20 {
+        let t = (lo + hi) / 2.;
+        if passes(mix(muted, full, t)) {
+            hi = t;
+        } else {
+            lo = t;
+        }
+    }
+    mix(muted, full, hi)
 }
 
 impl Default for Base16Palette {

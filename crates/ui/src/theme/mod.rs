@@ -1,11 +1,14 @@
 //! The theme system.
 
+use std::sync::Arc;
+
 use gpui::{App, Global, Hsla, Pixels, SharedString, px};
 use serde::{Deserialize, Serialize};
 
 mod base16;
 mod color_string;
 mod colors;
+mod contrast;
 pub mod motion;
 #[macro_use]
 mod refineable;
@@ -16,11 +19,19 @@ mod typography;
 
 pub use base16::{Base16Palette, WallpaperPalettes};
 pub use colors::{Color, StatusColors, ThemeColors};
+pub use contrast::{composite, contrast_ratio, contrast_violations, state_backgrounds};
 pub use refinement::{StatusColorsRefinement, ThemeColorsRefinement};
 pub use schemes::{DEFAULT_SCHEME, ThemeScheme, builtin_schemes};
 pub use tokens::{
-    Fade, IconSize, Opacity, Radius, Spacing, TextSize, inset_radius, nested_radius, radius_px,
-    radius_scale,
+    BorderTokens, BorderTokensPartial, Clamped, Fade, GridTokens, GridTokensPartial, IconSize,
+    IconTokens, IconTokensPartial, MotionTokens, MotionTokensPartial, Opacity, OpacityTokens,
+    OpacityTokensPartial, Radius, RadiusTokens, RadiusTokensPartial, RoleSpec, RoleSpecPartial,
+    RoleTokens, RoleTokensPartial, ShadowTokens, ShadowTokensPartial, SizeTokens,
+    SizeTokensPartial, Slot, Spacing, SpacingTokens, SpacingTokensPartial, SpringTokens,
+    SpringTokensPartial, StateTokens, StateTokensPartial, SurfaceTokens, SurfaceTokensPartial,
+    TextSize, TextTokens, TextTokensPartial, Token, Tokens, TokensPartial, TransitionTokens,
+    TransitionTokensPartial, Weight, WeightTokens, WeightTokensPartial, grid, inset_radius,
+    nested_radius, radius_px, radius_scale, tokens,
 };
 pub use typography::{FontFamily, TextRole};
 
@@ -59,14 +70,12 @@ pub struct Theme {
     pub palette: Base16Palette,
     /// User overrides layered on top of the palette expansion.
     pub overrides: ThemeColorsRefinement,
-    /// Base font size.
-    pub font_size: Pixels,
-    /// Multiplier on every [`Radius`]: `0` square, `1` the token values.
-    pub radius_scale: f32,
-    /// Shell-wide surface opacity, `0.0..=1.0`; see [`surface`](Self::surface).
-    pub opacity: f32,
     /// Whether transitions run; see [`motion`].
     pub animations: bool,
+    /// The defaults refined by `token_file`.
+    tokens: Arc<Tokens>,
+    /// The `[tokens]` keys the theme sets.
+    token_file: TokensPartial,
 }
 
 impl Global for Theme {}
@@ -86,11 +95,70 @@ impl Theme {
             colors: palette.into_colors(),
             palette,
             overrides: ThemeColorsRefinement::default(),
-            font_size: Self::DEFAULT_FONT_SIZE,
-            radius_scale: Self::DEFAULT_RADIUS_SCALE,
-            opacity: Self::DEFAULT_OPACITY,
             animations: true,
+            tokens: Arc::default(),
+            token_file: TokensPartial::default(),
         }
+    }
+
+    /// The resolved tokens.
+    pub fn tokens(&self) -> &Tokens {
+        &self.tokens
+    }
+
+    /// The `[tokens]` keys this theme sets, as its file holds them.
+    pub fn token_file(&self) -> &TokensPartial {
+        &self.token_file
+    }
+
+    /// Replace the `[tokens]` keys; returns the values that had to be clamped.
+    pub fn set_token_file(&mut self, file: TokensPartial) -> Vec<Clamped> {
+        self.token_file = file;
+        let clamped = self.resolve_tokens();
+        self.resolve();
+        clamped
+    }
+
+    fn resolve_tokens(&mut self) -> Vec<Clamped> {
+        let (tokens, clamped) = Tokens::resolve(&self.token_file);
+        self.tokens = Arc::new(tokens);
+        clamped
+    }
+
+    /// Base font size, the window rem. `[tokens.text] base_size`.
+    pub fn font_size(&self) -> Pixels {
+        px(self.tokens.text.base_size)
+    }
+
+    pub fn set_font_size(&mut self, size: Pixels) {
+        self.token_file.text.base_size = Some(size.into());
+        self.resolve_tokens();
+        // Keep the file in range.
+        self.token_file.text.base_size = Some(self.tokens.text.base_size);
+    }
+
+    /// Multiplier on every [`Radius`]: `0` square, `1` the token values.
+    /// `[tokens.radius] scale`.
+    pub fn radius_scale(&self) -> f32 {
+        self.tokens.radius.scale
+    }
+
+    pub fn set_radius_scale(&mut self, scale: f32) {
+        self.token_file.radius.scale = Some(scale);
+        self.resolve_tokens();
+        self.token_file.radius.scale = Some(self.tokens.radius.scale);
+    }
+
+    /// Shell-wide surface opacity, `0.0..=1.0`; see [`surface`](Self::surface).
+    /// `[tokens.surface] opacity`.
+    pub fn opacity(&self) -> f32 {
+        self.tokens.surface.opacity
+    }
+
+    pub fn set_opacity(&mut self, opacity: f32) {
+        self.token_file.surface.opacity = Some(opacity);
+        self.resolve_tokens();
+        self.token_file.surface.opacity = Some(self.tokens.surface.opacity);
     }
 
     /// The fill of a shell surface (bar, panel, launcher, OSD, popup, dock):
@@ -104,15 +172,7 @@ impl Theme {
 
     /// The opacity [`surface`](Self::surface) would use.
     pub fn surface_opacity(&self, opacity: Option<f32>) -> f32 {
-        opacity.unwrap_or(self.opacity).clamp(0.0, 1.0)
-    }
-
-    pub fn set_radius_scale(&mut self, scale: f32) {
-        self.radius_scale = scale.clamp(0.0, Radius::MAX_SCALE);
-    }
-
-    pub fn set_opacity(&mut self, opacity: f32) {
-        self.opacity = opacity.clamp(0.0, 1.0);
+        opacity.unwrap_or(self.opacity()).clamp(0.0, 1.0)
     }
 
     /// The resolved semantic tokens.
@@ -127,7 +187,7 @@ impl Theme {
         self.appearance
     }
 
-    /// Swap the palette, keeping the current overrides and font size.
+    /// Swap the palette, keeping the current overrides and tokens.
     pub fn set_palette(&mut self, name: impl Into<SharedString>, palette: Base16Palette) {
         self.name = name.into();
         self.appearance = palette.appearance();
@@ -141,9 +201,10 @@ impl Theme {
         self.resolve();
     }
 
-    /// Recompute [`colors`](Self::colors) from the palette and overrides.
+    /// Recompute [`colors`](Self::colors) from the palette, the state
+    /// tokens and the overrides.
     fn resolve(&mut self) {
-        self.colors = self.palette.into_colors();
+        self.colors = self.palette.into_colors_with(&self.tokens.state);
         self.overrides.refine(&mut self.colors);
     }
 
@@ -165,11 +226,11 @@ impl Theme {
     }
 
     /// Replace the global theme. The only way to install one: it also hands
-    /// the radius scale to the tokens, which read it without a context, and
+    /// the tokens to the store, which call sites read without a context, and
     /// repaints every window - the bar and dock would otherwise keep the old
     /// look until something else dirtied them.
     pub fn set(theme: Theme, cx: &mut App) {
-        tokens::set_radius_scale(theme.radius_scale);
+        tokens::store(theme.tokens.clone());
         cx.set_reduce_motion(!theme.animations);
         cx.set_global(theme);
         cx.refresh_windows();
@@ -202,17 +263,23 @@ impl ActiveTheme for App {
 #[serde(default, deny_unknown_fields)]
 pub struct StoredTheme {
     pub name: String,
-    pub font_size: f32,
-    /// Corner radius multiplier: `0.0` square everywhere, `1.0` the default.
-    pub radius_scale: f32,
-    /// Surface opacity for the bar, panels, launcher, OSD, popups and dock,
-    /// `0.0..=1.0`. Each surface can override it in `config.toml`.
-    pub opacity: f32,
+    /// Old spelling of `[tokens.text] base_size`: read, never written.
+    #[serde(skip_serializing)]
+    pub font_size: Option<f32>,
+    /// Old spelling of `[tokens.radius] scale`: read, never written.
+    #[serde(skip_serializing)]
+    pub radius_scale: Option<f32>,
+    /// Old spelling of `[tokens.surface] opacity`: read, never written.
+    #[serde(skip_serializing)]
+    pub opacity: Option<f32>,
     /// `false` snaps every transition to its end.
     pub animations: bool,
     pub base16: Base16Palette,
     #[serde(skip_serializing_if = "ThemeColorsRefinement::is_empty")]
     pub colors: ThemeColorsRefinement,
+    /// Every key optional; an empty table gives the defaults.
+    #[serde(skip_serializing_if = "TokensPartial::is_empty")]
+    pub tokens: TokensPartial,
 }
 
 impl Default for StoredTheme {
@@ -225,16 +292,32 @@ impl StoredTheme {
     pub fn from_theme(theme: &Theme) -> Self {
         Self {
             name: theme.name.to_string(),
-            font_size: theme.font_size.into(),
-            radius_scale: theme.radius_scale,
-            opacity: theme.opacity,
+            font_size: None,
+            radius_scale: None,
+            opacity: None,
             animations: theme.animations,
             base16: theme.palette,
             colors: theme.overrides,
+            tokens: theme.token_file.clone(),
         }
     }
 
+    /// `[tokens]` with the old top-level keys folded in where it lacks them.
+    pub fn token_file(&self) -> TokensPartial {
+        let mut file = self.tokens.clone();
+        file.text.base_size = file.text.base_size.or(self.font_size);
+        file.radius.scale = file.radius.scale.or(self.radius_scale);
+        file.surface.opacity = file.surface.opacity.or(self.opacity);
+        file
+    }
+
+    /// The token values out of range, for `--validate`.
+    pub fn clamped(&self) -> Vec<Clamped> {
+        Tokens::resolve(&self.token_file()).1
+    }
+
     pub fn into_theme(self) -> Theme {
+        let file = self.token_file();
         let mut theme = match schemes::retired_palette(&self.name) {
             Some(retired) if retired == self.base16 => {
                 tracing::warn!(
@@ -252,11 +335,11 @@ impl StoredTheme {
             }
             None => Theme::from_palette(self.name, self.base16),
         };
-        theme.font_size = px(self.font_size);
-        theme.set_radius_scale(self.radius_scale);
-        theme.set_opacity(self.opacity);
         theme.animations = self.animations;
-        theme.set_overrides(self.colors);
+        theme.overrides = self.colors;
+        for clamped in theme.set_token_file(file) {
+            tracing::warn!("theme.toml: {clamped}");
+        }
         theme
     }
 }
@@ -303,10 +386,8 @@ mod tests {
 
     #[test]
     fn stored_theme_round_trips_through_toml() {
-        let mut theme = Theme {
-            font_size: px(15.0),
-            ..Default::default()
-        };
+        let mut theme = Theme::default();
+        theme.set_font_size(px(15.0));
         theme.set_overrides(ThemeColorsRefinement {
             text_accent: Some(gpui::hsla(0.5, 1.0, 0.5, 1.0)),
             ..Default::default()
@@ -317,7 +398,7 @@ mod tests {
         let restored = decoded.into_theme();
 
         assert_eq!(restored.name, theme.name);
-        assert_eq!(restored.font_size, theme.font_size);
+        assert_eq!(restored.font_size(), px(15.0));
         assert_eq!(restored.palette, theme.palette);
         assert_eq!(restored.colors, theme.colors);
     }
@@ -332,12 +413,10 @@ mod tests {
 
     #[test]
     fn font_size_is_independent_of_the_palette() {
-        let mut theme = Theme {
-            font_size: px(18.0),
-            ..Default::default()
-        };
+        let mut theme = Theme::default();
+        theme.set_font_size(px(18.0));
         theme.set_palette("Other", Base16Palette::default());
-        assert_eq!(theme.font_size, px(18.0));
+        assert_eq!(theme.font_size(), px(18.0));
     }
 
     /// Like the font size, the corner style and opacity are the user's, not
@@ -349,15 +428,15 @@ mod tests {
         theme.set_opacity(0.8);
         theme.animations = false;
         theme.set_palette("Other", Base16Palette::default());
-        assert_eq!(theme.radius_scale, 0.0);
-        assert_eq!(theme.opacity, 0.8);
+        assert_eq!(theme.radius_scale(), 0.0);
+        assert_eq!(theme.opacity(), 0.8);
         assert!(!theme.animations);
 
         let encoded = toml::to_string_pretty(&StoredTheme::from_theme(&theme)).unwrap();
         let restored: StoredTheme = toml::from_str(&encoded).unwrap();
         let restored = restored.into_theme();
-        assert_eq!(restored.radius_scale, 0.0);
-        assert_eq!(restored.opacity, 0.8);
+        assert_eq!(restored.radius_scale(), 0.0);
+        assert_eq!(restored.opacity(), 0.8);
         assert!(!restored.animations);
     }
 
@@ -365,14 +444,14 @@ mod tests {
     fn an_untouched_retired_scheme_loads_the_default_scheme() {
         let stored = StoredTheme {
             name: "Default Dark".into(),
-            opacity: 0.8,
+            opacity: Some(0.8),
             base16: schemes::retired_palette("Default Dark").unwrap(),
             ..StoredTheme::default()
         };
         let theme = stored.into_theme();
         assert_eq!(theme.name, DEFAULT_SCHEME);
         assert_eq!(theme.palette, Base16Palette::default());
-        assert_eq!(theme.opacity, 0.8);
+        assert_eq!(theme.opacity(), 0.8);
     }
 
     #[test]
@@ -394,8 +473,8 @@ mod tests {
     fn a_theme_file_without_the_new_keys_gets_the_defaults() {
         let theme: StoredTheme = toml::from_str("name = \"Old\"\nfont_size = 13.0\n").unwrap();
         let theme = theme.into_theme();
-        assert_eq!(theme.radius_scale, Theme::DEFAULT_RADIUS_SCALE);
-        assert_eq!(theme.opacity, Theme::DEFAULT_OPACITY);
+        assert_eq!(theme.radius_scale(), Theme::DEFAULT_RADIUS_SCALE);
+        assert_eq!(theme.opacity(), Theme::DEFAULT_OPACITY);
         assert!(theme.animations);
     }
 
@@ -411,6 +490,6 @@ mod tests {
         assert_eq!(theme.surface_opacity(Some(7.0)), 1.0);
         assert_eq!(theme.surface_opacity(Some(-1.0)), 0.0);
         theme.set_opacity(3.0);
-        assert_eq!(theme.opacity, 1.0);
+        assert_eq!(theme.opacity(), 1.0);
     }
 }

@@ -236,13 +236,22 @@ impl ActiveConfig for App {
 /// parse diagnostic. `false` when one of them failed, so `--validate` can exit
 /// non-zero - the point is to check a file before the shell reloads it.
 pub fn validate() -> bool {
-    fn check<T: serde::de::DeserializeOwned>(path: anyhow::Result<PathBuf>) -> bool {
+    /// `notes` lists what parsed but is not used as written.
+    fn check<T: serde::de::DeserializeOwned>(
+        path: anyhow::Result<PathBuf>,
+        notes: fn(&T) -> Vec<String>,
+    ) -> bool {
         let verdict = path.and_then(|path| {
-            let verdict = match persistence::parse_toml::<T>(&path)? {
-                Some(_) => "ok",
-                None => "absent, defaults apply",
+            let parsed = persistence::parse_toml::<T>(&path)?;
+            let verdict = if parsed.is_some() {
+                "ok"
+            } else {
+                "absent, defaults apply"
             };
             println!("{}: {verdict}", path.display());
+            for note in parsed.as_ref().map(notes).unwrap_or_default() {
+                println!("  {note}");
+            }
             Ok(())
         });
 
@@ -256,9 +265,15 @@ pub fn validate() -> bool {
     }
 
     // `&`, not `&&`: report every file rather than stopping at the first bad one.
-    check::<Config>(persistence::config_path())
-        & check::<StoredTheme>(theme::persistence::theme_path())
-        & check::<State>(state::state_path())
+    check::<Config>(persistence::config_path(), |_| Vec::new())
+        & check::<StoredTheme>(theme::persistence::theme_path(), |theme| {
+            theme
+                .clamped()
+                .iter()
+                .map(|c| format!("clamped: {c}"))
+                .collect()
+        })
+        & check::<State>(state::state_path(), |_| Vec::new())
 }
 
 /// Notify about anything [`Config::init`] could not parse. Called once the

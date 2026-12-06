@@ -80,7 +80,7 @@ impl RenderOnce for KeybindingHint {
 
         let size = self
             .size
-            .unwrap_or_else(|| TextSize::Small.pixels(cx.theme().font_size));
+            .unwrap_or_else(|| TextSize::Small.pixels(cx.theme().font_size()));
 
         let mut base = h_flex();
         base.text_style().font_style = Some(FontStyle::Italic);

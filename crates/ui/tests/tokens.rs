@@ -1,0 +1,214 @@
+//! The `[tokens]` file form, the contrast floor over the built-in schemes and
+//! the motion budget. None of these touch the global token store.
+
+use ui::{StoredTheme, Theme, Token, Tokens, TokensPartial, builtin_schemes, contrast_violations};
+
+fn parse(toml: &str) -> StoredTheme {
+    toml::from_str(toml).unwrap()
+}
+
+#[test]
+fn a_partial_tokens_table_round_trips() {
+    let stored = parse(
+        "name = \"Mine\"\n\
+         [tokens.grid]\nunit = 5.0\n\
+         [tokens.roles.body]\nweight = \"bold\"\n\
+         [tokens.state]\ntext_muted = \"base05\"\n\
+         [tokens.motion.transitions]\nbounce = false\n",
+    );
+    assert_eq!(stored.tokens.grid.unit, Some(5.0));
+    let encoded = toml::to_string_pretty(&stored).unwrap();
+    let decoded: StoredTheme = toml::from_str(&encoded).unwrap();
+    assert_eq!(decoded.tokens, stored.tokens);
+
+    let (tokens, clamped) = Tokens::resolve(&decoded.tokens);
+    assert!(clamped.is_empty());
+    assert_eq!(tokens.grid.unit, 5.0);
+    assert_eq!(tokens.roles.body.weight, ui::Weight::Bold);
+    assert_eq!(tokens.state.text_muted, ui::Slot::Base05);
+    assert!(!tokens.motion.transitions.bounce);
+    assert_eq!(tokens.spacing, Tokens::default().spacing);
+}
+
+#[test]
+fn changed_values_round_trip_through_their_partial() {
+    let mut tokens = Tokens::default();
+    tokens.radius.medium = 3.0;
+    tokens.surface.dock = Some(0.5);
+    tokens.motion.bouncy.bounce = 0.1;
+    let encoded = toml::to_string_pretty(&tokens.to_partial()).unwrap();
+    let decoded: TokensPartial = toml::from_str(&encoded).unwrap();
+    assert_eq!(Tokens::resolve(&decoded), (tokens, Vec::new()));
+}
+
+#[test]
+fn the_full_default_set_round_trips_and_never_clamps() {
+    let full = Tokens::default().fill();
+    let encoded = toml::to_string_pretty(&full).unwrap();
+    let decoded: TokensPartial = toml::from_str(&encoded).unwrap();
+    assert_eq!(Tokens::resolve(&decoded), (Tokens::default(), Vec::new()));
+}
+
+#[test]
+fn an_unknown_key_fails_the_parse() {
+    for toml in [
+        "[tokens]\ngrid_unit = 4.0\n",
+        "[tokens.grid]\nunits = 4.0\n",
+        "[tokens.motion.snappy]\nsettle = 100.0\n",
+    ] {
+        assert!(toml::from_str::<StoredTheme>(toml).is_err(), "{toml}");
+    }
+}
+
+#[test]
+fn an_empty_tokens_table_gives_the_defaults() {
+    let stored = parse("[tokens]\n");
+    assert!(stored.tokens.is_empty());
+    assert_eq!(Tokens::resolve(&stored.token_file()).0, Tokens::default());
+    assert_eq!(stored.into_theme().tokens(), &Tokens::default());
+}
+
+#[test]
+fn the_old_top_level_keys_are_honoured() {
+    let theme = parse("font_size = 15.0\nradius_scale = 0.5\nopacity = 0.8\n").into_theme();
+    assert_eq!(theme.font_size(), gpui::px(15.0));
+    assert_eq!(theme.radius_scale(), 0.5);
+    assert_eq!(theme.opacity(), 0.8);
+
+    // The `[tokens]` spelling wins, and a save writes only that one.
+    let stored = parse("font_size = 15.0\n[tokens.text]\nbase_size = 14.0\n");
+    let theme = stored.into_theme();
+    assert_eq!(theme.font_size(), gpui::px(14.0));
+    let encoded = toml::to_string_pretty(&StoredTheme::from_theme(&theme)).unwrap();
+    assert!(!encoded.contains("font_size"), "{encoded}");
+    assert!(encoded.contains("base_size = 14"), "{encoded}");
+}
+
+#[test]
+fn clamping_reports_its_keys() {
+    let stored = parse(
+        "opacity = 3.0\n\
+         [tokens.grid]\nunit = 0.0\n\
+         [tokens.motion.snappy]\nsettle_ms = -5.0\n\
+         [tokens.surface]\ndock = -1.0\n",
+    );
+    let clamped = stored.clamped();
+    let keys: Vec<&str> = clamped.iter().map(|c| c.key.as_str()).collect();
+    assert_eq!(
+        keys,
+        [
+            "tokens.grid.unit",
+            "tokens.surface.opacity",
+            "tokens.surface.dock",
+            "tokens.motion.snappy.settle_ms",
+        ]
+    );
+    assert_eq!(clamped[0].used, 1.0);
+    assert_eq!(
+        clamped[0].to_string(),
+        "tokens.grid.unit = 0 is out of range, using 1"
+    );
+
+    let theme = stored.into_theme();
+    assert_eq!(theme.tokens().grid.unit, 1.0);
+    assert_eq!(theme.opacity(), 1.0);
+    assert_eq!(theme.tokens().surface.dock, Some(0.0));
+}
+
+#[test]
+fn a_plain_theme_serializes_without_a_tokens_table() {
+    let encoded = toml::to_string_pretty(&StoredTheme::from_theme(&Theme::default())).unwrap();
+    assert!(!encoded.contains("tokens"), "{encoded}");
+}
+
+#[test]
+fn every_default_dimension_is_on_the_half_unit_grid() {
+    let t = Tokens::default();
+    let s = &t.spacing;
+    let r = &t.radius;
+    let i = &t.icon;
+    let units = [
+        s.xxsmall,
+        s.xsmall,
+        s.small,
+        s.medium,
+        s.large,
+        s.xlarge,
+        s.xxlarge,
+        s.xxxlarge,
+        r.xsmall,
+        r.small,
+        r.medium,
+        r.large,
+        r.xlarge,
+        r.xxlarge,
+        r.nested_floor,
+        i.indicator,
+        i.xsmall,
+        i.small,
+        i.medium,
+        i.large,
+        i.xlarge,
+        i.xxlarge,
+    ];
+    for value in units {
+        assert_eq!((value * 2.).fract(), 0., "{value}");
+    }
+    // Same for the named sizes, through their file form.
+    let size = toml::Table::try_from(t.size.fill()).unwrap();
+    for (key, value) in size {
+        let value = value.as_float().unwrap();
+        assert_eq!((value * 2.).fract(), 0., "size.{key} = {value}");
+    }
+}
+
+/// Text at rest, hovered and selected reaches the text minimum and icons
+/// the icon minimum, on every built-in scheme. Checked: `text`,
+/// `text_muted`, `text_accent`, `icon`, `icon_muted`, `icon_accent` over
+/// the background, the surface, ghost hover, ghost selected and selected
+/// (each composited over both) and element hover. Placeholder and disabled
+/// colours, and accent text on element hover, are exempt.
+#[test]
+fn every_scheme_meets_the_contrast_minimums() {
+    let state = Tokens::default().state;
+    let failures: Vec<String> = builtin_schemes()
+        .into_iter()
+        .flat_map(|scheme| {
+            let colors = scheme.palette.into_colors_with(&state);
+            contrast_violations(&colors, &state)
+                .into_iter()
+                .map(move |v| format!("{}: {v}", scheme.name))
+        })
+        .collect();
+    assert_eq!(builtin_schemes().len(), 7);
+    assert!(failures.is_empty(), "\n  {}", failures.join("\n  "));
+}
+
+#[test]
+fn the_default_motion_stays_within_its_budget() {
+    let violations = ui::motion::budget_violations(&Tokens::default());
+    assert!(violations.is_empty(), "\n  {}", violations.join("\n  "));
+}
+
+#[test]
+fn the_budget_catches_a_slow_or_bouncy_spring_and_a_long_cascade() {
+    let mut tokens = Tokens::default();
+    tokens.motion.smooth.settle_ms = 400.;
+    tokens.motion.bouncy.bounce = 0.3;
+    tokens.motion.stagger_ms = 40.;
+    let violations = ui::motion::budget_violations(&tokens);
+    assert_eq!(violations.len(), 3, "{violations:#?}");
+}
+
+#[test]
+fn a_spring_settles_when_its_tokens_say() {
+    for (settle_ms, bounce) in [(190., 0.), (280., 0.), (300., 0.12)] {
+        let config = ui::motion::spring_config(&ui::SpringTokens { settle_ms, bounce });
+        let settle = config
+            .settle_time(gpui::SpringState::default(), 1., ui::motion::SETTLE_EPSILON)
+            .as_secs_f32()
+            * 1000.;
+        assert!((settle - settle_ms).abs() < 0.5, "{settle_ms}: {settle}");
+        assert!((ui::motion::overshoot(config) - bounce).abs() < 1e-3);
+    }
+}

@@ -1,54 +1,91 @@
-//! Spacing, typography, radius and opacity tokens.
+//! Spacing, typography, radius and opacity tokens, resolved through the
+//! process-wide token store.
 
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, LazyLock, PoisonError, RwLock};
 
 use gpui::{Hsla, Pixels, Rems, px, rems};
 
 use super::{Appearance, Theme};
 
+mod model;
+
+pub use model::*;
+
+/// The resolved tokens of the global theme. Process-wide rather than a
+/// theme argument so call sites without a context (closures, consts made
+/// fns) read them; `Theme::set` is the one writer.
+static STORE: LazyLock<RwLock<Arc<Tokens>>> = LazyLock::new(Default::default);
+
+/// The tokens of the global theme; the defaults before one is set.
+pub fn tokens() -> Arc<Tokens> {
+    STORE.read().unwrap_or_else(PoisonError::into_inner).clone()
+}
+
+/// Read the store without cloning the `Arc`. `f` must not call back into
+/// the store: a waiting writer would deadlock a nested read.
+pub(crate) fn with<R>(f: impl FnOnce(&Tokens) -> R) -> R {
+    f(&STORE.read().unwrap_or_else(PoisonError::into_inner))
+}
+
+pub(crate) fn store(tokens: Arc<Tokens>) {
+    *STORE.write().unwrap_or_else(PoisonError::into_inner) = tokens;
+}
+
+/// `units` grid units in px.
+pub fn grid(units: f32) -> Pixels {
+    px(with(|t| units * t.grid.unit))
+}
+
 /// gpui's default rem size.
 const NOMINAL_REM_PX: f32 = 16.0;
 
-/// Semantic spacing step used for gaps, padding, and margins.
+/// Semantic spacing step used for gaps, padding, and margins; each is
+/// `[tokens.spacing]` grid units.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Spacing {
     /// 0px
     None,
-    /// 2px
+    /// 0.5 unit, 2px
     XXSmall,
-    /// 4px
+    /// 1 unit, 4px
     XSmall,
-    /// 6px
+    /// 2 units, 8px (was 6px before the grid)
     Small,
-    /// 8px
+    /// 2 units, 8px
     Medium,
-    /// 12px
+    /// 3 units, 12px
     Large,
-    /// 16px
+    /// 4 units, 16px
     XLarge,
-    /// 20px
+    /// 5 units, 20px
     XXLarge,
-    /// 24px
+    /// 6 units, 24px
     XXXLarge,
 }
 
 impl Spacing {
-    pub const fn pixels(self) -> Pixels {
+    pub fn pixels(self) -> Pixels {
         px(self.value())
     }
 
     /// The raw pixel count.
-    pub const fn value(self) -> f32 {
+    pub fn value(self) -> f32 {
+        with(|t| self.units(t) * t.grid.unit)
+    }
+
+    /// The step in grid units, from `tokens`.
+    pub fn units(self, tokens: &Tokens) -> f32 {
+        let s = &tokens.spacing;
         match self {
             Self::None => 0.0,
-            Self::XXSmall => 2.0,
-            Self::XSmall => 4.0,
-            Self::Small => 6.0,
-            Self::Medium => 8.0,
-            Self::Large => 12.0,
-            Self::XLarge => 16.0,
-            Self::XXLarge => 20.0,
-            Self::XXXLarge => 24.0,
+            Self::XXSmall => s.xxsmall,
+            Self::XSmall => s.xsmall,
+            Self::Small => s.small,
+            Self::Medium => s.medium,
+            Self::Large => s.large,
+            Self::XLarge => s.xlarge,
+            Self::XXLarge => s.xxlarge,
+            Self::XXXLarge => s.xxxlarge,
         }
     }
 }
@@ -76,15 +113,21 @@ impl TextSize {
         rems(self.ratio())
     }
 
-    /// This size's multiplier over the base font size.
-    pub const fn ratio(self) -> f32 {
+    /// This size's multiplier over the base font size, from `[tokens.text]`.
+    pub fn ratio(self) -> f32 {
+        with(|t| self.ratio_in(t))
+    }
+
+    /// [`ratio`](Self::ratio) from explicit tokens.
+    pub fn ratio_in(self, tokens: &Tokens) -> f32 {
+        let t = &tokens.text;
         match self {
-            Self::XSmall => 0.77,
-            Self::Small => 0.85,
+            Self::XSmall => t.xsmall,
+            Self::Small => t.small,
             Self::Default => 1.0,
-            Self::Medium => 1.08,
-            Self::Large => 1.23,
-            Self::XLarge => 1.38,
+            Self::Medium => t.medium,
+            Self::Large => t.large,
+            Self::XLarge => t.xlarge,
         }
     }
 
@@ -94,23 +137,23 @@ impl TextSize {
     }
 }
 
-/// Semantic icon size.
+/// Semantic icon size; each preset is `[tokens.icon]` grid units.
 #[derive(Debug, Default, Clone, Copy, PartialEq)]
 pub enum IconSize {
-    /// 10px - status dots and other decorations.
+    /// 3 units, 12px (was 10px) - status dots and other decorations.
     Indicator,
-    /// 12px
+    /// 3 units, 12px
     XSmall,
-    /// 14px
+    /// 4 units, 16px (was 14px)
     Small,
-    /// 16px
+    /// 4 units, 16px
     #[default]
     Medium,
-    /// 18px
+    /// 5 units, 20px (was 18px)
     Large,
-    /// 20px
+    /// 5 units, 20px
     XLarge,
-    /// 48px
+    /// 12 units, 48px
     XXLarge,
     /// A caller-specified size in [`Rems`], bypassing the preset ladder.
     Custom(Rems),
@@ -149,22 +192,28 @@ impl IconSize {
     }
 
     /// The raw pixel count of a preset; `Fill` has none and reads as `Medium`.
-    pub const fn value(self) -> f32 {
+    pub fn value(self) -> f32 {
         match self {
             Self::Custom(_) | Self::Fill => NOMINAL_REM_PX,
             Self::Exact(p) => p,
-            Self::Indicator => 10.0,
-            Self::XSmall => 12.0,
-            Self::Small => 14.0,
-            Self::Medium => 16.0,
-            Self::Large => 18.0,
-            Self::XLarge => 20.0,
-            Self::XXLarge => 48.0,
+            preset => with(|t| {
+                let i = &t.icon;
+                let units = match preset {
+                    Self::Indicator => i.indicator,
+                    Self::XSmall => i.xsmall,
+                    Self::Small => i.small,
+                    Self::Large => i.large,
+                    Self::XLarge => i.xlarge,
+                    Self::XXLarge => i.xxlarge,
+                    _ => i.medium,
+                };
+                units * t.grid.unit
+            }),
         }
     }
 }
 
-/// Semantic border radius.
+/// Semantic border radius; each step is `[tokens.radius]` grid units.
 ///
 /// Every value is multiplied by the theme's `radius_scale`, so `0` is square
 /// everywhere (pills and circles included) and `>1` is rounder.
@@ -172,36 +221,26 @@ impl IconSize {
 pub enum Radius {
     /// 0px
     None,
-    /// 2px
+    /// 0.5 unit, 2px
     XSmall,
-    /// 4px
+    /// 1 unit, 4px
     Small,
-    /// 6px
+    /// 2 units, 8px (was 6px before the grid)
     #[default]
     Medium,
-    /// 8px
+    /// 2 units, 8px
     Large,
-    /// 12px
+    /// 3 units, 12px
     XLarge,
-    /// 16px
+    /// 4 units, 16px
     XXLarge,
     /// Fully rounded (pill).
     Full,
 }
 
-/// The theme's `radius_scale`, as f32 bits. Process-wide rather than a
-/// theme argument so the ~100 `Radius::X.pixels()` call sites, many of them
-/// in closures without a context, stay as they are; `Theme::set` keeps it in
-/// step with the global theme.
-static RADIUS_SCALE: AtomicU32 = AtomicU32::new(1.0f32.to_bits());
-
 /// The multiplier every [`Radius`] currently resolves through.
 pub fn radius_scale() -> f32 {
-    f32::from_bits(RADIUS_SCALE.load(Ordering::Relaxed))
-}
-
-pub(crate) fn set_radius_scale(scale: f32) {
-    RADIUS_SCALE.store(scale.to_bits(), Ordering::Relaxed);
+    with(|t| t.radius.scale)
 }
 
 impl Radius {
@@ -214,21 +253,28 @@ impl Radius {
 
     /// The pixel count after the theme scale.
     pub fn value(self) -> f32 {
-        self.scaled(radius_scale())
+        with(|t| self.base_in(t) * t.radius.scale)
     }
 
     /// The pixel count before scaling.
-    pub const fn base(self) -> f32 {
-        match self {
+    pub fn base(self) -> f32 {
+        with(|t| self.base_in(t))
+    }
+
+    /// [`base`](Self::base) from explicit tokens.
+    pub fn base_in(self, tokens: &Tokens) -> f32 {
+        let r = &tokens.radius;
+        let units = match self {
             Self::None => 0.0,
-            Self::XSmall => 2.0,
-            Self::Small => 4.0,
-            Self::Medium => 6.0,
-            Self::Large => 8.0,
-            Self::XLarge => 12.0,
-            Self::XXLarge => 16.0,
-            Self::Full => 9999.0,
-        }
+            Self::XSmall => r.xsmall,
+            Self::Small => r.small,
+            Self::Medium => r.medium,
+            Self::Large => r.large,
+            Self::XLarge => r.xlarge,
+            Self::XXLarge => r.xxlarge,
+            Self::Full => return 9999.0,
+        };
+        units * tokens.grid.unit
     }
 
     /// `base` at an explicit scale; what [`value`](Self::value) does with
@@ -255,15 +301,17 @@ pub fn inset_radius(outer: Pixels, padding: Pixels) -> Pixels {
 }
 
 /// [`inset_radius`] for a card or row inside a padded surface: concentric,
-/// but never sharper than [`Radius::Large`] while the surface itself is
-/// rounded, so a panel padded by its own radius keeps soft, round cards.
+/// but never sharper than `[tokens.radius] nested_floor` while the surface
+/// itself is rounded, so a panel padded by its own radius keeps soft, round
+/// cards.
 pub fn nested_radius(outer: Pixels, padding: Pixels) -> Pixels {
-    inset_radius(outer, padding).max(Radius::Large.pixels().min(outer))
+    let floor = with(|t| px(t.radius.nested_floor * t.grid.unit * t.radius.scale));
+    inset_radius(outer, padding).max(floor.min(outer))
 }
 
 /// Semantic alpha for UI states. These fade text, borders and fills within a
 /// surface; the surface's own translucency is `Theme::surface` and is never
-/// multiplied into content.
+/// multiplied into content. Values from `[tokens.opacity]`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Opacity {
     /// 0: a gradient's transparent end.
@@ -281,25 +329,29 @@ pub enum Opacity {
 }
 
 impl Opacity {
-    pub const fn value(self) -> f32 {
-        match self {
-            Self::Hidden => 0.0,
-            Self::Shadow => 0.08,
-            Self::Faint => 0.15,
-            Self::Subtle => 0.3,
-            Self::Muted => 0.5,
-            Self::Soft => 0.7,
-        }
+    pub fn value(self) -> f32 {
+        with(|t| self.value_in(&t.opacity, Appearance::Dark))
     }
 
     /// Borders need more alpha on a light surface to read at all, shadows
     /// less; the rest are the same either way.
-    pub const fn on(self, appearance: Appearance) -> f32 {
-        match (self, appearance) {
-            (Self::Shadow, Appearance::Light) => 0.04,
-            (Self::Subtle, Appearance::Light) => 0.45,
-            (Self::Muted, Appearance::Light) => 0.65,
-            _ => self.value(),
+    pub fn on(self, appearance: Appearance) -> f32 {
+        with(|t| self.value_in(&t.opacity, appearance))
+    }
+
+    /// [`on`](Self::on) from explicit tokens.
+    pub fn value_in(self, o: &OpacityTokens, appearance: Appearance) -> f32 {
+        let light = appearance == Appearance::Light;
+        match self {
+            Self::Hidden => o.hidden,
+            Self::Shadow if light => o.shadow_light,
+            Self::Shadow => o.shadow,
+            Self::Faint => o.faint,
+            Self::Subtle if light => o.subtle_light,
+            Self::Subtle => o.subtle,
+            Self::Muted if light => o.muted_light,
+            Self::Muted => o.muted,
+            Self::Soft => o.soft,
         }
     }
 }
@@ -325,8 +377,9 @@ impl Fade for Hsla {
 mod tests {
     use super::*;
 
+    /// Steps never shrink; `Small` and `Medium` share 8px since the grid.
     #[test]
-    fn spacing_is_monotonically_increasing() {
+    fn spacing_never_decreases() {
         let steps = [
             Spacing::None,
             Spacing::XXSmall,
@@ -340,8 +393,8 @@ mod tests {
         ];
         for window in steps.windows(2) {
             assert!(
-                window[0].pixels() < window[1].pixels(),
-                "{:?} ({:?}) should be less than {:?} ({:?})",
+                window[0].pixels() <= window[1].pixels(),
+                "{:?} ({:?}) should not exceed {:?} ({:?})",
                 window[0],
                 window[0].pixels(),
                 window[1],
@@ -351,7 +404,7 @@ mod tests {
     }
 
     #[test]
-    fn radius_is_monotonically_increasing() {
+    fn radius_never_decreases() {
         let steps = [
             Radius::None,
             Radius::XSmall,
@@ -364,8 +417,8 @@ mod tests {
         ];
         for window in steps.windows(2) {
             assert!(
-                window[0].base() < window[1].base(),
-                "{:?} should be smaller than {:?}",
+                window[0].base() <= window[1].base(),
+                "{:?} should not exceed {:?}",
                 window[0],
                 window[1],
             );

@@ -4,8 +4,8 @@ use std::rc::Rc;
 
 use gpui::{
     AnimationExt as _, AnyElement, App, ClickEvent, Div, ElementId, FontStyle, FontWeight, Hsla,
-    IntoElement, Pixels, RenderOnce, SharedString, SpringAnimation, StyledText, TextRun, Window,
-    div, font, prelude::*, px,
+    IntoElement, Pixels, RenderOnce, SharedString, StyledText, TextRun, Window, div, font,
+    prelude::*, px,
 };
 
 use super::{BarCtx, BarSegment, IslandEnds};
@@ -363,7 +363,7 @@ pub fn bell(ctx: &BarCtx, name: impl Into<IconSource>, unread: usize, pops: usiz
                 )
                 .with_spring(
                     ("notification-bell-pop", pops),
-                    SpringAnimation::new(motion::BOUNCY)
+                    motion::spring(motion::Transition::Bounce, motion::bouncy())
                         .to(0.)
                         .from(if pops > 0 { -4. } else { 0. })
                         .with_epsilon(0.05),

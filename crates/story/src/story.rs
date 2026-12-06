@@ -858,7 +858,7 @@ impl Render for Gallery {
                 .child(view)
                 .into_any_element();
         }
-        let translucent = cx.theme().opacity < 1.0;
+        let translucent = cx.theme().opacity() < 1.0;
         let weak = cx.entity().downgrade();
         if let Some(offset) = self.scroll_to {
             // Every frame, since the first layout clamps it to an empty page.
@@ -1055,7 +1055,7 @@ impl Gallery {
         const SCALES: [f32; 5] = [0.0, 0.5, 1.0, 1.5, 2.0];
         const OPACITIES: [f32; 4] = [1.0, 0.85, 0.7, 0.5];
         let theme = cx.theme();
-        let (scale, opacity) = (theme.radius_scale, theme.opacity);
+        let (scale, opacity) = (theme.radius_scale(), theme.opacity());
         let weak = cx.entity().downgrade();
 
         let row = |label: &'static str, buttons: Vec<Button>| {
@@ -1196,7 +1196,7 @@ fn main() {
                     ..Default::default()
                 },
                 |window, cx| {
-                    window.set_rem_size(cx.theme().font_size);
+                    window.set_rem_size(cx.theme().font_size());
                     cx.new(|cx| Gallery::new(window, cx))
                 },
             )
