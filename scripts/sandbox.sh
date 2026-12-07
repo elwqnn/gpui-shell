@@ -49,7 +49,11 @@ wait_for() {
   done
 }
 
-running() { [[ -S $DIR/gpuishell.sock ]] || die "not running (scripts/sandbox.sh start)"; }
+# A crashed shell leaves its socket file behind: require a listener on it.
+running() {
+  [[ -n $(ss -Hxl src "$DIR/gpuishell.sock" 2>/dev/null) ]] ||
+    die "shell not running (see $DIR/gpuishell.log, or stop and start)"
+}
 
 sandbox_pids() {
   grep -lzxF "XDG_RUNTIME_DIR=$DIR" /proc/[0-9]*/environ 2>/dev/null | cut -d/ -f3 || true
