@@ -87,7 +87,7 @@ The four modules you type most have a symbol: `@` apps, `$` shell, `!` web and `
 | `prefix`  | `string`   | See the table below        | Command prefix to invoke the module. |
 | `aliases` | `[string]` | The old prefix, or `[]`    | More prefixes that invoke the module. `aliases = []` turns the old prefix off. |
 
-When several prefixes or aliases match, the longest wins.
+When several prefixes or aliases match, the longest wins. A prefix or alias used by two modules goes to one of them only, so keep them unique.
 
 The `[launcher.modules.help]` section is no longer used. A config that still has it loads, and the shell logs a warning.
 

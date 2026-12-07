@@ -36,10 +36,16 @@ impl ModuleMeta {
         let inspector = Inspector::new(self.name)
             .subtitle(self.description)
             .fact("Prefix", self.prefix.clone());
-        if self.aliases.is_empty() {
+        let aliases: Vec<&str> = self
+            .aliases
+            .iter()
+            .map(String::as_str)
+            .filter(|alias| *alias != self.prefix.as_ref())
+            .collect();
+        if aliases.is_empty() {
             inspector
         } else {
-            inspector.fact("Aliases", self.aliases.join(" "))
+            inspector.fact("Aliases", aliases.join(" "))
         }
     }
 }

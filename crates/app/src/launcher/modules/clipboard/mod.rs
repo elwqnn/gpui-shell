@@ -129,7 +129,7 @@ impl ClipboardModule {
                 .description(message.clone().unwrap_or_default()),
             ServiceStatus::Stopped | ServiceStatus::Unavailable => {
                 EmptyView::new("Clipboard service is off")
-                    .description("Start it from the services module (;s)")
+                    .description("Start it from the services module")
             }
             _ if self.entries.is_empty() => EmptyView::new("Nothing copied yet")
                 .description("Text and images you copy show up here"),
