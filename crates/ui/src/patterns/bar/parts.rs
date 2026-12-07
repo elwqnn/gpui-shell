@@ -614,7 +614,9 @@ fn island(
     }
     let ends = |member: Option<&IslandMember>, start: bool| {
         let (first, last) = member.map_or((px(0.), px(0.)), |m| m.chrome.ends.get(ctx.vertical));
-        segment.padding.unwrap_or(if start { first } else { last })
+        segment
+            .padding
+            .unwrap_or((if start { first } else { last }) * ctx.scale)
     };
     let start = ends(members.first(), true);
     let end = ends(members.last(), false);

@@ -53,12 +53,12 @@ pub(super) fn panel_part(
 pub trait PanelSurface: Styled + Sized {
     /// A floating popover, filled at the theme's surface opacity.
     fn panel_surface(self, cx: &App) -> Self {
-        panel_chrome(self, cx.theme().surface(None), cx)
+        panel_chrome(self, cx.theme().surface(None), 1., cx)
     }
 
     /// [`panel_surface`](Self::panel_surface) filled as the shell fills `surface`.
     fn panel_surface_for(self, surface: Surface, cx: &App) -> Self {
-        panel_chrome(self, cx.theme().surface_for(surface), cx)
+        surface_chrome(self, surface, 1., cx)
     }
 
     /// A card *inside* a panel - one slider, one expanded section - padded
@@ -77,12 +77,17 @@ pub trait PanelSurface: Styled + Sized {
 
 impl<T: Styled> PanelSurface for T {}
 
-fn panel_chrome<S: Styled>(surface: S, fill: Hsla, cx: &App) -> S {
+/// `surface`'s chrome with its corner at `scale`, for a miniature of it.
+pub fn surface_chrome<S: Styled>(s: S, surface: Surface, scale: f32, cx: &App) -> S {
+    panel_chrome(s, cx.theme().surface_for(surface), scale, cx)
+}
+
+fn panel_chrome<S: Styled>(surface: S, fill: Hsla, scale: f32, cx: &App) -> S {
     surface
         .bg(fill)
         .border(border_width())
         .border_color(cx.theme().colors().border)
-        .rounded(surface_radius())
+        .rounded(surface_radius() * scale)
         // Set here so a fitted panel measures its text in the same font.
         .ui_font()
 }

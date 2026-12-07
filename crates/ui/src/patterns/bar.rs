@@ -57,6 +57,17 @@ pub enum BarShape {
     Islands,
 }
 
+impl BarShape {
+    pub fn scaled(self, scale: f32) -> Self {
+        match self {
+            Self::Floating { radius } => Self::Floating {
+                radius: radius * scale,
+            },
+            shape => shape,
+        }
+    }
+}
+
 /// Where a section sits along the bar's long axis.
 #[derive(Clone, Copy)]
 enum Align {
@@ -499,6 +510,16 @@ impl ChipGeometry {
             thickness: Some(rhythm.chip()),
             radius,
             margin: rhythm.unit,
+        }
+    }
+
+    pub fn scaled(self, scale: f32) -> Self {
+        Self {
+            padding_main: self.padding_main * scale,
+            padding_cross: self.padding_cross * scale,
+            thickness: self.thickness.map(|thickness| thickness * scale),
+            radius: self.radius * scale,
+            margin: self.margin * scale,
         }
     }
 

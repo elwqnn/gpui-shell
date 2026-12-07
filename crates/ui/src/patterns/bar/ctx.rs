@@ -242,6 +242,8 @@ pub struct BarCtx {
     pub segment: SegmentStyle,
     pub rhythm: BarRhythm,
     pub end_padding: Pixels,
+    /// 1 in the shell; a miniature's factor, which the island ends follow.
+    pub scale: f32,
 }
 
 impl BarCtx {
@@ -295,7 +297,28 @@ impl BarCtx {
             },
             rhythm,
             end_padding: Self::island_margin(),
+            scale: 1.,
         }
+    }
+
+    /// This bar at `scale`, for a miniature of it: same look, every extent scaled.
+    pub fn scaled(mut self, scale: f32) -> Self {
+        self.scale *= scale;
+        self.chip.single = self.chip.single.scaled(scale);
+        self.chip.group = self.chip.group.scaled(scale);
+        let segment = &mut self.segment;
+        segment.radius *= scale;
+        segment.thickness *= scale;
+        segment.padding = segment.padding.map(|padding| padding * scale);
+        segment.gap *= scale;
+        segment.inset *= scale;
+        self.end_padding *= scale;
+        // What `parts::section` draws between members; widget metrics stay with the widgets.
+        let metrics = &mut self.metrics;
+        metrics.divider *= scale;
+        metrics.item_gap *= scale;
+        metrics.chip_gap *= scale;
+        self
     }
 
     /// The radius of a part `side` across centred in an island, concentric

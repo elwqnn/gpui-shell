@@ -18,6 +18,7 @@ use crate::{ActiveTheme, Radius, Surface};
 pub struct ScreenFrame {
     sides: FrameSides,
     bar_border: bool,
+    scale: f32,
 }
 
 impl ScreenFrame {
@@ -25,7 +26,14 @@ impl ScreenFrame {
         Self {
             sides,
             bar_border: false,
+            scale: 1.,
         }
+    }
+
+    /// The hole's corner at `scale`, for a miniature of the screen.
+    pub fn scale(mut self, scale: f32) -> Self {
+        self.scale = scale;
+        self
     }
 
     /// The bar's `show_border`: the hole is outlined where it replaces a
@@ -196,7 +204,7 @@ impl RenderOnce for ScreenFrame {
             .sides
             .outlined(self.bar_border)
             .then_some(theme.colors().border);
-        let radius = Radius::BarFrame.pixels();
+        let radius = Radius::BarFrame.pixels() * self.scale;
         let sides = self.sides;
         canvas(
             |_, _, _| {},

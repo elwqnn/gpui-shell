@@ -15,7 +15,7 @@ use gpui::{
 pub use hero::{BarCorners, Hero, MediaControls, mini_bar, theme_thumbnail};
 pub use inspector::{Fact, Inspector, MenuEntry, MenuView, Related, RelatedRow, render_inspector};
 
-use super::surface_radius;
+use super::PanelSurface;
 use crate::{
     ActiveTheme, Button, ButtonCommon, ButtonStyle, ClickHandler, Clickable, Color,
     HighlightedLabel, Icon, IconName, IconSize, IconSource, Indicator, KeyBinding, Label,
@@ -819,7 +819,6 @@ impl LauncherFrame {
 
 impl RenderOnce for LauncherFrame {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let background = cx.theme().surface_for(Surface::Launcher);
         let colors = cx.theme().colors();
         let border = colors.border;
 
@@ -827,12 +826,8 @@ impl RenderOnce for LauncherFrame {
             .size_full()
             .flex()
             .flex_col()
-            .ui_font()
             .overflow_hidden()
-            .bg(background)
-            .border(border_width())
-            .border_color(border)
-            .rounded(surface_radius())
+            .panel_surface_for(Surface::Launcher, cx)
             .text_color(colors.text)
             .child(
                 div()

@@ -113,18 +113,26 @@ fn tones(level: u8, muted: bool) -> (ProgressTone, Color) {
     }
 }
 
+/// The OSD pill's fill, border and corner.
+pub fn pill_chrome<S: Styled>(pill: S, cx: &App) -> S {
+    let theme = cx.theme();
+    let background = theme.surface_for(Surface::Osd);
+    // Floored, not honoured: the OSD is transient status with nothing else to read it by.
+    let background = Hsla {
+        a: background.a.max(Theme::OSD_MIN_OPACITY),
+        ..background
+    };
+    pill.bg(background)
+        .border(border_width())
+        .border_color(theme.colors().border)
+        .rounded(Radius::Full.pixels())
+}
+
 impl RenderOnce for OsdIndicator {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let (tone, icon_color) = tones(self.level, self.muted);
         let icon = crossfade((self.icon, icon_color), window, cx);
-        let theme = cx.theme();
-        let colors = theme.colors();
-        let background = theme.surface_for(Surface::Osd);
-        // Floored, not honoured: the OSD is transient status with nothing else to read it by.
-        let background = Hsla {
-            a: background.a.max(Theme::OSD_MIN_OPACITY),
-            ..background
-        };
+        let colors = cx.theme().colors();
         let vertical = self.vertical;
 
         let value = div()
@@ -147,10 +155,7 @@ impl RenderOnce for OsdIndicator {
             .justify_center()
             .items_center()
             .gap(Spacing::Large.pixels())
-            .bg(background)
-            .border(border_width())
-            .border_color(colors.border)
-            .rounded(Radius::Full.pixels())
+            .map(|el| pill_chrome(el, cx))
             .map(|el| {
                 if vertical {
                     el.flex_col()

@@ -1,7 +1,7 @@
 //! The bar's look and layout as plain data. The shell maps its config onto
 //! it and the workbench holds one, so a profile changes both the same way.
 
-use gpui::{Pixels, px};
+use gpui::{Div, Pixels, Styled, div, px};
 use serde::{Deserialize, Serialize};
 
 use super::{
@@ -265,6 +265,26 @@ impl BarSpec {
         }
     }
 
+    /// The bar's layer window, at `scale`, on a screen whose frame strips
+    /// are `band` deep: flush with its edge as a frame side, else its gap
+    /// in past the strips.
+    pub fn window(&self, band: Pixels, scale: f32) -> Div {
+        let (gap, thickness) = self.fit(f32::INFINITY);
+        let (gap, thickness) = (px(gap * scale), px(thickness * scale));
+        let (out, along) = if self.framed {
+            (px(0.), band)
+        } else {
+            (band + gap, band + gap)
+        };
+        let window = div().absolute();
+        match self.edge {
+            BarEdge::Top => window.top(out).left(along).right(along).h(thickness),
+            BarEdge::Bottom => window.bottom(out).left(along).right(along).h(thickness),
+            BarEdge::Left => window.left(out).top(along).bottom(along).w(thickness),
+            BarEdge::Right => window.right(out).top(along).bottom(along).w(thickness),
+        }
+    }
+
     /// The bar's surface for `ctx`, without its sections.
     pub fn surface(&self, ctx: &BarCtx) -> BarSurface {
         BarSurface::new(self.edge)
@@ -405,6 +425,7 @@ impl BarSpec {
             segment,
             rhythm,
             end_padding,
+            scale: 1.,
         }
     }
 }
@@ -788,5 +809,26 @@ mod tests {
             ..BarSpec::default()
         };
         assert_eq!(bubbles.shape(), BarShape::Islands);
+    }
+
+    /// The `;cfg` miniatures scale the shell's ctx and shape; at 1 they are the shell's.
+    #[test]
+    fn unit_scale_is_the_shell() {
+        let theme = Theme::default();
+        for style in [
+            BarStyle::Attached,
+            BarStyle::Floating,
+            BarStyle::Frame,
+            BarStyle::Bubbles,
+        ] {
+            let spec = BarSpec {
+                style,
+                ..BarSpec::default()
+            };
+            let ctx = spec.ctx(&theme);
+            assert_eq!(ctx.scale, 1.);
+            assert_eq!(ctx.clone().scaled(1.), ctx);
+            assert_eq!(spec.shape().scaled(1.), spec.shape());
+        }
     }
 }

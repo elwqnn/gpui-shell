@@ -15,6 +15,7 @@ pub mod launcher;
 pub mod media;
 pub mod notification;
 pub mod osd;
+pub mod preview;
 pub mod surface;
 pub mod tray;
 
