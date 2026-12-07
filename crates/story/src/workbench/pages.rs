@@ -339,8 +339,7 @@ impl Render for Foundations {
                                         .size(px(56.))
                                         .rounded(radius.pixels())
                                         .border_2()
-                                        .border_color(colors.accent)
-                                        .bg(colors.element_background),
+                                        .border_color(colors.accent),
                                 )
                                 .child(caption(format!("{radius:?}")))
                                 .child(caption(format!("{} px", radius.value().min(999.))))
@@ -615,7 +614,8 @@ fn contrast_table(colors: &ThemeColors, tokens: &Tokens) -> impl IntoElement {
             status.info_border,
         ),
     ];
-    let (bg, surface) = (colors.background, colors.surface_background);
+    // `state_backgrounds` leads with the background and the surface.
+    let (bg, surface) = (backgrounds[0].1, backgrounds[1].1);
     v_flex()
         .gap(Spacing::Medium.pixels())
         .child(section(format!(

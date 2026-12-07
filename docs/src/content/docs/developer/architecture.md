@@ -100,9 +100,12 @@ To add a surface story without drift:
 - Build it from the shell's builder and `BarSpec`; keep only data in the
   story (labels, numbers, icons, which state is shown).
 - Never size, colour or round it yourself. `crates/ui/tests/token_audit.rs`
-  covers `crates/story` too: a new literal fails the ratchet, and in a shell
-  story building `BarCtx`, `BarChip`, `BarSegment`, `ChipGeometry` or
-  `.surface_for(` by hand fails `shell_stories_use_the_shell_builders`.
+  covers `crates/story` too: a new literal fails the ratchet, and
+  `shell_stories_use_the_shell_builders` fails any `stories/*_states.rs`,
+  `bar.rs`, `shell_parts.rs` or `workbench/pages.rs` whose code (comments
+  aside) names `BarCtx`, `BarChip`, `BarSegment`, `ChipGeometry`,
+  `surface_for(`, `theme.surface(`, `surface_background` or
+  `element_background`.
 - A literal that is truly fixture data gets a `# why` line above its entry in
   `token_audit.baseline`.
 

@@ -214,18 +214,10 @@ fn hardcoded_design_values_never_grow() {
     );
 }
 
-/// Stories of shell surfaces: they draw through the shell's builders only.
+/// Stories of shell surfaces, which draw through the shell's builders only:
+/// every `stories/*_states.rs` and these.
 const SHELL_STORIES: &[&str] = &[
     "crates/story/src/stories/bar.rs",
-    "crates/story/src/stories/bar_states.rs",
-    "crates/story/src/stories/frame_states.rs",
-    "crates/story/src/stories/osd_states.rs",
-    "crates/story/src/stories/dock_states.rs",
-    "crates/story/src/stories/notification_states.rs",
-    "crates/story/src/stories/launcher_states.rs",
-    "crates/story/src/stories/control_center_states.rs",
-    "crates/story/src/stories/tray_states.rs",
-    "crates/story/src/stories/media_states.rs",
     "crates/story/src/stories/shell_parts.rs",
     "crates/story/src/workbench/pages.rs",
 ];
@@ -238,21 +230,44 @@ const HAND_BUILT: &[&str] = &[
     "BarChip",
     "BarSegment",
     "ChipGeometry",
-    ".surface_for(",
+    "surface_for(",
+    "theme.surface(",
+    "surface_background",
+    "element_background",
 ];
 
 #[test]
 fn shell_stories_use_the_shell_builders() {
     let workspace = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let failures: Vec<String> = SHELL_STORIES
+    let mut files = Vec::new();
+    walk(&workspace.join("crates/story/src"), &mut files);
+    let stories: Vec<(String, String)> = files
+        .into_iter()
+        .filter_map(|path| {
+            let rel = path.strip_prefix(&workspace).unwrap().to_string_lossy();
+            let states =
+                rel.starts_with("crates/story/src/stories/") && rel.ends_with("_states.rs");
+            (states || SHELL_STORIES.contains(&rel.as_ref()))
+                .then(|| (rel.into_owned(), std::fs::read_to_string(&path).unwrap()))
+        })
+        .collect();
+    // A moved folder would otherwise pass with nothing checked.
+    assert!(
+        stories.len() >= 12,
+        "found only {} shell stories",
+        stories.len()
+    );
+    let failures: Vec<String> = stories
         .iter()
-        .flat_map(|path| {
-            let text = std::fs::read_to_string(workspace.join(path)).unwrap();
+        .flat_map(|(path, text)| {
+            let code: Vec<&str> = text
+                .lines()
+                .filter(|line| !line.trim_start().starts_with("//"))
+                .collect();
             HAND_BUILT
                 .iter()
-                .filter(move |pattern| text.contains(*pattern))
+                .filter(move |pattern| code.iter().any(|line| line.contains(*pattern)))
                 .map(move |pattern| format!("{path}: {pattern}"))
-                .collect::<Vec<_>>()
         })
         .collect();
     assert!(
