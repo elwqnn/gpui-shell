@@ -137,6 +137,22 @@ to when there are two or more, "Pin to dock" or "Unpin from dock", and "Close"
 - `"intelligent-hide"` (default): the dock hides when focus leaves its monitor and reappears at its edge.
 - `"dodge-windows"`: the dock hides only while a window on its monitor's current workspace covers it, and comes back when the pointer reaches its edge or nothing is in the way. On compositors without window geometry (Niri), any window on that workspace counts as covering it.
 
+## Services
+
+`[services]` sets how each service starts: `"eager"` (default) starts it with
+the shell, `"lazy"` on first use, `"off"` never. Keys are the service names in
+lowercase: `audio`, `network`, `bluetooth`, `upower`, `mpris`,
+`notifications`, `tray`, `sysinfo`, `privacy`, `wallpaper`, `brightness`,
+`clipboard`. The compositor always runs.
+
+```toml
+[services]
+bluetooth = "off"
+clipboard = "lazy"
+```
+
+A mode set from `;svc` is saved to `state.toml` and overrides the one here.
+
 ## Removed keys
 
 A key that a new version no longer uses does not stop the load. The shell ignores it and logs a warning.

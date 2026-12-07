@@ -88,13 +88,15 @@ nix build
 
 - **Timers:** use `cx.background_executor().timer(duration).await` inside
   GPUI tasks, never `tokio::time::sleep`.
-- **Theme:** read colors and sizes from `cx.theme()`. Use `px()` for spacing
-  and `theme.font_sizes.*` for text.
+- **Theme:** read colors from `cx.theme()` and sizes from the tokens
+  (`ui::tokens()`). Use `px()` for spacing, and a `TextRole` for text: its
+  size comes from `[tokens.text]` in `theme.toml`.
 - **Icons:** add an SVG to `crates/assets/icons/` (from
   [Lucide](https://lucide.dev)). The asset bundle rebuilds automatically.
 - **Logging:** use `tracing` macros (`debug!`, `warn!`, ...), not `println!`.
-- **Config:** the shell never writes `config.toml`. Anything it persists goes
-  to `state.toml`.
+- **Config:** the shell writes `config.toml` only from `;cfg`, and only the
+  edited keys, so comments and formatting survive. Anything it persists on its
+  own goes to `state.toml`.
 - **UI layering:** primitives go in `ui::components`, composite shell chrome
   in `ui::patterns`. State, keybindings and config stay in `app`. Every
   component or pattern gets a story in `crates/story`.
