@@ -1,10 +1,8 @@
 use gpui::{Div, div};
 use ui::patterns::OsdIndicator;
+use ui::patterns::osd::window_size;
 
 use crate::prelude::*;
-
-const LONG: f32 = 264.;
-const SHORT: f32 = 40.;
 
 struct OsdState {
     icon: IconName,
@@ -13,14 +11,10 @@ struct OsdState {
     vertical: bool,
 }
 
-/// The OSD pill at its design size.
+/// The OSD window, as the shell sizes it.
 pub fn pill(icon: IconName, level: u8, muted: bool, vertical: bool) -> Div {
-    let (width, height) = if vertical {
-        (SHORT, LONG)
-    } else {
-        (LONG, SHORT)
-    };
-    div().w(px(width)).h(px(height)).child(
+    let size = window_size(vertical);
+    div().w(size.width).h(size.height).child(
         OsdIndicator::new(icon, level)
             .vertical(vertical)
             .muted(muted),

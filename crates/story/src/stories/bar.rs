@@ -6,10 +6,12 @@
 //! on a vertical one. The last two examples are the two looks: blocky
 //! (square, flush, full-height) and the floating islands.
 
-use gpui::{AnyElement, Bounds, Edges, Hsla, Pixels, div, point, size};
+use gpui::{AnyElement, Hsla, Pixels, div};
 use ui::patterns::{
     BarChip, BarEdge, BarRhythm, BarSegment, BarShape, BarSurface, ChipGeometry, ScreenFrame,
 };
+
+use ui::patterns::frame::FrameSides;
 
 use crate::prelude::*;
 
@@ -162,17 +164,8 @@ fn framed_screen(cx: &App) -> AnyElement {
             div().absolute().size_full().child(
                 // The bar is the top side; it is laid out inside the two
                 // side bands, so the frame paints the corners under it.
-                ScreenFrame::new(cx.theme().surface(None))
-                    .depths(Edges {
-                        top: BAR,
-                        ..Edges::all(px(6.))
-                    })
-                    .cutouts(vec![Bounds::new(
-                        point(px(6.), px(0.)),
-                        size(px(480. - 12.), BAR),
-                    )])
-                    .radius(Radius::XXLarge.pixels())
-                    .border(Some(colors.border)),
+                ScreenFrame::new(FrameSides::new(px(6.), Some((BarEdge::Top, BAR)), None))
+                    .bar_border(true),
             ),
         )
         .child(

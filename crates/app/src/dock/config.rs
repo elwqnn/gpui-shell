@@ -1,7 +1,6 @@
 //! Dock configuration.
 
 use serde::{Deserialize, Serialize};
-use ui::Spacing;
 
 use crate::bar::config::BarPosition;
 
@@ -62,7 +61,7 @@ impl DockVisibility {
     }
 }
 
-pub use ui::patterns::dock::DockHoverEffect;
+pub use ui::patterns::dock::{DockAlign, DockHoverEffect};
 
 /// How the dock meets the screen edge, like `bar.style`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -82,30 +81,6 @@ impl DockStyle {
         match self {
             Self::Floating => "Floating",
             Self::Attached => "Attached",
-        }
-    }
-}
-
-/// Where the icons sit along the dock's edge.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
-#[serde(rename_all = "lowercase")]
-pub enum DockAlign {
-    /// Left, or top on a vertical dock.
-    Start,
-    #[default]
-    Center,
-    /// Right, or bottom on a vertical dock.
-    End,
-}
-
-impl DockAlign {
-    pub const ALL: [Self; 3] = [Self::Start, Self::Center, Self::End];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Start => "Start",
-            Self::Center => "Center",
-            Self::End => "End",
         }
     }
 }
@@ -191,10 +166,7 @@ impl DockConfig {
     /// Distance from the screen edge to the dock: the floating inset, or
     /// nothing when attached. Also the gap a stretched dock keeps at its ends.
     pub fn edge_gap(&self) -> f32 {
-        match self.style {
-            DockStyle::Floating => Spacing::Large.value(),
-            DockStyle::Attached => 0.0,
-        }
+        ui::patterns::dock::edge_gap(self.style == DockStyle::Attached)
     }
 
     pub fn geometry(&self) -> DockGeometry {

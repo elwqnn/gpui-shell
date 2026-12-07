@@ -103,10 +103,7 @@ fn toggled_pins(pinned: &mut Vec<String>, item_key: &str) {
     }
 }
 
-/// The size in px of a dock icon, from the `dock_icon` token.
-pub fn icon_px() -> f32 {
-    f32::from(ui::dimension(|s| s.dock_icon))
-}
+pub use ui::patterns::dock::icon_size;
 
 /// The chrome, plus room on its far side for a cell the hover moves past it.
 fn dock_window_size(
@@ -134,7 +131,7 @@ fn dock_extent(
 ) -> Size<gpui::Pixels> {
     let fitted = dock_window_size(
         config.position,
-        icon_px(),
+        icon_size(),
         item_count.max(1) + usize::from(config.launcher),
         config.hover_effect,
     );
@@ -213,7 +210,7 @@ fn dock_thickness(config: &DockConfig, size: Size<gpui::Pixels>) -> gpui::Pixels
 /// The dock's extent across its edge from its config alone, for the frame
 /// it can be a side of. It does not depend on how many apps are shown.
 pub fn thickness(config: &DockConfig) -> f32 {
-    let size = dock_window_size(config.position, icon_px(), 1, config.hover_effect);
+    let size = dock_window_size(config.position, icon_size(), 1, config.hover_effect);
     f32::from(dock_thickness(config, size))
 }
 
@@ -512,7 +509,7 @@ impl Dock {
         let dock = &cx.config().dock;
         DockCell {
             edge: dock.position.edge(),
-            icon_size: icon_px(),
+            icon_size: icon_size(),
             hover: dock.hover_effect,
             hovered: false,
             content,
@@ -565,8 +562,13 @@ impl Dock {
             cx.listener(move |_this, event: &gpui::MouseDownEvent, window, cx| {
                 let dock = &cx.config().dock;
                 let body = grow_across(dock.position, window.viewport_size(), -px(dock.edge_gap()));
-                let anchor =
-                    menu_anchor(dock.position, icon_px(), bounds.get(), event.position, body);
+                let anchor = menu_anchor(
+                    dock.position,
+                    icon_size(),
+                    bounds.get(),
+                    event.position,
+                    body,
+                );
                 let initial = menu_size(context_menu::row_count(&item));
                 let placement = dock_panel_placement_from_event(
                     dock.geometry(),
@@ -675,16 +677,15 @@ impl Render for Dock {
         if std::mem::take(&mut self.strip_shown) {
             self.reveals += 1;
         }
-        let (style, stretch, align, launcher, opacity, gap, icon_size) = {
+        let (style, stretch, align, launcher, gap, icon_size) = {
             let dock = &cx.config().dock;
             (
                 dock.style,
                 dock.stretch,
                 dock.align,
                 dock.launcher,
-                cx.theme().tokens().surface.dock,
                 px(dock.edge_gap()),
-                icon_px(),
+                icon_size(),
             )
         };
         // A stretched dock's length is the compositor's to set between the
@@ -710,14 +711,10 @@ impl Render for Dock {
             edge: position.edge(),
             attached: style == config::DockStyle::Attached,
             stretch,
+            align,
         };
         let launcher = launcher.then(|| self.render_launcher(window, cx));
-        let chrome =
-            dock_row(chrome_style, opacity, launcher, elements, cx).map(|chrome| match align {
-                config::DockAlign::Start => chrome.justify_start(),
-                config::DockAlign::Center => chrome.justify_center(),
-                config::DockAlign::End => chrome.justify_end(),
-            });
+        let chrome = dock_row(chrome_style, launcher, elements, cx);
         // Slides in from the screen edge after a reveal from the strip.
         let away = chrome_thickness(icon_size) + f32::from(gap);
         let edge = position.edge();

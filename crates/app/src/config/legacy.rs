@@ -185,7 +185,7 @@ mod tests {
         apply(&old, &mut theme);
 
         assert_eq!(theme.tokens().surface.bar, Some(0.0));
-        assert_eq!(old.bar.background_color(&theme).a, 0.0);
+        assert_eq!(theme.surface_for(ui::Surface::Bar).a, 0.0);
         assert_eq!(
             notes,
             ["`bar.opacity` is deprecated: set `tokens.surface.bar = 0` in theme.toml"]

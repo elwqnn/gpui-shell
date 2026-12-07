@@ -13,7 +13,9 @@ use gpui::{
     layer_shell::*, point, prelude::*, px, size,
 };
 use services::{Notification, NotificationCommand, NotificationSubscriber};
-use ui::patterns::notification::{NotificationPopup, PEEK_COUNT, popup_leave, popup_stack};
+use ui::patterns::notification::{
+    NotificationPopup, PEEK_COUNT, popup_leave, popup_rest_height, popup_stack, popup_window_width,
+};
 use ui::patterns::surface_padding;
 use ui::{ActiveTheme, dimension};
 
@@ -130,13 +132,11 @@ impl NotificationPopupStack {
                 expiry: (!leaving)
                     .then(|| expiry_fraction(notification, self.held_since_ms))
                     .flatten(),
-                opacity: cx.theme().tokens().surface.notification,
                 leaving,
             })
             .collect();
 
-        popup_stack(popups, peeks, cx.theme().tokens().surface.notification, cx)
-            .p(surface_padding())
+        popup_stack(popups, peeks, cx)
             // gpui reports a hover at the window origin on first paint, before any
             // pointer entered; only a real pointer counts, and a move fills in the enter.
             .on_hover(cx.listener(|this, hovered: &bool, window, cx| {
@@ -170,7 +170,7 @@ impl Render for NotificationPopupStack {
         let max_height = if self.hovered {
             px(f32::INFINITY)
         } else {
-            popup_height() + surface_padding() * 2.
+            popup_rest_height()
         };
         let margin = fit_margin(&config, cx);
         let paint = self.fit.fit_height(
@@ -216,17 +216,6 @@ fn expiry_fraction(notification: &Notification, held_since_ms: Option<i64>) -> O
     Some((remaining / notification.timeout_ms as f32).clamp(0.0, 1.0))
 }
 
-/// The window holds the popups and a transparent edge of
-/// [`surface_padding`] on each side, which takes no input.
-fn popup_window_width() -> Pixels {
-    dimension(|s| s.toast_width) + surface_padding() * 2.
-}
-
-/// The popup stack's height at rest, from the theme.
-fn popup_height() -> Pixels {
-    dimension(|s| s.notification_popup_height)
-}
-
 fn popup_window_options(
     config: &NotificationConfig,
     display_id: Option<DisplayId>,
@@ -238,7 +227,10 @@ fn popup_window_options(
         titlebar: None,
         window_bounds: Some(WindowBounds::Windowed(Bounds {
             origin: Point::new(px(0.), px(0.)),
-            size: Size::new(popup_window_width(), popup_height()),
+            size: Size::new(
+                popup_window_width(),
+                dimension(|s| s.notification_popup_height),
+            ),
         })),
         app_id: Some("gpuishell-notification-popup".to_string()),
         window_background: WindowBackgroundAppearance::Transparent,

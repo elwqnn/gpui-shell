@@ -123,7 +123,7 @@ impl Render for Bar {
 
         BarSurface::new(self.position.edge())
             .shape(shape)
-            .background(bar.background_color(cx.theme()))
+            .background(cx.theme().surface_for(ui::Surface::Bar))
             .border(bar.show_border)
             .padding(ctx.end_padding)
             .inset(ctx.segment.inset)

@@ -42,7 +42,6 @@ impl Render for NotificationCenter {
 
         NotificationCenterPanel {
             scroll: self.scroll_handle.clone(),
-            opacity: ui::tokens().surface.panel,
             dnd,
             dnd_icon: cx.config().notification.icons.dnd(),
             on_dnd: Some(send(&self.subscriber, NotificationCommand::SetDnd(!dnd))),

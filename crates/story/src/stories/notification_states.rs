@@ -3,7 +3,8 @@ use std::rc::Rc;
 
 use gpui::div;
 use ui::patterns::notification::{
-    NotificationCenterPanel, NotificationItem, NotificationPopup, PEEK_COUNT, popup_stack,
+    NotificationCenterPanel, NotificationItem, NotificationPopup, PEEK_COUNT, popup_rest_height,
+    popup_stack, popup_window_width,
 };
 use ui::patterns::{Handler, Lead};
 
@@ -112,7 +113,6 @@ fn center(dnd: bool, items: fn() -> Vec<NotificationItem>, cx: &mut App) -> AnyV
         Some(|s| s.notification_center_height),
         move |scroll| NotificationCenterPanel {
             scroll: scroll.clone(),
-            opacity: None,
             dnd,
             dnd_icon: IconName::BellOff.into(),
             on_dnd: Some(noop()),
@@ -157,19 +157,19 @@ impl Render for PopupState {
         let compact = !self.hovered;
         let popups = (self.popups)();
         let peeks = if compact { PEEK_COUNT } else { 0 };
+        // The popup window: at rest it holds one popup, fanned out it grows.
         div()
-            .w(ui::dimension(|s| s.toast_width))
+            .w(popup_window_width())
             .h_full()
+            .when(compact, |window| window.max_h(popup_rest_height()))
             .child(popup_stack(
                 popups.into_iter().map(|(item, expiry)| NotificationPopup {
                     item,
                     compact,
                     expiry,
-                    opacity: None,
                     leaving: false,
                 }),
                 peeks,
-                None,
                 cx,
             ))
     }
@@ -244,16 +244,14 @@ impl Render for Toasts {
                         .on_dismiss(|_, _, _| {})
                 }),
             )
-            .child(div().w(ui::dimension(|s| s.toast_width)).child(popup_stack(
+            .child(div().w(popup_window_width()).child(popup_stack(
                 [NotificationPopup {
                     item: signal("14:31"),
                     compact: true,
                     expiry: Some(0.7),
-                    opacity: None,
                     leaving: false,
                 }],
                 0,
-                None,
                 cx,
             )))
     }

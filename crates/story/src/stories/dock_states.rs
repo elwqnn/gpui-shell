@@ -3,14 +3,13 @@ use std::rc::Rc;
 
 use gpui::{Div, div};
 use ui::patterns::dock::{
-    CellContent, ChromeStyle, DockCell, DockHoverEffect, DockMenu, DockMenuWindow, chrome_length,
-    chrome_thickness, dock_padding, dock_row, hidden_strip,
+    CellContent, ChromeStyle, DockAlign, DockCell, DockHoverEffect, DockMenu, DockMenuWindow,
+    chrome_length, chrome_thickness, dock_padding, dock_row, edge_gap, hidden_strip, icon_size,
 };
 use ui::patterns::{BarEdge, Handler, surface_gap};
 
 use crate::prelude::*;
 
-const ICON: f32 = 40.;
 const HOVERED: usize = 2;
 const SCREEN: f32 = 2560.;
 const SLICES: usize = 3;
@@ -66,7 +65,7 @@ fn dock(state: DockState, window: &mut Window, cx: &mut App) -> Div {
     let edge = state.edge;
     let cell = |content, windows, hovered| DockCell {
         edge,
-        icon_size: ICON,
+        icon_size: icon_size(),
         hover: state.hover,
         hovered,
         content,
@@ -97,8 +96,9 @@ fn dock(state: DockState, window: &mut Window, cx: &mut App) -> Div {
         edge,
         attached: state.attached,
         stretch: state.stretch,
+        align: DockAlign::default(),
     };
-    dock_row(style, None, launcher, items, cx).when(state.stretch, |chrome| chrome.justify_center())
+    dock_row(style, launcher, items, cx)
 }
 
 impl Render for DockState {
@@ -119,9 +119,9 @@ impl Render for DockState {
 /// A screen-wide dock does not fit the window, so it shows in slices.
 fn stretched(state: DockState, window: &mut Window, cx: &mut App) -> Div {
     let step = (SCREEN / SLICES as f32).ceil();
-    let height = px(chrome_thickness(ICON));
+    let height = px(chrome_thickness(icon_size()));
     v_flex()
-        .p(PAD.pixels())
+        .p(px(edge_gap(state.attached)))
         .gap(PAD.pixels())
         .children((0..SLICES).map(|ix| {
             div()
@@ -154,7 +154,7 @@ pub fn taskbar(window: &mut Window, cx: &mut App) -> Div {
 }
 
 pub fn taskbar_depth() -> f32 {
-    chrome_thickness(ICON)
+    chrome_thickness(icon_size())
 }
 
 fn view(state: DockState, cx: &mut App) -> AnyView {
@@ -242,7 +242,7 @@ impl Render for HiddenState {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         div().p(PAD.pixels()).child(
             div()
-                .w(px(chrome_length(ICON, apps(false).len())))
+                .w(px(chrome_length(icon_size(), apps(false).len())))
                 .h(ui::dimension(|s| s.dock_hidden_strip))
                 .child(hidden_strip(BarEdge::Bottom, cx)),
         )
@@ -269,15 +269,15 @@ impl Render for MenuState {
             windows: (self.windows)(),
             launchable: true,
             pinned: Some(true),
-            opacity: None,
             on_launch: noop(),
             on_focus: Rc::new(|_, _, _| {}),
             on_pin: noop(),
             on_close: noop(),
         };
         let gap = surface_gap();
+        let icon = icon_size();
         let indent = self.over.map(|index| {
-            dock_padding() + (px(ICON) + gap) * index as f32 + px(ICON / 2.)
+            dock_padding() + (px(icon) + gap) * index as f32 + px(icon / 2.)
                 - ui::dimension(|s| s.dock_menu_width) / 2.
         });
         v_flex()

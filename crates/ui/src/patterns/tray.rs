@@ -38,7 +38,6 @@ pub struct TrayMenuItem {
 #[derive(IntoElement)]
 pub struct TrayMenu {
     pub scroll: ScrollHandle,
-    pub opacity: Option<f32>,
     pub rows: Vec<TrayRow>,
 }
 
@@ -65,7 +64,7 @@ fn row(item: TrayMenuItem) -> impl IntoElement {
 
 impl RenderOnce for TrayMenu {
     fn render(self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
-        let panel = PanelFrame::new(&self.scroll).opacity(self.opacity);
+        let panel = PanelFrame::new(&self.scroll);
         if self.rows.is_empty() {
             return panel.child(EmptyState::new("This item has no menu"));
         }

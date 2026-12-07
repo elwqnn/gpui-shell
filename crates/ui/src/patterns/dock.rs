@@ -10,11 +10,12 @@ use gpui::{
 use serde::{Deserialize, Serialize};
 
 use super::bar::BarEdge;
-use super::{Handler, PanelSurface, panel_fill, surface_gap, surface_padding, surface_radius};
+use super::{Handler, PanelSurface, surface_gap, surface_padding, surface_radius};
 use crate::motion::{self, Transition, bouncy, mix, smooth};
 use crate::{
     ActiveTheme, Avatar, AvatarSize, Color, Divider, Icon, IconName, IconSize, IconSource, Label,
-    LabelCommon, MenuCheck, MenuRow, Radius, Spacing, TextRole, h_flex, nested_radius, v_flex,
+    LabelCommon, MenuCheck, MenuRow, Radius, Spacing, Surface, TextRole, h_flex, nested_radius,
+    v_flex,
 };
 
 const MAX_SEGMENTS: usize = 5;
@@ -67,6 +68,54 @@ impl DockHoverEffect {
 
     fn magnifies(self) -> bool {
         matches!(self, Self::Magnify | Self::MagnifyLift)
+    }
+}
+
+/// Where the icons sit along the dock's edge.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum DockAlign {
+    /// Left, or top on a vertical dock.
+    Start,
+    #[default]
+    Center,
+    /// Right, or bottom on a vertical dock.
+    End,
+}
+
+impl DockAlign {
+    pub const ALL: [Self; 3] = [Self::Start, Self::Center, Self::End];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Start => "Start",
+            Self::Center => "Center",
+            Self::End => "End",
+        }
+    }
+
+    /// Packs a row's children where this puts them along the edge.
+    pub fn justify<S: Styled>(self, row: S) -> S {
+        match self {
+            Self::Start => row.justify_start(),
+            Self::Center => row.justify_center(),
+            Self::End => row.justify_end(),
+        }
+    }
+}
+
+/// The size in px of a dock icon, from the `dock_icon` token.
+pub fn icon_size() -> f32 {
+    f32::from(dimension(|s| s.dock_icon))
+}
+
+/// Distance from the screen edge to the dock: the floating inset, or nothing
+/// when attached. Also the gap a stretched dock keeps at its ends.
+pub fn edge_gap(attached: bool) -> f32 {
+    if attached {
+        0.0
+    } else {
+        Spacing::Large.value()
     }
 }
 
@@ -351,6 +400,7 @@ pub struct ChromeStyle {
     pub edge: BarEdge,
     pub attached: bool,
     pub stretch: bool,
+    pub align: DockAlign,
 }
 
 impl ChromeStyle {
@@ -392,12 +442,13 @@ impl ChromeStyle {
 /// The launcher cell goes first; a stretched dock fills its edge.
 pub fn dock_row(
     style: ChromeStyle,
-    opacity: Option<f32>,
     launcher: Option<impl IntoElement>,
     cells: impl IntoIterator<Item = impl IntoElement>,
     cx: &App,
 ) -> Div {
-    dock_chrome(style, opacity, cx)
+    style
+        .align
+        .justify(dock_chrome(style, cx))
         .when(style.stretch, |chrome| {
             if style.edge.is_vertical() {
                 chrome.h_full()
@@ -409,7 +460,7 @@ pub fn dock_row(
         .children(cells)
 }
 
-fn dock_chrome(style: ChromeStyle, opacity: Option<f32>, cx: &App) -> Div {
+fn dock_chrome(style: ChromeStyle, cx: &App) -> Div {
     // The hairline is an overlay, so it does not push the cells inward.
     let hairline = style.hairline(
         style
@@ -425,7 +476,7 @@ fn dock_chrome(style: ChromeStyle, opacity: Option<f32>, cx: &App) -> Div {
         .items_center()
         .gap(surface_gap())
         .p(dock_padding())
-        .bg(panel_fill(opacity, cx))
+        .bg(cx.theme().surface_for(Surface::Dock))
         .child(hairline)
 }
 
@@ -506,7 +557,6 @@ pub struct DockMenu {
     pub launchable: bool,
     /// `None` when the app cannot be pinned.
     pub pinned: Option<bool>,
-    pub opacity: Option<f32>,
     pub on_launch: Handler,
     pub on_focus: IndexHandler,
     pub on_pin: Handler,
@@ -596,7 +646,7 @@ impl RenderOnce for DockMenu {
 
         v_flex()
             .w(dimension(|s| s.dock_menu_width))
-            .panel_surface_with(self.opacity, cx)
+            .panel_surface_for(Surface::Panel, cx)
             .p(surface_padding())
             .gap(surface_gap())
             .child(header)
@@ -608,6 +658,13 @@ impl RenderOnce for DockMenu {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_dock_extents_keep_the_shell_defaults() {
+        assert_eq!(icon_size(), 40.);
+        assert_eq!(edge_gap(false), 12.);
+        assert_eq!(edge_gap(true), 0.);
+    }
 
     #[test]
     fn the_chrome_fits_its_cells() {

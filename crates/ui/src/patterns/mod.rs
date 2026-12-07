@@ -31,6 +31,6 @@ pub use launcher::{
 };
 pub use osd::OsdIndicator;
 pub use surface::{
-    PanelEdge, PanelFrame, PanelSurface, card_radius, panel_fill, panel_scrollbar, surface_gap,
+    PanelEdge, PanelFrame, PanelSurface, card_radius, panel_scrollbar, surface_gap,
     surface_padding, surface_radius,
 };

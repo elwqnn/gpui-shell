@@ -22,7 +22,7 @@ impl BarConfig {
         let spacing = self.segment_spacing();
         let mut ctx = BarCtx::islands(self.is_vertical(), theme);
         ctx.segment = SegmentStyle {
-            fill: Some(self.background_color(theme)),
+            fill: Some(theme.surface_for(ui::Surface::Bar)),
             border: self.show_border.then_some(colors.border),
             radius: Radius::Full.pixels().min(thickness / 2.),
             thickness,

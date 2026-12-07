@@ -1,5 +1,6 @@
-use gpui::{Bounds, div, point, size};
-use ui::patterns::frame::FrameSides;
+use gpui::div;
+use ui::Surface;
+use ui::patterns::frame::{self, FrameSides};
 use ui::patterns::{BarEdge, ScreenFrame};
 
 use super::{bar_states, dock_states};
@@ -9,7 +10,7 @@ const SCREEN: (f32, f32) = (2560., 1440.);
 /// The dock story keeps the screen's width and its bottom corners, but not
 /// its height, so the bottom edge sits in the window.
 const SHORT_SCREEN: f32 = 600.;
-const BAND: f32 = 6.;
+// The bar's depths are phase 2's: they move into ui with `BarSpec`.
 const ATTACHED_BAR: f32 = 48.;
 const BAR: f32 = 60.;
 
@@ -27,29 +28,25 @@ impl Render for FrameState {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let taskbar =
             matches!(self.0, Layout::AttachedDock).then(|| dock_states::taskbar(window, cx));
-        let theme = cx.theme();
+        let band = frame::band(|_| f32::INFINITY);
         let height = match self.0 {
             Layout::AttachedDock => SHORT_SCREEN,
             _ => SCREEN.1,
         };
-        let screen = Bounds::new(point(px(0.), px(0.)), size(px(SCREEN.0), px(height)));
         let sides = match self.0 {
-            Layout::FloatingBar => FrameSides::new(px(BAND), None, None),
+            Layout::FloatingBar => FrameSides::new(px(band), None, None),
             Layout::AttachedBar => {
-                FrameSides::new(px(BAND), Some((BarEdge::Top, px(ATTACHED_BAR))), None)
+                FrameSides::new(px(band), Some((BarEdge::Top, px(ATTACHED_BAR))), None)
             }
             Layout::AttachedDock => FrameSides::new(
-                px(BAND),
+                px(band),
                 None,
                 Some((BarEdge::Bottom, px(dock_states::taskbar_depth()))),
             ),
         };
         let merged = sides.bar.is_some();
-        let frame = ScreenFrame::new(theme.surface(None))
-            .depths(sides.depths)
-            .cutouts(sides.cutouts(screen))
-            .radius(Radius::XXLarge.pixels())
-            .border(sides.bar.map(|_| theme.colors().border));
+        // A fresh config shows the bar's border.
+        let frame = ScreenFrame::new(sides).bar_border(true);
 
         div().size_full().relative().overflow_hidden().child(
             div()
@@ -60,13 +57,13 @@ impl Render for FrameState {
                 .child(
                     div()
                         .absolute()
-                        .top(px(if merged { 0. } else { BAND }))
-                        .left(px(BAND))
-                        .w(px(SCREEN.0 - 2. * BAND))
+                        .top(px(if merged { 0. } else { band }))
+                        .left(px(band))
+                        .w(px(SCREEN.0 - 2. * band))
                         .h(px(if merged { ATTACHED_BAR } else { BAR }))
-                        .when(merged, |bar| bar.bg(theme.surface(None)))
+                        .when(merged, |bar| bar.bg(cx.theme().surface_for(Surface::Bar)))
                         .child(if merged {
-                            bar_states::islands(cx).inset(px(BAND))
+                            bar_states::islands(cx).inset(px(band))
                         } else {
                             bar_states::islands(cx)
                         }),
@@ -76,8 +73,8 @@ impl Render for FrameState {
                         div()
                             .absolute()
                             .bottom(px(0.))
-                            .left(px(BAND))
-                            .w(px(SCREEN.0 - 2. * BAND))
+                            .left(px(band))
+                            .w(px(SCREEN.0 - 2. * band))
                             .h(px(dock_states::taskbar_depth()))
                             .flex()
                             .child(taskbar),

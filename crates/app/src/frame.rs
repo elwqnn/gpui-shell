@@ -20,7 +20,6 @@ use gpui::{
 use serde::{Deserialize, Serialize};
 use ui::patterns::ScreenFrame;
 use ui::patterns::frame::{FrameSides, outside_bar};
-use ui::{ActiveTheme, Radius};
 
 use crate::config::{ActiveConfig, BarPosition, BarStyle, Config, ConfigSignals};
 use crate::dock::DockStyle;
@@ -48,9 +47,7 @@ pub struct FrameConfig {
 /// `half` (the [`crate::state::max_zone`] of a vertical edge or not) on
 /// both axes, so every strip of a display is as deep.
 pub(crate) fn thickness(half: impl Fn(bool) -> f32) -> f32 {
-    f32::from(ui::dimension(|s| s.bar_frame_thickness))
-        .min(half(true))
-        .min(half(false))
+    ui::patterns::frame::band(half)
 }
 
 /// No display cap, for what does not depend on the display.
@@ -68,11 +65,6 @@ impl Config {
     /// Whether the bar is a side of the frame: attached along its edge.
     pub fn bar_is_frame_side(&self) -> bool {
         matches!(self.bar.style, BarStyle::Attached | BarStyle::Frame)
-    }
-
-    /// Outline the opening only where it replaces a merged bar's own hairline.
-    pub fn frame_border(&self) -> bool {
-        self.bar.show_border && self.bar_is_frame_side()
     }
 
     /// Whether the dock is a side of the frame: a reserved strip along an
@@ -189,20 +181,9 @@ impl Render for Frame {
             self.input_region = Some(region);
         }
 
-        let frame = config.has_frame().then(|| {
-            let theme = cx.theme();
-            let sides = sides(config, half);
-            // Unset, the band matches the bar, so a merged bar and frame read as one.
-            let fill = match theme.tokens().surface.frame {
-                Some(opacity) => theme.surface(Some(opacity)),
-                None => bar.background_color(theme),
-            };
-            ScreenFrame::new(fill)
-                .depths(sides.depths)
-                .cutouts(sides.cutouts(viewport))
-                .radius(Radius::BarFrame.pixels())
-                .border(config.frame_border().then_some(theme.colors().border))
-        });
+        let frame = config
+            .has_frame()
+            .then(|| ScreenFrame::new(sides(config, half)).bar_border(bar.show_border));
 
         div()
             .id("frame")
@@ -456,7 +437,7 @@ mod tests {
             px(crate::dock::thickness(&config.dock))
         );
         assert_eq!((sides.depths.left, sides.depths.right), (px(6.), px(6.)));
-        assert!(config.frame_border());
+        assert!(sides.outlined(config.bar.show_border));
 
         let cutouts = sides.cutouts(screen());
         assert_eq!(
@@ -493,7 +474,7 @@ mod tests {
         assert_eq!(sides.depths, Edges::all(px(6.)));
         assert!(sides.cutouts(screen()).is_empty());
         assert_eq!(Layout::new(&config).strips.len(), 4);
-        assert!(config.bar.show_border && !config.frame_border());
+        assert!(config.bar.show_border && !sides.outlined(config.bar.show_border));
     }
 
     /// A bar and a dock on the same edge: the bar is the side, the dock is
