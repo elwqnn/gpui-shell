@@ -8,6 +8,7 @@ use std::time::Duration;
 use anyhow::Context;
 use chrono::Utc;
 use futures_signals::signal::Mutable;
+use futures_util::StreamExt;
 use tokio::sync::watch;
 use tracing::{debug, warn};
 use zbus::{
@@ -428,14 +429,14 @@ impl ManagedService for NotificationSubscriber {
     }
 }
 
-/// One attempt: serve the interface and claim the bus name. Another daemon
-/// holding the name is a final answer, not a failure to retry.
+/// One attempt: serve the interface, claim the bus name and follow who holds
+/// it. Another daemon holding the name is not a failure to retry.
 async fn register(
     data: Mutable<NotificationData>,
     popups_held: Arc<watch::Sender<bool>>,
     token: RunToken,
 ) -> anyhow::Result<()> {
-    let _registration = REGISTRATION.lock().await;
+    let registration = REGISTRATION.lock().await;
     let conn = crate::bus::session()
         .await
         .context("connecting to the session bus")?;
@@ -452,18 +453,42 @@ async fn register(
         .await
         .context("serving the notification interface")?;
 
-    let reply = DBusProxy::new(&conn)
-        .await?
+    let dbus = DBusProxy::new(&conn).await?;
+    // Subscribed before the request, so no change of hands slips between.
+    let name = NAME;
+    let filter = [(0, name.as_str())];
+    let acquired = dbus.receive_name_acquired_with_args(&filter).await?;
+    let lost = dbus.receive_name_lost_with_args(&filter).await?;
+    let reply = dbus
         .request_name(NAME, RequestNameFlags::AllowReplacement.into())
         .await
         .with_context(|| format!("requesting the bus name '{NAME}'"))?;
-    if reply == RequestNameReply::InQueue {
-        warn!("Bus name '{NAME}' already owned, notifications unavailable");
-        token.set(ServiceStatus::Unavailable);
-    } else {
-        token.active();
+    drop(registration);
+
+    let changes = futures_util::stream::select(acquired.map(|_| true), lost.map(|_| false));
+    follow_ownership(&token, reply != RequestNameReply::InQueue, changes).await
+}
+
+/// The bus hands us the name when its owner quits and takes it back when
+/// another daemon replaces us, so the status follows it.
+async fn follow_ownership(
+    token: &RunToken,
+    mut owned: bool,
+    changes: impl futures_util::Stream<Item = bool>,
+) -> anyhow::Result<()> {
+    let mut changes = std::pin::pin!(changes);
+    loop {
+        if owned {
+            token.active();
+        } else {
+            warn!("Bus name '{NAME}' owned by another daemon, notifications unavailable");
+            token.set(ServiceStatus::Unavailable);
+        }
+        owned = changes
+            .next()
+            .await
+            .context("the session bus connection closed")?;
     }
-    Ok(())
 }
 
 #[derive(Debug)]
@@ -1092,5 +1117,34 @@ mod tests {
             }
         }
         assert_eq!(first_free_id(&notifications.get()), 8);
+    }
+
+    #[tokio::test]
+    async fn the_status_follows_the_bus_name() {
+        use futures_signals::signal::SignalExt;
+
+        let lifecycle = Lifecycle::default();
+        let token = lifecycle.begin();
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let changes = futures_util::stream::poll_fn(move |cx| rx.poll_recv(cx));
+        let follow = tokio::spawn(async move { follow_ownership(&token, false, changes).await });
+        let reaches = |status| {
+            tokio::time::timeout(
+                Duration::from_secs(1),
+                lifecycle.status_signal().wait_for(status),
+            )
+        };
+
+        // Queued behind mako.
+        reaches(ServiceStatus::Unavailable).await.unwrap();
+        // Mako quits and the bus hands the name over.
+        tx.send(true).unwrap();
+        reaches(ServiceStatus::Active).await.unwrap();
+        // Another daemon replaces the shell.
+        tx.send(false).unwrap();
+        reaches(ServiceStatus::Unavailable).await.unwrap();
+        // A closed connection is a failure for the supervisor to retry.
+        drop(tx);
+        assert!(follow.await.unwrap().is_err());
     }
 }
