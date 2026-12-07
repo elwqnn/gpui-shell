@@ -336,7 +336,7 @@ fn role(size: f32, line: Option<f32>, weight: Weight) -> RoleSpec {
     }
 }
 
-fn spring(settle_ms: f32, bounce: f32) -> SpringTokens {
+pub(super) fn spring(settle_ms: f32, bounce: f32) -> SpringTokens {
     SpringTokens { settle_ms, bounce }
 }
 
@@ -764,22 +764,4 @@ impl Tokens {
         let file = toml::Table::from_iter([("tokens".to_string(), tokens.into())]);
         toml::to_string(&file).expect("a table serializes")
     }
-}
-
-/// A named token set the launcher and the workbench switch to.
-#[derive(Debug, Clone, Copy)]
-pub struct Profile {
-    pub name: &'static str,
-    /// The `[tokens]` keys it sets over the defaults.
-    pub tokens: fn() -> TokensPartial,
-}
-
-static PROFILES: &[Profile] = &[Profile {
-    name: "Default",
-    tokens: TokensPartial::default,
-}];
-
-/// Every built-in profile, `Default` first.
-pub fn profiles() -> &'static [Profile] {
-    PROFILES
 }

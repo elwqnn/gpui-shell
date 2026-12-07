@@ -124,40 +124,35 @@ pub(super) fn summary(theme: &Theme) -> String {
     )
 }
 
-/// The rows, in the order they are listed: the bar look first, since it
+/// The rows, in the order they are listed: the profile first, since it
 /// is what people come looking for, then the three knobs.
 pub(super) fn items<V: 'static>(cx: &Context<V>) -> Vec<Item> {
     let theme = cx.theme();
-    std::iter::once(look_row(cx))
+    std::iter::once(profile_row(cx))
         .chain(KNOBS.iter().map(|knob| knob.item(theme, cx)))
         .collect()
 }
 
-/// A pointer to the config editor's Look page, which sets the `[bar]`
-/// keys and the radius scale together.
-fn look_row<V: 'static>(cx: &Context<V>) -> Item {
-    let bar = &crate::config::Config::global(cx).bar;
-    let current = crate::bar::look::Look::current(bar, cx.theme().tokens())
-        .map_or("Custom", |look| look.label());
-    let prefix = crate::config::Config::global(cx)
-        .launcher
-        .modules
-        .config
-        .prefix
-        .clone();
-    Item::new("appearance:look", "Bar look")
-        .subtitle("Blocky or floating - a preset for bar and corners")
+/// A pointer to the config editor's profile row, which sets the tokens and
+/// the bar's look keys together.
+fn profile_row<V: 'static>(cx: &Context<V>) -> Item {
+    let config = crate::config::Config::global(cx);
+    let current = crate::bar::look::current(&config.bar, cx.theme().tokens())
+        .map_or("Custom", |profile| profile.name);
+    let prefix = config.launcher.modules.config.prefix.clone();
+    Item::new("appearance:profile", "Profile")
+        .subtitle("Floating, Blocky, Compact, Comfortable, Sharp or Calm")
         .icon(IconName::Sparkles)
-        .keywords("look preset blocky floating islands bar style")
+        .keywords("profile look preset blocky floating compact comfortable sharp calm bar")
         .meta(Meta::text(current))
         .inspector(knob_inspector(
-            "Bar look",
-            "Blocky or floating",
+            "Profile",
+            "Sizes, corners, motion and the bar's look in one",
             current.to_string(),
         ))
         .action(
-            Action::new("Choose a look", move |_, _| {
-                Outcome::SetQuery(format!("{prefix}look"))
+            Action::new("Choose a profile", move |_, _| {
+                Outcome::SetQuery(format!("{prefix}profile"))
             })
             .icon(IconName::ChevronRight),
         )

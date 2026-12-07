@@ -15,8 +15,8 @@ pub use components::*;
 pub use media::{format_track_time, image_source};
 pub use theme::motion;
 pub use theme::{
-    ActiveTheme, Appearance, Base16Palette, BorderTokens, Clamped, Color, DEFAULT_SCHEME, Fade,
-    FontFamily, GridTokens, IconSize, IconTokens, Leaf, MotionTokens, Opacity, OpacityTokens,
+    ActiveTheme, Appearance, BarLook, Base16Palette, BorderTokens, Clamped, Color, DEFAULT_SCHEME,
+    Fade, FontFamily, GridTokens, IconSize, IconTokens, Leaf, MotionTokens, Opacity, OpacityTokens,
     Profile, Radius, RadiusTokens, RoleSpec, RoleTokens, ShadowTokens, SizeTokens, Slot, Spacing,
     SpacingTokens, SpringTokens, StateTokens, StatusColors, StatusColorsRefinement, StoredTheme,
     SurfaceTokens, TextRole, TextSize, TextTokens, Theme, ThemeColors, ThemeColorsRefinement,

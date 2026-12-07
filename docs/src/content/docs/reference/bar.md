@@ -66,19 +66,11 @@ tray icon, no focused window) is hidden.
 (unset, each widget uses its own). The flush styles (`attached`, `floating`,
 `frame`) ignore the island gap and margin.
 
-The `;cfg` Look presets are **Floating** (the islands, the stock look) and
-**Blocky** (an attached bar with flush, square segments). They write their
-`[bar]` keys to `config.toml` and their tokens (`[tokens.radius] scale`,
-`bar_padding`, the island spacing, and for Floating `bar_thickness`) to
-`theme.toml`. The Rounded preset
-is removed: its keys are the Floating keys, and `style = "rounded"` loads as
-`bubbles` with a warning.
-
-The Floating preset now means the islands (`style = "bubbles"` at the default
-`bar_thickness`),
-not `style = "floating"`. A config with the keys of the old Floating preset
-keeps its floating bar and shows as Custom. Islands draw no chips, so they
-ignore `widget_background` and `widget_border`.
+The `;cfg` profiles set the bar's style keys along with every token: Blocky
+is an attached bar with flush, square segments, the others are islands. See
+[Profiles](/gpui-shell/reference/theme/#profiles) for the keys each one writes.
+`style = "rounded"` loads as `bubbles` with a warning. Islands draw no chips,
+so they ignore `widget_background` and `widget_border`.
 
 ## Example
 

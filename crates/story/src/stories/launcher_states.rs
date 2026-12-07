@@ -1215,23 +1215,25 @@ fn option(label: &'static str, current: bool) -> RelatedRow<()> {
     }
 }
 
-fn look_inspector(key: &'static str) -> Inspector {
-    Inspector::new("Look")
+fn profile_inspector(key: &'static str) -> Inspector {
+    Inspector::new("Profile")
         .hero(Hero::Bar(BarCorners::Pill))
-        .tag("floating", ChipStyle::Default)
+        .tag("Floating", ChipStyle::Default)
         .subtitle(
-            "Blocky, rounded or floating: one preset for the bar style, borders, chrome and \
-             corner radius",
+            "A full set of sizes, corners and motion, plus the bar's style and chrome. \
+             Widgets and their order are kept",
         )
         .fact("Key", key)
-        .fact("Value", "floating")
-        .fact("Default", "floating")
+        .fact("Value", "Floating")
+        .fact("Default", "Floating")
         .fact("File", "config.toml")
-        .related(Related::new("Value").rows([
-            option("Blocky", false),
-            option("Rounded", false),
-            option("Floating", true),
-        ]))
+        .related(
+            Related::new("Value").rows(
+                ui::profiles()
+                    .iter()
+                    .map(|p| option(p.name, p.name == "Floating")),
+            ),
+        )
 }
 
 fn setting(title: &'static str, meta: &'static str) -> Line {
@@ -1246,7 +1248,7 @@ pub fn config(_: &mut Window, cx: &mut App) -> AnyView {
         trailing: Trailing::Count("8 sections"),
         index: vec![
             Line::Header("Sections", "8"),
-            selected(setting("Look", "floating")),
+            selected(setting("Profile", "Floating")),
             setting("Bar", "32 px"),
             setting("Launcher", "1 setting"),
             setting("Dock", "40 px"),
@@ -1255,7 +1257,7 @@ pub fn config(_: &mut Window, cx: &mut App) -> AnyView {
             setting("Control center", "3 commands"),
             setting("On-screen display", "1 setting"),
         ],
-        inspector: look_inspector("look"),
+        inspector: profile_inspector("profile"),
         menu: None,
         act: act(&["Config"], Some("Reset to default"), "Choose"),
     })
@@ -1268,8 +1270,8 @@ pub fn config_section(_: &mut Window, cx: &mut App) -> AnyView {
         placeholder: "Search settings...",
         trailing: Trailing::Count("5 settings"),
         index: vec![
-            Line::Header("Look", "1"),
-            selected(setting("Look", "floating")),
+            Line::Header("Profile", "1"),
+            selected(setting("Profile", "Floating")),
             Line::Header("Widgets", "2"),
             setting("Layout", "3 slots"),
             setting("Widget settings", "8 settings"),
@@ -1277,44 +1279,56 @@ pub fn config_section(_: &mut Window, cx: &mut App) -> AnyView {
             setting("Position and style", "top"),
             setting("Size", "32 px"),
         ],
-        inspector: look_inspector("bar.look"),
+        inspector: profile_inspector("bar.profile"),
         menu: None,
         act: act(&["Config", "Bar"], Some("Reset to default"), "Choose"),
     })
 }
 
 pub fn config_choice(_: &mut Window, cx: &mut App) -> AnyView {
-    build(cx, |_| State {
-        scope: (IconName::GlyphHash, "Config"),
-        query: "",
-        placeholder: "Filter options...",
-        trailing: Trailing::Count("3 options"),
-        index: vec![
-            Line::Header("Options", "3"),
-            selected(row(IconName::GlyphRing, "Blocky", "")),
-            row(IconName::GlyphRing, "Rounded", ""),
-            row_with(
-                Lead::Glyph(IconName::GlyphCircle, Some(Color::Accent)),
-                "Floating",
-                Meta::text("current").accent(),
-            ),
-        ],
-        inspector: Inspector::new("Blocky")
-            .hero(Hero::Bar(BarCorners::Square))
-            .subtitle("Square corners, attached bar, flush full-height segments")
-            .fact("Corners", "0 px")
-            .fact("Bar", "attached")
-            .fact("Segments", "full height")
-            .fact("Key", "bar.look")
-            .related(related(
-                "Pending",
-                vec![related_row(
-                    IconName::GlyphHash,
-                    "bar.look = blocky",
-                    "not saved",
-                )],
-            )),
-        menu: None,
-        act: act(&["Config", "Bar", "Look"], Some("Save"), "Select"),
+    build(cx, |_| {
+        let calm = ui::profiles().iter().find(|p| p.name == "Calm").unwrap();
+        State {
+            scope: (IconName::GlyphHash, "Config"),
+            query: "",
+            placeholder: "Filter options...",
+            trailing: Trailing::Count("6 options"),
+            index: std::iter::once(Line::Header("Options", "6"))
+                .chain(ui::profiles().iter().map(|p| {
+                    let line = if p.name == "Floating" {
+                        row_with(
+                            Lead::Glyph(IconName::GlyphCircle, Some(Color::Accent)),
+                            p.name,
+                            Meta::text("current").accent(),
+                        )
+                    } else {
+                        row(IconName::GlyphRing, p.name, "")
+                    };
+                    let line = detail(line, p.description);
+                    if p.name == calm.name {
+                        selected(line)
+                    } else {
+                        line
+                    }
+                }))
+                .collect(),
+            inspector: Inspector::new(calm.name)
+                .hero(Hero::Bar(BarCorners::Pill))
+                .subtitle(calm.description)
+                .fact("Key", "bar.profile")
+                .fact("Option", calm.name)
+                .fact("Current", "no")
+                .fact("File", "config.toml")
+                .related(related(
+                    "Pending",
+                    vec![related_row(
+                        IconName::GlyphHash,
+                        "bar.style = bubbles",
+                        "not saved",
+                    )],
+                )),
+            menu: None,
+            act: act(&["Config", "Bar", "Profile"], Some("Save"), "Select"),
+        }
     })
 }

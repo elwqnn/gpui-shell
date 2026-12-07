@@ -1,7 +1,10 @@
 //! The `[tokens]` file form, the contrast floor over the built-in schemes and
 //! the motion budget. None of these touch the global token store.
 
-use ui::{StoredTheme, Theme, Token, Tokens, TokensPartial, builtin_schemes, contrast_violations};
+use ui::{
+    StoredTheme, Theme, Token, Tokens, TokensPartial, builtin_schemes, contrast_violations,
+    profiles,
+};
 
 fn parse(toml: &str) -> StoredTheme {
     toml::from_str(toml).unwrap()
@@ -122,8 +125,13 @@ fn a_plain_theme_serializes_without_a_tokens_table() {
 }
 
 #[test]
-fn every_default_dimension_is_on_the_half_unit_grid() {
-    let t = Tokens::default();
+fn every_profile_dimension_is_on_the_half_unit_grid() {
+    for profile in profiles() {
+        on_the_half_unit_grid(profile.name, &(profile.tokens)());
+    }
+}
+
+fn on_the_half_unit_grid(name: &str, t: &Tokens) {
     let s = &t.spacing;
     let r = &t.radius;
     let i = &t.icon;
@@ -148,13 +156,13 @@ fn every_default_dimension_is_on_the_half_unit_grid() {
         i.xxlarge,
     ];
     for value in units {
-        assert_eq!((value * 2.).fract(), 0., "{value}");
+        assert_eq!((value * 2.).fract(), 0., "{name}: {value}");
     }
     // Same for the named sizes, through their file form.
     let size = toml::Table::try_from(t.size.fill()).unwrap();
     for (key, value) in size {
         let value = value.as_float().unwrap();
-        assert_eq!((value * 2.).fract(), 0., "size.{key} = {value}");
+        assert_eq!((value * 2.).fract(), 0., "{name}: size.{key} = {value}");
     }
 }
 
@@ -166,14 +174,16 @@ fn every_default_dimension_is_on_the_half_unit_grid() {
 /// colours are exempt.
 #[test]
 fn every_scheme_meets_the_contrast_minimums() {
-    let state = Tokens::default().state;
-    let failures: Vec<String> = builtin_schemes()
-        .into_iter()
-        .flat_map(|scheme| {
-            let colors = scheme.palette.into_colors_with(&state);
-            contrast_violations(&colors, &state)
-                .into_iter()
-                .map(move |v| format!("{}: {v}", scheme.name))
+    let failures: Vec<String> = profiles()
+        .iter()
+        .flat_map(|profile| {
+            let state = (profile.tokens)().state;
+            builtin_schemes().into_iter().flat_map(move |scheme| {
+                let colors = scheme.palette.into_colors_with(&state);
+                contrast_violations(&colors, &state)
+                    .into_iter()
+                    .map(move |v| format!("{} / {}: {v}", profile.name, scheme.name))
+            })
         })
         .collect();
     assert_eq!(builtin_schemes().len(), 7);
@@ -181,9 +191,46 @@ fn every_scheme_meets_the_contrast_minimums() {
 }
 
 #[test]
-fn the_default_motion_stays_within_its_budget() {
-    let violations = ui::motion::budget_violations(&Tokens::default());
-    assert!(violations.is_empty(), "\n  {}", violations.join("\n  "));
+fn every_profile_motion_stays_within_its_budget() {
+    assert_eq!((profiles()[0].tokens)(), Tokens::default());
+    for profile in profiles() {
+        let violations = ui::motion::budget_violations(&(profile.tokens)());
+        assert!(
+            violations.is_empty(),
+            "{}:\n  {}",
+            profile.name,
+            violations.join("\n  ")
+        );
+    }
+}
+
+/// What a profile writes is inside every clamp range and reads back as is.
+#[test]
+fn every_profile_resolves_without_clamps() {
+    for profile in profiles() {
+        let tokens = (profile.tokens)();
+        let encoded = toml::to_string_pretty(&tokens.fill()).unwrap();
+        let decoded: TokensPartial = toml::from_str(&encoded).unwrap();
+        assert_eq!(
+            Tokens::resolve(&decoded),
+            (tokens, Vec::new()),
+            "{}",
+            profile.name
+        );
+    }
+}
+
+/// `animations = false` reduces motion for the whole app, whatever the
+/// profile's switches say: applying a profile and saving keep it off.
+#[test]
+fn a_profile_keeps_animations_off() {
+    for profile in profiles() {
+        let mut theme = Theme::default();
+        theme.animations = false;
+        theme.set_token_file((profile.tokens)().fill());
+        let encoded = toml::to_string_pretty(&StoredTheme::from_theme(&theme)).unwrap();
+        assert!(!parse(&encoded).into_theme().animations, "{}", profile.name);
+    }
 }
 
 #[test]

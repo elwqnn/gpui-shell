@@ -8,8 +8,10 @@ use gpui::{BoxShadow, Hsla, Pixels, Rems, point, px, rems};
 use super::Appearance;
 
 mod model;
+mod profiles;
 
 pub use model::*;
+pub use profiles::{BarLook, Profile, profiles};
 
 /// The resolved tokens of the global theme. Process-wide rather than a
 /// theme argument so call sites without a context (closures, consts made

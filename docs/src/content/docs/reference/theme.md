@@ -109,7 +109,37 @@ Export button writes the full `[tokens]` set to
 `$XDG_CONFIG_HOME/gpuishell/workbench-tokens.toml` (and the clipboard). The
 export holds only the `[tokens]` tables, not the scheme or palette, so paste
 them into `theme.toml` rather than replacing the file. It never writes
-`theme.toml` itself.
+`theme.toml` itself. Its profile chips load a profile's full set live, and
+Reset all goes back to the defaults.
+
+### Profiles
+
+A profile is a named set of every token plus the bar's style keys. Pick one
+under **Profile** in `;cfg` (the `~` module links to it). A profile writes these
+keys:
+
+- `theme.toml`: the whole `[tokens]` set, every table, at once. Hand-edited
+  token values are replaced; the scheme, palette and other theme keys stay.
+- `config.toml`, as unsaved edits like any other `;cfg` change: `bar.style`,
+  `bar.show_border`, `bar.widget_stretch`, and for Blocky
+  `bar.widget_background` and `bar.widget_border`. It removes the deprecated
+  `bar.padding`, `bar.size` and `bar.segments.*`, which would fold over the
+  tokens.
+
+Widgets, their order, the position and the modules are never touched.
+`;cfg` marks the profile whose tokens and bar keys the shell has now, and
+shows Custom once any of them differs.
+
+| Profile | Tokens (changed from the defaults) | Bar |
+|---------|------------------------------------|-----|
+| Floating | none: the defaults | `bubbles`, border, no stretch |
+| Blocky | `radius.scale` 0, `size.bar_padding` 0 | `attached`, no border, no chip background or border, stretched |
+| Compact | spacing 0.5, 0.5, 1, 2, 3, 4, 5; `text.base_size` 12; `bar_thickness` 8, island margin 2, gap 1; launcher query 12, act 10; controls 4-8; `dock_icon` 9 | as Floating |
+| Comfortable | spacing 1, 2, 3, 4, 5, 6, 8; `text.base_size` 14; `bar_thickness` 10, island margin 4, gap 3; launcher query 16, act 12; controls 6-10; `dock_icon` 12 | as Floating |
+| Sharp | radius xsmall 0.5, small 0.5, large 1, xlarge 1, xxlarge 2, nested floor 1, surface 2, bar floating 1, bar frame 2; motion 90, 140, 200 ms, stagger 10; springs settle in 150, 220, 220 ms with no bounce | as Floating |
+| Calm | motion 160, 220, 300 ms; springs settle in 240, 300, 300 ms with no bounce; every transition switch off but `hover` and `fade` | as Floating |
+
+`animations = false` still snaps every transition, whatever the profile.
 
 ### `[tokens.grid]`
 

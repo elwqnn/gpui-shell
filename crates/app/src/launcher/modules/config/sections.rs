@@ -10,12 +10,12 @@ use super::dock_preview::dock_preview;
 use super::frame_preview::frame_preview;
 use super::launcher_preview::launcher_preview;
 use super::layout_page::LayoutPage;
-use super::look_preset::{apply_look, corners};
 use super::notification_preview::notification_preview;
 use super::osd_preview::osd_preview;
+use super::profile::{apply_profile, corners};
 use super::schema::{ConfigPath, Editable, Field, Group, TextHint, flatten, lens, token};
 use crate::bar::config::{BarConfig, BarFloatingConfig, BarPosition, BarStyle};
-use crate::bar::look::Look;
+use crate::bar::look;
 use crate::bar::modules::{
     self as bar_widgets, ActiveWindowConfig, BarWidgetMeta, BatteryConfig, ClockConfig,
     KeyboardLayoutConfig, MprisConfig as BarMprisConfig, SysInfoConfig as BarSysInfoConfig,
@@ -69,7 +69,7 @@ impl Editable for Config {
             Group::new(
                 "",
                 vec![
-                    look_field(|c: &Self| &c.bar, |c: &mut Self| &mut c.bar),
+                    profile_field(|c: &Self| &c.bar, |c: &mut Self| &mut c.bar),
                     Field::nested("bar", "Bar", |c: &Self| &c.bar, |c: &mut Self| &mut c.bar)
                         .icon(IconName::Layout)
                         .describe("Size, position, style and widgets"),
@@ -150,41 +150,42 @@ impl Editable for Config {
     }
 }
 
-/// The Look preset row, for any section `S` that can reach the bar config:
-/// Blocky / Floating buttons, "Custom" when none matches, a
-/// miniature of each in the detail pane.
-fn look_field<S: Editable>(
+/// The profile row, for any section `S` that can reach the bar config: one
+/// button per profile, "Custom" when none matches, a miniature of each in
+/// the detail pane.
+fn profile_field<S: Editable>(
     get: fn(&S) -> &BarConfig,
     get_mut: fn(&mut S) -> &mut BarConfig,
 ) -> Field<S> {
-    let labels: Vec<&'static str> = Look::ALL.iter().map(|look| look.label()).collect();
+    let labels: Vec<&'static str> = ui::profiles().iter().map(|p| p.name).collect();
     Field::presets(
-        "look",
-        "Look",
+        "profile",
+        "Profile",
         &labels,
         move |s: &S| {
-            Look::current(get(s), &ui::tokens())
-                .and_then(|look| Look::ALL.iter().position(|l| *l == look))
-                .unwrap_or(Look::ALL.len())
+            let tokens = ui::tokens();
+            let all = ui::profiles();
+            all.iter()
+                .position(|p| look::matches(p, get(s), &tokens))
+                .unwrap_or(all.len())
         },
         move |path: &ConfigPath<S>, ix, cx| {
-            if let Some(look) = Look::ALL.get(ix) {
-                apply_look(*look, &path.then("bar", get, get_mut), cx);
+            if let Some(profile) = ui::profiles().get(ix) {
+                apply_profile(profile, &path.then("bar", get, get_mut), cx);
             }
         },
     )
     .icon(IconName::Sparkles)
     .describe(
-        "Blocky or floating: one preset for the bar's style, borders, chrome and \
-         corner radius. Widgets and their order are kept",
+        "A full set of sizes, corners and motion, plus the bar's style and \
+         chrome. Widgets and their order are kept",
     )
-    .notes(|ix| Look::ALL.get(ix).map_or("", |look| look.description()))
-    .hero(move |path: &ConfigPath<S>, option, cx: &App| {
-        let look = option
-            .and_then(|ix| Look::ALL.get(ix).copied())
-            .or_else(|| Look::current(get(path.read(cx)), &ui::tokens()))
-            .unwrap_or(Look::Floating);
-        Hero::Bar(corners(look))
+    .notes(|ix| ui::profiles().get(ix).map_or("", |p| p.description))
+    .hero(|_: &ConfigPath<S>, option, _: &App| {
+        Hero::Bar(match option.and_then(|ix| ui::profiles().get(ix)) {
+            Some(profile) => corners(&(profile.tokens)()),
+            None => corners(&ui::tokens()),
+        })
     })
 }
 
@@ -199,7 +200,10 @@ impl Editable for BarConfig {
 
     fn groups() -> Vec<Group<Self>> {
         vec![
-            Group::new("Look", vec![look_field(|c: &Self| c, |c: &mut Self| c)]),
+            Group::new(
+                "Profile",
+                vec![profile_field(|c: &Self| c, |c: &mut Self| c)],
+            ),
             Group::new(
                 "Widgets",
                 vec![

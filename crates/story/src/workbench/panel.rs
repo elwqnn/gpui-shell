@@ -167,8 +167,7 @@ impl TokenPanel {
     fn header(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
         let current = theme.name.clone();
-        let file = theme.token_file().clone();
-        let changed = file != TokensPartial::default();
+        let changed = *theme.tokens() != Tokens::default();
         let weak = cx.entity().downgrade();
 
         v_flex()
@@ -199,9 +198,9 @@ impl TokenPanel {
                     chip(
                         format!("profile-{}", profile.name),
                         profile.name,
-                        file == tokens(),
+                        *theme.tokens() == tokens(),
                     )
-                    .on_click(move |_, _, cx| set_file(tokens(), cx))
+                    .on_click(move |_, _, cx| set_file(tokens().fill(), cx))
                 }),
             ))
             .child(

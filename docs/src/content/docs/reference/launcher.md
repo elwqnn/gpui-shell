@@ -143,6 +143,8 @@ prefix = ";s"
 
 Edit `config.toml` from the launcher. The root lists the config sections; `Enter` opens a section as rows grouped by topic. The inspector of a setting shows its preview, its key, value, default and file, and its values as rows: the options of a choice, on and off, or the settings of a section. Click a row to set it. In the index, `Enter` toggles a boolean, picks from a list, or turns the search line into the value for numbers and text. The bar's **Layout** entry opens a custom editor to reorder widgets, move them between slots, add or remove them.
 
+The first entry, **Profile** (also under Bar), applies one of six profiles: Floating (the stock look), Blocky, Compact, Comfortable, Sharp and Calm. Each option shows its description, and the current one is marked; Custom means the tokens or bar keys differ from every profile. A profile writes the whole token set to `theme.toml` at once and its bar keys as unsaved edits; see [Profiles](/gpui-shell/reference/theme/#profiles).
+
 Edits apply immediately so you can preview them, and stay in memory until you save with `Ctrl+S` (or discard with `Ctrl+Shift+D`). Saving rewrites only the changed keys, so comments and formatting are preserved; a file that no longer parses is never written.
 
 **Invoke with:** `;cfg`

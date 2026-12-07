@@ -159,7 +159,7 @@ fn apply_env(cx: &mut App) {
             .iter()
             .find(|p| p.name.eq_ignore_ascii_case(&name))
     }) {
-        set_file((profile.tokens)(), cx);
+        set_file((profile.tokens)().fill(), cx);
     }
 }
 

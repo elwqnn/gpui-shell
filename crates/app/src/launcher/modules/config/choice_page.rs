@@ -76,6 +76,9 @@ impl<S: Editable> LauncherPage for ChoicePage<S> {
                         Outcome::Pop
                     },
                 ))));
+            if let Some(notes) = self.field.notes {
+                item = item.subtitle(notes(ix));
+            }
             if is_current {
                 item = item.meta(Meta::text("current").accent());
             }
