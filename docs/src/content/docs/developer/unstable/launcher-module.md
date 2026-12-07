@@ -164,7 +164,9 @@ All of these live in `launcher::content` and `launcher::action`.
 The renderer lives in `ui::patterns::launcher`: `LauncherFrame`, `IndexRow`,
 `ThumbCell`, `Inspector` with `render_inspector`, the thirteen `Hero` kinds and
 `ActionBar`. The "Launcher" stories in `cargo run -p story` draw each state
-from fixture data through it.
+from fixture data through it. A `;cfg`-style miniature of a shell surface
+comes from `ui::patterns::preview`, which draws the shell's own builders at
+a scale, never a look of its own.
 
 References in-tree: `apps` (a pushed page), `services` (status hero, a second
 page), `theme` (facets, grid), `wallpaper` (grid, thumbnails), `shell`

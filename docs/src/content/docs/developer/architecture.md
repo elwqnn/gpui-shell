@@ -85,6 +85,27 @@ Windows are matched to compositor monitors by output name
   registered in `app/src/state.rs` and the `[services]` config.
 - **Component or pattern:** in `crates/ui`, with a story in `crates/story`.
 
+## Stories follow the shell
+
+The stories, the workbench (`cargo run -p story --bin workbench`) and the
+`;cfg` previews draw shell surfaces through the same `ui::patterns` builders
+the shell uses: `BarSpec` for the bar's size, shape, surface and ctx,
+`parts::section` and `Chrome` for its islands, `surface_for` and the surface
+chrome for panels, `ui::patterns::preview` for the `;cfg` miniatures. A
+profile picked in the workbench therefore changes a story exactly as it
+changes the shell.
+
+To add a surface story without drift:
+
+- Build it from the shell's builder and `BarSpec`; keep only data in the
+  story (labels, numbers, icons, which state is shown).
+- Never size, colour or round it yourself. `crates/ui/tests/token_audit.rs`
+  covers `crates/story` too: a new literal fails the ratchet, and in a shell
+  story building `BarCtx`, `BarChip`, `BarSegment`, `ChipGeometry` or
+  `.surface_for(` by hand fails `shell_stories_use_the_shell_builders`.
+- A literal that is truly fixture data gets a `# why` line above its entry in
+  `token_audit.baseline`.
+
 If you add or remove a service or window, update
 `docs/public/architecture.svg` in the same PR. It's plain SVG written by
 Claude, so ask an AI agent to update it or edit it by hand. The header comment
