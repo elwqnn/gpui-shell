@@ -1,8 +1,6 @@
 # Hardcoded design values per file; see tests/token_audit.rs.
 # Regenerate with TOKEN_AUDIT_UPDATE=1 cargo test -p ui --test token_audit
 # A `# why` line right above an entry justifies it and survives regeneration.
-# floating.gap is a config.toml key, bounded like the island margin token
-1 crates/app/src/bar/config.rs
 # the playback position poll interval, not motion
 1 crates/app/src/bar/modules/mpris/panel.rs
 # scroll wheel line and deadzone, input units not layout
@@ -33,6 +31,8 @@
 1 crates/ui/src/components/scroll_metrics.rs
 # undoes the 1 px pointer offset gpui adds to a tooltip
 2 crates/ui/src/components/tooltip.rs
+# floating.gap is a config.toml key, bounded like the island margin token
+1 crates/ui/src/patterns/bar/spec.rs
 # magnify, icon and glyph fill ratios, not dimensions
 3 crates/ui/src/patterns/dock.rs
 # the 1 px minimum layer-shell length

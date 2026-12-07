@@ -10,7 +10,7 @@ use services::{
     UPowerData,
 };
 use ui::dimension;
-use ui::patterns::IslandEnds;
+use ui::patterns::Chrome;
 use ui::patterns::bar::parts;
 use ui::{ButtonCommon, ButtonLike, ButtonStyle, Clickable, IconName};
 
@@ -193,17 +193,13 @@ impl Settings {
 }
 
 impl BarWidget for Settings {
-    fn is_interactive(&self) -> bool {
-        true
-    }
-
-    fn ends(&self) -> IslandEnds {
+    fn chrome(&self) -> Chrome {
         let battery_chip = self
             .upower
             .battery
             .as_ref()
             .is_some_and(|battery| battery.is_low());
-        IslandEnds::STATUS.with_chips(!self.privacy_icons().is_empty(), battery_chip)
+        Chrome::STATUS.with_chips(!self.privacy_icons().is_empty(), battery_chip)
     }
 
     fn render_vertical(

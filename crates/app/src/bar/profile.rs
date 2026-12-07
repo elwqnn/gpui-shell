@@ -3,27 +3,22 @@
 
 use ui::{BarLook, Profile, Tokens};
 
-use super::config::{BarConfig, BarStyle};
+use super::config::BarConfig;
 
-/// Set the `[bar]` keys `look` owns.
+/// Set the `[bar]` keys `look` owns, through the mapping the stories use.
 pub fn apply(look: &BarLook, bar: &mut BarConfig) {
-    bar.style = if look.attached {
-        BarStyle::Attached
-    } else {
-        BarStyle::Bubbles
-    };
-    bar.show_border = look.show_border;
-    bar.widget_stretch = look.widget_stretch;
-    if let Some(chips) = look.chips {
-        (bar.widget_background, bar.widget_border) = (chips, chips);
-    }
+    let mut spec = bar.spec();
+    spec.apply(look);
+    bar.style = spec.style;
+    bar.show_border = spec.show_border;
+    bar.widget_background = spec.widget_background;
+    bar.widget_border = spec.widget_border;
+    bar.widget_stretch = spec.widget_stretch;
 }
 
 /// Whether `bar` and `tokens` are exactly what applying `profile` gives.
 pub fn matches(profile: &Profile, bar: &BarConfig, tokens: &Tokens) -> bool {
-    let mut expected = bar.clone();
-    apply(&profile.bar, &mut expected);
-    expected == *bar && *tokens == (profile.tokens)()
+    bar.spec().matches(&profile.bar) && *tokens == (profile.tokens)()
 }
 
 /// The index in [`ui::profiles`] of the profile `bar` and `tokens` are in;
@@ -43,7 +38,8 @@ pub fn current(bar: &BarConfig, tokens: &Tokens) -> Option<&'static Profile> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::bar::config::BarPosition;
+    use crate::bar::config::{BarPosition, BarStyle};
+    use ui::patterns::bar::BarSpec;
     use ui::{Token, motion::Transition};
 
     fn applied(profile: &Profile, bar: &mut BarConfig) -> Tokens {
@@ -65,6 +61,18 @@ mod tests {
             let mut nudged = tokens.clone();
             nudged.radius.scale += 0.5;
             assert_eq!(current(&bar, &nudged).map(|p| p.name), None);
+        }
+    }
+
+    /// The shell and the workbench reach the same bar from the same profile.
+    #[test]
+    fn a_profile_gives_the_config_the_workbench_spec() {
+        for profile in ui::profiles() {
+            let mut bar = BarConfig::default();
+            apply(&profile.bar, &mut bar);
+            let mut spec = BarSpec::default();
+            spec.apply(&profile.bar);
+            assert_eq!(bar.spec(), spec, "{}", profile.name);
         }
     }
 

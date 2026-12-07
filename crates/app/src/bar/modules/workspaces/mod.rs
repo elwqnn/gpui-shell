@@ -6,7 +6,7 @@ pub use config::WorkspacesConfig;
 use gpui::{AnyElement, Context, Pixels, Window, prelude::*, px};
 use services::{CompositorCommand, CompositorState};
 use ui::IconName;
-use ui::patterns::IslandEnds;
+use ui::patterns::Chrome;
 use ui::patterns::bar::parts;
 
 /// What one scroll-wheel line counts as, and the jitter a trackpad may
@@ -14,7 +14,7 @@ use ui::patterns::bar::parts;
 const SCROLL_LINE: Pixels = px(1.0);
 const SCROLL_DEADZONE: Pixels = px(0.5);
 
-use super::{BarCtx, BarWidget, BarWidgetDescriptor, BarWidgetMeta, BarWidgetShell, boxed};
+use super::{BarCtx, BarWidget, BarWidgetDescriptor, BarWidgetMeta, boxed};
 use crate::state::AppState;
 use crate::state::watch;
 
@@ -145,12 +145,8 @@ impl Workspaces {
 }
 
 impl BarWidget for Workspaces {
-    fn shell(&self) -> BarWidgetShell {
-        BarWidgetShell::Group
-    }
-
-    fn ends(&self) -> IslandEnds {
-        IslandEnds::WORKSPACES
+    fn chrome(&self) -> Chrome {
+        Chrome::WORKSPACES
     }
 
     fn render_vertical(

@@ -25,6 +25,7 @@ use crate::config::{ActiveConfig, BarPosition, BarStyle, Config, ConfigSignals};
 use crate::dock::DockStyle;
 use crate::state::{display_extent, record_window_display, watch};
 use crate::windows::ShellWindows;
+use ui::patterns::bar::BarSpec;
 
 /// The screen frame. Its geometry is the `bar_frame_thickness` and
 /// `bar_frame` tokens, its band the `surface.frame` opacity.
@@ -65,6 +66,14 @@ impl Config {
     /// Whether the bar is a side of the frame: attached along its edge.
     pub fn bar_is_frame_side(&self) -> bool {
         matches!(self.bar.style, BarStyle::Attached | BarStyle::Frame)
+    }
+
+    /// The bar's look, as a side of the frame when it is one.
+    pub fn bar_spec(&self) -> BarSpec {
+        BarSpec {
+            framed: self.has_frame() && self.bar_is_frame_side(),
+            ..self.bar.spec()
+        }
     }
 
     /// Whether the dock is a side of the frame: a reserved strip along an

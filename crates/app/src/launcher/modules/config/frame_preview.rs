@@ -31,7 +31,7 @@ pub fn frame_preview(path: &ConfigPath<FrameConfig>, cx: &App) -> AnyElement {
 
     let color = theme.surface_for(ui::Surface::Frame);
     let band = scale(f32::from(ui::dimension(|s| s.bar_frame_thickness)), 2., 10.);
-    let bar_depth = scale(config.bar.size(), 4., 18.);
+    let bar_depth = scale(config.bar.spec().size(), 4., 18.);
     let dock_depth = scale(crate::dock::thickness(&config.dock), 4., 18.);
     let depth = |edge: BarPosition| {
         if config.bar_is_frame_side() && config.bar.position == edge {

@@ -2,9 +2,11 @@
 
 mod ctx;
 pub mod parts;
+mod spec;
 
 pub use ctx::{BarChipStyle, BarCtx, BarInk, BarMetrics, CellMetrics, IslandEnds, SegmentStyle};
-pub use parts::{BatteryTone, IslandMember};
+pub use parts::{BatteryTone, Chrome, IslandMember, Shell};
+pub use spec::{BarSpec, BarStyle, SegmentSpacing};
 
 use gpui::{
     AnyElement, App, ElementId, FontWeight, Hsla, IntoElement, Pixels, Point, RenderOnce, Window,
@@ -13,7 +15,7 @@ use gpui::{
 
 use crate::motion::{self, mix};
 use crate::theme::border_width;
-use crate::{ActiveTheme, Radius, Spacing, StyledExt, TextSize};
+use crate::{ActiveTheme, Spacing, StyledExt, Surface, TextSize};
 
 /// Which screen edge the bar is anchored to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -70,7 +72,6 @@ pub struct BarSurface {
     edge: BarEdge,
     shape: BarShape,
     border: bool,
-    background: Option<Hsla>,
     padding: Pixels,
     inset: Pixels,
     segment_gap: Pixels,
@@ -91,7 +92,6 @@ impl BarSurface {
             edge,
             shape: BarShape::Attached,
             border: false,
-            background: None,
             padding: px(0.),
             inset: px(0.),
             segment_gap: px(0.),
@@ -109,12 +109,6 @@ impl BarSurface {
     /// Draw the border the shape calls for.
     pub fn border(mut self, border: bool) -> Self {
         self.border = border;
-        self
-    }
-
-    /// Fill in place of the theme background, e.g. a translucent one.
-    pub fn background(mut self, background: Hsla) -> Self {
-        self.background = Some(background);
         self
     }
 
@@ -169,9 +163,7 @@ impl RenderOnce for BarSurface {
             .text_size(TextSize::Small.rems())
             .font_weight(FontWeight::MEDIUM)
             .text_color(colors.text)
-            .when(!islands, |el| {
-                el.bg(self.background.unwrap_or_else(|| theme.surface(None)))
-            })
+            .when(!islands, |el| el.bg(theme.surface_for(Surface::Bar)))
             .border_color(colors.border)
             .when_some(
                 match self.shape {
@@ -477,8 +469,7 @@ impl BarRhythm {
 
 /// The box a [`BarChip`] draws, in the bar's own axes: *main* runs along the
 /// bar, *cross* across it. The bar derives one per orientation from its
-/// [`BarRhythm`]; [`standard`](Self::standard) is the shape at the default
-/// bar size.
+/// [`BarRhythm`].
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ChipGeometry {
     /// Padding at the chip's two ends along the bar.
@@ -522,55 +513,31 @@ impl ChipGeometry {
             ..Self::derive(rhythm, grouped, radius)
         }
     }
-
-    /// The chip of a default bar, for stories and callers without a bar.
-    pub fn standard(vertical: bool, grouped: bool) -> Self {
-        let rhythm = BarRhythm::derive(Self::standard_thickness());
-        let radius = if vertical {
-            Radius::Small.pixels()
-        } else {
-            Radius::Large.pixels()
-        };
-        Self::derive(&rhythm, grouped, radius)
-    }
-
-    /// What a default bar gives a segment; the hairline is drawn over it.
-    pub fn standard_thickness() -> Pixels {
-        BarCtx::island()
-    }
 }
 
-/// The pill a bar widget lives in, plus the breathing room around it.
+/// The pill a bar widget lives in, plus the breathing room around it. Its
+/// box and colours are the bar's [`BarChipStyle`], so no caller picks them.
 #[derive(IntoElement)]
 #[must_use = "BarChip does nothing unless rendered"]
 pub struct BarChip {
     id: ElementId,
     content: AnyElement,
     vertical: bool,
+    style: BarChipStyle,
     grouped: bool,
-    geometry: Option<ChipGeometry>,
-    background: Hsla,
-    border: Option<Hsla>,
-    hover: Option<Hsla>,
+    interactive: bool,
 }
 
 impl BarChip {
-    pub fn new(content: impl IntoElement) -> Self {
+    pub fn new(ctx: &BarCtx, content: impl IntoElement) -> Self {
         Self {
             id: "bar-chip".into(),
             content: content.into_any_element(),
-            vertical: false,
+            vertical: ctx.vertical,
+            style: ctx.chip,
             grouped: false,
-            geometry: None,
-            background: gpui::transparent_black(),
-            border: None,
-            hover: None,
+            interactive: false,
         }
-    }
-
-    pub fn vertical(mut self, vertical: bool) -> Self {
-        self.vertical = vertical;
-        self
     }
 
     /// Wider inner padding, for widgets that hold several items (workspaces,
@@ -580,19 +547,9 @@ impl BarChip {
         self
     }
 
-    /// The box to draw, in place of [`ChipGeometry::standard`].
-    pub fn geometry(mut self, geometry: ChipGeometry) -> Self {
-        self.geometry = Some(geometry);
-        self
-    }
-
-    pub fn background(mut self, background: Hsla) -> Self {
-        self.background = background;
-        self
-    }
-
-    pub fn border(mut self, border: Option<Hsla>) -> Self {
-        self.border = border;
+    /// Paints the bar's hover and a pointer cursor.
+    pub fn interactive(mut self, interactive: bool) -> Self {
+        self.interactive = interactive;
         self
     }
 
@@ -601,20 +558,17 @@ impl BarChip {
         self.id = id.into();
         self
     }
-
-    /// Setting a hover colour also makes the chip look clickable.
-    pub fn hover(mut self, hover: Option<Hsla>) -> Self {
-        self.hover = hover;
-        self
-    }
 }
 
 impl RenderOnce for BarChip {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let vertical = self.vertical;
-        let geometry = self
-            .geometry
-            .unwrap_or_else(|| ChipGeometry::standard(vertical, self.grouped));
+        let style = self.style;
+        let geometry = if self.grouped {
+            style.group
+        } else {
+            style.single
+        };
 
         let chip = div()
             .id(self.id)
@@ -642,11 +596,12 @@ impl RenderOnce for BarChip {
             })
             .justify_center()
             .rounded(geometry.radius)
-            .when_some(self.border, |el, color| {
+            .when_some(style.border, |el, color| {
                 el.border(border_width()).border_color(color)
             })
             .child(self.content);
-        let chip = hovered_fill(chip, self.background, self.hover, window, cx);
+        let hover = self.interactive.then_some(style.hover);
+        let chip = hovered_fill(chip, style.background, hover, window, cx);
 
         if vertical {
             div()
@@ -670,7 +625,7 @@ mod tests {
     /// breath 4 and a 28px chip, on the grid.
     #[test]
     fn rhythm_of_the_default_bar() {
-        let rhythm = BarRhythm::derive(ChipGeometry::standard_thickness());
+        let rhythm = BarRhythm::derive(BarCtx::island());
         assert_eq!(rhythm.thickness, px(36.));
         assert_eq!((rhythm.unit, rhythm.breath), (px(2.), px(4.)));
         assert_eq!(rhythm.chip(), px(28.));

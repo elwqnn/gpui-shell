@@ -5,7 +5,7 @@ pub use config::KeyboardLayoutConfig;
 
 use gpui::{AnyElement, Context, Window, prelude::*};
 use services::{CompositorCommand, CompositorState};
-use ui::patterns::IslandEnds;
+use ui::patterns::Chrome;
 use ui::patterns::bar::parts;
 use ui::{
     ButtonCommon, ButtonLike, ButtonStyle, Clickable, IconName, LabelCommon, LabelLike, TextSize,
@@ -173,12 +173,8 @@ impl KeyboardLayout {
 }
 
 impl BarWidget for KeyboardLayout {
-    fn is_interactive(&self) -> bool {
-        true
-    }
-
-    fn ends(&self) -> IslandEnds {
-        IslandEnds::ICONS
+    fn chrome(&self) -> Chrome {
+        Chrome::LAYOUT
     }
 
     fn render_vertical(

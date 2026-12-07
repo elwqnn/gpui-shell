@@ -35,7 +35,7 @@ use strum::IntoEnumIterator;
 use ui::motion::{Loops, loops, meter};
 use workbench::meter::Meter;
 use workbench::pages::Page;
-use workbench::panel::{TokenPanel, chip, parse, set, set_file};
+use workbench::panel::{TokenPanel, chip, parse, set, set_profile};
 
 struct Workbench {
     page: Page,
@@ -159,7 +159,7 @@ fn apply_env(cx: &mut App) {
             .iter()
             .find(|p| p.name.eq_ignore_ascii_case(&name))
     }) {
-        set_file((profile.tokens)().fill(), cx);
+        set_profile(profile, cx);
     }
 }
 

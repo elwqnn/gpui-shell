@@ -4,7 +4,6 @@
 mod active_window;
 mod battery;
 mod clock;
-mod ctx;
 mod keyboard_layout;
 mod launcher_btn;
 pub mod mpris;
@@ -25,7 +24,7 @@ pub use settings::SettingsConfig;
 pub use sysinfo::SysInfoConfig;
 pub use tray::TrayConfig;
 pub(crate) use ui::patterns::BarCtx;
-pub(crate) use widget::{BarWidget, BarWidgetShell, boxed};
+pub(crate) use widget::{BarWidget, boxed};
 pub use widget::{BarWidgetDescriptor, BarWidgetMeta, Widget};
 pub use workspaces::WorkspacesConfig;
 

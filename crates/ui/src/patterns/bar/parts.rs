@@ -8,7 +8,7 @@ use gpui::{
     prelude::*, px,
 };
 
-use super::{BarCtx, BarSegment, IslandEnds};
+use super::{BarChip, BarCtx, BarSegment, IslandEnds};
 use crate::{
     ClickHandler, Color, FontFamily, Icon, IconName, IconSize, IconSource, Label, LabelCommon,
     StyledExt, TextRole, border_width, h_flex, motion, v_flex,
@@ -458,48 +458,91 @@ fn mono_digits(text: &str, color: Hsla) -> StyledText {
     StyledText::new(text.to_string()).with_runs(runs)
 }
 
-/// One widget of a section entry, as the bar sees it.
-pub struct IslandMember {
-    pub element: AnyElement,
+/// The box a widget kind asks the bar for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shell {
+    /// Nothing to show: no chip and no island.
+    Hidden,
+    /// Draws its own shape, so alone it gets no island; a chip bar still
+    /// gives it a chip.
+    Bare,
+    /// One icon and a value.
+    Standard,
+    /// Several items side by side (workspaces, tray).
+    Group,
+}
+
+/// How the bar places one widget kind: its box, its island ends and
+/// whether it takes clicks. The shell and the stories read the same one.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Chrome {
+    pub shell: Shell,
+    /// Clickable: the chip paints a hover and a pointer cursor.
+    pub interactive: bool,
     pub ends: IslandEnds,
     /// Drawn as a chip, so it needs no divider beside it.
     pub chip: bool,
-    /// Draws its own shape, so alone it gets no island.
-    pub bare: bool,
-    pub interactive: bool,
-    pub hidden: bool,
 }
 
-impl IslandMember {
-    pub fn new(element: impl IntoElement, ends: IslandEnds) -> Self {
+impl Chrome {
+    pub const LAUNCHER: Self = Self::new(Shell::Bare, IslandEnds::STATUS).interactive();
+    pub const WORKSPACES: Self = Self::new(Shell::Group, IslandEnds::WORKSPACES);
+    pub const STATS: Self = Self::new(Shell::Standard, IslandEnds::STATS).interactive();
+    pub const TITLE: Self = Self::new(Shell::Standard, IslandEnds::TITLE);
+    pub const MEDIA: Self = Self::new(Shell::Standard, IslandEnds::MEDIA).interactive();
+    pub const TRAY: Self = Self::new(Shell::Group, IslandEnds::ICONS);
+    pub const LAYOUT: Self = Self::new(Shell::Standard, IslandEnds::ICONS).interactive();
+    /// The quick-settings status icons; [`with_chips`](Self::with_chips)
+    /// for a privacy or battery chip at an end.
+    pub const STATUS: Self = Self::new(Shell::Standard, IslandEnds::STATUS).interactive();
+    pub const BATTERY: Self = Self::new(Shell::Standard, IslandEnds::STATUS);
+    pub const CLOCK: Self = Self::new(Shell::Standard, IslandEnds::CLOCK);
+    pub const BELL: Self = Self {
+        chip: true,
+        ..Self::new(Shell::Standard, IslandEnds::CHIP).interactive()
+    };
+
+    const fn new(shell: Shell, ends: IslandEnds) -> Self {
         Self {
-            element: element.into_any_element(),
+            shell,
+            interactive: false,
             ends,
             chip: false,
-            bare: false,
-            interactive: false,
-            hidden: false,
         }
     }
 
-    pub fn chip(mut self) -> Self {
-        self.chip = true;
-        self
-    }
-
-    pub fn bare(mut self) -> Self {
-        self.bare = true;
-        self
-    }
-
-    pub fn interactive(mut self) -> Self {
+    const fn interactive(mut self) -> Self {
         self.interactive = true;
         self
     }
 
+    /// No box at all while `hidden`, e.g. a media widget with no player.
     pub fn hidden(mut self, hidden: bool) -> Self {
-        self.hidden = hidden;
+        if hidden {
+            self.shell = Shell::Hidden;
+        }
         self
+    }
+
+    /// A chip at the start or end of the content sits concentric with the island.
+    pub fn with_chips(mut self, start: bool, end: bool) -> Self {
+        self.ends = self.ends.with_chips(start, end);
+        self
+    }
+}
+
+/// One widget of a section entry, as the bar sees it.
+pub struct IslandMember {
+    element: AnyElement,
+    chrome: Chrome,
+}
+
+impl IslandMember {
+    pub fn new(element: impl IntoElement, chrome: Chrome) -> Self {
+        Self {
+            element: element.into_any_element(),
+            chrome,
+        }
     }
 }
 
@@ -513,14 +556,18 @@ pub fn section(ctx: &BarCtx, entries: Vec<Vec<IslandMember>>, shrink: bool) -> V
 }
 
 fn entry(ctx: &BarCtx, ix: usize, members: Vec<IslandMember>, shrink: bool) -> Option<AnyElement> {
-    let mut members: Vec<_> = members.into_iter().filter(|m| !m.hidden).collect();
+    let mut members: Vec<_> = members
+        .into_iter()
+        .filter(|m| m.chrome.shell != Shell::Hidden)
+        .collect();
     if let [member] = members.as_slice()
-        && member.bare
+        && ctx.islands
+        && member.chrome.shell == Shell::Bare
     {
         return members.pop().map(|member| member.element);
     }
     let hover = match members.as_slice() {
-        [member] if ctx.islands && member.interactive => Some(ctx.ink.chip),
+        [member] if ctx.islands && member.chrome.interactive => Some(ctx.ink.chip),
         _ => None,
     };
     (!members.is_empty()).then(|| {
@@ -528,6 +575,15 @@ fn entry(ctx: &BarCtx, ix: usize, members: Vec<IslandMember>, shrink: bool) -> O
             .id(("island", ix))
             .into_any_element()
     })
+}
+
+/// A widget in its chip, as a chip bar draws every one; islands draw none.
+fn wrap(ctx: &BarCtx, ix: usize, member: IslandMember) -> AnyElement {
+    BarChip::new(ctx, member.element)
+        .id(("bar-chip", ix))
+        .grouped(member.chrome.shell == Shell::Group)
+        .interactive(member.chrome.interactive)
+        .into_any_element()
 }
 
 fn island(
@@ -546,12 +602,15 @@ fn island(
         .shrink(shrink);
     if !ctx.islands {
         let padding = segment.padding.unwrap_or_default();
-        return base
-            .ends(padding, padding)
-            .children(members.into_iter().map(|member| member.element));
+        return base.ends(padding, padding).children(
+            members
+                .into_iter()
+                .enumerate()
+                .map(|(ix, member)| wrap(ctx, ix, member)),
+        );
     }
     let ends = |member: Option<&IslandMember>, start: bool| {
-        let (first, last) = member.map_or((px(0.), px(0.)), |m| m.ends.get(ctx.vertical));
+        let (first, last) = member.map_or((px(0.), px(0.)), |m| m.chrome.ends.get(ctx.vertical));
         segment.padding.unwrap_or(if start { first } else { last })
     };
     let start = ends(members.first(), true);
@@ -569,7 +628,7 @@ fn island(
     let mut previous_chip: Option<bool> = None;
     for member in members {
         if let Some(previous_chip) = previous_chip {
-            if previous_chip || member.chip {
+            if previous_chip || member.chrome.chip {
                 children.push(spacer(ctx.metrics.chip_gap));
             } else {
                 children.push(spacer(ctx.metrics.item_gap));
@@ -577,7 +636,7 @@ fn island(
                 children.push(spacer(ctx.metrics.item_gap));
             }
         }
-        previous_chip = Some(member.chip);
+        previous_chip = Some(member.chrome.chip);
         children.push(member.element);
     }
     base.ends(start, end).children(children)

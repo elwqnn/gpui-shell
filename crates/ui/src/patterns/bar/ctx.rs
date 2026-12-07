@@ -259,7 +259,7 @@ impl BarCtx {
         dimension(|s| s.bar_island_gap)
     }
 
-    pub fn islands(vertical: bool, theme: &Theme) -> Self {
+    pub(super) fn islands(vertical: bool, theme: &Theme) -> Self {
         let colors = theme.colors();
         let rhythm = BarRhythm::derive(Self::island());
         let bare = ChipGeometry {

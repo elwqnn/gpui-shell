@@ -6,10 +6,10 @@ pub use config::ActiveWindowConfig;
 use gpui::{AnyElement, Context, Window, prelude::*};
 use services::CompositorState;
 use ui::IconName;
-use ui::patterns::IslandEnds;
+use ui::patterns::Chrome;
 use ui::patterns::bar::parts;
 
-use super::{BarCtx, BarWidget, BarWidgetDescriptor, BarWidgetMeta, BarWidgetShell, boxed, style};
+use super::{BarCtx, BarWidget, BarWidgetDescriptor, BarWidgetMeta, boxed, style};
 use crate::config::ActiveConfig;
 use crate::state::AppState;
 use crate::state::watch;
@@ -133,16 +133,8 @@ impl ActiveWindow {
 }
 
 impl BarWidget for ActiveWindow {
-    fn shell(&self) -> BarWidgetShell {
-        if self.has_window_content() {
-            BarWidgetShell::Standard
-        } else {
-            BarWidgetShell::Hidden
-        }
-    }
-
-    fn ends(&self) -> IslandEnds {
-        IslandEnds::TITLE
+    fn chrome(&self) -> Chrome {
+        Chrome::TITLE.hidden(!self.has_window_content())
     }
 
     fn render_vertical(

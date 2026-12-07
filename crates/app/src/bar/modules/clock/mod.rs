@@ -9,7 +9,7 @@ use std::fmt::Write as _;
 use std::time::Duration;
 use ui::IconName;
 
-use ui::patterns::IslandEnds;
+use ui::patterns::Chrome;
 use ui::patterns::bar::parts;
 
 use super::{BarCtx, BarWidget, BarWidgetDescriptor, BarWidgetMeta, boxed};
@@ -103,8 +103,8 @@ impl Clock {
 }
 
 impl BarWidget for Clock {
-    fn ends(&self) -> IslandEnds {
-        IslandEnds::CLOCK
+    fn chrome(&self) -> Chrome {
+        Chrome::CLOCK
     }
 
     fn render_vertical(
