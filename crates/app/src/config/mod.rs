@@ -317,12 +317,14 @@ fn notify_parse_failure(slot: LocalSlot, file: &str, err: &anyhow::Error, cx: &A
     AppState::notification(cx).post_local(slot, format!("{file} was not loaded"), one_line(err));
 }
 
-/// Flatten a parse diagnostic into one line. The caret block toml draws is
-/// noise in a notification card, and the reason - `unknown variant ...` - is
-/// the line underneath it.
+/// Flatten an error into one line, root cause first: the compact popup shows
+/// one line, and the reason (`line 2, column 12 - unknown variant ...`) must
+/// not sit behind a long path. The caret block toml draws is dropped as noise.
 pub(crate) fn one_line(err: &anyhow::Error) -> String {
-    format!("{err:#}")
-        .lines()
+    let causes: Vec<String> = err.chain().rev().map(ToString::to_string).collect();
+    causes
+        .iter()
+        .flat_map(|cause| cause.lines())
         .map(str::trim)
         .filter(|line| !line.is_empty() && !is_snippet(line))
         .collect::<Vec<_>>()
@@ -376,9 +378,15 @@ mod tests {
         let line = one_line(&err);
 
         assert_eq!(line.lines().count(), 1, "{line}");
-        assert!(line.contains("Failed to parse /tmp/config.toml"), "{line}");
-        assert!(line.contains("line 2, column 12"), "{line}");
-        assert!(line.contains("unknown variant `sideways`"), "{line}");
+        // The compact popup clips after one line: the reason leads, the path follows.
+        assert!(
+            line.starts_with("TOML parse error at line 2, column 12 - unknown variant `sideways`"),
+            "{line}"
+        );
+        assert!(
+            line.ends_with(" - Failed to parse /tmp/config.toml"),
+            "{line}"
+        );
         assert!(!line.contains("^^^"), "{line}");
         assert!(!line.contains("position = "), "{line}");
     }
