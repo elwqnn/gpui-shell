@@ -1,6 +1,7 @@
 //! The `[tokens]` file form, the contrast floor over the built-in schemes and
 //! the motion budget. None of these touch the global token store.
 
+use ui::motion::Transition;
 use ui::{
     StoredTheme, Theme, Token, Tokens, TokensPartial, builtin_schemes, contrast_violations,
     profiles,
@@ -220,16 +221,24 @@ fn every_profile_resolves_without_clamps() {
     }
 }
 
-/// `animations = false` reduces motion for the whole app, whatever the
-/// profile's switches say: applying a profile and saving keep it off.
+/// `animations = false` snaps every transition, whatever a profile's
+/// switches say; on, each runs as its switch does.
 #[test]
-fn a_profile_keeps_animations_off() {
+fn animations_off_snaps_every_profile() {
     for profile in profiles() {
         let mut theme = Theme::default();
-        theme.animations = false;
         theme.set_token_file((profile.tokens)().fill());
-        let encoded = toml::to_string_pretty(&StoredTheme::from_theme(&theme)).unwrap();
-        assert!(!parse(&encoded).into_theme().animations, "{}", profile.name);
+        for kind in Transition::ALL {
+            let on = kind.on_in(theme.tokens());
+            assert_eq!(kind.runs_with(theme.tokens(), theme.animations), on);
+            theme.animations = false;
+            assert!(
+                !kind.runs_with(theme.tokens(), theme.animations),
+                "{} {kind:?}",
+                profile.name
+            );
+            theme.animations = true;
+        }
     }
 }
 

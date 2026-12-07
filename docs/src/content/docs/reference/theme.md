@@ -123,8 +123,14 @@ keys:
 - `config.toml`, as unsaved edits like any other `;cfg` change: `bar.style`,
   `bar.show_border`, `bar.widget_stretch`, and for Blocky
   `bar.widget_background` and `bar.widget_border`. It removes the deprecated
-  `bar.padding`, `bar.size` and `bar.segments.*`, which would fold over the
-  tokens.
+  `bar.padding`, `bar.size`, `bar.segments.*` and the `opacity` keys of
+  `[bar]`, `[dock]`, `[launcher]`, `[notification]`, `[osd]`, `[panels]` and
+  `[frame]`, which would fold over the tokens.
+
+The tokens are written at once, while the bar keys wait for Save: Discard
+drops the bar keys but keeps the tokens. If `theme.toml` does not parse, the
+profile is not applied and a notification says so; the file is never written
+over.
 
 Widgets, their order, the position and the modules are never touched.
 `;cfg` marks the profile whose tokens and bar keys the shell has now, and

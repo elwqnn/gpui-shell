@@ -1,26 +1,64 @@
-//! Applying a [`Profile`] from the editor and drawing it: the `[bar]` keys
-//! become pending edits like any other change (Save writes them), the full
-//! token set is written to `theme.toml` at once, like a scheme switch.
+//! Applying a [`Profile`] from the editor and drawing it: the full token set
+//! is written to `theme.toml` at once, like a scheme switch, and only then do
+//! the `[bar]` keys become pending edits like any other change (Save writes
+//! them).
 
 use gpui::App;
 use toml_edit::Value;
 use ui::patterns::BarCorners;
-use ui::{ActiveTheme, Profile, Token, Tokens};
+use ui::{ActiveTheme, Profile, Theme, Token, Tokens};
 
 use super::schema::{ConfigPath, to_value};
-use crate::bar::config::BarConfig;
-use crate::bar::look;
-use crate::config::{ActiveConfig, legacy};
+use crate::bar::profile;
+use crate::config::{ActiveConfig, Config, legacy};
 use crate::launcher::modules::theme::apply_theme;
 
-/// Apply `profile`: every `[bar]` key it owns as its own pending edit, the
-/// deprecated size keys removed so they stop folding over the tokens, then
-/// its tokens.
-pub fn apply_profile(profile: &Profile, path: &ConfigPath<BarConfig>, cx: &mut App) {
-    let mut bar = path.read(cx).clone();
-    look::apply(&profile.bar, &mut bar);
-    (bar.padding, bar.size, bar.segments) = (None, None, Default::default());
+/// The deprecated keys that fold into a token a full token file leaves
+/// open, so they would still override the profile.
+fn legacy_keys(c: &mut Config) -> [(&'static str, &mut Option<f32>); 12] {
+    [
+        ("bar.padding", &mut c.bar.padding),
+        ("bar.size", &mut c.bar.size),
+        ("bar.segments.gap", &mut c.bar.segments.gap),
+        ("bar.segments.inset", &mut c.bar.segments.inset),
+        ("bar.segments.padding", &mut c.bar.segments.padding),
+        ("bar.opacity", &mut c.bar.opacity),
+        ("dock.opacity", &mut c.dock.opacity),
+        ("launcher.opacity", &mut c.launcher.opacity),
+        ("notification.opacity", &mut c.notification.opacity),
+        ("osd.opacity", &mut c.osd.opacity),
+        ("panels.opacity", &mut c.panels.opacity),
+        ("frame.opacity", &mut c.frame.opacity),
+    ]
+}
 
+/// `config` and `theme` with `profile` applied, and the legacy keys that
+/// were set and so must be removed from `config.toml`.
+fn applied(
+    profile: &Profile,
+    config: &Config,
+    theme: &Theme,
+) -> (Config, Theme, Vec<&'static str>) {
+    let mut config = config.clone();
+    profile::apply(&profile.bar, &mut config.bar);
+    let removed = legacy_keys(&mut config)
+        .into_iter()
+        .filter_map(|(key, value)| value.take().map(|_| key))
+        .collect();
+    let mut theme = theme.clone();
+    theme.set_token_file((profile.tokens)().fill());
+    theme.set_token_fallback(legacy::fold(&config, &theme).0);
+    (config, theme, removed)
+}
+
+/// Apply `profile`: its tokens, then, once `theme.toml` is written, every
+/// `[bar]` key it owns and every legacy key it shadows as pending edits.
+pub fn apply_profile(profile: &Profile, cx: &mut App) {
+    let (config, theme, removed) = applied(profile, cx.config(), cx.theme());
+    if !apply_theme(theme, cx) {
+        return;
+    }
+    let bar = &config.bar;
     let mut set: Vec<(&str, Value)> = vec![
         ("style", to_value(&bar.style)),
         ("show_border", to_value(&bar.show_border)),
@@ -30,27 +68,13 @@ pub fn apply_profile(profile: &Profile, path: &ConfigPath<BarConfig>, cx: &mut A
         set.push(("widget_background", to_value(&bar.widget_background)));
         set.push(("widget_border", to_value(&bar.widget_border)));
     }
+    let root = ConfigPath::<Config>::root();
     for (key, value) in set {
-        path.set_raw(path.keys_for(key), value, bar.clone(), cx);
+        root.set_raw(vec!["bar", key], value, config.clone(), cx);
     }
-    for key in [
-        "padding",
-        "size",
-        "segments.gap",
-        "segments.inset",
-        "segments.padding",
-    ] {
-        path.remove_raw(path.keys_for(key), bar.clone(), cx);
+    for key in removed {
+        root.remove_raw(key.split('.').collect(), config.clone(), cx);
     }
-
-    // The live theme keeps its scheme; fold without the removed keys so they
-    // stop overriding the profile's tokens now.
-    let mut theme = cx.theme().clone();
-    theme.set_token_file((profile.tokens)().fill());
-    let mut config = cx.config().clone();
-    config.bar = bar;
-    theme.set_token_fallback(legacy::fold(&config, &theme).0);
-    apply_theme(theme, cx);
 }
 
 /// The miniature bar's corners for `tokens`.
@@ -62,5 +86,25 @@ pub fn corners(tokens: &Tokens) -> BarCorners {
         BarCorners::Round
     } else {
         BarCorners::Pill
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A legacy opacity key would fold over the profile's open surface
+    /// token; applying removes it, so the picker marks the profile at once.
+    #[test]
+    fn a_profile_clears_legacy_opacity() {
+        let config: Config = toml::from_str("[bar]\nopacity = 0.8\n").expect("parses");
+        let mut theme = Theme::default();
+        legacy::apply(&config, &mut theme);
+        for p in ui::profiles() {
+            let (config, theme, removed) = applied(p, &config, &theme);
+            assert_eq!(removed, ["bar.opacity"]);
+            let found = profile::current(&config.bar, theme.tokens()).map(|p| p.name);
+            assert_eq!(found, Some(p.name));
+        }
     }
 }

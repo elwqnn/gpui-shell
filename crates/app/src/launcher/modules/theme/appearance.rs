@@ -137,13 +137,17 @@ pub(super) fn items<V: 'static>(cx: &Context<V>) -> Vec<Item> {
 /// the bar's look keys together.
 fn profile_row<V: 'static>(cx: &Context<V>) -> Item {
     let config = crate::config::Config::global(cx);
-    let current = crate::bar::look::current(&config.bar, cx.theme().tokens())
+    let current = crate::bar::profile::current(&config.bar, cx.theme().tokens())
         .map_or("Custom", |profile| profile.name);
     let prefix = config.launcher.modules.config.prefix.clone();
+    let names: Vec<&str> = ui::profiles().iter().map(|p| p.name).collect();
     Item::new("appearance:profile", "Profile")
-        .subtitle("Floating, Blocky, Compact, Comfortable, Sharp or Calm")
+        .subtitle(names.join(", "))
         .icon(IconName::Sparkles)
-        .keywords("profile look preset blocky floating compact comfortable sharp calm bar")
+        .keywords(format!(
+            "profile look preset bar {}",
+            names.join(" ").to_lowercase()
+        ))
         .meta(Meta::text(current))
         .inspector(knob_inspector(
             "Profile",

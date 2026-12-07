@@ -64,16 +64,8 @@ pub(super) fn parse_toml<T: DeserializeOwned>(path: &Path) -> anyhow::Result<Opt
 
 /// Serialize `value` into `path`, creating the config directory if needed.
 pub(super) fn write_toml<T: Serialize>(path: &Path, value: &T) -> anyhow::Result<()> {
-    let parent = path
-        .parent()
-        .ok_or_else(|| anyhow!("Invalid path has no parent directory: {}", path.display()))?;
-    fs::create_dir_all(parent)
-        .with_context(|| format!("Failed to create directory: {}", parent.display()))?;
-
     let encoded = toml::to_string_pretty(value).context("Failed to encode TOML")?;
-    fs::write(path, encoded)
-        .with_context(|| format!("Failed to write file: {}", path.display()))?;
-    Ok(())
+    write_atomic(path, &encoded)
 }
 
 /// Write `text` to `path` through a sibling temp file and a rename, so the

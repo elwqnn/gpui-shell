@@ -26,9 +26,18 @@ pub fn matches(profile: &Profile, bar: &BarConfig, tokens: &Tokens) -> bool {
     expected == *bar && *tokens == (profile.tokens)()
 }
 
+/// The index in [`ui::profiles`] of the profile `bar` and `tokens` are in;
+/// past the end when none.
+pub fn current_index(bar: &BarConfig, tokens: &Tokens) -> usize {
+    let all = ui::profiles();
+    all.iter()
+        .position(|p| matches(p, bar, tokens))
+        .unwrap_or(all.len())
+}
+
 /// The profile `bar` and `tokens` are in, if any.
 pub fn current(bar: &BarConfig, tokens: &Tokens) -> Option<&'static Profile> {
-    ui::profiles().iter().find(|p| matches(p, bar, tokens))
+    ui::profiles().get(current_index(bar, tokens))
 }
 
 #[cfg(test)]

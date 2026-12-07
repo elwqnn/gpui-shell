@@ -320,7 +320,7 @@ fn notify_parse_failure(slot: LocalSlot, file: &str, err: &anyhow::Error, cx: &A
 /// Flatten a parse diagnostic into one line. The caret block toml draws is
 /// noise in a notification card, and the reason - `unknown variant ...` - is
 /// the line underneath it.
-pub(super) fn one_line(err: &anyhow::Error) -> String {
+pub(crate) fn one_line(err: &anyhow::Error) -> String {
     format!("{err:#}")
         .lines()
         .map(str::trim)

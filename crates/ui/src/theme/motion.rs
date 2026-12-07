@@ -170,7 +170,13 @@ impl Transition {
 
     /// Whether it runs: its switch is on and motion is not reduced.
     pub fn runs(self, cx: &App) -> bool {
-        enabled(cx) && self.on()
+        let animations = enabled(cx);
+        tokens::with(|t| self.runs_with(t, animations))
+    }
+
+    /// [`Self::runs`] for `tokens`, with the theme's `animations` on or off.
+    pub fn runs_with(self, tokens: &Tokens, animations: bool) -> bool {
+        animations && self.on_in(tokens)
     }
 
     /// Running, or snapped to the target when the switch is off.

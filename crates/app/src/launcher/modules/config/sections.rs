@@ -15,11 +15,11 @@ use super::osd_preview::osd_preview;
 use super::profile::{apply_profile, corners};
 use super::schema::{ConfigPath, Editable, Field, Group, TextHint, flatten, lens, token};
 use crate::bar::config::{BarConfig, BarFloatingConfig, BarPosition, BarStyle};
-use crate::bar::look;
 use crate::bar::modules::{
     self as bar_widgets, ActiveWindowConfig, BarWidgetMeta, BatteryConfig, ClockConfig,
     KeyboardLayoutConfig, MprisConfig as BarMprisConfig, SysInfoConfig as BarSysInfoConfig,
 };
+use crate::bar::profile;
 use crate::config::ActiveConfig;
 use crate::config::{Config, FrameConfig};
 use crate::control_center::ControlCenterConfig;
@@ -69,7 +69,7 @@ impl Editable for Config {
             Group::new(
                 "",
                 vec![
-                    profile_field(|c: &Self| &c.bar, |c: &mut Self| &mut c.bar),
+                    profile_field(|c: &Self| &c.bar),
                     Field::nested("bar", "Bar", |c: &Self| &c.bar, |c: &mut Self| &mut c.bar)
                         .icon(IconName::Layout)
                         .describe("Size, position, style and widgets"),
@@ -153,25 +153,16 @@ impl Editable for Config {
 /// The profile row, for any section `S` that can reach the bar config: one
 /// button per profile, "Custom" when none matches, a miniature of each in
 /// the detail pane.
-fn profile_field<S: Editable>(
-    get: fn(&S) -> &BarConfig,
-    get_mut: fn(&mut S) -> &mut BarConfig,
-) -> Field<S> {
+fn profile_field<S: Editable>(get: fn(&S) -> &BarConfig) -> Field<S> {
     let labels: Vec<&'static str> = ui::profiles().iter().map(|p| p.name).collect();
     Field::presets(
         "profile",
         "Profile",
         &labels,
-        move |s: &S| {
-            let tokens = ui::tokens();
-            let all = ui::profiles();
-            all.iter()
-                .position(|p| look::matches(p, get(s), &tokens))
-                .unwrap_or(all.len())
-        },
-        move |path: &ConfigPath<S>, ix, cx| {
+        move |s: &S| profile::current_index(get(s), &ui::tokens()),
+        |_: &ConfigPath<S>, ix, cx| {
             if let Some(profile) = ui::profiles().get(ix) {
-                apply_profile(profile, &path.then("bar", get, get_mut), cx);
+                apply_profile(profile, cx);
             }
         },
     )
@@ -182,10 +173,11 @@ fn profile_field<S: Editable>(
     )
     .notes(|ix| ui::profiles().get(ix).map_or("", |p| p.description))
     .hero(|_: &ConfigPath<S>, option, _: &App| {
-        Hero::Bar(match option.and_then(|ix| ui::profiles().get(ix)) {
-            Some(profile) => corners(&(profile.tokens)()),
-            None => corners(&ui::tokens()),
-        })
+        Hero::Bar(corners(
+            &option
+                .and_then(|ix| ui::profiles().get(ix))
+                .map_or_else(|| (*ui::tokens()).clone(), |profile| (profile.tokens)()),
+        ))
     })
 }
 
@@ -200,10 +192,7 @@ impl Editable for BarConfig {
 
     fn groups() -> Vec<Group<Self>> {
         vec![
-            Group::new(
-                "Profile",
-                vec![profile_field(|c: &Self| c, |c: &mut Self| c)],
-            ),
+            Group::new("Profile", vec![profile_field(|c: &Self| c)]),
             Group::new(
                 "Widgets",
                 vec![

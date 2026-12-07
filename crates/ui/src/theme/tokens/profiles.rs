@@ -1,5 +1,5 @@
 //! The built-in profiles: named value sets the launcher and the workbench
-//! apply whole. Nothing reads a profile's name; applying one writes values.
+//! apply whole.
 
 use super::model::{SpacingTokens, Tokens, spring};
 
