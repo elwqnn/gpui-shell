@@ -121,7 +121,6 @@ impl Render for MprisPanel {
         let show_cover = cx.config().bar.modules.mpris.show_cover;
         MediaPanel {
             scroll: self.scroll.clone(),
-            opacity: ui::tokens().surface.panel,
             players: self
                 .data
                 .players

@@ -2,18 +2,18 @@ use crate::theme::border_width;
 use std::time::{Duration, Instant};
 
 use gpui::{
-    AnimationExt as _, AnyElement, App, Div, ImageSource, IntoElement, ParentElement, RenderOnce,
-    ScrollHandle, SharedString, Stateful, Window, div, prelude::*, px, size,
+    AnimationExt as _, AnyElement, App, Div, ImageSource, IntoElement, ParentElement, Pixels,
+    RenderOnce, ScrollHandle, SharedString, Stateful, Window, div, prelude::*, px, size,
 };
 
 use super::launcher::{Handler, Lead, render_picture};
 use super::surface::{card, on_click, panel_part, panel_since};
-use super::{PanelSurface, panel_fill, panel_scrollbar, surface_gap, surface_padding};
+use super::{PanelSurface, panel_scrollbar, surface_gap, surface_padding};
 use crate::{
     ActiveTheme, Avatar, AvatarSize, Button, ButtonCommon, ButtonSize, ButtonStyle, Clickable,
     Color, EmptyState, IconButton, IconSource, Label, LabelCommon, PanelHeader, ProgressBar,
-    Radius, Spacing, StyledExt, TextRole, Toggleable, dimension, h_flex, motion, tooltip_above,
-    v_flex,
+    Radius, Spacing, StyledExt, Surface, TextRole, Toggleable, dimension, h_flex, motion,
+    tooltip_above, v_flex,
 };
 
 const PEEK_RADIUS: Radius = Radius::Large;
@@ -184,7 +184,6 @@ pub struct NotificationPopup {
     pub item: NotificationItem,
     pub compact: bool,
     pub expiry: Option<f32>,
-    pub opacity: Option<f32>,
     pub leaving: bool,
 }
 
@@ -196,7 +195,7 @@ impl RenderOnce for NotificationPopup {
             .w_full()
             .p(surface_padding())
             .gap(surface_gap())
-            .panel_surface_with(self.opacity, cx)
+            .panel_surface_for(Surface::Notification, cx)
             .when(item.critical, |popup| popup.error_tone(cx));
         let on_click = item.on_click.clone();
         let id = item.id;
@@ -221,27 +220,39 @@ impl RenderOnce for NotificationPopup {
     }
 }
 
-pub fn peek(depth: usize, opacity: Option<f32>, cx: &App) -> Div {
+pub fn peek(depth: usize, cx: &App) -> Div {
     div()
         .h(dimension(|s| s.notification_peek_height))
         .mx(dimension(|s| s.notification_peek_inset) * (depth + 1) as f32)
-        .bg(panel_fill(opacity, cx))
+        .bg(cx.theme().surface_for(Surface::Notification))
         .border(border_width())
         .border_t_0()
         .border_color(cx.theme().colors().border)
         .rounded_b(PEEK_RADIUS.pixels())
 }
 
+/// The popup window: the popups and a transparent edge of
+/// [`surface_padding`] on each side.
+pub fn popup_window_width() -> Pixels {
+    dimension(|s| s.toast_width) + surface_padding() * 2.
+}
+
+/// The popup window's height at rest, before the popups fan out.
+pub fn popup_rest_height() -> Pixels {
+    dimension(|s| s.notification_popup_height) + surface_padding() * 2.
+}
+
+/// Fills a [`popup_window_width`] window, its edge included.
 pub fn popup_stack(
     popups: impl IntoIterator<Item = NotificationPopup>,
     peeks: usize,
-    opacity: Option<f32>,
     cx: &App,
 ) -> Stateful<Div> {
     v_flex()
         .id("notification-popup-stack")
         .w_full()
         .max_h_full()
+        .p(surface_padding())
         .child(
             v_flex()
                 .id("notification-popup-cards")
@@ -250,13 +261,12 @@ pub fn popup_stack(
                 .gap(surface_gap())
                 .children(popups),
         )
-        .children((0..peeks).map(|depth| peek(depth, opacity, cx)))
+        .children((0..peeks).map(|depth| peek(depth, cx)))
 }
 
 #[derive(IntoElement)]
 pub struct NotificationCenterPanel {
     pub scroll: ScrollHandle,
-    pub opacity: Option<f32>,
     pub dnd: bool,
     pub dnd_icon: IconSource,
     pub on_dnd: Option<Handler>,
@@ -316,10 +326,21 @@ impl RenderOnce for NotificationCenterPanel {
             .max_h_full()
             .p(surface_padding())
             .gap(surface_gap())
-            .panel_surface_with(self.opacity, cx)
+            .panel_surface_for(Surface::Panel, cx)
             .text_color(cx.theme().colors().text)
             .child(panel_part(header, "notification-header", since, 0, cx))
             .child(list)
             .when(!empty, |panel| panel.child(panel_scrollbar(self.scroll)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_popup_window_keeps_the_shell_defaults() {
+        assert_eq!(popup_window_width(), px(384.));
+        assert_eq!(popup_rest_height(), px(344.));
     }
 }

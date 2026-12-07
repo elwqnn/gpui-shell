@@ -137,7 +137,6 @@ impl Render for ControlCenter {
             .size_full()
             .child(
                 PanelFrame::new(&self.scroll)
-                    .opacity(ui::tokens().surface.panel)
                     .child(header(
                         &AppState::upower(cx).get(),
                         expanded == ExpandedSection::Power,

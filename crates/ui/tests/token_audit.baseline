@@ -27,8 +27,6 @@
 1 crates/app/src/launcher/modules/services/mod.rs
 # exclusive_zone -1 is the layer-shell "ignore other zones" value
 1 crates/app/src/notification/popup.rs
-# the 1 px minimum layer-shell length
-2 crates/app/src/osd/mod.rs
 # the 1920x1080 fallback when no display is known
 2 crates/app/src/state.rs
 # a thumb-to-track ratio, not a dimension
@@ -37,5 +35,9 @@
 2 crates/ui/src/components/tooltip.rs
 # magnify, icon and glyph fill ratios, not dimensions
 3 crates/ui/src/patterns/dock.rs
+# the 1 px minimum layer-shell length
+1 crates/ui/src/patterns/launcher.rs
 # preview miniatures drawn in grid units
 43 crates/ui/src/patterns/launcher/hero.rs
+# the 1 px minimum layer-shell length
+2 crates/ui/src/patterns/osd.rs

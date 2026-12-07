@@ -13,11 +13,11 @@ pub use config::{OsdConfig, OsdPosition};
 use futures_signals::signal::SignalExt;
 use gpui::{
     AnyWindowHandle, App, Bounds, Context, Entity, Pixels, Point, Render, Size, Window,
-    WindowBackgroundAppearance, WindowBounds, WindowKind, WindowOptions, div, layer_shell::*,
+    WindowBackgroundAppearance, WindowBounds, WindowKind, WindowOptions, layer_shell::*,
     prelude::*, px,
 };
 use ui::patterns::OsdIndicator;
-use ui::{ActiveTheme, Spacing, dimension};
+use ui::{ActiveTheme, Spacing};
 
 use crate::config::Config;
 use crate::icons;
@@ -29,13 +29,7 @@ impl OsdPosition {
     }
 
     fn window_size(self) -> Size<Pixels> {
-        let long = dimension(|s| s.osd_length).max(px(1.));
-        let short = dimension(|s| s.osd_breadth).max(px(1.));
-        if self.is_vertical() {
-            Size::new(short, long)
-        } else {
-            Size::new(long, short)
-        }
+        ui::patterns::osd::window_size(self.is_vertical())
     }
 
     fn anchor(self) -> Anchor {
@@ -104,14 +98,9 @@ impl Render for OsdView {
 
         let (icon, level, muted) = self.icon_and_level();
 
-        // The inset all round is what the window's long/short extent leaves
-        // the pill.
-        div().size_full().p(Spacing::Medium.pixels()).child(
-            OsdIndicator::new(icon, level)
-                .vertical(self.position.is_vertical())
-                .muted(muted)
-                .background(cx.theme().surface(cx.theme().tokens().surface.osd)),
-        )
+        OsdIndicator::new(icon, level)
+            .vertical(self.position.is_vertical())
+            .muted(muted)
     }
 }
 

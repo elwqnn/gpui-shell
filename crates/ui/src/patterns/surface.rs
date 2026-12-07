@@ -12,7 +12,9 @@ use smallvec::SmallVec;
 use super::bar::BarEdge;
 use super::launcher::Handler;
 
-use crate::{ActiveTheme, Radius, Scrollbar, Spacing, StyledExt, motion, nested_radius, v_flex};
+use crate::{
+    ActiveTheme, Radius, Scrollbar, Spacing, StyledExt, Surface, motion, nested_radius, v_flex,
+};
 
 /// The bar edge the open panel hangs from; the app sets it as a panel opens.
 #[derive(Clone, Copy)]
@@ -49,21 +51,14 @@ pub(super) fn panel_part(
 ///
 /// Neither sets padding.
 pub trait PanelSurface: Styled + Sized {
-    /// A floating panel: the control center, a bar popup, a notification.
-    /// Filled at the theme's surface opacity.
+    /// A floating popover, filled at the theme's surface opacity.
     fn panel_surface(self, cx: &App) -> Self {
-        self.panel_surface_with(None, cx)
+        panel_chrome(self, cx.theme().surface(None), cx)
     }
 
-    /// [`panel_surface`](Self::panel_surface) at `opacity`, when a surface
-    /// has its own setting (`[panels] opacity`, `[notification] opacity`).
-    fn panel_surface_with(self, opacity: Option<f32>, cx: &App) -> Self {
-        self.bg(panel_fill(opacity, cx))
-            .border(border_width())
-            .border_color(cx.theme().colors().border)
-            .rounded(surface_radius())
-            // Set here so a fitted panel measures its text in the same font.
-            .ui_font()
+    /// [`panel_surface`](Self::panel_surface) filled as the shell fills `surface`.
+    fn panel_surface_for(self, surface: Surface, cx: &App) -> Self {
+        panel_chrome(self, cx.theme().surface_for(surface), cx)
     }
 
     /// A card *inside* a panel - one slider, one expanded section - padded
@@ -82,8 +77,14 @@ pub trait PanelSurface: Styled + Sized {
 
 impl<T: Styled> PanelSurface for T {}
 
-pub fn panel_fill(opacity: Option<f32>, cx: &App) -> Hsla {
-    cx.theme().surface(opacity)
+fn panel_chrome<S: Styled>(surface: S, fill: Hsla, cx: &App) -> S {
+    surface
+        .bg(fill)
+        .border(border_width())
+        .border_color(cx.theme().colors().border)
+        .rounded(surface_radius())
+        // Set here so a fitted panel measures its text in the same font.
+        .ui_font()
 }
 
 /// For a `relative()` panel: 2px above its content box, as the design draws it.
@@ -121,7 +122,6 @@ pub fn card_radius() -> Pixels {
 #[derive(IntoElement)]
 pub struct PanelFrame {
     scroll: ScrollHandle,
-    opacity: Option<f32>,
     children: SmallVec<[AnyElement; 4]>,
 }
 
@@ -129,14 +129,8 @@ impl PanelFrame {
     pub fn new(scroll: &ScrollHandle) -> Self {
         Self {
             scroll: scroll.clone(),
-            opacity: None,
             children: SmallVec::new(),
         }
-    }
-
-    pub fn opacity(mut self, opacity: Option<f32>) -> Self {
-        self.opacity = opacity;
-        self
     }
 }
 
@@ -160,7 +154,7 @@ impl RenderOnce for PanelFrame {
             .w_full()
             .max_h_full()
             .p(surface_padding())
-            .panel_surface_with(self.opacity, cx)
+            .panel_surface_for(Surface::Panel, cx)
             .text_color(cx.theme().colors().text)
             .child(
                 v_flex()

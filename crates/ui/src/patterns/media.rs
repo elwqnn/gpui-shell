@@ -192,7 +192,6 @@ impl RenderOnce for MediaPlayer {
 #[derive(IntoElement)]
 pub struct MediaPanel {
     pub scroll: ScrollHandle,
-    pub opacity: Option<f32>,
     pub players: Vec<MediaPlayer>,
 }
 
@@ -201,7 +200,6 @@ impl RenderOnce for MediaPanel {
         self.players.sort_by_key(|player| player.status);
         let empty = self.players.is_empty();
         PanelFrame::new(&self.scroll)
-            .opacity(self.opacity)
             .child(PanelHeader::new("Media Players"))
             .children(empty.then(|| EmptyState::new("No media players")))
             .children(self.players)

@@ -91,7 +91,6 @@ fn media(players: fn() -> Vec<MediaPlayer>, cx: &mut App) -> AnyView {
         None,
         move |scroll| MediaPanel {
             scroll: scroll.clone(),
-            opacity: None,
             players: players(),
         },
         cx,

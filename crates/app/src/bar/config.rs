@@ -316,7 +316,7 @@ impl BarConfig {
 
     /// The bar background at its opacity, or the theme's.
     pub fn background_color(&self, theme: &ui::Theme) -> gpui::Hsla {
-        theme.surface(theme.tokens().surface.bar)
+        theme.surface_for(ui::Surface::Bar)
     }
 
     /// The segment spacing for this style: `bubbles` islands keep their

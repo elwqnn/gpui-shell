@@ -2,12 +2,13 @@
 
 use crate::theme::{border_width, dimension};
 use gpui::{
-    AnimationExt as _, AnyElement, App, Hsla, IntoElement, RenderOnce, Window, div, prelude::*, px,
+    AnimationExt as _, AnyElement, App, Hsla, IntoElement, Pixels, RenderOnce, Size, Window, div,
+    prelude::*, px,
 };
 
 use crate::{
     ActiveTheme, Color, Icon, IconName, IconSize, ProgressBar, ProgressTone, Radius, Spacing,
-    StyledExt, TextRole, Theme, motion,
+    StyledExt, Surface, TextRole, Theme, motion,
 };
 
 /// The glyph shown, the one it replaced, and how many swaps came before.
@@ -53,7 +54,18 @@ fn crossfade(glyph: (IconName, Color), window: &mut Window, cx: &mut App) -> Any
     }
 }
 
-/// A level readout: icon, track, percentage.
+/// The OSD window: the pill and its [`Spacing::Medium`] inset all round.
+pub fn window_size(vertical: bool) -> Size<Pixels> {
+    let long = dimension(|s| s.osd_length).max(px(1.));
+    let short = dimension(|s| s.osd_breadth).max(px(1.));
+    if vertical {
+        Size::new(short, long)
+    } else {
+        Size::new(long, short)
+    }
+}
+
+/// A level readout: icon, track, percentage. Fills a [`window_size`] window.
 #[derive(IntoElement)]
 #[must_use = "OsdIndicator does nothing unless rendered"]
 pub struct OsdIndicator {
@@ -61,7 +73,6 @@ pub struct OsdIndicator {
     level: u8,
     muted: bool,
     vertical: bool,
-    background: Option<Hsla>,
 }
 
 impl OsdIndicator {
@@ -71,14 +82,7 @@ impl OsdIndicator {
             level,
             muted: false,
             vertical: false,
-            background: None,
         }
-    }
-
-    /// Surface fill in place of the theme's, e.g. at a configured opacity.
-    pub fn background(mut self, background: Hsla) -> Self {
-        self.background = Some(background);
-        self
     }
 
     pub fn vertical(mut self, vertical: bool) -> Self {
@@ -110,7 +114,7 @@ impl RenderOnce for OsdIndicator {
         let icon = crossfade((self.icon, icon_color), window, cx);
         let theme = cx.theme();
         let colors = theme.colors();
-        let background = self.background.unwrap_or_else(|| theme.surface(None));
+        let background = theme.surface_for(Surface::Osd);
         // Floored, not honoured: the OSD is transient status with nothing else to read it by.
         let background = Hsla {
             a: background.a.max(Theme::OSD_MIN_OPACITY),
@@ -157,7 +161,7 @@ impl RenderOnce for OsdIndicator {
                 }
             });
         // Lift only: a fade would let the window below show through the pill.
-        pill.with_animation(
+        let pill = pill.with_animation(
             "osd-enter",
             motion::animation(
                 motion::Transition::Enter,
@@ -165,7 +169,8 @@ impl RenderOnce for OsdIndicator {
                 motion::ease_out(),
             ),
             |el, t| el.relative().top(px((1. - t) * 4.)),
-        )
+        );
+        div().size_full().p(Spacing::Medium.pixels()).child(pill)
     }
 }
 
@@ -214,6 +219,13 @@ mod tests {
                 Theme::OSD_MIN_OPACITY
             );
         }
+    }
+
+    #[test]
+    fn the_window_keeps_the_shell_defaults() {
+        assert_eq!(window_size(false), Size::new(px(280.), px(56.)));
+        assert_eq!(window_size(true), Size::new(px(56.), px(280.)));
+        assert_eq!(Spacing::Medium.pixels(), px(8.));
     }
 
     #[test]

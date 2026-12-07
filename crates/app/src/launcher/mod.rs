@@ -18,7 +18,7 @@ use gpui::{
 };
 use ui::patterns::{
     ActionBar, ActionHint, Facets as FacetsView, IndexRow, LauncherFrame, MenuEntry, MenuView,
-    ScopeChip, ThumbCell, cell_gap, cell_height, panel_fill, render_inspector, scope_count,
+    ScopeChip, ThumbCell, cell_gap, cell_height, render_inspector, scope_count,
 };
 use ui::{
     ActiveTheme, IconName, InputBuffer, SectionLabel, Spacing, ThumbnailCache, VariableList,
@@ -1327,7 +1327,6 @@ impl Render for Launcher {
             .size_full()
             .child(
                 LauncherFrame::new(self.scope_chip(), query)
-                    .background(panel_fill(cx.theme().tokens().surface.launcher, cx))
                     .trailing(trailing)
                     .index(index)
                     .inspector(inspector)
@@ -1342,11 +1341,10 @@ pub fn init(cx: &mut App) {
 
 fn launcher_size(cfg: &config::LauncherConfig, cx: &App) -> Size<gpui::Pixels> {
     let screen = crate::state::display_extent(None, cx);
-    let width = f32::from(ui::dimension(|s| s.launcher_width))
-        .min(f32::from(screen.width) - cfg.margin_left - cfg.margin_right);
-    let height = f32::from(ui::dimension(|s| s.launcher_height))
-        .min(f32::from(screen.height) - cfg.margin_top - cfg.margin_bottom);
-    Size::new(px(width.max(1.)), px(height.max(1.)))
+    ui::patterns::launcher::window_size(Size::new(
+        screen.width - px(cfg.margin_left + cfg.margin_right),
+        screen.height - px(cfg.margin_top + cfg.margin_bottom),
+    ))
 }
 
 /// Toggle the launcher window with optional prefilled input.

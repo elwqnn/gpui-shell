@@ -50,6 +50,18 @@ impl Appearance {
     }
 }
 
+/// A shell surface with its own `tokens.surface` opacity.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Surface {
+    Bar,
+    Launcher,
+    Panel,
+    Osd,
+    Notification,
+    Dock,
+    Frame,
+}
+
 /// The active theme, stored as a gpui [`Global`].
 ///
 /// Holds the resolved [`ThemeColors`] plus the palette and overrides they
@@ -194,6 +206,21 @@ impl Theme {
         self.colors
             .surface_background
             .opacity(self.surface_opacity(opacity))
+    }
+
+    /// The fill of `surface` from its own `tokens.surface` entry.
+    pub fn surface_for(&self, surface: Surface) -> Hsla {
+        let s = &self.tokens.surface;
+        self.surface(match surface {
+            Surface::Bar => s.bar,
+            Surface::Launcher => s.launcher,
+            Surface::Panel => s.panel,
+            Surface::Osd => s.osd,
+            Surface::Notification => s.notification,
+            Surface::Dock => s.dock,
+            // An unset frame matches the bar it extends.
+            Surface::Frame => s.frame.or(s.bar),
+        })
     }
 
     /// The opacity [`surface`](Self::surface) would use.
@@ -535,6 +562,22 @@ mod tests {
         assert_eq!(theme.surface_opacity(Some(-1.0)), 0.0);
         theme.set_opacity(3.0);
         assert_eq!(theme.opacity(), 1.0);
+    }
+
+    #[test]
+    fn each_surface_reads_its_own_token() {
+        let mut theme = Theme::default();
+        theme.set_opacity(0.5);
+        let at = |o: f32| theme.colors.surface_background.opacity(o);
+        let (half, quarter, most, tenth) = (at(0.5), at(0.25), at(0.75), at(0.1));
+        assert_eq!(theme.surface_for(Surface::Dock), half);
+        theme.set_token(|f| &mut f.surface.dock, Some(0.25));
+        theme.set_token(|f| &mut f.surface.bar, Some(0.75));
+        assert_eq!(theme.surface_for(Surface::Dock), quarter);
+        assert_eq!(theme.surface_for(Surface::Panel), half);
+        assert_eq!(theme.surface_for(Surface::Frame), most);
+        theme.set_token(|f| &mut f.surface.frame, Some(0.1));
+        assert_eq!(theme.surface_for(Surface::Frame), tenth);
     }
 
     #[test]

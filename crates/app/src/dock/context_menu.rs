@@ -86,7 +86,6 @@ impl Render for DockContextMenu {
                 .collect(),
             launchable: item.exec.is_some(),
             pinned: dock_item_can_be_pinned(item).then_some(item.is_pinned),
-            opacity: ui::tokens().surface.panel,
             on_launch: handler(item, |item, _| launch(item)),
             on_focus: {
                 let item = item.clone();

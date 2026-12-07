@@ -8,21 +8,30 @@ use std::time::SystemTime;
 
 use gpui::{
     AnyElement, App, ClickEvent, Div, ElementId, EntityId, Hsla, ImageSource, IntoElement,
-    ObjectFit, Pixels, RenderOnce, SharedString, Size, Window, div, img, prelude::*, relative,
+    ObjectFit, Pixels, RenderOnce, SharedString, Size, Window, div, img, prelude::*, px, relative,
     size,
 };
 
 pub use hero::{BarCorners, Hero, MediaControls, mini_bar, theme_thumbnail};
 pub use inspector::{Fact, Inspector, MenuEntry, MenuView, Related, RelatedRow, render_inspector};
 
-use super::{panel_fill, surface_radius};
+use super::surface_radius;
 use crate::{
     ActiveTheme, Button, ButtonCommon, ButtonStyle, ClickHandler, Clickable, Color,
     HighlightedLabel, Icon, IconName, IconSize, IconSource, Indicator, KeyBinding, Label,
-    LabelCommon, ListItem, ProgressBar, Radius, Spacing, StyledExt, TextRole, Toggleable, motion,
-    thumbnail,
+    LabelCommon, ListItem, ProgressBar, Radius, Spacing, StyledExt, Surface, TextRole, Toggleable,
+    motion, thumbnail,
 };
 use motion::mix;
+
+/// The launcher window: its tokens, shrunk to `room` (the screen less the margins).
+pub fn window_size(room: Size<Pixels>) -> Size<Pixels> {
+    let fit = |token: Pixels, room: Pixels| token.min(room).max(px(1.));
+    Size::new(
+        fit(dimension(|s| s.launcher_width), room.width),
+        fit(dimension(|s| s.launcher_height), room.height),
+    )
+}
 
 /// The index pane, its right hairline included.
 pub fn index_width() -> Pixels {
@@ -773,7 +782,6 @@ pub struct LauncherFrame {
     index: Option<AnyElement>,
     inspector: Option<AnyElement>,
     act: Option<ActionBar>,
-    background: Option<Hsla>,
 }
 
 impl LauncherFrame {
@@ -785,14 +793,7 @@ impl LauncherFrame {
             index: None,
             inspector: None,
             act: None,
-            background: None,
         }
-    }
-
-    /// Surface fill in place of the theme's, e.g. at a configured opacity.
-    pub fn background(mut self, background: Hsla) -> Self {
-        self.background = Some(background);
-        self
     }
 
     pub fn trailing(mut self, trailing: impl IntoElement) -> Self {
@@ -818,7 +819,7 @@ impl LauncherFrame {
 
 impl RenderOnce for LauncherFrame {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let background = self.background.unwrap_or_else(|| panel_fill(None, cx));
+        let background = cx.theme().surface_for(Surface::Launcher);
         let colors = cx.theme().colors();
         let border = colors.border;
 
@@ -892,5 +893,18 @@ impl RenderOnce for LauncherFrame {
                     .border_color(border)
                     .children(self.act),
             )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_window_keeps_the_shell_defaults() {
+        let room = |w: f32, h: f32| size(px(w), px(h));
+        assert_eq!(window_size(room(1920., 1080.)), room(1100., 720.));
+        assert_eq!(window_size(room(800., 600.)), room(800., 600.));
+        assert_eq!(window_size(room(-5., 0.)), room(1., 1.));
     }
 }

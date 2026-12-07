@@ -4,58 +4,44 @@
 //! unpainted, so a translucent surface never doubles up.
 
 use gpui::{
-    App, Bounds, Edges, FillOptions, FillRule, Hsla, IntoElement, PathBuilder, PathStyle, Pixels,
+    App, Bounds, Edges, FillOptions, FillRule, IntoElement, PathBuilder, PathStyle, Pixels,
     RenderOnce, Window, canvas, point, prelude::*, px, size,
 };
 
 use super::BarEdge;
-use crate::theme::border_width;
+use crate::theme::{border_width, dimension};
+use crate::{ActiveTheme, Radius, Surface};
 
+/// Fills its bounds as the screen: `sides` deep, at the frame's fill and radius.
 #[derive(IntoElement)]
 #[must_use = "ScreenFrame does nothing unless rendered"]
 pub struct ScreenFrame {
-    depths: Edges<Pixels>,
-    cutouts: Vec<Bounds<Pixels>>,
-    radius: Pixels,
-    background: Hsla,
-    border: Option<Hsla>,
+    sides: FrameSides,
+    bar_border: bool,
 }
 
 impl ScreenFrame {
-    pub fn new(background: Hsla) -> Self {
+    pub fn new(sides: FrameSides) -> Self {
         Self {
-            depths: Edges::all(px(0.)),
-            cutouts: Vec::new(),
-            radius: px(0.),
-            background,
-            border: None,
+            sides,
+            bar_border: false,
         }
     }
 
-    /// How deep the frame is on each edge: the band's thickness, or the
-    /// shell surface sitting there.
-    pub fn depths(mut self, depths: Edges<Pixels>) -> Self {
-        self.depths = depths;
+    /// The bar's `show_border`: the hole is outlined where it replaces a
+    /// merged bar's own hairline.
+    pub fn bar_border(mut self, bar_border: bool) -> Self {
+        self.bar_border = bar_border;
         self
     }
+}
 
-    /// Strips another surface paints, which the frame leaves alone.
-    pub fn cutouts(mut self, cutouts: Vec<Bounds<Pixels>>) -> Self {
-        self.cutouts = cutouts;
-        self
-    }
-
-    /// Radius of the hole's corners.
-    pub fn radius(mut self, radius: Pixels) -> Self {
-        self.radius = radius;
-        self
-    }
-
-    /// Outline the hole.
-    pub fn border(mut self, border: Option<Hsla>) -> Self {
-        self.border = border;
-        self
-    }
+/// The band's width in px, within `half` (the most a vertical edge's zone,
+/// or a horizontal one's, may take) on both axes so every strip is as deep.
+pub fn band(half: impl Fn(bool) -> f32) -> f32 {
+    f32::from(dimension(|s| s.bar_frame_thickness))
+        .min(half(true))
+        .min(half(false))
 }
 
 /// Which edges a frame paints as bands, and how deep each edge is.
@@ -82,6 +68,11 @@ impl FrameSides {
             bar: bar.map(|(edge, _)| edge),
             dock: dock.map(|(edge, _)| edge),
         }
+    }
+
+    /// Whether the hole is outlined, given the bar's `show_border`.
+    pub fn outlined(&self, bar_border: bool) -> bool {
+        bar_border && self.bar.is_some()
     }
 
     pub fn is_band(&self, edge: BarEdge) -> bool {
@@ -198,11 +189,19 @@ fn rounded_rect(builder: &mut PathBuilder, rect: Bounds<Pixels>, radius: Pixels)
 }
 
 impl RenderOnce for ScreenFrame {
-    fn render(self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
+    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let theme = cx.theme();
+        let fill_color = theme.surface_for(Surface::Frame);
+        let border = self
+            .sides
+            .outlined(self.bar_border)
+            .then_some(theme.colors().border);
+        let radius = Radius::BarFrame.pixels();
+        let sides = self.sides;
         canvas(
             |_, _, _| {},
             move |bounds, _, window, _| {
-                let hole = frame_hole(bounds, self.depths);
+                let hole = frame_hole(bounds, sides.depths);
                 if bounds.size.width <= px(0.) || bounds.size.height <= px(0.) {
                     return;
                 }
@@ -213,17 +212,17 @@ impl RenderOnce for ScreenFrame {
                     FillOptions::default().with_fill_rule(FillRule::EvenOdd),
                 ));
                 rounded_rect(&mut fill, bounds, px(0.));
-                rounded_rect(&mut fill, hole, self.radius);
-                for cutout in &self.cutouts {
+                rounded_rect(&mut fill, hole, radius);
+                for cutout in &sides.cutouts(bounds) {
                     if cutout.size.width > px(0.) && cutout.size.height > px(0.) {
                         rounded_rect(&mut fill, *cutout, px(0.));
                     }
                 }
                 if let Ok(path) = fill.build() {
-                    window.paint_path(path, self.background);
+                    window.paint_path(path, fill_color);
                 }
 
-                if let Some(color) = self.border {
+                if let Some(color) = border {
                     // Centre the hairline on the hole's edge pixel, not between two.
                     let width = border_width();
                     let half = width / 2.;
@@ -232,7 +231,7 @@ impl RenderOnce for ScreenFrame {
                         size: size(hole.size.width - width, hole.size.height - width),
                     };
                     let mut stroke = PathBuilder::stroke(width);
-                    rounded_rect(&mut stroke, line, self.radius - half);
+                    rounded_rect(&mut stroke, line, radius - half);
                     if let Ok(path) = stroke.build() {
                         window.paint_path(path, color);
                     }
@@ -252,6 +251,21 @@ mod tests {
             origin: point(px(0.), px(0.)),
             size: size(px(1000.), px(600.)),
         }
+    }
+
+    #[test]
+    fn the_band_keeps_the_shell_default_within_the_display() {
+        assert_eq!(band(|_| f32::INFINITY), 6.);
+        assert_eq!(band(|vertical| if vertical { 4. } else { 9. }), 4.);
+    }
+
+    #[test]
+    fn only_a_merged_bar_outlines_the_hole() {
+        let merged = FrameSides::new(px(6.), Some((BarEdge::Top, px(36.))), None);
+        let floating = FrameSides::new(px(6.), None, Some((BarEdge::Bottom, px(62.))));
+        assert!(merged.outlined(true));
+        assert!(!merged.outlined(false));
+        assert!(!floating.outlined(true));
     }
 
     #[test]

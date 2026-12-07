@@ -435,7 +435,6 @@ impl Render for TrayMenuPanel {
         self.rows(&self.menu.2, 0, cx, &mut rows);
         TrayMenu {
             scroll: self.scroll.clone(),
-            opacity: ui::tokens().surface.panel,
             rows,
         }
     }

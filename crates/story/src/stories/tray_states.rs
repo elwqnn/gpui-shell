@@ -75,7 +75,6 @@ fn tray(rows: fn() -> Vec<TrayRow>, cx: &mut App) -> AnyView {
         None,
         move |scroll| TrayMenu {
             scroll: scroll.clone(),
-            opacity: None,
             rows: rows(),
         },
         cx,

@@ -9,7 +9,7 @@ use super::bar_preview::bar_zone;
 use super::preview::{SCALE, frame, hit_zones, scale, screen, set_field, unit};
 use super::schema::ConfigPath;
 use crate::bar::config::BarPosition;
-use crate::dock::config::{DockAlign, DockConfig, DockHoverEffect, DockStyle, DockVisibility};
+use crate::dock::config::{DockConfig, DockHoverEffect, DockStyle, DockVisibility};
 
 /// A hidden dock shows faintly so the edge it would appear on stays legible.
 const HIDDEN_OPACITY: Opacity = Opacity::Muted;
@@ -128,10 +128,10 @@ pub fn dock_preview(path: &ConfigPath<DockConfig>, cx: &App) -> AnyElement {
         .when(dock.stretch && !position.is_vertical(), |strip| {
             strip.w_full()
         })
-        .map(|strip| justify(strip, dock.align))
+        .map(|strip| dock.align.justify(strip))
         .children(launcher)
         .children(icons);
-    let dock_layer = along_edge(justify(div().absolute().flex(), dock.align), position, gap)
+    let dock_layer = along_edge(dock.align.justify(div().absolute().flex()), position, gap)
         .when(
             dock.effective_visibility() != DockVisibility::AlwaysVisible,
             |layer| layer.opacity(HIDDEN_OPACITY.value()),
@@ -171,15 +171,6 @@ pub fn dock_preview(path: &ConfigPath<DockConfig>, cx: &App) -> AnyElement {
         screen,
         format!("{} · {shape} · {behaviour}", position.label()),
     )
-}
-
-/// Pack a row's children where `align` puts them along the edge.
-fn justify(row: Div, align: DockAlign) -> Div {
-    match align {
-        DockAlign::Start => row.justify_start(),
-        DockAlign::Center => row.justify_center(),
-        DockAlign::End => row.justify_end(),
-    }
 }
 
 /// Stretch `layer` along `position`'s edge, `offset` in from it, so its
