@@ -209,6 +209,11 @@ pub static STORIES: &[StoryEntry] = &[
         build: stories::banner::build,
     },
     StoryEntry {
+        name: "Toast",
+        category: StoryCategory::Feedback,
+        build: stories::notification_states::toast,
+    },
+    StoryEntry {
         name: "Callout",
         category: StoryCategory::Feedback,
         build: stories::callout::build,

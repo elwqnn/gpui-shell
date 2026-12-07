@@ -8,8 +8,7 @@
     clippy::print_stdout,
     clippy::redundant_clone,
     unused_qualifications,
-    unreachable_pub,
-    dead_code
+    unreachable_pub
 )]
 
 mod assets;
@@ -28,14 +27,15 @@ mod workbench {
 use std::time::Duration;
 
 use assets::ComposedAssets;
-use gpui::{Bounds, Pixels, StyleRefinement, WindowBounds, WindowOptions, div, size};
+use gpui::{Bounds, StyleRefinement, WindowBounds, WindowOptions, div, size};
 use gpui_platform::application;
 use prelude::*;
 use schemes::schemes;
 use strum::IntoEnumIterator;
+use ui::motion::{Loops, loops, meter};
 use workbench::meter::Meter;
-use workbench::pages::{Animate, Page, animate};
-use workbench::panel::{TokenPanel, assign, set_file};
+use workbench::pages::Page;
+use workbench::panel::{TokenPanel, chip, parse, set, set_file};
 
 struct Workbench {
     page: Page,
@@ -61,6 +61,7 @@ impl Workbench {
 
 impl Render for Workbench {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        meter::frame();
         // `text.base_size` drives the rem, so it must follow every edit.
         window.set_rem_size(cx.theme().font_size());
         let index = self.page as usize;
@@ -74,22 +75,15 @@ impl Render for Workbench {
         };
         let colors = cx.theme().colors();
         let weak = cx.entity().downgrade();
-        let animating = animate(cx);
+        let animating = loops(cx);
 
         let tabs = Page::iter().map(|page| {
             let weak = weak.clone();
-            let on = page == self.page;
-            Button::new(
-                SharedString::from(format!("page-{page:?}")),
+            chip(
+                format!("page-{page:?}"),
                 page.to_string(),
+                page == self.page,
             )
-            .size(ButtonSize::Compact)
-            .style(if on {
-                ButtonStyle::Filled
-            } else {
-                ButtonStyle::Subtle
-            })
-            .toggle_state(on)
             .on_click(move |_, _, cx| {
                 weak.update(cx, |this, cx| {
                     this.page = page;
@@ -121,7 +115,7 @@ impl Render for Workbench {
                                 Switch::new("animate", animating)
                                     .size(SwitchSize::Small)
                                     .on_click(|state, _, cx| {
-                                        cx.set_global(Animate(*state == ToggleState::Selected));
+                                        cx.set_global(Loops(*state == ToggleState::Selected));
                                         cx.refresh_windows();
                                     }),
                             )
@@ -171,29 +165,19 @@ fn apply_env(cx: &mut App) {
 
 /// `WORKBENCH_SET=key=value,...`, e.g. `grid.unit=5,state.accent=base08`.
 fn apply_set(cx: &mut App) {
-    if let Ok(set) = std::env::var("WORKBENCH_SET") {
-        let mut tokens = cx.theme().tokens().clone();
-        for pair in set.split(',').filter(|p| !p.is_empty()) {
-            let ok = pair
-                .split_once('=')
-                .is_some_and(|(key, value)| assign(&mut tokens, key.trim(), value.trim()));
-            if !ok {
-                eprintln!("workbench: WORKBENCH_SET ignores `{pair}`");
-            }
+    let Ok(pairs) = std::env::var("WORKBENCH_SET") else {
+        return;
+    };
+    for pair in pairs.split(',').filter(|p| !p.is_empty()) {
+        let parsed = pair.split_once('=').and_then(|(key, value)| {
+            let key = key.trim();
+            Some((key, parse(key, value.trim(), cx)?))
+        });
+        match parsed {
+            Some((key, leaf)) => set(key, leaf, cx),
+            None => eprintln!("workbench: WORKBENCH_SET ignores `{pair}`"),
         }
-        set_file(tokens.to_partial(), cx);
     }
-}
-
-/// `WORKBENCH_SIZE=1600x1000`.
-fn window_size() -> gpui::Size<Pixels> {
-    std::env::var("WORKBENCH_SIZE")
-        .ok()
-        .and_then(|value| {
-            let (w, h) = value.split_once('x')?;
-            Some(size(px(w.parse().ok()?), px(h.parse().ok()?)))
-        })
-        .unwrap_or_else(|| size(px(1440.), px(900.)))
 }
 
 fn main() {
@@ -205,10 +189,11 @@ fn main() {
                 .expect("the embedded fonts load");
             Theme::init(cx);
             ui::init(cx);
-            cx.set_global(Animate(std::env::var_os("WORKBENCH_ANIMATE").is_some()));
+            // Off, an idle page draws no frames.
+            cx.set_global(Loops(false));
             apply_env(cx);
 
-            let bounds = Bounds::centered(None, window_size(), cx);
+            let bounds = Bounds::centered(None, size(px(1440.), px(900.)), cx);
             cx.open_window(
                 WindowOptions {
                     window_bounds: Some(WindowBounds::Windowed(bounds)),

@@ -61,15 +61,19 @@ impl RenderOnce for Spinner {
 
         let size = self.size.pixels();
 
-        gpui::svg()
+        let svg = gpui::svg()
             .size(size)
             .flex_none()
             .path(self.icon.path())
-            .text_color(hsla)
-            .with_animation(
-                "spinner-rotate",
-                Animation::new(motion::spin()).repeat(),
-                |svg, delta| svg.with_transformation(Transformation::rotate(percentage(delta))),
-            )
+            .text_color(hsla);
+        if !motion::loops(cx) {
+            return svg.into_any_element();
+        }
+        svg.with_animation(
+            "spinner-rotate",
+            Animation::new(motion::spin()).repeat(),
+            |svg, delta| svg.with_transformation(Transformation::rotate(percentage(delta))),
+        )
+        .into_any_element()
     }
 }

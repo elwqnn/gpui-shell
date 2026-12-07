@@ -106,8 +106,10 @@ multiple of the base font size, *px* is logical pixels, *alpha* is `0` to
 To tune them by eye, run `cargo run -p story --bin workbench`: it shows
 every component and shell surface on live tokens, edits each one, and its
 Export button writes the full `[tokens]` set to
-`$XDG_CONFIG_HOME/gpuishell/workbench-tokens.toml` (and the clipboard), ready
-to paste into `theme.toml`. It never writes `theme.toml` itself.
+`$XDG_CONFIG_HOME/gpuishell/workbench-tokens.toml` (and the clipboard). The
+export holds only the `[tokens]` tables, not the scheme or palette, so paste
+them into `theme.toml` rather than replacing the file. It never writes
+`theme.toml` itself.
 
 ### `[tokens.grid]`
 

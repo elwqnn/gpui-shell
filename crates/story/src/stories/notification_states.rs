@@ -216,3 +216,50 @@ pub fn critical(_: &mut Window, cx: &mut App) -> AnyView {
         cx,
     )
 }
+
+struct Toasts;
+
+impl Render for Toasts {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        v_flex()
+            .gap(Spacing::Large.pixels())
+            .children(
+                [
+                    (
+                        Severity::Info,
+                        "Update ready",
+                        "Version 0.9 installs on restart.",
+                    ),
+                    (Severity::Success, "Saved", "Your changes were saved."),
+                    (Severity::Warning, "Battery at 15%", "Plug in soon."),
+                    (
+                        Severity::Error,
+                        "Sync failed",
+                        "Check the network and retry.",
+                    ),
+                ]
+                .map(|(severity, title, body)| {
+                    Notification::new(severity, title)
+                        .description(body)
+                        .on_dismiss(|_, _, _| {})
+                }),
+            )
+            .child(div().w(ui::dimension(|s| s.toast_width)).child(popup_stack(
+                [NotificationPopup {
+                    item: signal("14:31"),
+                    compact: true,
+                    expiry: Some(0.7),
+                    opacity: None,
+                    leaving: false,
+                }],
+                0,
+                None,
+                cx,
+            )))
+    }
+}
+
+/// A toast card per severity, then a shell popup at rest.
+pub fn toast(_: &mut Window, cx: &mut App) -> AnyView {
+    cx.new(|_| Toasts).into()
+}

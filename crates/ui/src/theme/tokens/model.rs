@@ -60,8 +60,7 @@ pub trait Token: Clone + PartialEq + fmt::Debug {
     /// Every key set to `self`: the full value set as a file would hold it.
     fn fill(&self) -> Self::Partial;
 
-    /// Hands every leaf to `f` with its dotted key and range; a value `f`
-    /// returns replaces the leaf.
+    /// Hands every leaf to `f`; a value `f` returns replaces it.
     fn walk(&mut self, key: &str, range: Option<(f32, f32)>, f: &mut Walker<'_>);
 }
 
@@ -270,8 +269,20 @@ macro_rules! families {
 }
 
 /// A base16 slot, by name: `"base00"` to `"base0f"`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, strum::EnumIter)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    Serialize,
+    Deserialize,
+    strum::EnumIter,
+    strum::EnumString,
+)]
 #[serde(rename_all = "lowercase")]
+#[strum(ascii_case_insensitive)]
 pub enum Slot {
     Base00,
     Base01,
@@ -292,8 +303,20 @@ pub enum Slot {
 }
 
 /// A named font weight; [`WeightTokens`] gives each its number.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, strum::EnumIter)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    Serialize,
+    Deserialize,
+    strum::EnumIter,
+    strum::EnumString,
+)]
 #[serde(rename_all = "lowercase")]
+#[strum(ascii_case_insensitive)]
 pub enum Weight {
     Normal,
     Medium,
@@ -720,14 +743,12 @@ impl Tokens {
         self.diff(&Self::default())
     }
 
-    /// Every leaf with its dotted key (`grid.unit`) and range, in file
-    /// order; a value `f` returns replaces the leaf.
+    /// Every leaf by dotted key, in file order; a value `f` returns replaces it.
     pub fn visit(&mut self, mut f: impl FnMut(&str, Option<(f32, f32)>, Leaf) -> Option<Leaf>) {
         self.walk("", None, &mut f);
     }
 
-    /// The full value set as a `[tokens]` file: every key, each number as
-    /// written rather than widened from f32.
+    /// Every key as a `[tokens]` file, numbers as written, not widened from f32.
     pub fn to_toml(&self) -> String {
         fn round(table: &mut toml::Table) {
             for (_, value) in table.iter_mut() {

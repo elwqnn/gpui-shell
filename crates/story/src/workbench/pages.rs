@@ -1,7 +1,7 @@
 //! The workbench pages. Each is one view, drawn cached by the root so a
 //! frame elsewhere never lays it out again.
 
-use gpui::{Bounds, Global, Hsla, Pixels, Rgba, ScrollHandle, canvas, div, fill, point, size};
+use gpui::{Bounds, Hsla, Pixels, Rgba, ScrollHandle, canvas, div, fill, point, size};
 use strum::{Display, EnumIter, IntoEnumIterator};
 
 use crate::prelude::*;
@@ -72,6 +72,7 @@ impl Page {
             ],
             Self::Feedback => &[
                 "Banner",
+                "Toast",
                 "Callout",
                 "Progress",
                 "Spinner",
@@ -104,18 +105,8 @@ impl Page {
     }
 }
 
-/// Whether looping animations (spinner, skeleton) run; off by default so an
-/// idle workbench draws no frames.
-#[derive(Default)]
-pub struct Animate(pub bool);
-
-impl Global for Animate {}
-
-pub fn animate(cx: &App) -> bool {
-    cx.try_global::<Animate>().is_some_and(|a| a.0)
-}
-
-/// `WORKBENCH_SCROLL=600` starts a page scrolled down, for a capture.
+/// `WORKBENCH_SCROLL=600` starts a page scrolled down, for a capture of
+/// what sits below the fold (contrast, roles, icons).
 fn scrolled() -> ScrollHandle {
     let scroll = ScrollHandle::new();
     if let Some(offset) = std::env::var("WORKBENCH_SCROLL")
@@ -150,20 +141,12 @@ struct StoryPage {
 }
 
 impl Render for StoryPage {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let animate = animate(cx);
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
         page_scroll("story-page", &self.scroll).children(self.stories.iter().map(|(name, view)| {
-            let looping = matches!(*name, "Spinner" | "Skeleton");
             v_flex()
                 .gap(Spacing::Large.pixels())
                 .child(section(*name))
-                .child(if looping && !animate {
-                    Label::new("Loops: turn Animate on to show it.")
-                        .color(Color::Muted)
-                        .into_any_element()
-                } else {
-                    view.clone().into_any_element()
-                })
+                .child(view.clone())
         }))
     }
 }
@@ -278,7 +261,8 @@ impl Render for ShellPage {
                         v_flex()
                             .id("shell-state")
                             .size_full()
-                            .overflow_y_scroll()
+                            // A launcher wider than the pane scrolls rather than clips.
+                            .overflow_scroll()
                             .p(Spacing::XXLarge.pixels())
                             .gap(Spacing::Large.pixels())
                             .child(section(STORIES[self.entries[self.selected]].name))
@@ -540,8 +524,42 @@ fn grid_card(unit: f32, colors: ThemeColors) -> impl IntoElement {
         )
 }
 
-/// Every text and icon colour on every state fill, with the pairs under
-/// `state.min_*_contrast` marked.
+/// One ratio cell: `fg` on `bg`, edged in error under `min`.
+fn ratio_cell(fg: Hsla, bg: Hsla, min: f32, colors: &ThemeColors) -> impl IntoElement {
+    let ratio = contrast_ratio(fg, bg);
+    let low = ratio < min;
+    h_flex()
+        .w(px(96.))
+        .h(px(32.))
+        .px(Spacing::Medium.pixels())
+        .gap(Spacing::XSmall.pixels())
+        .bg(bg)
+        .border_1()
+        .border_color(if low {
+            colors.status.error
+        } else {
+            colors.border_variant
+        })
+        .child(div().text_color(fg).child("Aa"))
+        .child(
+            div()
+                .text_xs()
+                .text_color(if low { colors.status.error } else { fg })
+                .child(format!("{ratio:.1}{}", if low { " !" } else { "" })),
+        )
+}
+
+fn header_row(labels: impl IntoIterator<Item = impl Into<SharedString>>) -> impl IntoElement {
+    h_flex().child(div().w(px(110.))).children(
+        labels
+            .into_iter()
+            .map(|label| div().w(px(96.)).child(caption(label))),
+    )
+}
+
+/// Every text and icon colour on every state fill, then each status colour on
+/// the background, the surface and its own fill, with its border beside; the
+/// pairs under `state.min_*_contrast` are marked.
 fn contrast_table(colors: &ThemeColors, tokens: &Tokens) -> impl IntoElement {
     let backgrounds = state_backgrounds(colors);
     // Each translucent fill comes twice, over the background then the surface.
@@ -570,44 +588,61 @@ fn contrast_table(colors: &ThemeColors, tokens: &Tokens) -> impl IntoElement {
         ("icon_muted", colors.icon_muted, icon_min),
         ("icon_accent", colors.icon_accent, icon_min),
     ];
-    let cell_w = px(96.);
+    let status = &colors.status;
+    let statuses = [
+        (
+            "error",
+            status.error,
+            status.error_background,
+            status.error_border,
+        ),
+        (
+            "warning",
+            status.warning,
+            status.warning_background,
+            status.warning_border,
+        ),
+        (
+            "success",
+            status.success,
+            status.success_background,
+            status.success_border,
+        ),
+        (
+            "info",
+            status.info,
+            status.info_background,
+            status.info_border,
+        ),
+    ];
+    let (bg, surface) = (colors.background, colors.surface_background);
     v_flex()
         .gap(Spacing::Medium.pixels())
         .child(section(format!(
-            "Contrast · text ≥ {text_min}, icons ≥ {icon_min}"
+            "Contrast · text ≥ {text_min}, icons and borders ≥ {icon_min}"
         )))
-        .child(
-            h_flex().child(div().w(px(110.))).children(
-                labels
-                    .iter()
-                    .map(|label| div().w(cell_w).child(caption(label.clone()))),
-            ),
-        )
+        .child(header_row(labels))
         .children(pairs.map(|(name, fg, min)| {
             h_flex()
                 .child(div().w(px(110.)).child(caption(name)))
-                .children(backgrounds.iter().map(|(_, bg)| {
-                    let ratio = contrast_ratio(fg, *bg);
-                    let low = ratio < min;
-                    h_flex()
-                        .w(cell_w)
-                        .h(px(32.))
-                        .px(Spacing::Medium.pixels())
-                        .gap(Spacing::XSmall.pixels())
-                        .bg(*bg)
-                        .border_1()
-                        .border_color(if low {
-                            colors.status.error
-                        } else {
-                            colors.border_variant
-                        })
-                        .child(div().text_color(fg).child("Aa"))
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(if low { colors.status.error } else { fg })
-                                .child(format!("{ratio:.1}{}", if low { " !" } else { "" })),
-                        )
-                }))
+                .children(
+                    backgrounds
+                        .iter()
+                        .map(|(_, on)| ratio_cell(fg, *on, min, colors)),
+                )
+        }))
+        .child(header_row([
+            "background",
+            "surface",
+            "own fill / bg",
+            "border / bg",
+        ]))
+        .children(statuses.map(|(name, fg, fill, border)| {
+            h_flex()
+                .child(div().w(px(110.)).child(caption(name)))
+                .child(ratio_cell(fg, bg, text_min, colors))
+                .child(ratio_cell(fg, surface, text_min, colors))
+                .child(ratio_cell(fg, composite(fill, bg), text_min, colors))
+                .child(ratio_cell(border, bg, icon_min, colors))
         }))
 }

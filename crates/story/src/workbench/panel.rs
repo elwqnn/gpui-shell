@@ -8,12 +8,6 @@ use crate::schemes::schemes;
 
 use super::export;
 
-/// Every family, in file order.
-const FAMILIES: [&str; 14] = [
-    "grid", "spacing", "radius", "border", "text", "roles", "weight", "icon", "size", "state",
-    "opacity", "surface", "shadow", "motion",
-];
-
 struct Row {
     key: String,
     range: Option<(f32, f32)>,
@@ -50,37 +44,48 @@ pub fn set_file(file: TokensPartial, cx: &mut App) {
     Theme::set(theme, cx);
 }
 
-fn set(key: &str, leaf: Leaf, cx: &mut App) {
+pub fn set(key: &str, leaf: Leaf, cx: &mut App) {
     let mut tokens = cx.theme().tokens().clone();
     tokens.visit(|k, _, _| (k == key).then_some(leaf));
     set_file(tokens.to_partial(), cx);
 }
 
-/// Parses `value` as the leaf at `key` and stores it; false when either is
-/// unknown. `WORKBENCH_SET` goes through here.
-pub fn assign(tokens: &mut Tokens, key: &str, value: &str) -> bool {
-    let mut hit = false;
-    tokens.visit(|k, _, leaf| {
-        if k != key {
-            return None;
-        }
-        let named = |name: String| name.eq_ignore_ascii_case(value);
-        let parsed = match leaf {
-            Leaf::Number(_) => value.parse().ok().map(Leaf::Number),
-            Leaf::Optional(_) if value == "none" => Some(Leaf::Optional(None)),
-            Leaf::Optional(_) => value.parse().ok().map(|v| Leaf::Optional(Some(v))),
-            Leaf::Bool(_) => value.parse().ok().map(Leaf::Bool),
-            Leaf::Slot(_) => Slot::iter()
-                .find(|s| named(format!("{s:?}")))
-                .map(Leaf::Slot),
-            Leaf::Weight(_) => Weight::iter()
-                .find(|w| named(format!("{w:?}")))
-                .map(Leaf::Weight),
-        };
-        hit = parsed.is_some();
-        parsed
-    });
-    hit
+/// `value` as the leaf at `key`, as `WORKBENCH_SET` writes it.
+pub fn parse(key: &str, value: &str, cx: &App) -> Option<Leaf> {
+    let current = rows(cx).into_iter().find(|row| row.key == key)?.value;
+    match current {
+        Leaf::Number(_) => value.parse().ok().map(Leaf::Number),
+        Leaf::Optional(_) if value == "none" => Some(Leaf::Optional(None)),
+        Leaf::Optional(_) => value.parse().ok().map(|v| Leaf::Optional(Some(v))),
+        Leaf::Bool(_) => value.parse().ok().map(Leaf::Bool),
+        Leaf::Slot(_) => value.parse().ok().map(Leaf::Slot),
+        Leaf::Weight(_) => value.parse().ok().map(Leaf::Weight),
+    }
+}
+
+/// The value `key` resolves to; an unset override reads what it falls back to.
+fn resolved(key: &str, rows: &[Row]) -> f32 {
+    match rows.iter().find(|row| row.key == key).map(|row| row.value) {
+        Some(Leaf::Number(v) | Leaf::Optional(Some(v))) => v,
+        _ => match key {
+            "surface.frame" => resolved("surface.bar", rows),
+            "size.bar_padding" => resolved("size.bar_island_margin", rows),
+            _ if key.starts_with("surface.") => resolved("surface.opacity", rows),
+            _ => 0.,
+        },
+    }
+}
+
+/// A compact toggle button, filled while `on`.
+pub fn chip(id: impl Into<SharedString>, label: impl Into<SharedString>, on: bool) -> Button {
+    Button::new(id.into(), label)
+        .size(ButtonSize::Compact)
+        .style(if on {
+            ButtonStyle::Filled
+        } else {
+            ButtonStyle::Subtle
+        })
+        .toggle_state(on)
 }
 
 /// Half a grid unit for dimensions, a hundredth for ratios and alphas.
@@ -90,6 +95,7 @@ fn step(key: &str) -> f32 {
         "radius" if field == "scale" => 0.05,
         "grid" | "spacing" | "radius" | "icon" | "size" | "border" => 0.5,
         "text" if field == "base_size" => 0.5,
+        "roles" if field.ends_with("line_height") => 0.05,
         "weight" => 50.,
         "state" if field.starts_with("min_") => 0.1,
         "shadow" if !field.ends_with("alpha") => 0.5,
@@ -116,7 +122,7 @@ fn snap(value: f32, step: f32) -> f32 {
 }
 
 pub struct TokenPanel {
-    open: Option<&'static str>,
+    open: Option<String>,
     filter: Entity<TextField>,
     status: Option<SharedString>,
     scroll: ScrollHandle,
@@ -134,12 +140,9 @@ impl TokenPanel {
                 })
         });
         // `WORKBENCH_FAMILY=size` opens a family.
-        let open = std::env::var("WORKBENCH_FAMILY")
-            .ok()
-            .and_then(|name| FAMILIES.into_iter().find(|f| *f == name))
-            .or(Some("grid"));
+        let open = std::env::var("WORKBENCH_FAMILY").unwrap_or_else(|_| "grid".into());
         let mut panel = Self {
-            open,
+            open: Some(open),
             filter,
             status: None,
             scroll: ScrollHandle::new(),
@@ -167,16 +170,6 @@ impl TokenPanel {
         let file = theme.token_file().clone();
         let changed = file != TokensPartial::default();
         let weak = cx.entity().downgrade();
-        let compact = |id: String, label: SharedString, on: bool| {
-            Button::new(SharedString::from(id), label)
-                .size(ButtonSize::Compact)
-                .style(if on {
-                    ButtonStyle::Filled
-                } else {
-                    ButtonStyle::Subtle
-                })
-                .toggle_state(on)
-        };
 
         v_flex()
             .gap(Spacing::Medium.pixels())
@@ -187,7 +180,7 @@ impl TokenPanel {
             .child(h_flex().flex_wrap().gap(Spacing::XSmall.pixels()).children(
                 schemes().iter().map(|scheme| {
                     let (name, palette) = (scheme.name.clone(), scheme.palette);
-                    compact(
+                    chip(
                         format!("scheme-{name}"),
                         name.clone(),
                         scheme.name == current,
@@ -203,9 +196,9 @@ impl TokenPanel {
             .child(h_flex().flex_wrap().gap(Spacing::XSmall.pixels()).children(
                 profiles().iter().map(|profile| {
                     let tokens = profile.tokens;
-                    compact(
+                    chip(
                         format!("profile-{}", profile.name),
-                        profile.name.into(),
+                        profile.name,
                         file == tokens(),
                     )
                     .on_click(move |_, _, cx| set_file(tokens(), cx))
@@ -248,19 +241,23 @@ impl Render for TokenPanel {
         let rows = rows(cx);
         let weak = cx.entity().downgrade();
 
-        let families = FAMILIES.into_iter().filter_map(|family| {
+        let mut names: Vec<&str> = Vec::new();
+        for row in &rows {
+            let family = row.key.split('.').next().unwrap_or_default();
+            if names.last() != Some(&family) {
+                names.push(family);
+            }
+        }
+        let families = names.into_iter().filter_map(|family| {
             let prefix = format!("{family}.");
             let in_family: Vec<&Row> = rows
                 .iter()
                 .filter(|row| row.key.starts_with(&prefix))
                 .collect();
             let changed = in_family.iter().filter(|r| r.value != r.default).count();
+            let open = self.open.as_deref() == Some(family);
             let shown: Vec<&Row> = if query.is_empty() {
-                if self.open == Some(family) {
-                    in_family
-                } else {
-                    Vec::new()
-                }
+                if open { in_family } else { Vec::new() }
             } else {
                 in_family
                     .into_iter()
@@ -271,7 +268,7 @@ impl Render for TokenPanel {
                 return None;
             }
             let weak = weak.clone();
-            let open = self.open == Some(family);
+            let family_key = family.to_string();
             let title = if changed > 0 {
                 format!("{family} · {changed} changed")
             } else {
@@ -297,7 +294,8 @@ impl Render for TokenPanel {
                             .spacing(ListItemSpacing::Dense)
                             .on_click(move |_, _, cx| {
                                 weak.update(cx, |this, cx| {
-                                    this.open = (this.open != Some(family)).then_some(family);
+                                    this.open = (this.open.as_ref() != Some(&family_key))
+                                        .then(|| family_key.clone());
                                     cx.notify();
                                 })
                                 .ok();
@@ -311,7 +309,7 @@ impl Render for TokenPanel {
                             .children(
                                 shown
                                     .into_iter()
-                                    .map(|row| row_view(row, &colors, &palette)),
+                                    .map(|row| row_view(row, &rows, &colors, &palette)),
                             ),
                     ),
             )
@@ -335,7 +333,12 @@ impl Render for TokenPanel {
     }
 }
 
-fn row_view(row: &Row, colors: &ThemeColors, palette: &Base16Palette) -> impl IntoElement {
+fn row_view(
+    row: &Row,
+    rows: &[Row],
+    colors: &ThemeColors,
+    palette: &Base16Palette,
+) -> impl IntoElement {
     let key: SharedString = row.key.clone().into();
     let name = row.key.split_once('.').map_or(row.key.as_str(), |(_, f)| f);
     let changed = row.value != row.default;
@@ -377,18 +380,18 @@ fn row_view(row: &Row, colors: &ThemeColors, palette: &Base16Palette) -> impl In
 
     let step = step(&row.key);
     let range = row.range.unwrap_or((0., 1000.));
+    // `roles.<role>.line_height` reads 0 as auto: size × `text.auto_line_height`.
+    let auto = row.key.strip_suffix(".line_height").map(|role| {
+        snap(
+            resolved(&format!("{role}.size"), rows) * resolved("text.auto_line_height", rows),
+            step,
+        )
+    });
     let control = match row.value {
-        Leaf::Number(v) => number(key, v, range, step, Leaf::Number).into_any_element(),
+        Leaf::Number(v) => number(key, v, range, step, auto, Leaf::Number).into_any_element(),
         Leaf::Optional(v) => {
             let toggle_key = key.clone();
-            let fallback = snap(
-                range
-                    .0
-                    .max(0.)
-                    .min(range.1)
-                    .max(if range.1 >= 1. { 1. } else { 0. }),
-                step,
-            );
+            let fallback = snap(resolved(&row.key, rows), step);
             h_flex()
                 .gap(Spacing::Medium.pixels())
                 .child(
@@ -402,7 +405,9 @@ fn row_view(row: &Row, colors: &ThemeColors, palette: &Base16Palette) -> impl In
                 .child(match v {
                     Some(v) => div()
                         .flex_1()
-                        .child(number(key, v, range, step, |v| Leaf::Optional(Some(v))))
+                        .child(number(key, v, range, step, None, |v| {
+                            Leaf::Optional(Some(v))
+                        }))
                         .into_any_element(),
                     None => caption("unset, follows its fallback").into_any_element(),
                 })
@@ -423,17 +428,9 @@ fn row_view(row: &Row, colors: &ThemeColors, palette: &Base16Palette) -> impl In
                     .size(px(16.))
                     .rounded(px(3.))
                     .bg(palette.slot(slot))
-                    .border_color(if slot == current {
-                        colors.text
-                    } else {
-                        colors.border
-                    })
-                    .map(|this| {
-                        if slot == current {
-                            this.border_2()
-                        } else {
-                            this.border_1()
-                        }
+                    .map(|this| match slot == current {
+                        true => this.border_2().border_color(colors.text),
+                        false => this.border_1().border_color(colors.border),
                     })
                     .cursor_pointer()
                     .on_click(move |_, _, cx| set(&key, Leaf::Slot(slot), cx))
@@ -444,18 +441,11 @@ fn row_view(row: &Row, colors: &ThemeColors, palette: &Base16Palette) -> impl In
             .gap(Spacing::XXSmall.pixels())
             .children(Weight::iter().map(|weight| {
                 let key = key.clone();
-                let on = weight == current;
-                Button::new(
-                    SharedString::from(format!("{key}-{weight:?}")),
+                chip(
+                    format!("{key}-{weight:?}"),
                     format!("{weight:?}").to_lowercase(),
+                    weight == current,
                 )
-                .size(ButtonSize::Compact)
-                .style(if on {
-                    ButtonStyle::Filled
-                } else {
-                    ButtonStyle::Subtle
-                })
-                .toggle_state(on)
                 .on_click(move |_, _, cx| set(&key, Leaf::Weight(weight), cx))
             }))
             .into_any_element(),
@@ -468,21 +458,32 @@ fn row_view(row: &Row, colors: &ThemeColors, palette: &Base16Palette) -> impl In
 }
 
 /// A slider over the token's range with a stepper either side of its value.
+/// With `auto`, 0 reads "auto" and stepping up from it lands on `auto`.
 fn number(
     key: SharedString,
     value: f32,
     (min, max): (f32, f32),
     step: f32,
+    auto: Option<f32>,
     leaf: fn(f32) -> Leaf,
 ) -> impl IntoElement {
     let precision = decimals(step) as usize;
+    let at_auto = auto.filter(|_| value == 0.);
     let nudge = |id: &str, icon: IconName, delta: f32| {
         let key = key.clone();
+        let target = match at_auto {
+            Some(auto) if delta > 0. => auto,
+            _ => value + delta,
+        };
         IconButton::new(SharedString::from(format!("{id}-{key}")), icon)
             .icon_size(IconSize::XSmall)
             .on_click(move |_, _, cx| {
-                set(&key, leaf(snap((value + delta).clamp(min, max), step)), cx);
+                set(&key, leaf(snap(target.clamp(min, max), step)), cx);
             })
+    };
+    let shown = match at_auto {
+        Some(_) => "auto".to_string(),
+        None => format!("{value:.precision$}"),
     };
     let slide_key = key.clone();
     h_flex()
@@ -501,7 +502,7 @@ fn number(
             div()
                 .w(px(52.))
                 .text_right()
-                .child(Label::new(format!("{value:.precision$}")).size(TextSize::Small)),
+                .child(Label::new(shown).size(TextSize::Small)),
         )
         .child(nudge("inc", IconName::Plus, step))
 }

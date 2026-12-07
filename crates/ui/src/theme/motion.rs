@@ -429,20 +429,28 @@ pub fn cascade<E: IntoElement + Styled + 'static>(
     })
 }
 
-/// An opt-in count of the transitions moving, for the workbench. Off, a
-/// frame pays one relaxed load per moving transition.
+/// Whether looping animations (spinner, skeleton) run; a [`Loops`] global
+/// of `false` draws their first frame instead.
+pub fn loops(cx: &App) -> bool {
+    cx.try_global::<Loops>().is_none_or(|loops| loops.0)
+}
+
+/// Set by the workbench so an idle page draws no frames.
+pub struct Loops(pub bool);
+
+impl gpui::Global for Loops {}
+
+/// Opt-in count of the transitions moving; off, it costs one relaxed load.
 pub mod meter {
     use std::cell::RefCell;
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
     use std::time::{Duration, Instant};
 
     static ON: AtomicBool = AtomicBool::new(false);
-    /// Ticks closer than this are one frame's layout.
-    const FRAME_GAP: Duration = Duration::from_millis(4);
+    static FRAME: AtomicU64 = AtomicU64::new(0);
     /// A pause this long ends an interaction.
     const IDLE: Duration = Duration::from_millis(100);
 
-    /// What the meter saw.
     #[derive(Debug, Clone, Copy, Default, PartialEq)]
     pub struct Reading {
         /// Transitions that moved in the latest frame; 0 once idle.
@@ -456,6 +464,7 @@ pub mod meter {
     #[derive(Default)]
     struct State {
         tick_at: Option<Instant>,
+        tick_frame: u64,
         frame: usize,
         run_start: Option<Instant>,
         peak: usize,
@@ -486,17 +495,21 @@ pub mod meter {
         ON.load(Ordering::Relaxed)
     }
 
+    /// Starts a frame: the caller's root view calls it on every render.
+    pub fn frame() {
+        FRAME.fetch_add(1, Ordering::Relaxed);
+    }
+
     /// One transition moved this frame.
     pub(crate) fn tick() {
         if !enabled() {
             return;
         }
         let now = Instant::now();
+        let epoch = FRAME.load(Ordering::Relaxed);
         STATE.with_borrow_mut(|s| {
             s.settle(now);
-            let same_frame = s
-                .tick_at
-                .is_some_and(|at| now.duration_since(at) < FRAME_GAP);
+            let same_frame = s.tick_at.is_some() && s.tick_frame == epoch;
             s.frame = if same_frame { s.frame + 1 } else { 1 };
             if s.run_start.is_none() {
                 s.run_start = Some(now);
@@ -504,6 +517,7 @@ pub mod meter {
             }
             s.peak = s.peak.max(s.frame);
             s.tick_at = Some(now);
+            s.tick_frame = epoch;
         });
     }
 
@@ -539,9 +553,13 @@ mod tests {
         meter::tick();
         assert_eq!(meter::read().running, 0, "off, it sees nothing");
         meter::set_enabled(true);
+        meter::frame();
         meter::tick();
         meter::tick();
         assert_eq!(meter::read().running, 2);
+        meter::frame();
+        meter::tick();
+        assert_eq!(meter::read().running, 1, "a new frame starts a new count");
         std::thread::sleep(Duration::from_millis(150));
         let reading = meter::read();
         meter::set_enabled(false);

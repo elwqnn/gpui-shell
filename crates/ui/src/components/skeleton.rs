@@ -80,17 +80,22 @@ impl RenderOnce for Skeleton {
             SkeletonShape::Circle => base.rounded(Radius::Full.pixels()),
         };
 
+        if !motion::loops(cx) {
+            return shaped.into_any_element();
+        }
         // Pulse animation: oscillate opacity between 0.4 and 1.0.
-        shaped.with_animation(
-            "skeleton-pulse",
-            Animation::new(motion::pulse()).repeat(),
-            |el, delta| {
-                // Sine wave: 0->1->0 over one cycle, mapped to 0.4-1.0
-                let t = (delta * std::f32::consts::PI * 2.0).sin() * 0.5 + 0.5;
-                let opacity = 0.4 + t * 0.6;
-                el.opacity(opacity)
-            },
-        )
+        shaped
+            .with_animation(
+                "skeleton-pulse",
+                Animation::new(motion::pulse()).repeat(),
+                |el, delta| {
+                    // Sine wave: 0->1->0 over one cycle, mapped to 0.4-1.0
+                    let t = (delta * std::f32::consts::PI * 2.0).sin() * 0.5 + 0.5;
+                    let opacity = 0.4 + t * 0.6;
+                    el.opacity(opacity)
+                },
+            )
+            .into_any_element()
     }
 }
 

@@ -261,3 +261,13 @@ fn the_exported_toml_round_trips() {
         assert_eq!(resolved, tokens);
     }
 }
+
+#[test]
+fn slots_and_weights_parse_in_any_case() {
+    assert_eq!("BASE0d".parse::<ui::Slot>().ok(), Some(ui::Slot::Base0d));
+    assert_eq!(
+        "Semibold".parse::<ui::Weight>().ok(),
+        Some(ui::Weight::Semibold)
+    );
+    assert!("base10".parse::<ui::Slot>().is_err());
+}
