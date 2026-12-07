@@ -245,7 +245,7 @@ The parts inside them: `launcher_query_height` 14, `launcher_act_height`
 11, `launcher_index_width` 80, `launcher_cell_width` 37,
 `launcher_cell_height` 26, `launcher_cell_gap` 2, `launcher_thumb_height`
 21, `launcher_hero_width` 128, `launcher_hero_height` 36, `inspector_room`
-110, `inspector_gap` 4, `inspector_fact_width` 62, `inspector_fact_label`
+146, `inspector_gap` 4, `inspector_fact_width` 62, `inspector_fact_label`
 23, `artwork` 14, `tray_submenu_indent` 3,
 `notification_popup_rest_height` 26, `notification_peek_height` 2,
 `notification_peek_inset` 3, `osd_value_width` 9, `dock_line` 1,
@@ -308,6 +308,8 @@ place of their dark counterparts.
 | `opacity` | `1` | 0-1 | alpha of every shell surface; text, icons and cards inside stay opaque |
 | `bar`, `launcher`, `panel`, `osd`, `notification`, `dock` | unset | 0-1 | alpha of that surface (`panel` is every popup panel); unset follows `opacity` |
 | `frame` | unset | 0-1 | alpha of the screen frame's band; unset, it matches the bar |
+
+The OSD fill never drops below 0.95, so its label and gauge stay legible over any window.
 
 ### `[tokens.shadow]`
 

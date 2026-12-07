@@ -781,7 +781,35 @@ impl<S: Editable> Field<S> {
             (Editor::Number { integer, unit, .. }, Some(token)) => {
                 number_text(token.default_value(), *integer, *unit)
             }
+            // A preset's stock is its first: the default struct may match none.
+            (
+                Editor::Choice {
+                    options,
+                    commit: Some(_),
+                    ..
+                },
+                _,
+            ) => options
+                .first()
+                .map_or_else(String::new, |o| o.label.to_string()),
             _ => self.display(&S::default()),
+        }
+    }
+
+    /// The files an edit of this row writes.
+    pub fn files(&self) -> Vec<&'static str> {
+        const BOTH: [&str; 2] = ["theme.toml", "config.toml"];
+        match &self.editor {
+            _ if self.token.is_some() => vec!["theme.toml"],
+            // A preset (a profile) writes its tokens, then its config keys.
+            Editor::Choice {
+                commit: Some(_), ..
+            } => BOTH.to_vec(),
+            Editor::Bundle(fields) => BOTH
+                .into_iter()
+                .filter(|file| fields.iter().any(|f| f.files().contains(file)))
+                .collect(),
+            _ => vec!["config.toml"],
         }
     }
 

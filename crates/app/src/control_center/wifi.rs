@@ -281,7 +281,7 @@ impl WifiSection {
             _ => None,
         };
         let detail = match ap {
-            Some(ap) => format!("Secured · signal {}%", ap.strength),
+            Some(ap) => format!("Secured · signal {}", ui::format_percent(ap.strength)),
             None => "Out of range".to_string(),
         };
         let entity = cx.entity().downgrade();

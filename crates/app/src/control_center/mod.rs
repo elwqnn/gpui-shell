@@ -181,7 +181,7 @@ fn header(
                 Some(ChargeLimit {
                     enabled: true,
                     end_threshold: Some(end),
-                }) => format!("{status} · limit {end}%"),
+                }) => format!("{status} · limit {}", ui::format_percent(end)),
                 _ => status,
             }
         },
@@ -200,7 +200,7 @@ fn header(
     Header {
         battery_icon: icons::battery_data_icon(battery),
         battery_color,
-        level: battery.map_or_else(|| "AC".into(), |b| format!("{}%", b.percentage).into()),
+        level: battery.map_or_else(|| "AC".into(), |b| ui::format_percent(b.percentage).into()),
         status: status.into(),
         charge_limit,
         profile_icon: icons::power_profile_icon(upower.power_profile),

@@ -2,7 +2,7 @@ use gpui::Context;
 use ui::{Color, IconName};
 
 use super::schema::{ConfigPath, Editable, Editor, Field};
-use super::section_page::{file_actions, file_fact, pending_rows, watch_revision};
+use super::section_page::{file_actions, file_facts, pending_rows, watch_revision};
 use crate::launcher::action::{Action, ActionPanel, Outcome};
 use crate::launcher::content::{Content, Hero, Inspector, Item, Lead, List, Meta, Section};
 use crate::launcher::page::LauncherPage;
@@ -42,7 +42,7 @@ impl<S: Editable> LauncherPage for ChoicePage<S> {
                 .fact("Key", key.clone())
                 .fact("Option", option.label)
                 .fact("Current", if is_current { "yes" } else { "no" })
-                .fact("File", file_fact());
+                .facts(file_facts(&field.files()));
             let note = self
                 .field
                 .notes

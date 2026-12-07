@@ -175,6 +175,23 @@ mod tests {
         );
     }
 
+    /// `bar.opacity = 0` was a see-through bar before tokens, so the hint keeps 0.
+    #[test]
+    fn a_zero_bar_opacity_stays_transparent() {
+        let mut theme = Theme::default();
+        let old = config("[bar]\nopacity = 0.0\n");
+
+        let (_, notes) = fold(&old, &theme);
+        apply(&old, &mut theme);
+
+        assert_eq!(theme.tokens().surface.bar, Some(0.0));
+        assert_eq!(old.bar.background_color(&theme).a, 0.0);
+        assert_eq!(
+            notes,
+            ["`bar.opacity` is deprecated: set `tokens.surface.bar = 0` in theme.toml"]
+        );
+    }
+
     #[test]
     fn the_token_wins_over_the_old_key_with_a_note() {
         let mut theme = Theme::default();

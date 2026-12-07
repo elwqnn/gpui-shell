@@ -424,7 +424,7 @@ pub fn track(_: &mut Window, cx: &mut App) -> AnyView {
                     ),
                 ),
                 example(
-                    "over 100 %",
+                    "over 100%",
                     stage(340., cx, ProgressBar::new(120., 100.).length(px(200.))),
                 ),
             ],

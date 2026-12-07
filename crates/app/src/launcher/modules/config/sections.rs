@@ -1106,4 +1106,14 @@ mod tests {
             ..Default::default()
         }));
     }
+
+    /// The profile row shows the stock profile as its default and names
+    /// both files it writes.
+    #[test]
+    fn the_profile_row_defaults_to_floating_and_writes_both_files() {
+        let field = profile_field::<BarConfig>(|bar| bar);
+        assert_eq!(field.display_default(), ui::profiles()[0].name);
+        assert_eq!(field.display_default(), "Floating");
+        assert_eq!(field.files(), ["theme.toml", "config.toml"]);
+    }
 }

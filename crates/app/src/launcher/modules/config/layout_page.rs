@@ -5,7 +5,7 @@ use gpui::{App, AppContext, Context};
 use ui::{Color, IconName};
 
 use super::schema::{ConfigPath, to_value};
-use super::section_page::{file_actions, file_fact, watch_revision};
+use super::section_page::{file_actions, file_facts, watch_revision};
 use crate::bar::config::{BarConfig, BarItem};
 use crate::bar::modules::{self as widgets, BarWidgetMeta};
 use crate::launcher::action::{Action, ActionPanel, Outcome};
@@ -127,7 +127,7 @@ impl LayoutPage {
                 ),
             )
             .fact("Key", self.path.key_string(slot.key()))
-            .fact("File", file_fact())
+            .facts(file_facts(&["config.toml"]))
             .related(
                 Related::new(slot.label()).rows(items.iter().enumerate().map(|(other, item)| {
                     let mut row = RelatedRow::new(item_label(item)).lead(item_icon(item));

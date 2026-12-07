@@ -501,7 +501,8 @@ families! {
         launcher_thumb_height: f32 = 21.0, [0.0, 500.0];
         launcher_hero_width: f32 = 128.0, [0.0, 500.0];
         launcher_hero_height: f32 = 36.0, [0.0, 500.0];
-        inspector_room: f32 = 110.0, [0.0, 500.0];
+        /// `launcher_height` less the query, the act zone and the padding.
+        inspector_room: f32 = 146.0, [0.0, 500.0];
         inspector_gap: f32 = 4.0, [0.0, 500.0];
         inspector_fact_width: f32 = 62.0, [0.0, 500.0];
         inspector_fact_label: f32 = 23.0, [0.0, 500.0];

@@ -53,7 +53,12 @@ const BUSY: Fixture = Fixture {
     unread: 3,
 };
 
-const PAIRS: Fixture = Fixture { active: 2, ..BUSY };
+/// A window titled after its app shows the name once.
+const PAIRS: Fixture = Fixture {
+    active: 2,
+    window: (IconName::Globe, "Claude", "Claude"),
+    ..BUSY
+};
 
 /// The bar as `Bar::render` lays it out: the stock layout through the
 /// same `parts::section`, from fixture data in place of the services.
@@ -64,7 +69,7 @@ fn bar(fixture: &Fixture, vertical: bool, cx: &App) -> BarSurface {
         if vertical {
             value.to_string()
         } else {
-            format!("{value}%")
+            ui::format_percent(value)
         }
     };
 

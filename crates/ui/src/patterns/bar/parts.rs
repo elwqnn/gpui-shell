@@ -200,6 +200,7 @@ pub fn window_title(
     if ctx.vertical {
         return el;
     }
+    let title = (!same_name(app.as_deref(), &title)).then_some(title);
     el.min_w_0()
         .children(app.map(|app| {
             Label::new(app)
@@ -207,14 +208,19 @@ pub fn window_title(
                 .color(Color::Custom(ctx.ink.text))
                 .single_line()
         }))
-        .child(
+        .children(title.map(|title| {
             div().min_w_0().max_w(ctx.metrics.title_width).child(
                 Label::new(title)
                     .role(TextRole::Module)
                     .color(Color::Custom(ctx.ink.muted))
                     .truncate(),
-            ),
-        )
+            )
+        }))
+}
+
+/// A window titled after its app ("Claude" in Claude) shows the name once.
+fn same_name(app: Option<&str>, title: &str) -> bool {
+    app.is_some_and(|app| app.trim().to_lowercase() == title.trim().to_lowercase())
 }
 
 pub fn media_cover(ctx: &BarCtx) -> Div {
@@ -586,5 +592,13 @@ mod tests {
         assert_eq!(unread_count(3), "3");
         assert_eq!(unread_count(99), "99");
         assert_eq!(unread_count(100), "99+");
+    }
+
+    #[test]
+    fn a_title_equal_to_its_app_is_dropped() {
+        assert!(same_name(Some("Claude"), " claude "));
+        assert!(same_name(Some("Ärger"), "ärger"));
+        assert!(!same_name(Some("Firefox"), "GitHub - Firefox"));
+        assert!(!same_name(None, "Claude"));
     }
 }
