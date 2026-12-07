@@ -79,15 +79,21 @@ impl Render for LauncherState {
             on_click: None,
         });
         let inspector = render_inspector(&state.inspector, menu, None, window, cx);
-        // The room the shell would give it: this window, as a screen.
-        let size = ui::patterns::launcher::window_size(window.viewport_size());
-        div().w(size.width).h(size.height).child(
-            LauncherFrame::new(scope_chip(state.scope), query)
-                .trailing(trailing)
-                .index(index)
-                .inspector(inspector)
-                .act(state.act),
-        )
+        // The room the shell would give it: the pane it is drawn in, as a screen.
+        let size =
+            ui::patterns::launcher::window_size(gpui::size(gpui::Pixels::MAX, gpui::Pixels::MAX));
+        div()
+            .w(size.width)
+            .h(size.height)
+            .max_w_full()
+            .max_h_full()
+            .child(
+                LauncherFrame::new(scope_chip(state.scope), query)
+                    .trailing(trailing)
+                    .index(index)
+                    .inspector(inspector)
+                    .act(state.act),
+            )
     }
 }
 
