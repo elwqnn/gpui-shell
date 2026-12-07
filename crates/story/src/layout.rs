@@ -36,7 +36,7 @@ impl RenderOnce for StoryExample {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let colors = cx.theme().colors();
         v_flex()
-            .gap(Spacing::Small.pixels())
+            .gap(Spacing::Medium.pixels())
             .child(
                 v_flex()
                     .child(Label::new(self.name).size(TextSize::Small))
@@ -84,7 +84,7 @@ impl RenderOnce for StoryExampleGroup {
             .child(
                 h_flex()
                     .items_center()
-                    .gap(Spacing::Small.pixels())
+                    .gap(Spacing::Medium.pixels())
                     .child(
                         Label::new(SharedString::from(self.title.to_uppercase()))
                             .size(TextSize::XSmall)
@@ -111,24 +111,25 @@ pub fn example_group(
 
 struct PanelStory {
     scroll: ScrollHandle,
-    width: f32,
-    height: Option<f32>,
+    width: fn(&SizeTokens) -> f32,
+    height: Option<fn(&SizeTokens) -> f32>,
     panel: Box<dyn Fn(&ScrollHandle) -> AnyElement>,
 }
 
 impl Render for PanelStory {
     fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
         div()
-            .w(px(self.width))
-            .when_some(self.height, |this, height| this.h(px(height)))
+            .w(dimension(self.width))
+            .when_some(self.height, |this, height| this.h(dimension(height)))
             .child((self.panel)(&self.scroll))
     }
 }
 
-/// A shell panel at its window size, rebuilt from fixtures on each render.
+/// A shell panel at its window size tokens, rebuilt from fixtures on each
+/// render so a token edit resizes it.
 pub fn panel_story<E: IntoElement>(
-    width: f32,
-    height: Option<f32>,
+    width: fn(&SizeTokens) -> f32,
+    height: Option<fn(&SizeTokens) -> f32>,
     panel: impl Fn(&ScrollHandle) -> E + 'static,
     cx: &mut App,
 ) -> AnyView {
@@ -139,4 +140,49 @@ pub fn panel_story<E: IntoElement>(
         panel: Box::new(move |scroll| panel(scroll).into_any_element()),
     })
     .into()
+}
+
+/// Something loud behind the content, so a translucent surface has
+/// something to be translucent over.
+pub fn backdrop(cx: &App) -> impl IntoElement {
+    let colors = cx.theme().colors();
+    let status = &colors.status;
+    let blob = |color: gpui::Hsla, size: f32, top: f32, left: f32| {
+        gpui::div()
+            .absolute()
+            .top(px(top))
+            .left(px(left))
+            .size(px(size))
+            .rounded(px(size / 2.))
+            .bg(color)
+    };
+    gpui::div()
+        .absolute()
+        .inset_0()
+        .overflow_hidden()
+        .bg(gpui::linear_gradient(
+            135.,
+            gpui::linear_color_stop(colors.accent, 0.),
+            gpui::linear_color_stop(status.error, 1.),
+        ))
+        .child(blob(status.success, 260., 40., 120.))
+        .child(blob(status.warning, 180., 220., 420.))
+        .child(blob(colors.text, 140., 90., 640.))
+        .child(blob(status.info, 320., 320., 180.))
+        .children((0..14).map(|i| {
+            gpui::div()
+                .absolute()
+                .top_0()
+                .bottom_0()
+                .left(px(i as f32 * 90.))
+                .w(px(12.))
+                .bg(colors.background)
+        }))
+        // A light wash keeps the story captions legible over the noise.
+        .child(
+            gpui::div()
+                .absolute()
+                .inset_0()
+                .bg(colors.background.fade(Opacity::Subtle)),
+        )
 }

@@ -13,7 +13,7 @@ pub use window::{init, reload};
 
 use gpui::{
     AnimationExt as _, AnyElement, App, Bounds, Context, DisplayId, Pixels, Point, Render, Size,
-    SpringAnimation, Window, canvas, div, point, prelude::*, px,
+    Window, canvas, div, point, prelude::*, px,
 };
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
@@ -103,6 +103,11 @@ fn toggled_pins(pinned: &mut Vec<String>, item_key: &str) {
     }
 }
 
+/// The size in px of a dock icon, from the `dock_icon` token.
+pub fn icon_px() -> f32 {
+    f32::from(ui::dimension(|s| s.dock_icon))
+}
+
 /// The chrome, plus room on its far side for a cell the hover moves past it.
 fn dock_window_size(
     position: crate::bar::config::BarPosition,
@@ -129,7 +134,7 @@ fn dock_extent(
 ) -> Size<gpui::Pixels> {
     let fitted = dock_window_size(
         config.position,
-        config.icon_size,
+        icon_px(),
         item_count.max(1) + usize::from(config.launcher),
         config.hover_effect,
     );
@@ -208,7 +213,7 @@ fn dock_thickness(config: &DockConfig, size: Size<gpui::Pixels>) -> gpui::Pixels
 /// The dock's extent across its edge from its config alone, for the frame
 /// it can be a side of. It does not depend on how many apps are shown.
 pub fn thickness(config: &DockConfig) -> f32 {
-    let size = dock_window_size(config.position, config.icon_size, 1, config.hover_effect);
+    let size = dock_window_size(config.position, icon_px(), 1, config.hover_effect);
     f32::from(dock_thickness(config, size))
 }
 
@@ -228,14 +233,17 @@ pub(super) struct Dock {
     input_region: Option<Bounds<Pixels>>,
     /// The hidden strip showed last frame, so the next full render slides in.
     strip_shown: bool,
+    fit: crate::windows::WindowFit,
     /// Reveals from the strip so far; keys the slide-in.
     reveals: usize,
-    /// Apps just launched from the dock, bouncing until [`LAUNCH_BOUNCE`] ends.
+    /// Apps just launched from the dock, bouncing until [`launch_bounce`] ends.
     launching: HashSet<String>,
 }
 
 /// About the rise of a bouncy spring, so the icon turns back at its peak.
-const LAUNCH_BOUNCE: Duration = Duration::from_millis(160);
+fn launch_bounce() -> Duration {
+    Duration::from_secs_f32(ui::tokens().motion.bouncy.settle_ms / 2000.)
+}
 
 impl Dock {
     pub(super) fn new(display_id: Option<DisplayId>, cx: &mut Context<Self>) -> Self {
@@ -271,6 +279,7 @@ impl Dock {
             hide_generation: 0,
             input_region: None,
             strip_shown: false,
+            fit: Default::default(),
             reveals: 0,
             launching: HashSet::new(),
         };
@@ -458,12 +467,12 @@ impl Dock {
     fn activate(&mut self, item: &DockItem, cx: &mut Context<Self>) {
         if item.windows.is_empty() {
             if let Some(exec) = &item.exec {
-                if motion::enabled(cx) {
+                if motion::Transition::Bounce.runs(cx) {
                     let key = item.key.clone();
                     self.launching.insert(key.clone());
                     cx.notify();
                     cx.spawn(async move |this, cx| {
-                        cx.background_executor().timer(LAUNCH_BOUNCE).await;
+                        cx.background_executor().timer(launch_bounce()).await;
                         let _ = this.update(cx, |this, cx| {
                             this.launching.remove(&key);
                             cx.notify();
@@ -503,7 +512,7 @@ impl Dock {
         let dock = &cx.config().dock;
         DockCell {
             edge: dock.position.edge(),
-            icon_size: dock.icon_size,
+            icon_size: icon_px(),
             hover: dock.hover_effect,
             hovered: false,
             content,
@@ -556,26 +565,21 @@ impl Dock {
             cx.listener(move |_this, event: &gpui::MouseDownEvent, window, cx| {
                 let dock = &cx.config().dock;
                 let body = grow_across(dock.position, window.viewport_size(), -px(dock.edge_gap()));
-                let anchor = menu_anchor(
-                    dock.position,
-                    dock.icon_size,
-                    bounds.get(),
-                    event.position,
-                    body,
-                );
-                let menu_size = menu_size(context_menu::row_count(&item));
+                let anchor =
+                    menu_anchor(dock.position, icon_px(), bounds.get(), event.position, body);
+                let initial = menu_size(context_menu::row_count(&item));
                 let placement = dock_panel_placement_from_event(
                     dock.geometry(),
                     anchor,
                     window,
                     cx,
                     body,
-                    menu_size,
+                    initial,
                 );
                 let panel_config = crate::windows::PanelConfig {
-                    size: crate::windows::PanelSize::FitHeight {
-                        width: menu_size.width.into(),
-                        max_height: menu_size.height.into(),
+                    size: {
+                        let rows = context_menu::row_count(&item);
+                        crate::windows::PanelSize::fit_height(move || menu_size(rows))
                     },
                     anchor: placement.anchor,
                     margin: placement.margin,
@@ -645,7 +649,7 @@ impl Render for Dock {
     #[allow(refining_impl_trait)]
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         use crate::bar::config::BarPosition;
-        window.set_rem_size(cx.theme().font_size);
+        window.set_rem_size(cx.theme().font_size());
         let position = cx.config().dock.position;
         let items = self.items(cx);
         let dock_size = self.dock_size(items.len(), cx);
@@ -653,9 +657,7 @@ impl Render for Dock {
 
         if !self.revealed {
             let strip_size = hidden_strip_size(position, dock_size);
-            if window.viewport_size() != strip_size {
-                window.resize(strip_size);
-            }
+            self.fit.request(window, strip_size);
             self.set_input_region(dock_input_region(position, strip_size, px(0.)), window);
             self.strip_shown = true;
             return hidden_strip(position.edge(), cx)
@@ -680,9 +682,9 @@ impl Render for Dock {
                 dock.stretch,
                 dock.align,
                 dock.launcher,
-                dock.opacity,
+                cx.theme().tokens().surface.dock,
                 px(dock.edge_gap()),
-                dock.icon_size,
+                icon_px(),
             )
         };
         // A stretched dock's length is the compositor's to set between the
@@ -698,9 +700,7 @@ impl Render for Dock {
             dock_size
         };
         let wanted = grow_across(position, wanted, gap);
-        if window.viewport_size() != wanted {
-            window.resize(wanted);
-        }
+        self.fit.request(window, wanted);
         self.set_input_region(dock_input_region(position, wanted, gap), window);
         let elements: Vec<AnyElement> = items
             .iter()
@@ -723,10 +723,9 @@ impl Render for Dock {
         let edge = position.edge();
         let chrome = chrome.with_spring(
             ("dock-reveal", self.reveals),
-            SpringAnimation::new(motion::SMOOTH)
+            motion::spring(motion::Transition::Enter, motion::smooth())
                 .to(1.)
-                .from(if self.reveals > 0 { 0. } else { 1. })
-                .with_epsilon(0.005),
+                .from(if self.reveals > 0 { 0. } else { 1. }),
             move |chrome, t| {
                 let shift = edge.toward(away * (1. - t));
                 chrome.left(shift.x).top(shift.y)
@@ -1058,11 +1057,11 @@ mod tests {
 
         assert_eq!(
             hidden_strip_size(BarPosition::Bottom, dock_size),
-            Size::new(px(200.0), px(6.0))
+            Size::new(px(200.0), px(8.0))
         );
         assert_eq!(
             hidden_strip_size(BarPosition::Left, dock_size),
-            Size::new(px(6.0), px(61.0))
+            Size::new(px(8.0), px(61.0))
         );
     }
 
@@ -1133,14 +1132,14 @@ mod tests {
     fn dock_window_size_matches_horizontal_item_extent() {
         let size = dock_window_size(BarPosition::Bottom, 40.0, 2, DockHoverEffect::None);
 
-        assert_eq!(size, Size::new(px(104.0), px(61.0)));
+        assert_eq!(size, Size::new(px(104.0), px(62.0)));
     }
 
     #[test]
     fn dock_window_size_puts_the_indicator_across_a_vertical_dock() {
         let size = dock_window_size(BarPosition::Left, 40.0, 2, DockHoverEffect::None);
 
-        assert_eq!(size, Size::new(px(61.0), px(104.0)));
+        assert_eq!(size, Size::new(px(62.0), px(104.0)));
     }
 
     #[test]
@@ -1148,8 +1147,8 @@ mod tests {
         let horizontal = dock_window_size(BarPosition::Bottom, 40.0, 2, DockHoverEffect::Lift);
         let vertical = dock_window_size(BarPosition::Left, 40.0, 2, DockHoverEffect::Lift);
 
-        assert_eq!(horizontal, Size::new(px(104.0), px(61.0)));
-        assert_eq!(vertical, Size::new(px(61.0), px(104.0)));
+        assert_eq!(horizontal, Size::new(px(104.0), px(62.0)));
+        assert_eq!(vertical, Size::new(px(62.0), px(104.0)));
     }
 
     /// Stretched, the dock runs the length of its edge less the gap at both
@@ -1163,7 +1162,7 @@ mod tests {
         };
         assert_eq!(
             dock_extent(&fitted, 2, display),
-            Size::new(px(104.0), px(61.0))
+            Size::new(px(104.0), px(62.0))
         );
 
         let floating = DockConfig {
@@ -1171,8 +1170,8 @@ mod tests {
             ..fitted.clone()
         };
         let size = dock_extent(&floating, 2, display);
-        assert_eq!(size, Size::new(px(1896.0), px(61.0)));
-        assert_eq!(dock_thickness(&floating, size), px(61.0));
+        assert_eq!(size, Size::new(px(1896.0), px(62.0)));
+        assert_eq!(dock_thickness(&floating, size), px(62.0));
 
         let attached = DockConfig {
             style: DockStyle::Attached,
@@ -1180,8 +1179,8 @@ mod tests {
             ..floating
         };
         let size = dock_extent(&attached, 2, display);
-        assert_eq!(size, Size::new(px(61.0), px(1080.0)));
-        assert_eq!(dock_thickness(&attached, size), px(61.0));
+        assert_eq!(size, Size::new(px(62.0), px(1080.0)));
+        assert_eq!(dock_thickness(&attached, size), px(62.0));
     }
 
     /// An attached dock sits on the edge itself, so the geometry the dodge
@@ -1219,8 +1218,8 @@ mod tests {
         let (gap, zero) = (px(12.0), px(0.0));
         assert_eq!(dock_margin(&floating), (gap, gap, zero, gap));
         let size = dock_window_extent(&floating, 2, display);
-        assert_eq!(size, Size::new(px(104.0), px(73.0)));
-        assert_eq!(dock_thickness(&floating, size), px(73.0));
+        assert_eq!(size, Size::new(px(104.0), px(74.0)));
+        assert_eq!(dock_thickness(&floating, size), px(74.0));
 
         let left = DockConfig {
             position: BarPosition::Left,
@@ -1241,7 +1240,7 @@ mod tests {
         assert_eq!(dock_margin(&attached), (zero, zero, zero, zero));
         assert_eq!(
             dock_window_extent(&attached, 2, display),
-            Size::new(px(61.0), px(104.0))
+            Size::new(px(62.0), px(104.0))
         );
     }
 
@@ -1269,8 +1268,8 @@ mod tests {
             dock_window_size(BarPosition::Bottom, 40.0, 2, DockHoverEffect::MagnifyLift);
         let vertical = dock_window_size(BarPosition::Left, 40.0, 2, DockHoverEffect::MagnifyLift);
 
-        assert_eq!(horizontal, Size::new(px(104.0), px(73.0)));
-        assert_eq!(vertical, Size::new(px(73.0), px(104.0)));
+        assert_eq!(horizontal, Size::new(px(104.0), px(74.0)));
+        assert_eq!(vertical, Size::new(px(74.0), px(104.0)));
     }
 
     #[test]
@@ -1343,19 +1342,19 @@ mod tests {
 
         assert_eq!(
             menu_anchor(BarPosition::Bottom, 40.0, item, click, horizontal),
-            point(px(84.0), px(4.0))
+            point(px(84.0), px(3.0))
         );
         assert_eq!(
             menu_anchor(BarPosition::Top, 40.0, item, click, horizontal),
-            point(px(84.0), px(61.0))
+            point(px(84.0), px(62.0))
         );
         assert_eq!(
             menu_anchor(BarPosition::Left, 40.0, item, click, vertical),
-            point(px(61.0), px(24.0))
+            point(px(62.0), px(24.0))
         );
         assert_eq!(
             menu_anchor(BarPosition::Right, 40.0, item, click, vertical),
-            point(px(4.0), px(24.0))
+            point(px(3.0), px(24.0))
         );
     }
 

@@ -34,7 +34,7 @@ impl Render for SkeletonStory {
                             .gap(Spacing::Medium.pixels())
                             .child(
                                 h_flex()
-                                    .gap(Spacing::Small.pixels())
+                                    .gap(Spacing::Medium.pixels())
                                     .child(Skeleton::circle(px(32.0)))
                                     .child(
                                         v_flex()

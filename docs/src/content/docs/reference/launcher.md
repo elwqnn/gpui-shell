@@ -3,7 +3,7 @@ title: Launcher
 description: Launcher configuration reference.
 ---
 
-The `[launcher]` section controls the command launcher window: its size, its placement and its modules.
+The `[launcher]` section controls the command launcher window: its placement and its modules. Its size is a theme token.
 
 ## Layout
 
@@ -60,22 +60,19 @@ The history gives the RECENT section, the time on each app row, the **Launched**
 
 | Option          | Type    | Default | Description                              |
 | --------------- | ------- | ------- | ---------------------------------------- |
-| `width`         | `float` | `1100.0` | Launcher window width in pixels. Held inside the monitor less the margins. |
-| `height`        | `float` | `720.0`  | Launcher window height in pixels. Held inside the monitor less the margins. |
 | `margin_top`    | `float` | `100.0` | Top margin for layer-shell placement.    |
 | `margin_right`  | `float` | `0.0`   | Right margin for layer-shell placement.  |
 | `margin_bottom` | `float` | `0.0`   | Bottom margin for layer-shell placement. |
 | `margin_left`   | `float` | `0.0`   | Left margin for layer-shell placement.   |
-| `opacity`       | `float` | unset   | Surface opacity from 0.0 to 1.0. Unset, it follows `opacity` in `theme.toml`. |
 
-A config written by an older version keeps `width = 600.0` and `height = 450.0`. Remove the two keys to get the new default size.
+The window is `[tokens.size] launcher_width` by `launcher_height` in `theme.toml` (275 by 180 units, 1100 by 720 px), held inside the monitor less the margins; a theme hot reload resizes it. Its opacity is `[tokens.surface] launcher`, unset following `opacity`.
+
+`launcher.width`, `launcher.height` and `launcher.opacity` are deprecated. For one release the old key still applies, with a warning and a `gpuishell --validate` note; a token set in `theme.toml` wins over it. See the [theme reference](/gpui-shell/reference/theme/#moved-from-configtoml). A config written by an older version may still carry `width = 600.0` and `height = 450.0`: remove them to get the default size.
 
 ## Example
 
 ```toml
 [launcher]
-width = 1100.0
-height = 720.0
 margin_top = 150.0
 ```
 
@@ -145,6 +142,8 @@ prefix = ";s"
 ### Config Module
 
 Edit `config.toml` from the launcher. The root lists the config sections; `Enter` opens a section as rows grouped by topic. The inspector of a setting shows its preview, its key, value, default and file, and its values as rows: the options of a choice, on and off, or the settings of a section. Click a row to set it. In the index, `Enter` toggles a boolean, picks from a list, or turns the search line into the value for numbers and text. The bar's **Layout** entry opens a custom editor to reorder widgets, move them between slots, add or remove them.
+
+The first entry, **Profile** (also under Bar), applies one of six profiles: Floating (the stock look), Blocky, Compact, Comfortable, Sharp and Calm. Each option shows its description, and the current one is marked; Custom means the tokens or bar keys differ from every profile. A profile writes the whole token set to `theme.toml` at once and its bar keys as unsaved edits; see [Profiles](/gpui-shell/reference/theme/#profiles).
 
 Edits apply immediately so you can preview them, and stay in memory until you save with `Ctrl+S` (or discard with `Ctrl+Shift+D`). Saving rewrites only the changed keys, so comments and formatting are preserved; a file that no longer parses is never written.
 

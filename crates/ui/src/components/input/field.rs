@@ -1,8 +1,8 @@
-use gpui::{AnyElement, App, IntoElement, RenderOnce, Styled, Window, div, prelude::*, px};
+use gpui::{AnyElement, App, IntoElement, RenderOnce, Styled, Window, div, prelude::*};
 
 use crate::components::icon::{Icon, IconName, IconSize};
 use crate::components::stack::h_flex;
-use crate::theme::{ActiveTheme, Color, Radius, Spacing, TextRole};
+use crate::theme::{ActiveTheme, Color, Radius, Spacing, TextRole, border_width, dimension};
 use crate::traits::StyledExt;
 
 pub(crate) fn field_chrome<E: Styled>(el: E, focused: bool, error: bool, cx: &App) -> E {
@@ -14,10 +14,10 @@ pub(crate) fn field_chrome<E: Styled>(el: E, focused: bool, error: bool, cx: &Ap
     } else {
         colors.border
     };
-    el.px(px(10.))
+    el.px(Spacing::Large.pixels())
         .gap(Spacing::Medium.pixels())
         .rounded(Radius::Large.pixels())
-        .border_1()
+        .border(border_width())
         .border_color(border)
         .bg(colors.background)
         .text_role(TextRole::Body)
@@ -60,21 +60,22 @@ impl InputField {
 
 impl RenderOnce for InputField {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
-        field_chrome(h_flex().w_full().h(px(32.)), self.focused, self.error, cx)
-            .text_color(cx.theme().colors().text)
-            .when_some(self.icon, |this, icon| {
-                this.child(
-                    Icon::new(icon)
-                        .size(IconSize::design(14.))
-                        .color(Color::Muted),
-                )
-            })
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .overflow_hidden()
-                    .child(self.content),
-            )
+        field_chrome(
+            h_flex().w_full().h(dimension(|s| s.control_large)),
+            self.focused,
+            self.error,
+            cx,
+        )
+        .text_color(cx.theme().colors().text)
+        .when_some(self.icon, |this, icon| {
+            this.child(Icon::new(icon).size(IconSize::Medium).color(Color::Muted))
+        })
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .overflow_hidden()
+                .child(self.content),
+        )
     }
 }

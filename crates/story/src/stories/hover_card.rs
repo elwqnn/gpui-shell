@@ -8,15 +8,15 @@ impl Render for HoverCardStory {
         let card = cx.new(|_| {
             HoverCard::new(|_, _| {
                 v_flex()
-                    .gap(Spacing::Small.pixels())
+                    .gap(Spacing::Medium.pixels())
                     .child(Label::new("Alice Smith").size(TextSize::Default))
                     .child(Label::new("Senior Engineer at Acme").color(Color::Muted))
                     .child(
                         h_flex()
-                            .gap(Spacing::Small.pixels())
+                            .gap(Spacing::Medium.pixels())
                             .child(
                                 Icon::new(IconName::Mail)
-                                    .size(IconSize::Small)
+                                    .size(IconSize::Medium)
                                     .color(Color::Muted),
                             )
                             .child(

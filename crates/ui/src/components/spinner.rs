@@ -1,8 +1,6 @@
 //! Spinner - an animated loading indicator.
 
-use std::time::Duration;
-
-use crate::theme::{ActiveTheme, Color};
+use crate::theme::{ActiveTheme, Color, motion};
 use gpui::{
     Animation, AnimationExt, App, IntoElement, RenderOnce, Styled, Transformation, Window,
     percentage,
@@ -61,17 +59,21 @@ impl RenderOnce for Spinner {
             other => other.hsla(colors),
         };
 
-        let size = self.size.rems();
+        let size = self.size.pixels();
 
-        gpui::svg()
+        let svg = gpui::svg()
             .size(size)
             .flex_none()
             .path(self.icon.path())
-            .text_color(hsla)
-            .with_animation(
-                "spinner-rotate",
-                Animation::new(Duration::from_secs(1)).repeat(),
-                |svg, delta| svg.with_transformation(Transformation::rotate(percentage(delta))),
-            )
+            .text_color(hsla);
+        if !motion::loops(cx) {
+            return svg.into_any_element();
+        }
+        svg.with_animation(
+            "spinner-rotate",
+            Animation::new(motion::spin()).repeat(),
+            |svg, delta| svg.with_transformation(Transformation::rotate(percentage(delta))),
+        )
+        .into_any_element()
     }
 }

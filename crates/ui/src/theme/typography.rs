@@ -1,15 +1,12 @@
 //! The UI fonts and the Figma text styles: the one place to switch to Booton.
 
-use gpui::{FontFeatures, FontWeight, Rems, rems};
+use gpui::{FontFeatures, FontWeight, Pixels, Rems, px, rems};
 
-use super::Theme;
+use super::tokens::{self, RoleSpec, Tokens, Weight};
 
 /// Booton takes `ss02`, `ss05`, `ss06`, `ss12` and `ss15`.
 const SANS: (&str, &[&str]) = ("DM Sans", &[]);
 const MONO: (&str, &[&str]) = ("DM Mono", &[]);
-
-/// Figma's auto line height: ascender plus descender of the DM fonts.
-const AUTO_LINE_HEIGHT: f32 = 1.302;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum FontFamily {
@@ -41,7 +38,7 @@ impl FontFamily {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, strum::EnumIter)]
 pub enum TextRole {
     Query,
     Prefix,
@@ -72,60 +69,100 @@ pub enum TextRole {
 }
 
 impl TextRole {
-    /// Size and line height in px; `None` is auto.
-    const fn spec(self) -> (FontFamily, f32, Option<f32>, FontWeight) {
+    pub fn family(self) -> FontFamily {
         use FontFamily::{Mono, Sans};
-        const MEDIUM: FontWeight = FontWeight::MEDIUM;
-        const SEMIBOLD: FontWeight = FontWeight::SEMIBOLD;
         match self {
-            Self::Query => (Sans, 20., Some(26.), MEDIUM),
-            Self::Prefix => (Mono, 20., Some(26.), MEDIUM),
-            Self::Heading => (Sans, 18., Some(24.), SEMIBOLD),
-            Self::Title => (Sans, 15., Some(20.), SEMIBOLD),
-            Self::Body => (Sans, 13., Some(18.), MEDIUM),
-            Self::Action => (Sans, 13., Some(18.), SEMIBOLD),
-            Self::Label => (Sans, 12., Some(16.), SEMIBOLD),
-            Self::Tag => (Sans, 12., Some(16.), MEDIUM),
-            Self::Subtitle => (Sans, 13., Some(16.), MEDIUM),
-            Self::Lead => (Sans, 15., Some(20.), MEDIUM),
-            Self::Preview => (Sans, 15., Some(22.), MEDIUM),
-            Self::DataSm => (Mono, 12., Some(16.), MEDIUM),
-            Self::DataMd => (Mono, 13., Some(18.), MEDIUM),
-            Self::DataLg => (Mono, 15., Some(20.), MEDIUM),
-            Self::Output => (Mono, 15., Some(24.), MEDIUM),
-            Self::Log => (Mono, 13., Some(20.), MEDIUM),
-            Self::Display => (Mono, 44., Some(52.), MEDIUM),
-            Self::Module => (Sans, 13., None, MEDIUM),
-            Self::ModuleStrong => (Sans, 13., None, SEMIBOLD),
-            Self::ValueXs => (Mono, 11., None, MEDIUM),
-            Self::ValueSm => (Mono, 12., None, MEDIUM),
-            Self::ValueMd => (Mono, 13., None, MEDIUM),
-            Self::Clock => (Mono, 14., None, MEDIUM),
-            Self::ClockStacked => (Mono, 13., Some(17.), MEDIUM),
-            Self::MiniSm => (Mono, 8., None, MEDIUM),
-            Self::MiniMd => (Mono, 9., None, MEDIUM),
+            Self::Query
+            | Self::Heading
+            | Self::Title
+            | Self::Body
+            | Self::Action
+            | Self::Label
+            | Self::Tag
+            | Self::Subtitle
+            | Self::Lead
+            | Self::Preview
+            | Self::Module
+            | Self::ModuleStrong => Sans,
+            Self::Prefix
+            | Self::DataSm
+            | Self::DataMd
+            | Self::DataLg
+            | Self::Output
+            | Self::Log
+            | Self::Display
+            | Self::ValueXs
+            | Self::ValueSm
+            | Self::ValueMd
+            | Self::Clock
+            | Self::ClockStacked
+            | Self::MiniSm
+            | Self::MiniMd => Mono,
         }
     }
 
-    pub fn family(self) -> FontFamily {
-        self.spec().0
+    pub fn spec(self, tokens: &Tokens) -> &RoleSpec {
+        let r = &tokens.roles;
+        match self {
+            Self::Query => &r.query,
+            Self::Prefix => &r.prefix,
+            Self::Heading => &r.heading,
+            Self::Title => &r.title,
+            Self::Body => &r.body,
+            Self::Action => &r.action,
+            Self::Label => &r.label,
+            Self::Tag => &r.tag,
+            Self::Subtitle => &r.subtitle,
+            Self::Lead => &r.lead,
+            Self::Preview => &r.preview,
+            Self::DataSm => &r.data_sm,
+            Self::DataMd => &r.data_md,
+            Self::DataLg => &r.data_lg,
+            Self::Output => &r.output,
+            Self::Log => &r.log,
+            Self::Display => &r.display,
+            Self::Module => &r.module,
+            Self::ModuleStrong => &r.module_strong,
+            Self::ValueXs => &r.value_xs,
+            Self::ValueSm => &r.value_sm,
+            Self::ValueMd => &r.value_md,
+            Self::Clock => &r.clock,
+            Self::ClockStacked => &r.clock_stacked,
+            Self::MiniSm => &r.mini_sm,
+            Self::MiniMd => &r.mini_md,
+        }
     }
 
     pub fn size(self) -> Rems {
-        rems(self.spec().1 / Self::base())
+        rems(tokens::with(|t| self.spec(t).size))
     }
 
     pub fn line_height(self) -> Rems {
-        let (_, size, line_height, _) = self.spec();
-        rems(line_height.unwrap_or(size * AUTO_LINE_HEIGHT) / Self::base())
+        rems(tokens::with(|t| {
+            let spec = self.spec(t);
+            if spec.line_height > 0. {
+                spec.line_height
+            } else {
+                spec.size * t.text.auto_line_height
+            }
+        }))
+    }
+
+    /// The line height in px at the base size, for layout that counts lines.
+    pub fn line_pixels(self) -> Pixels {
+        px(self.line_height().0 * tokens::with(|t| t.text.base_size))
     }
 
     pub fn weight(self) -> FontWeight {
-        self.spec().3
-    }
-
-    fn base() -> f32 {
-        Theme::DEFAULT_FONT_SIZE.into()
+        FontWeight(tokens::with(|t| {
+            let w = &t.weight;
+            match self.spec(t).weight {
+                Weight::Normal => w.normal,
+                Weight::Medium => w.medium,
+                Weight::Semibold => w.semibold,
+                Weight::Bold => w.bold,
+            }
+        }))
     }
 }
 
@@ -145,6 +182,16 @@ mod tests {
     #[test]
     fn auto_line_height_follows_the_font_metrics() {
         let line: f32 = TextRole::Clock.line_height().0 * 13.;
-        assert!((line - 14. * AUTO_LINE_HEIGHT).abs() < 0.01);
+        assert!((line - 14. * 1.302).abs() < 0.01);
+    }
+
+    #[test]
+    fn roles_keep_their_px_sizes_and_weights() {
+        let px = |rems: Rems| rems.0 * 13.;
+        assert!((px(TextRole::Query.size()) - 20.).abs() < 1e-4);
+        assert!((px(TextRole::Query.line_height()) - 26.).abs() < 1e-4);
+        assert!((px(TextRole::MiniSm.size()) - 8.).abs() < 1e-4);
+        assert_eq!(TextRole::Heading.weight(), FontWeight::SEMIBOLD);
+        assert_eq!(TextRole::Body.weight(), FontWeight::MEDIUM);
     }
 }

@@ -164,7 +164,7 @@ pub fn field_item<S: Editable>(path: &ConfigPath<S>, field: &Field<S>, cx: &App)
         return hoist(field, path, cx);
     }
     let section = path.read(cx);
-    let key_path = path.key_string(field.key);
+    let key_path = path.field_key(field);
     let modified = field.is_modified(section);
     let value = meta_value(field, section);
 
@@ -399,7 +399,7 @@ fn field_inspector<S: Editable>(
     let mut inspector = Inspector::new(field.label)
         .fact("Key", key_path.to_string())
         .fact("Value", short(value.clone()))
-        .fact("Default", short(field.display(&S::default())))
+        .fact("Default", short(field.display_default()))
         .fact("File", file_fact())
         .related(value_rows(path, field, cx));
     if let Some(pending) = pending_rows() {

@@ -6,8 +6,8 @@ use crate::components::button::button_like::{ButtonCommon, ButtonLike, ButtonSty
 use crate::components::icon::{Icon, IconName, IconSize};
 use crate::components::label::{Label, LabelCommon};
 use crate::components::stack::h_flex;
-use crate::theme::Color;
 use crate::theme::TextSize;
+use crate::theme::{Color, Spacing};
 use crate::traits::Clickable;
 
 /// A button that looks like a web link and opens a URL on click.
@@ -59,7 +59,7 @@ impl RenderOnce for ButtonLink {
         btn.padding(gpui::px(0.0), gpui::px(0.0))
             .child(
                 h_flex()
-                    .gap(gpui::px(2.0))
+                    .gap(Spacing::XXSmall.pixels())
                     .child(
                         Label::new(self.label)
                             .size(self.label_size)
@@ -69,7 +69,7 @@ impl RenderOnce for ButtonLink {
                     .when(self.show_icon, |this: gpui::Div| {
                         this.child(
                             Icon::new(IconName::ArrowUpRight)
-                                .size(IconSize::Small)
+                                .size(IconSize::XSmall)
                                 .color(Color::Muted),
                         )
                     }),

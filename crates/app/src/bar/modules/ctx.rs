@@ -4,42 +4,40 @@ use gpui::{Pixels, px};
 use ui::patterns::{
     BarChipStyle, BarCtx, BarInk, BarMetrics, BarRhythm, CellMetrics, ChipGeometry, SegmentStyle,
 };
-use ui::{IconSize, Radius, Theme, inset_radius};
+use ui::{Radius, Spacing, Theme, border_width, dimension, dimension_opt, inset_radius};
 
 use crate::bar::config::{BarConfig, BarStyle};
 
 impl BarConfig {
     pub fn ctx(&self, theme: &Theme) -> BarCtx {
         if self.style == BarStyle::Bubbles {
-            self.island_ctx(theme)
+            self.island_ctx(theme, px(self.segment_thickness()))
         } else {
             self.chip_ctx(theme)
         }
     }
 
-    fn island_ctx(&self, theme: &Theme) -> BarCtx {
+    fn island_ctx(&self, theme: &Theme, thickness: Pixels) -> BarCtx {
         let colors = theme.colors();
         let spacing = self.segment_spacing();
-        let thickness = px(self.segment_thickness());
         let mut ctx = BarCtx::islands(self.is_vertical(), theme);
         ctx.segment = SegmentStyle {
-            fill: Some(theme.surface(self.opacity)),
+            fill: Some(self.background_color(theme)),
             border: self.show_border.then_some(colors.border),
             radius: Radius::Full.pixels().min(thickness / 2.),
             thickness,
-            padding: self.segments.padding.map(|padding| px(padding.max(0.))),
+            padding: dimension_opt(|s| s.bar_segment_padding),
             gap: px(spacing.gap),
             inset: px(spacing.inset),
         };
-        ctx.end_padding = px(self.padding.unwrap_or(spacing.inset).max(0.));
+        ctx.end_padding = px(self.padding().unwrap_or(spacing.inset).max(0.));
         // The design margins around each part, kept in an island thinner than 36.
-        let fit = |size: Pixels, margin: f32| size.min(thickness - px(margin)).max(px(0.));
+        let fit = |size: Pixels, margin: Spacing| size.min(thickness - margin.pixels()).max(px(0.));
         let metrics = &mut ctx.metrics;
         metrics.launcher = thickness;
-        metrics.chip = fit(metrics.chip, 12.);
-        metrics.small_icon = IconSize::Exact(13f32.min(f32::from(metrics.chip)));
-        metrics.cover = fit(metrics.cover, 8.);
-        let cell = fit(metrics.cell.height, 8.);
+        metrics.chip = fit(metrics.chip, Spacing::Large);
+        metrics.cover = fit(metrics.cover, Spacing::Medium);
+        let cell = fit(metrics.cell.height, Spacing::Medium);
         metrics.cell = CellMetrics {
             width: cell,
             width_active: cell + metrics.cell.width_active - metrics.cell.width,
@@ -67,7 +65,7 @@ impl BarConfig {
         let rhythm = self.rhythm();
         let chip_radius = match self.style {
             BarStyle::Floating => {
-                inset_radius(self.floating.radius(), rhythm.breath + segment.inset)
+                inset_radius(Radius::BarFloating.pixels(), rhythm.breath + segment.inset)
             }
             BarStyle::Attached | BarStyle::Frame | BarStyle::Bubbles => Radius::Large.pixels(),
         };
@@ -98,9 +96,9 @@ impl BarConfig {
                 height: segment.thickness,
                 radius: chip_radius,
             };
-            metrics.cell_gap = px(1.);
+            metrics.cell_gap = border_width();
         }
-        let end_padding = match self.padding {
+        let end_padding = match self.padding() {
             Some(padding) => px(padding.max(0.)),
             None if self.widget_stretch => px(0.),
             None => rhythm.unit,
@@ -142,12 +140,14 @@ impl BarConfig {
     }
 }
 
-/// A workspace cell a unit inside its chip, concentric with it.
+/// A workspace cell a unit inside its chip, concentric with it; the active
+/// one grows by as much as the stock island's.
 fn cell(rhythm: &BarRhythm, chip_radius: Pixels) -> CellMetrics {
     let side = (rhythm.chip() - rhythm.unit * 2.).max(px(0.));
+    let grow = dimension(|s| s.control_xlarge) - dimension(|s| s.control_medium);
     CellMetrics {
         width: side,
-        width_active: px((f32::from(side) * 1.4).round()),
+        width_active: side + grow,
         height: side,
         radius: inset_radius(chip_radius, rhythm.unit),
     }
@@ -158,11 +158,10 @@ mod tests {
     use super::*;
     use crate::bar::config::BarPosition;
 
-    fn attached(size: f32) -> BarConfig {
+    fn attached() -> BarConfig {
         BarConfig {
             style: BarStyle::Attached,
             position: BarPosition::Top,
-            size,
             show_border: false,
             widget_background: true,
             widget_border: true,
@@ -178,20 +177,20 @@ mod tests {
         let plain = BarConfig {
             widget_background: false,
             widget_border: false,
-            ..attached(32.)
+            ..attached()
         }
         .ctx(&theme);
         assert_eq!(plain.chip.background.a, 0.0);
         assert_eq!(plain.chip.border, None);
         assert_eq!(plain.divider_color().a, 0.0);
-        assert!(attached(32.).ctx(&theme).chip.border.is_some());
+        assert!(attached().ctx(&theme).chip.border.is_some());
     }
 
     /// Cell hovers and the bell disc sit on the chip fill, so they must differ from it.
     #[test]
     fn inner_fills_stand_out_from_the_chip() {
         let theme = Theme::default();
-        let ctx = attached(32.).ctx(&theme);
+        let ctx = attached().ctx(&theme);
         assert_ne!(ctx.ink.hover, ctx.chip.background);
         assert_ne!(ctx.ink.chip, ctx.chip.background);
         assert_eq!(ctx.ink.hover, ctx.chip.hover);
@@ -199,17 +198,15 @@ mod tests {
         assert_eq!(islands.ink, BarInk::from_theme(&theme));
     }
 
-    /// Chips and cells scale with a chip bar.
+    /// Chips and cells of a chip bar stay on the grid: a 36 px bar holds
+    /// 28 px chips and 24 px cells.
     #[test]
-    fn chips_follow_the_bar_size() {
-        let theme = Theme::default();
-        let small = attached(32.).ctx(&theme);
-        let large = attached(64.).ctx(&theme);
-        assert_eq!(small.chip.single.thickness, Some(px(24.)));
-        assert_eq!(small.metrics.cell.height, px(20.));
-        assert_eq!(small.end_padding, px(2.));
-        assert_eq!(large.chip.single.thickness, Some(px(48.)));
-        assert_eq!(large.metrics.cell.height, px(40.));
+    fn chips_sit_on_the_grid() {
+        let ctx = attached().ctx(&Theme::default());
+        assert_eq!(ctx.chip.single.thickness, Some(px(28.)));
+        assert_eq!(ctx.metrics.cell.height, px(24.));
+        assert_eq!(ctx.metrics.cell.width_active, px(32.));
+        assert_eq!(ctx.end_padding, px(2.));
     }
 
     /// Corners nest: a chip in a floating bar is the bar's radius minus the
@@ -218,13 +215,13 @@ mod tests {
     fn radii_are_concentric() {
         let floating = BarConfig {
             style: BarStyle::Floating,
-            ..attached(32.)
+            ..attached()
         }
         .ctx(&Theme::default());
         let bar_radius = floating.segment.inset + floating.rhythm.breath;
         assert_eq!(
             floating.chip.single.radius,
-            Radius::XLarge.pixels() - bar_radius
+            Radius::BarFloating.pixels() - bar_radius
         );
         assert_eq!(
             floating.metrics.cell.radius,
@@ -238,19 +235,15 @@ mod tests {
         let theme = Theme::default();
         let stock = BarConfig::default().ctx(&theme);
         assert_eq!(stock.metrics.chip, px(24.));
-        assert_eq!(stock.metrics.cell.width_active, px(34.));
+        assert_eq!(stock.metrics.cell.width_active, px(36.));
 
-        let thin = BarConfig {
-            size: 32.,
-            ..Default::default()
-        }
-        .ctx(&theme);
+        let thin = BarConfig::default().island_ctx(&theme, px(32.));
         assert_eq!(thin.metrics.launcher, px(32.));
         assert_eq!(thin.metrics.chip, px(20.));
         assert_eq!(thin.metrics.cover, px(24.));
         assert_eq!(
             (thin.metrics.cell.height, thin.metrics.cell.width_active),
-            (px(24.), px(30.))
+            (px(24.), px(32.))
         );
     }
 
@@ -271,7 +264,7 @@ mod tests {
 
         let floating = BarConfig {
             style: BarStyle::Floating,
-            ..attached(32.)
+            ..attached()
         }
         .ctx(&theme);
         assert!(!floating.islands);
@@ -285,10 +278,10 @@ mod tests {
     fn stretch_fills_the_segment() {
         let bar = BarConfig {
             widget_stretch: true,
-            ..attached(32.)
+            ..attached()
         };
         let ctx = bar.ctx(&Theme::default());
-        let thickness = px(bar.size);
+        let thickness = px(bar.size());
         assert_eq!(ctx.chip.single.thickness, Some(thickness));
         assert_eq!(ctx.chip.single.margin, px(0.));
         assert_eq!(ctx.metrics.cell.width_active, thickness);

@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use crate::theme::{ActiveTheme, Radius, Spacing};
+use crate::theme::{ActiveTheme, Radius, Spacing, border_width};
 use gpui::{
     AnyElement, AnyView, App, Context, IntoElement, Pixels, Render, SharedString, Styled, Window,
     div, prelude::*,
@@ -57,17 +57,17 @@ impl Render for HoverCard {
 
         div()
             .pl(Spacing::XSmall.pixels())
-            .pt(Spacing::Small.pixels())
+            .pt(Spacing::Medium.pixels())
             .child(
                 v_flex()
                     .ui_font()
                     .when_some(self.min_width, |this, w| this.min_w(w))
-                    .gap(Spacing::Small.pixels())
+                    .gap(Spacing::Medium.pixels())
                     .px(Spacing::Medium.pixels())
-                    .py(Spacing::Small.pixels())
+                    .py(Spacing::Medium.pixels())
                     .rounded(Radius::Small.pixels())
                     .bg(colors.elevated_surface_background)
-                    .border_1()
+                    .border(border_width())
                     .border_color(colors.border)
                     .when_some(self.title.clone(), |this, title| {
                         this.child(

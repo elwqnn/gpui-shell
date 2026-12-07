@@ -1,5 +1,6 @@
 //! Chrome for the shell's floating surfaces.
 
+use crate::theme::{border_width, dimension};
 use std::time::Instant;
 
 use gpui::{
@@ -11,10 +12,7 @@ use smallvec::SmallVec;
 use super::bar::BarEdge;
 use super::launcher::Handler;
 
-use crate::{ActiveTheme, Scrollbar, Spacing, StyledExt, motion, nested_radius, radius_px, v_flex};
-
-/// How far a panel's parts travel as they cascade in.
-const PANEL_ENTER: f32 = 6.;
+use crate::{ActiveTheme, Radius, Scrollbar, Spacing, StyledExt, motion, nested_radius, v_flex};
 
 /// The bar edge the open panel hangs from; the app sets it as a panel opens.
 #[derive(Clone, Copy)]
@@ -38,7 +36,13 @@ pub(super) fn panel_part(
     cx: &App,
 ) -> AnimationElement<Div> {
     let edge = cx.try_global::<PanelEdge>().map_or(BarEdge::Top, |e| e.0);
-    motion::cascade(div().child(part), id, since, step, edge.toward(PANEL_ENTER))
+    motion::cascade(
+        div().child(part),
+        id,
+        since,
+        step,
+        edge.toward(dimension(|s| s.panel_enter).as_f32()),
+    )
 }
 
 /// The two surface levels the shell paints with.
@@ -55,7 +59,7 @@ pub trait PanelSurface: Styled + Sized {
     /// has its own setting (`[panels] opacity`, `[notification] opacity`).
     fn panel_surface_with(self, opacity: Option<f32>, cx: &App) -> Self {
         self.bg(panel_fill(opacity, cx))
-            .border_1()
+            .border(border_width())
             .border_color(cx.theme().colors().border)
             .rounded(surface_radius())
             // Set here so a fitted panel measures its text in the same font.
@@ -71,7 +75,7 @@ pub trait PanelSurface: Styled + Sized {
 
     /// A critical notification.
     fn error_tone(self, cx: &App) -> Self {
-        self.border_1()
+        self.border(border_width())
             .border_color(cx.theme().colors().status.error)
     }
 }
@@ -86,16 +90,16 @@ pub fn panel_fill(opacity: Option<f32>, cx: &App) -> Hsla {
 pub fn panel_scrollbar(handle: ScrollHandle) -> impl IntoElement {
     div()
         .absolute()
-        .top(surface_padding() - px(2.))
-        .bottom(surface_padding() + px(2.))
-        .right(px(2.))
-        .child(Scrollbar::vertical(handle).thickness(px(4.)))
+        .top(surface_padding() - Spacing::XXSmall.pixels())
+        .bottom(surface_padding() + Spacing::XXSmall.pixels())
+        .right(Spacing::XXSmall.pixels())
+        .child(Scrollbar::vertical(handle).thickness(dimension(|s| s.track_thickness)))
 }
 
 /// Every top-level shell surface - floating bar, panel, launcher, OSD,
 /// notification popup, dock - shares this corner.
 pub fn surface_radius() -> Pixels {
-    radius_px(20.)
+    Radius::Surface.pixels()
 }
 
 /// The inset a surface keeps between its edge and its content.

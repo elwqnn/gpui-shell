@@ -18,7 +18,7 @@
 
 use std::f32::consts::SQRT_2;
 
-use crate::theme::ActiveTheme;
+use crate::theme::{ActiveTheme, border_width};
 use gpui::{
     AnyElement, App, Background, Bounds, Hsla, IntoElement, ParentElement, PathBuilder, Pixels,
     Point, RenderOnce, Styled, Window, canvas, div, point, px,
@@ -171,8 +171,6 @@ impl RenderOnce for Squircle {
 // Painting
 // -----------------------------------------------------------------------------
 
-const BORDER_WIDTH: f32 = 1.0;
-
 fn paint_squircle(
     bounds: Bounds<Pixels>,
     corner_radius: Option<Pixels>,
@@ -209,7 +207,7 @@ fn paint_squircle(
     }
 
     if let Some(border) = border_color {
-        let mut builder = PathBuilder::stroke(px(BORDER_WIDTH));
+        let mut builder = PathBuilder::stroke(border_width());
         trace_squircle(&mut builder, bounds.origin, width, height, &params);
         if let Ok(path) = builder.build() {
             window.paint_path(path, Background::from(border));

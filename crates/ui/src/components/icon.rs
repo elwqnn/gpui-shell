@@ -21,7 +21,7 @@ use std::sync::Arc;
 
 use crate::theme::{ActiveTheme, Color};
 use gpui::{
-    App, IntoElement, Length, RenderOnce, SharedString, Window, img, prelude::*, px, relative, svg,
+    App, IntoElement, Length, RenderOnce, SharedString, Window, img, prelude::*, relative, svg,
 };
 use serde::{Deserialize, Serialize};
 use strum::{EnumIter, EnumString, IntoStaticStr};
@@ -371,12 +371,9 @@ impl RenderOnce for Icon {
                 })
         };
 
-        // `Exact` is the one size authored in device pixels; everything else
-        // is rems so icons track the window's font scale.
         let size: Length = match self.size {
-            IconSize::Exact(p) => px(p).into(),
             IconSize::Fill => relative(1.).into(),
-            other => other.rems().into(),
+            other => other.pixels().into(),
         };
 
         match self.source {

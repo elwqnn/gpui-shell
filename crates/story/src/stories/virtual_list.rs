@@ -30,8 +30,8 @@ impl Render for VirtualListStory {
                                 .map(|ix| {
                                     h_flex()
                                         .px(Spacing::Medium.pixels())
-                                        .py(Spacing::Small.pixels())
-                                        .gap(Spacing::Small.pixels())
+                                        .py(Spacing::Medium.pixels())
+                                        .gap(Spacing::Medium.pixels())
                                         .child(Label::new(format!("row {ix:>5}")))
                                         .into_any_element()
                                 })

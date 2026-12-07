@@ -34,7 +34,7 @@ impl Render for TextFieldStory {
             vec![example(
                 "Default",
                 v_flex()
-                    .gap(Spacing::Small.pixels())
+                    .gap(Spacing::Medium.pixels())
                     .child(self.field.clone())
                     .child(
                         Label::new(if self.submitted.is_empty() {

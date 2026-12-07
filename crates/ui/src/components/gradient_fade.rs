@@ -7,7 +7,7 @@ use gpui::{
     linear_gradient, prelude::*, px,
 };
 
-use crate::theme::{ActiveTheme, Fade, Opacity};
+use crate::theme::{ActiveTheme, Fade, Opacity, dimension};
 
 /// A gradient overlay that fades from a solid color to transparent.
 #[derive(IntoElement)]
@@ -28,7 +28,7 @@ impl GradientFade {
             base_bg,
             hover_bg,
             active_bg,
-            width: px(48.0),
+            width: dimension(|s| s.fade_width),
             right: px(0.0),
             gradient_stop: 0.6,
             group_name: None,

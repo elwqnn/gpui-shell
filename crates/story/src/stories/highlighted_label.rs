@@ -20,7 +20,7 @@ impl Render for HighlightedLabelStory {
                 example(
                     "Byte ranges",
                     v_flex()
-                        .gap(Spacing::Small.pixels())
+                        .gap(Spacing::Medium.pixels())
                         .child(HighlightedLabel::from_ranges("search_term_here", &[0..6]))
                         .child(HighlightedLabel::from_ranges(
                             "find the needle in the haystack",

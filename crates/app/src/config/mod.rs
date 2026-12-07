@@ -1,5 +1,6 @@
 //! Application configuration stored as a GPUI global.
 
+pub(crate) mod legacy;
 mod persistence;
 mod signals;
 mod state;
@@ -12,7 +13,7 @@ use std::path::PathBuf;
 use gpui::{App, Global};
 use serde::{Deserialize, Serialize};
 use services::{FileWatcher, LocalSlot, ServiceMode};
-use ui::{StoredTheme, Theme};
+use ui::{ActiveTheme, StoredTheme, Theme};
 
 pub use signals::ConfigSignals;
 pub use state::State;
@@ -99,7 +100,7 @@ impl Config {
             }
         };
 
-        let theme = match theme::persistence::load_theme() {
+        let mut theme = match theme::persistence::load_theme() {
             Ok(theme) => theme,
             Err(err) => {
                 tracing::warn!("Failed to load theme, using defaults: {err:#}");
@@ -107,6 +108,7 @@ impl Config {
             }
         };
 
+        legacy::apply(&config, &mut theme);
         Theme::set(theme, cx);
         cx.set_global(config);
         State::init(cx);
@@ -125,6 +127,12 @@ impl Config {
     pub fn reload(cx: &mut App) {
         match persistence::load() {
             Ok(config) => {
+                let mut theme = cx.theme().clone();
+                legacy::apply(&config, &mut theme);
+                // The fallback, not just the tokens: `set_token` reads it even where it is shadowed.
+                if theme.token_fallback() != cx.theme().token_fallback() {
+                    Theme::set(theme, cx);
+                }
                 *cx.global_mut::<Config>() = config;
                 ConfigSignals::publish(cx);
                 AppState::notification(cx).clear_local(LocalSlot::ConfigError);
@@ -139,7 +147,8 @@ impl Config {
     /// Reload theme from disk and replace the global theme.
     fn reload_theme(cx: &mut App) {
         match theme::persistence::load_theme() {
-            Ok(theme) => {
+            Ok(mut theme) => {
+                legacy::apply(cx.config(), &mut theme);
                 Theme::set(theme, cx);
                 AppState::notification(cx).clear_local(LocalSlot::ThemeError);
             }
@@ -236,13 +245,22 @@ impl ActiveConfig for App {
 /// parse diagnostic. `false` when one of them failed, so `--validate` can exit
 /// non-zero - the point is to check a file before the shell reloads it.
 pub fn validate() -> bool {
-    fn check<T: serde::de::DeserializeOwned>(path: anyhow::Result<PathBuf>) -> bool {
+    /// `notes` lists what parsed but is not used as written.
+    fn check<T: serde::de::DeserializeOwned>(
+        path: anyhow::Result<PathBuf>,
+        notes: impl Fn(&T) -> Vec<String>,
+    ) -> bool {
         let verdict = path.and_then(|path| {
-            let verdict = match persistence::parse_toml::<T>(&path)? {
-                Some(_) => "ok",
-                None => "absent, defaults apply",
+            let parsed = persistence::parse_toml::<T>(&path)?;
+            let verdict = if parsed.is_some() {
+                "ok"
+            } else {
+                "absent, defaults apply"
             };
             println!("{}: {verdict}", path.display());
+            for note in parsed.as_ref().map(&notes).unwrap_or_default() {
+                println!("  {note}");
+            }
             Ok(())
         });
 
@@ -256,9 +274,27 @@ pub fn validate() -> bool {
     }
 
     // `&`, not `&&`: report every file rather than stopping at the first bad one.
-    check::<Config>(persistence::config_path())
-        & check::<StoredTheme>(theme::persistence::theme_path())
-        & check::<State>(state::state_path())
+    // The old keys' notes depend on what theme.toml already sets.
+    let theme = theme::persistence::load_theme().unwrap_or_default();
+    check::<Config>(persistence::config_path(), |config| {
+        let mut notes = legacy::fold(config, &theme).1;
+        let max = crate::bar::config::BarConfig::MAX_FLOATING_GAP * theme.tokens().grid.unit;
+        if let Some(gap) = config.bar.floating.gap
+            && !(0.0..=max).contains(&gap)
+        {
+            let used = gap.max(0.).min(max);
+            notes.push(format!(
+                "clamped: bar.floating.gap = {gap} is out of range, using {used}"
+            ));
+        }
+        notes
+    }) & check::<StoredTheme>(theme::persistence::theme_path(), |theme| {
+        theme
+            .clamped()
+            .iter()
+            .map(|c| format!("clamped: {c}"))
+            .collect()
+    }) & check::<State>(state::state_path(), |_| Vec::new())
 }
 
 /// Notify about anything [`Config::init`] could not parse. Called once the
@@ -284,7 +320,7 @@ fn notify_parse_failure(slot: LocalSlot, file: &str, err: &anyhow::Error, cx: &A
 /// Flatten a parse diagnostic into one line. The caret block toml draws is
 /// noise in a notification card, and the reason - `unknown variant ...` - is
 /// the line underneath it.
-pub(super) fn one_line(err: &anyhow::Error) -> String {
+pub(crate) fn one_line(err: &anyhow::Error) -> String {
     format!("{err:#}")
         .lines()
         .map(str::trim)

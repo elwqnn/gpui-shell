@@ -86,10 +86,10 @@ impl RenderOnce for BreadcrumbItem {
 
         h_flex()
             .id(self.id)
-            .gap(Spacing::Small.pixels())
+            .gap(Spacing::Medium.pixels())
             .when(clickable, |this| this.cursor_pointer())
             .when_some(self.icon, |this, icon| {
-                this.child(Icon::new(icon).size(IconSize::Small).color(icon_color))
+                this.child(Icon::new(icon).size(IconSize::XSmall).color(icon_color))
             })
             .child(
                 Label::new(self.label)

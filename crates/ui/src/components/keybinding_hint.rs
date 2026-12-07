@@ -5,11 +5,10 @@
 //! meant to sit inside running text ("Press Enter to confirm") rather than
 //! stand alone as a chip strip.
 
-use crate::theme::{ActiveTheme, Color, Fade, Opacity, Radius, Spacing, TextSize};
-use gpui::{
-    BoxShadow, FontStyle, IntoElement, Pixels, RenderOnce, SharedString, Styled, Window, point,
-    prelude::*, px,
+use crate::theme::{
+    ActiveTheme, Color, Fade, Opacity, Radius, Spacing, TextSize, border_width, edge_shadow,
 };
+use gpui::{FontStyle, IntoElement, Pixels, RenderOnce, SharedString, Styled, Window, prelude::*};
 
 use crate::components::keybinding::KeyBinding;
 use crate::components::label::{Label, LabelCommon};
@@ -80,7 +79,7 @@ impl RenderOnce for KeybindingHint {
 
         let size = self
             .size
-            .unwrap_or_else(|| TextSize::Small.pixels(cx.theme().font_size));
+            .unwrap_or_else(|| TextSize::Small.pixels(cx.theme().font_size()));
 
         let mut base = h_flex();
         base.text_style().font_style = Some(FontStyle::Italic);
@@ -98,17 +97,11 @@ impl RenderOnce for KeybindingHint {
             .child(
                 h_flex()
                     .rounded(Radius::XSmall.pixels())
-                    .px(px(3.0))
-                    .border_1()
+                    .px(Spacing::XSmall.pixels())
+                    .border(border_width())
                     .border_color(border_color)
                     .bg(bg_color)
-                    .shadow(vec![BoxShadow {
-                        color: shadow_color,
-                        offset: point(px(0.), px(1.)),
-                        blur_radius: px(0.),
-                        spread_radius: px(0.),
-                        inset: false,
-                    }])
+                    .shadow(edge_shadow(shadow_color))
                     .child(self.keybinding),
             )
             .when_some(self.suffix, |this, suffix| {

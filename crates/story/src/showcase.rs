@@ -246,7 +246,7 @@ impl Render for Showcase {
             .child(
                 h_flex()
                     .items_center()
-                    .gap(Spacing::Small.pixels())
+                    .gap(Spacing::Medium.pixels())
                     .child(
                         Icon::new(IconName::Layers)
                             .size(IconSize::XLarge)
@@ -255,7 +255,7 @@ impl Render for Showcase {
                     .child(Headline::new("gpui-shell showcase").size(HeadlineSize::Medium)),
             )
             .child(
-                h_flex().gap(Spacing::Small.pixels()).flex_wrap().child(
+                h_flex().gap(Spacing::Medium.pixels()).flex_wrap().child(
                     Switch::new("toggle-animations", self.animations_on)
                         .size(SwitchSize::Small)
                         .label("Animations")
@@ -272,7 +272,7 @@ impl Render for Showcase {
                         }),
                 ),
             )
-            .child(h_flex().gap(Spacing::Small.pixels()).flex_wrap().children(
+            .child(h_flex().gap(Spacing::Medium.pixels()).flex_wrap().children(
                 schemes().iter().map(|scheme| {
                     let is_current = scheme.name == current_theme;
                     let name = scheme.name.clone();
@@ -312,7 +312,7 @@ impl Render for Showcase {
                     )
                     .child(
                         h_flex()
-                            .gap(Spacing::Small.pixels())
+                            .gap(Spacing::Medium.pixels())
                             .child(Label::new("Default"))
                             .child(Label::new("Muted").color(Color::Muted))
                             .child(Label::new("Accent").color(Color::Accent))
@@ -322,7 +322,7 @@ impl Render for Showcase {
                     )
                     .child(
                         h_flex()
-                            .gap(Spacing::Small.pixels())
+                            .gap(Spacing::Medium.pixels())
                             .child(Label::new("Bold").weight(gpui::FontWeight::BOLD))
                             .child(Label::new("Italic").italic())
                             .child(Label::new("Underline").underline())
@@ -348,10 +348,10 @@ impl Render for Showcase {
             card(
                 "Icons",
                 v_flex()
-                    .gap(Spacing::Small.pixels())
+                    .gap(Spacing::Medium.pixels())
                     .child(
                         h_flex()
-                            .gap(Spacing::Small.pixels())
+                            .gap(Spacing::Medium.pixels())
                             .child(Icon::new(IconName::Check))
                             .child(Icon::new(IconName::Close))
                             .child(Icon::new(IconName::ChevronDown))
@@ -369,7 +369,7 @@ impl Render for Showcase {
                             .gap(Spacing::Medium.pixels())
                             .items_center()
                             .child(Icon::new(IconName::Settings).size(IconSize::XSmall))
-                            .child(Icon::new(IconName::Settings).size(IconSize::Small))
+                            .child(Icon::new(IconName::Settings).size(IconSize::Medium))
                             .child(Icon::new(IconName::Settings).size(IconSize::Medium))
                             .child(Icon::new(IconName::Settings).size(IconSize::XLarge)),
                     )
@@ -378,7 +378,7 @@ impl Render for Showcase {
                     // catalogue with its own bundled SVGs.
                     .child(
                         h_flex()
-                            .gap(Spacing::Small.pixels())
+                            .gap(Spacing::Medium.pixels())
                             .items_center()
                             .child(Icon::from_path("icons/check.svg").color(Color::Accent))
                             .child(Icon::from_path("icons/star.svg").color(Color::Warning))
@@ -460,10 +460,10 @@ impl Render for Showcase {
             card(
                 "IconButton + Tooltip",
                 v_flex()
-                    .gap(Spacing::Small.pixels())
+                    .gap(Spacing::Medium.pixels())
                     .child(
                         h_flex()
-                            .gap(Spacing::Small.pixels())
+                            .gap(Spacing::Medium.pixels())
                             .child(IconButton::new("ib-filled", IconName::Settings))
                             .child(
                                 IconButton::new("ib-ghost", IconName::MagnifyingGlass)
@@ -490,7 +490,7 @@ impl Render for Showcase {
                     )
                     .child(
                         h_flex()
-                            .gap(Spacing::Small.pixels())
+                            .gap(Spacing::Medium.pixels())
                             .child(
                                 Button::new("btn-tip-text", "Hover me")
                                     .tooltip(Tooltip::text("This is a tooltip")),
@@ -608,7 +608,7 @@ impl Render for Showcase {
             card(
                 "Slider",
                 v_flex()
-                    .gap(Spacing::Small.pixels())
+                    .gap(Spacing::Medium.pixels())
                     .child({
                         let w = weak.clone();
                         Slider::new("sl-basic", self.slider_basic)
@@ -651,7 +651,7 @@ impl Render for Showcase {
             card(
                 "Stepper",
                 v_flex()
-                    .gap(Spacing::Small.pixels())
+                    .gap(Spacing::Medium.pixels())
                     .child({
                         let w = weak.clone();
                         Stepper::new("stp-qty", self.stepper_value as f64)
@@ -675,7 +675,7 @@ impl Render for Showcase {
             card(
                 "TextField (Enter to submit)",
                 v_flex()
-                    .gap(Spacing::Small.pixels())
+                    .gap(Spacing::Medium.pixels())
                     .child(self.text_field.clone())
                     .child(
                         Label::new(if self.submitted_value.is_empty() {
@@ -693,7 +693,7 @@ impl Render for Showcase {
             card(
                 "Chip & CountBadge",
                 v_flex()
-                    .gap(Spacing::Small.pixels())
+                    .gap(Spacing::Medium.pixels())
                     .child(
                         h_flex()
                             .gap(Spacing::XSmall.pixels())
@@ -706,7 +706,7 @@ impl Render for Showcase {
                     )
                     .child(
                         h_flex()
-                            .gap(Spacing::Small.pixels())
+                            .gap(Spacing::Medium.pixels())
                             .items_center()
                             .child(CountBadge::new(3))
                             .child(CountBadge::new(42))
@@ -739,10 +739,10 @@ impl Render for Showcase {
             card(
                 "Avatar & Facepile",
                 v_flex()
-                    .gap(Spacing::Small.pixels())
+                    .gap(Spacing::Medium.pixels())
                     .child(
                         h_flex()
-                            .gap(Spacing::Small.pixels())
+                            .gap(Spacing::Medium.pixels())
                             .items_center()
                             .child(Avatar::new("Ada").size(AvatarSize::Small))
                             .child(Avatar::new("Linus"))
@@ -784,10 +784,10 @@ impl Render for Showcase {
             card(
                 "Image",
                 v_flex()
-                    .gap(Spacing::Small.pixels())
+                    .gap(Spacing::Medium.pixels())
                     .child(
                         h_flex()
-                            .gap(Spacing::Small.pixels())
+                            .gap(Spacing::Medium.pixels())
                             .items_center()
                             .child(gpui::img(demo_image_path()).w(px(120.0)).h(px(68.0)))
                             .child(
@@ -817,7 +817,7 @@ impl Render for Showcase {
             card(
                 "Squircle",
                 h_flex()
-                    .gap(Spacing::Small.pixels())
+                    .gap(Spacing::Medium.pixels())
                     .items_center()
                     .flex_wrap()
                     .child(Squircle::new().size(px(48.0)).bordered(true))
@@ -989,7 +989,7 @@ impl Render for Showcase {
             card(
                 "TabBar",
                 v_flex()
-                    .gap(Spacing::Small.pixels())
+                    .gap(Spacing::Medium.pixels())
                     .child(
                         TabBar::new()
                             .child(self.tab("tab-overview", IconName::Home, "Overview", 0, &weak))
@@ -1054,10 +1054,10 @@ impl Render for Showcase {
             card(
                 "KeyBinding & KeybindingHint",
                 v_flex()
-                    .gap(Spacing::Small.pixels())
+                    .gap(Spacing::Medium.pixels())
                     .child(
                         h_flex()
-                            .gap(Spacing::Small.pixels())
+                            .gap(Spacing::Medium.pixels())
                             .items_center()
                             .child(KeyBinding::new(["Cmd", "S"]))
                             .child(KeyBinding::new(["Ctrl", "Shift", "P"]))
@@ -1201,14 +1201,14 @@ impl Render for Showcase {
                     .gap(Spacing::XSmall.pixels())
                     .child(
                         h_flex()
-                            .gap(Spacing::Small.pixels())
+                            .gap(Spacing::Medium.pixels())
                             .items_center()
                             .child(Label::new("some-api-key-1234").size(TextSize::Small))
                             .child(CopyButton::new("copy-key", "some-api-key-1234")),
                     )
                     .child(
                         h_flex()
-                            .gap(Spacing::Small.pixels())
+                            .gap(Spacing::Medium.pixels())
                             .items_center()
                             .child(Label::new("secret value").size(TextSize::Small))
                             .child(
@@ -1286,7 +1286,7 @@ impl Render for Showcase {
                     let weak_for_dismiss = weak.clone();
 
                     v_flex()
-                        .gap(Spacing::Small.pixels())
+                        .gap(Spacing::Medium.pixels())
                         .child(trigger_with_capture)
                         .when(menu_open, |this| {
                             let Some(bounds) = trigger_bounds else {
@@ -1375,7 +1375,7 @@ impl Render for Showcase {
                         .child(Label::new("This action cannot be undone.").color(Color::Muted))
                         .footer(
                             h_flex()
-                                .gap(Spacing::Small.pixels())
+                                .gap(Spacing::Medium.pixels())
                                 .justify_end()
                                 .child(
                                     Button::new("modal-cancel", "Cancel")
@@ -1400,6 +1400,7 @@ impl Render for Showcase {
                             })
                             .ok();
                     },
+                    cx,
                 ))
             })
     }
@@ -1469,7 +1470,7 @@ fn animated_cards(colors: ThemeColors) -> Vec<gpui::AnyElement> {
         card(
             "CircularProgress & Spinner",
             v_flex()
-                .gap(Spacing::Small.pixels())
+                .gap(Spacing::Medium.pixels())
                 .child(
                     h_flex()
                         .gap(Spacing::Medium.pixels())
@@ -1485,7 +1486,7 @@ fn animated_cards(colors: ThemeColors) -> Vec<gpui::AnyElement> {
                         .gap(Spacing::Medium.pixels())
                         .items_center()
                         .child(Spinner::new().size(IconSize::XSmall))
-                        .child(Spinner::new().size(IconSize::Small))
+                        .child(Spinner::new().size(IconSize::Medium))
                         .child(Spinner::new())
                         .child(Spinner::new().size(IconSize::XLarge))
                         .child(Spinner::new().color(Color::Accent))
@@ -1502,7 +1503,7 @@ fn animated_cards(colors: ThemeColors) -> Vec<gpui::AnyElement> {
                 .items_start()
                 .child(
                     h_flex()
-                        .gap(Spacing::Small.pixels())
+                        .gap(Spacing::Medium.pixels())
                         .items_center()
                         .child(Skeleton::circle(px(36.0)))
                         .child(
@@ -1522,7 +1523,7 @@ fn animated_cards(colors: ThemeColors) -> Vec<gpui::AnyElement> {
 fn card(title: &'static str, body: impl IntoElement, colors: ThemeColors) -> impl IntoElement {
     v_flex()
         .p(Spacing::Medium.pixels())
-        .gap(Spacing::Small.pixels())
+        .gap(Spacing::Medium.pixels())
         .rounded(Radius::Small.pixels())
         .bg(colors.elevated_surface_background)
         .border_1()
@@ -1548,7 +1549,7 @@ fn main() {
                     ..Default::default()
                 },
                 |window, cx| {
-                    window.set_rem_size(cx.theme().font_size);
+                    window.set_rem_size(cx.theme().font_size());
                     cx.new(Showcase::new)
                 },
             )

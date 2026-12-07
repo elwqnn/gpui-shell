@@ -2,9 +2,9 @@
 
 use std::rc::Rc;
 
-use crate::theme::{ActiveTheme, Color, Radius, Spacing};
+use crate::theme::{ActiveTheme, Color, Radius, Spacing, border_width, dimension};
 use gpui::{
-    App, ElementId, IntoElement, RenderOnce, SharedString, Styled, Window, div, prelude::*, px,
+    App, ElementId, IntoElement, RenderOnce, SharedString, Styled, Window, div, prelude::*,
 };
 
 use crate::components::icon::{Icon, IconName, IconSize};
@@ -88,7 +88,7 @@ impl RenderOnce for Stepper {
         let at_min = self.value <= self.min;
         let at_max = self.value >= self.max;
 
-        let btn_size = px(24.0);
+        let btn_size = dimension(|s| s.control_small);
         let icon_color = |suppressed: bool| {
             if self.disabled || suppressed {
                 Color::Disabled
@@ -112,7 +112,7 @@ impl RenderOnce for Stepper {
             .items_center()
             .justify_center()
             .rounded(Radius::XSmall.pixels())
-            .border_1()
+            .border(border_width())
             .border_color(colors.border_variant)
             .bg(colors.ghost_element_background)
             .when(dec_enabled, |this| {
@@ -121,7 +121,7 @@ impl RenderOnce for Stepper {
             })
             .child(
                 Icon::new(IconName::Dash)
-                    .size(IconSize::Small)
+                    .size(IconSize::XSmall)
                     .color(icon_color(at_min)),
             )
             .when_some(
@@ -141,7 +141,7 @@ impl RenderOnce for Stepper {
             .items_center()
             .justify_center()
             .rounded(Radius::XSmall.pixels())
-            .border_1()
+            .border(border_width())
             .border_color(colors.border_variant)
             .bg(colors.ghost_element_background)
             .when(inc_enabled, |this| {
@@ -150,7 +150,7 @@ impl RenderOnce for Stepper {
             })
             .child(
                 Icon::new(IconName::Plus)
-                    .size(IconSize::Small)
+                    .size(IconSize::XSmall)
                     .color(icon_color(at_max)),
             )
             .when_some(
@@ -162,7 +162,7 @@ impl RenderOnce for Stepper {
             );
 
         h_flex()
-            .gap(Spacing::Small.pixels())
+            .gap(Spacing::Medium.pixels())
             .items_center()
             .when_some(self.label, |this, label| {
                 this.child(Label::new(label).size(TextSize::Small).color(label_color))
@@ -173,11 +173,15 @@ impl RenderOnce for Stepper {
                     .items_center()
                     .child(dec)
                     .child(
-                        div().min_w(px(32.0)).flex().justify_center().child(
-                            Label::new(value_text)
-                                .size(TextSize::Small)
-                                .color(label_color),
-                        ),
+                        div()
+                            .min_w(dimension(|s| s.control_large))
+                            .flex()
+                            .justify_center()
+                            .child(
+                                Label::new(value_text)
+                                    .size(TextSize::Small)
+                                    .color(label_color),
+                            ),
                     )
                     .child(inc),
             )

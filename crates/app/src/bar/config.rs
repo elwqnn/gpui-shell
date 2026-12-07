@@ -1,6 +1,7 @@
-use gpui::{Pixels, px};
+use gpui::px;
 use serde::{Deserialize, Serialize};
-use ui::Radius;
+use ui::patterns::{BarCtx, BarRhythm, BarSurface};
+use ui::{Spacing, border_width, dimension_opt};
 
 use super::modules::{
     ActiveWindowConfig, BatteryConfig, ClockConfig, KeyboardLayoutConfig, LauncherBtnConfig,
@@ -96,117 +97,50 @@ impl BarStyle {
 }
 
 /// Geometry of a floating bar.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct BarFloatingConfig {
-    /// Distance in px between the bar and the screen edges.
-    pub gap: f32,
-    /// Corner radius in px. Unset, it follows the theme's `radius_scale`
-    /// (12px at scale 1); set, it is used as is.
+    /// Distance in px between the bar and the screen edges; unset, the
+    /// theme's medium spacing.
+    pub gap: Option<f32>,
+    /// Deprecated: `[tokens.radius] bar_floating` in theme.toml.
+    #[serde(skip_serializing)]
     pub radius: Option<f32>,
 }
 
-impl Default for BarFloatingConfig {
-    fn default() -> Self {
-        Self {
-            gap: 8.0,
-            radius: None,
-        }
-    }
-}
-
-impl BarFloatingConfig {
-    /// The token a floating bar's corners follow when `radius` is unset.
-    pub const RADIUS: Radius = Radius::XLarge;
-
-    pub fn radius(&self) -> Pixels {
-        explicit_or_token(self.radius, Self::RADIUS)
-    }
-}
-
-/// Geometry of the screen frame.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+/// Geometry of the screen frame of `style = "frame"`, now in theme.toml.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct BarFrameConfig {
-    /// Width in px of the three frame edges the bar is not on. Windows are
-    /// kept inside them.
-    pub thickness: f32,
-    /// Radius in px of the frame's inner corners. Unset, it follows the
-    /// theme's `radius_scale` (16px at scale 1); set, it is used as is.
+    /// Deprecated: `[tokens.size] bar_frame_thickness` in theme.toml.
+    #[serde(skip_serializing)]
+    pub thickness: Option<f32>,
+    /// Deprecated: `[tokens.radius] bar_frame` in theme.toml.
+    #[serde(skip_serializing)]
     pub radius: Option<f32>,
 }
 
-impl Default for BarFrameConfig {
-    fn default() -> Self {
-        Self {
-            thickness: 6.0,
-            radius: None,
-        }
-    }
-}
-
-impl BarFrameConfig {
-    /// The token the frame's inner corners follow when `radius` is unset.
-    pub const RADIUS: Radius = Radius::XXLarge;
-
-    pub fn radius(&self) -> Pixels {
-        explicit_or_token(self.radius, Self::RADIUS)
-    }
-}
-
-/// An explicit radius wins over the theme-scaled token.
-fn explicit_or_token(explicit: Option<f32>, token: Radius) -> Pixels {
-    explicit.map_or_else(|| token.pixels(), |radius| px(radius.max(0.)))
-}
-
-/// Geometry of the segments widgets sit in: one per entry of `start`,
-/// `center` and `end`. Each knob is optional and defaults from `bar.style`:
-/// `bubbles` gets `gap = 8`, `inset = 12` and each widget's own padding;
-/// every other style gets `0`, so segments are invisible unless you ask for room.
+/// The old `[bar.segments]` knobs, now `[tokens.size]` keys in theme.toml.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct BarSegmentsConfig {
-    /// Space in px between neighbouring segments.
+    /// Deprecated: `bar_island_gap`.
+    #[serde(skip_serializing)]
     pub gap: Option<f32>,
-    /// Space in px between a segment and the bar's long edges; with
-    /// `bubbles`, between an island and the screen.
+    /// Deprecated: `bar_island_margin`.
+    #[serde(skip_serializing)]
     pub inset: Option<f32>,
-    /// Space in px inside a segment's two ends.
+    /// Deprecated: `bar_segment_padding`.
+    #[serde(skip_serializing)]
     pub padding: Option<f32>,
 }
 
-/// The resolved `[bar.segments]` knobs, in px.
+/// The space between and around the segments widgets sit in, in px.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SegmentSpacing {
     pub gap: f32,
     pub inset: f32,
     pub padding: f32,
-}
-
-impl BarSegmentsConfig {
-    /// What `bubbles` gets when nothing is set; `padding` is each widget's own.
-    pub const BUBBLES: SegmentSpacing = SegmentSpacing {
-        gap: 8.0,
-        inset: 12.0,
-        padding: 0.0,
-    };
-    pub const FLUSH: SegmentSpacing = SegmentSpacing {
-        gap: 0.0,
-        inset: 0.0,
-        padding: 0.0,
-    };
-
-    pub fn resolve(&self, style: BarStyle) -> SegmentSpacing {
-        let defaults = match style {
-            BarStyle::Bubbles => Self::BUBBLES,
-            BarStyle::Attached | BarStyle::Floating | BarStyle::Frame => Self::FLUSH,
-        };
-        SegmentSpacing {
-            gap: self.gap.unwrap_or(defaults.gap).max(0.),
-            inset: self.inset.unwrap_or(defaults.inset).max(0.),
-            padding: self.padding.unwrap_or(defaults.padding).max(0.),
-        }
-    }
 }
 
 /// A section entry: one widget, or several sharing a bubble.
@@ -236,28 +170,28 @@ impl From<&str> for BarItem {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct BarConfig {
-    /// Thickness in px of the bar, or of each island with `bubbles`.
-    pub size: f32,
-    /// Padding in px at the bar's two ends, before the first and after the
-    /// last widget. Unset, the first chip sits as far from the end as chips
-    /// sit from each other (with `bubbles`, the segment gap; with
-    /// `widget_stretch`, nothing).
+    /// Deprecated: `[tokens.size] bar_thickness` in theme.toml.
+    #[serde(skip_serializing)]
+    pub size: Option<f32>,
+    /// Deprecated: `[tokens.size] bar_padding` in theme.toml.
+    #[serde(skip_serializing)]
     pub padding: Option<f32>,
     /// Screen edge where the bar is placed.
     pub position: BarPosition,
     /// `bubbles`, `attached`, `floating` or `frame`.
     #[serde(deserialize_with = "style_or_rounded")]
     pub style: BarStyle,
-    /// Opacity of the bar (and frame) background, from 0.0 (transparent) to
-    /// 1.0. Unset, it follows `opacity` in `theme.toml`. `background` is
-    /// accepted as an older spelling.
-    #[serde(alias = "background")]
+    /// Deprecated: `[tokens.surface] bar` in theme.toml. `background` is
+    /// an older spelling.
+    #[serde(alias = "background", skip_serializing)]
     pub opacity: Option<f32>,
     /// Used when `style = "floating"`.
     pub floating: BarFloatingConfig,
-    /// Used when `style = "frame"`.
+    /// Deprecated, read for `style = "frame"`.
+    #[serde(skip_serializing)]
     pub frame: BarFrameConfig,
-    /// Space between and around the segments that hold the widgets.
+    /// Deprecated: the `bar_island_*` and `bar_segment_padding` tokens.
+    #[serde(skip_serializing)]
     pub segments: BarSegmentsConfig,
     /// Whether the bar draws a border: the screen-facing edge when attached,
     /// all around when floating, the inner outline when framed, around each
@@ -301,7 +235,7 @@ pub struct ModulesConfig {
 impl Default for BarConfig {
     fn default() -> Self {
         Self {
-            size: f32::from(ui::patterns::BarCtx::ISLAND),
+            size: None,
             padding: None,
             position: BarPosition::default(),
             style: BarStyle::default(),
@@ -332,44 +266,92 @@ impl BarConfig {
         self.position.is_vertical()
     }
 
+    /// The bar, or each island with `bubbles`, across in px.
+    pub fn size(&self) -> f32 {
+        f32::from(BarCtx::island())
+    }
+
+    /// Padding in px at the bar's two ends; `None` leaves it to the style.
+    pub fn padding(&self) -> Option<f32> {
+        dimension_opt(|s| s.bar_padding).map(f32::from)
+    }
+
+    /// A floating bar's distance from the screen edges, read at use time so
+    /// it follows the theme's spacing.
+    pub fn floating_gap(&self) -> f32 {
+        // The island margin's range: an infinite gap would reach every layout sum.
+        let gap = self.floating.gap.unwrap_or_else(|| Spacing::Medium.value());
+        gap.max(0.)
+            .min(Self::MAX_FLOATING_GAP * ui::tokens().grid.unit)
+    }
+
+    /// `floating.gap`'s upper bound, in grid units.
+    pub const MAX_FLOATING_GAP: f32 = 50.;
+
     /// Distance from the screen edge to the bar's far side: what the bar
     /// takes away from the rest of the output.
     pub fn depth(&self) -> f32 {
         match self.style {
-            BarStyle::Floating => self.floating.gap + self.size,
-            BarStyle::Bubbles => self.size + self.segment_spacing().inset * 2.,
-            BarStyle::Attached | BarStyle::Frame => self.size,
+            BarStyle::Floating => self.floating_gap() + self.size(),
+            BarStyle::Bubbles => self.size() + self.segment_spacing().inset * 2.,
+            BarStyle::Attached | BarStyle::Frame => self.size(),
         }
+    }
+
+    /// The floating gap and the window thickness on a display whose
+    /// exclusive zones may take `half` px across (see
+    /// [`crate::state::max_zone`]): together never more than `half`.
+    pub fn fit(&self, half: f32) -> (f32, f32) {
+        let gap = match self.style {
+            BarStyle::Floating => self.floating_gap().min(half / 2.),
+            BarStyle::Attached | BarStyle::Frame | BarStyle::Bubbles => 0.,
+        };
+        // Islands carry their margin inside a transparent window.
+        let thickness = match self.style {
+            BarStyle::Bubbles => self.depth(),
+            BarStyle::Attached | BarStyle::Frame | BarStyle::Floating => self.size(),
+        };
+        (gap, thickness.clamp(1., (half - gap).max(1.)))
     }
 
     /// The bar background at its opacity, or the theme's.
     pub fn background_color(&self, theme: &ui::Theme) -> gpui::Hsla {
-        theme.surface(self.opacity)
+        theme.surface(theme.tokens().surface.bar)
     }
 
-    /// The resolved `[bar.segments]` knobs for this style. A stretched bar
+    /// The segment spacing for this style: `bubbles` islands keep their
+    /// gap and margin tokens, every other style sits flush. A stretched bar
     /// has no chip chrome to tell entries apart, so its segments keep a
-    /// breath of padding at their ends unless the config says otherwise.
+    /// breath of padding at their ends unless the theme sets one.
     pub fn segment_spacing(&self) -> SegmentSpacing {
-        let mut spacing = self.segments.resolve(self.style);
-        if self.widget_stretch && self.segments.padding.is_none() {
-            spacing.padding = f32::from(self.rhythm().breath);
+        let padding = dimension_opt(|s| s.bar_segment_padding);
+        let (gap, inset) = match self.style {
+            BarStyle::Bubbles => (BarCtx::island_gap(), BarCtx::island_margin()),
+            BarStyle::Attached | BarStyle::Floating | BarStyle::Frame => (px(0.), px(0.)),
+        };
+        let padding = match padding {
+            Some(padding) => padding,
+            None if self.widget_stretch => self.rhythm().breath,
+            None => px(0.),
+        };
+        SegmentSpacing {
+            gap: f32::from(gap),
+            inset: f32::from(inset),
+            padding: f32::from(padding),
         }
-        spacing
     }
 
     /// Px the bar's own hairline takes off its thickness: one edge when
     /// attached, both when floating; the frame draws its own and bubbles
     /// move the border onto the segments.
     fn border_thickness(&self) -> f32 {
-        if !self.show_border {
-            return 0.;
-        }
-        match self.style {
+        let edges = match self.style {
+            _ if !self.show_border => 0.,
             BarStyle::Attached => 1.,
             BarStyle::Floating => 2.,
             BarStyle::Frame | BarStyle::Bubbles => 0.,
-        }
+        };
+        edges * f32::from(border_width())
     }
 
     /// What a segment gets across the bar: the size minus the bar's border,
@@ -378,35 +360,31 @@ impl BarConfig {
     /// "fill whatever is left".
     pub fn segment_thickness(&self) -> f32 {
         if self.style == BarStyle::Bubbles {
-            return self.size.max(0.);
+            return self.size();
         }
-        (self.content_thickness() - self.segment_spacing().inset * 2.).max(0.)
-    }
-
-    /// What the bar has across it once its own hairline and edge padding
-    /// are taken off; what the rhythm derives from, inset or not, so a
-    /// bubbles bar keeps the same icons and chips as an attached one.
-    pub fn content_thickness(&self) -> f32 {
         let edge = if self.is_vertical() {
-            f32::from(ui::patterns::BarSurface::VERTICAL_EDGE_PADDING) * 2.
+            f32::from(BarSurface::vertical_edge_padding()) * 2.
         } else {
             0.
         };
-        (self.size - self.border_thickness() - edge).max(0.)
+        let inset = self.segment_spacing().inset * 2.;
+        (self.size() - self.border_thickness() - edge - inset).max(0.)
     }
 
-    /// The spacing grid everything in and around the bar is laid out on.
-    pub fn rhythm(&self) -> ui::patterns::BarRhythm {
-        ui::patterns::BarRhythm::derive(px(self.content_thickness()))
+    /// The spacing grid everything in and around the bar is laid out on,
+    /// from the size itself: hairlines draw over it, so chips stay on the
+    /// grid whatever the border.
+    pub fn rhythm(&self) -> BarRhythm {
+        BarRhythm::derive(px(self.size()))
     }
 
     /// How far a panel opened from the bar sits from it and from the screen
-    /// edges: a floating bar's gap, 12 px from an island, otherwise one
+    /// edges: a floating bar's gap, an island's margin, otherwise one
     /// breath of the bar's rhythm.
     pub fn panel_gap(&self) -> f32 {
         match self.style {
-            BarStyle::Floating => self.floating.gap.max(0.),
-            BarStyle::Bubbles => 12.,
+            BarStyle::Floating => self.floating_gap(),
+            BarStyle::Bubbles => f32::from(BarCtx::island_margin()),
             BarStyle::Attached | BarStyle::Frame => f32::from(self.rhythm().breath),
         }
     }
@@ -449,7 +427,25 @@ mod tests {
             style: BarStyle::Floating,
             ..BarConfig::default()
         };
-        assert_eq!(bar.depth(), bar.size + bar.floating.gap);
+        assert_eq!(bar.depth(), bar.size() + bar.floating_gap());
+    }
+
+    /// The gap stays in the island margin's range, and gap and window
+    /// together never take more than the display allows.
+    #[test]
+    fn a_floating_bar_fits_its_display() {
+        let mut bar = BarConfig {
+            style: BarStyle::Floating,
+            ..BarConfig::default()
+        };
+        let unit = ui::tokens().grid.unit;
+        bar.floating.gap = Some(f32::INFINITY);
+        assert_eq!(bar.floating_gap(), BarConfig::MAX_FLOATING_GAP * unit);
+        bar.floating.gap = Some(f32::NAN);
+        assert_eq!(bar.floating_gap(), 0.);
+        bar.floating.gap = Some(20.);
+        assert_eq!(bar.fit(1000.), (20., bar.size()));
+        assert_eq!(bar.fit(30.), (15., 15.));
     }
 
     #[test]
@@ -475,45 +471,30 @@ mod tests {
         assert_eq!(BarConfig::default().opacity, None);
     }
 
-    /// An explicit radius is taken literally; an unset one follows the token.
+    /// Islands keep their gap and margin tokens; flush styles drop them.
     #[test]
-    fn radii_default_to_tokens_and_explicit_values_win() {
-        let floating = BarFloatingConfig::default();
-        assert_eq!(floating.radius(), BarFloatingConfig::RADIUS.pixels());
-        let floating = BarFloatingConfig {
-            radius: Some(3.0),
-            ..Default::default()
-        };
-        assert_eq!(floating.radius(), px(3.0));
-
-        let frame = BarFrameConfig::default();
-        assert_eq!(frame.radius(), BarFrameConfig::RADIUS.pixels());
-        let frame = BarFrameConfig {
-            radius: Some(-4.0),
-            ..Default::default()
-        };
-        assert_eq!(frame.radius(), px(0.0));
-    }
-
-    /// Segment knobs default per style and an explicit one wins.
-    #[test]
-    fn segment_spacing_defaults_per_style() {
+    fn segment_spacing_follows_the_style() {
         let bar = BarConfig::default();
-        assert_eq!(bar.segment_spacing(), BarSegmentsConfig::BUBBLES);
+        let spacing = bar.segment_spacing();
+        assert_eq!(spacing.gap, f32::from(BarCtx::island_gap()));
+        assert_eq!(spacing.inset, f32::from(BarCtx::island_margin()));
+        assert_eq!(spacing.padding, 0.0);
 
         let bar = BarConfig {
             style: BarStyle::Floating,
             ..Default::default()
         };
-        assert_eq!(bar.segment_spacing(), BarSegmentsConfig::FLUSH);
+        let spacing = bar.segment_spacing();
+        assert_eq!(
+            (spacing.gap, spacing.inset, spacing.padding),
+            (0.0, 0.0, 0.0)
+        );
 
+        // An old `[segments]` key is folded into the theme, never read here.
         let bar: BarConfig = toml::from_str("style = \"bubbles\"\n[segments]\ngap = 12\n")
             .expect("bar config parses");
-        let spacing = bar.segment_spacing();
-        assert_eq!(spacing.gap, 12.0);
-        assert_eq!(spacing.inset, BarSegmentsConfig::BUBBLES.inset);
-        assert_eq!(spacing.padding, BarSegmentsConfig::BUBBLES.padding);
-        assert!(!bar.widget_stretch);
+        assert_eq!(bar.segments.gap, Some(12.0));
+        assert_eq!(bar.segment_spacing().gap, f32::from(BarCtx::island_gap()));
     }
 
     /// The thickness handed to a segment is what the bar has left after its
@@ -523,36 +504,36 @@ mod tests {
         let attached = BarConfig {
             style: BarStyle::Attached,
             position: BarPosition::Top,
-            size: 32.0,
             ..Default::default()
         };
-        assert_eq!(attached.segment_thickness(), 31.0);
+        assert_eq!(attached.size(), 36.0);
+        assert_eq!(attached.segment_thickness(), 35.0);
 
         let borderless = BarConfig {
             show_border: false,
             ..attached.clone()
         };
-        assert_eq!(borderless.segment_thickness(), 32.0);
+        assert_eq!(borderless.segment_thickness(), 36.0);
 
         let floating = BarConfig {
             style: BarStyle::Floating,
             ..attached.clone()
         };
-        assert_eq!(floating.segment_thickness(), 30.0);
+        assert_eq!(floating.segment_thickness(), 34.0);
 
         // Islands are `size` thick; the margin sits outside them.
         let bubbles = BarConfig {
             style: BarStyle::Bubbles,
             ..attached.clone()
         };
-        assert_eq!(bubbles.segment_thickness(), 32.0);
-        assert_eq!(bubbles.depth(), 32.0 + 2.0 * 12.0);
+        assert_eq!(bubbles.segment_thickness(), 36.0);
+        assert_eq!(bubbles.depth(), 36.0 + 2.0 * 12.0);
 
         let vertical = BarConfig {
             position: BarPosition::Left,
             ..attached
         };
-        assert_eq!(vertical.segment_thickness(), 32.0 - 1.0 - 2.0);
+        assert_eq!(vertical.segment_thickness(), 36.0 - 1.0 - 2.0);
     }
 
     /// The stock bar is the islands of the bar states: 36 px islands in a
@@ -596,7 +577,7 @@ mod tests {
         assert!(blocky.widget_stretch);
         assert_eq!(blocky.padding, Some(0.0));
         assert_eq!(blocky.end.len(), 5);
-        assert_eq!(blocky.segment_thickness(), blocky.size);
+        assert_eq!(blocky.segment_thickness(), blocky.size());
         // Flush segments still pad their ends by a breath, so entries read
         // as blocks without colour fills.
         assert_eq!(
@@ -615,7 +596,10 @@ mod tests {
             "end = [[\"Systray\", \"KeyboardLayout\"], \"Settings\", [\"Clock\", \"Notifications\"]]\n",
         ))
         .expect("rounded config parses");
-        assert_eq!(rounded.segment_spacing(), BarSegmentsConfig::BUBBLES);
+        assert_eq!(
+            rounded.segment_spacing(),
+            BarConfig::default().segment_spacing()
+        );
         assert_eq!(rounded.end[2].names().len(), 2);
     }
 

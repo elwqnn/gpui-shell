@@ -1,4 +1,6 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+
+use anyhow::Context;
 
 use ui::{StoredTheme, Theme};
 
@@ -16,6 +18,36 @@ pub fn load_theme() -> anyhow::Result<Theme> {
         .map_or_else(Theme::default, StoredTheme::into_theme))
 }
 
+/// Write `theme` to `theme.toml`, unless the file there does not parse: a
+/// hand edit in progress is never overwritten.
 pub fn save_theme(theme: &Theme) -> anyhow::Result<()> {
-    write_toml(&theme_path()?, &StoredTheme::from_theme(theme))
+    save_theme_at(&theme_path()?, theme)
+}
+
+fn save_theme_at(path: &Path, theme: &Theme) -> anyhow::Result<()> {
+    parse_toml::<StoredTheme>(path).context("theme.toml does not parse, not written")?;
+    write_toml(path, &StoredTheme::from_theme(theme))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_theme_file_that_does_not_parse_is_never_written() {
+        let dir = std::env::temp_dir().join(format!("gpuishell-theme-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("theme.toml");
+        std::fs::write(&path, "name = \"half-typed").unwrap();
+        assert!(save_theme_at(&path, &Theme::default()).is_err());
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "name = \"half-typed"
+        );
+
+        std::fs::remove_file(&path).unwrap();
+        save_theme_at(&path, &Theme::default()).unwrap();
+        assert!(parse_toml::<StoredTheme>(&path).unwrap().is_some());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }

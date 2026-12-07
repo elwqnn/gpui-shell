@@ -12,6 +12,7 @@ use gpui::{
 };
 
 use crate::motion::{self, mix};
+use crate::theme::border_width;
 use crate::{ActiveTheme, Radius, Spacing, StyledExt, TextSize};
 
 /// Which screen edge the bar is anchored to.
@@ -81,7 +82,9 @@ pub struct BarSurface {
 impl BarSurface {
     /// A vertical bar keeps this much between its long edges and the
     /// segments, on top of any inset, so full-width chips clear the hairline.
-    pub const VERTICAL_EDGE_PADDING: Pixels = px(1.);
+    pub fn vertical_edge_padding() -> Pixels {
+        border_width()
+    }
 
     pub fn new(edge: BarEdge) -> Self {
         Self {
@@ -175,7 +178,10 @@ impl RenderOnce for BarSurface {
                     BarShape::Floating { radius } => Some(radius),
                     BarShape::Attached | BarShape::Framed | BarShape::Islands => None,
                 },
-                |el, radius| el.rounded(radius).when(self.border, |el| el.border_1()),
+                |el, radius| {
+                    el.rounded(radius)
+                        .when(self.border, |el| el.border(border_width()))
+                },
             );
 
         let root = if islands {
@@ -191,16 +197,24 @@ impl RenderOnce for BarSurface {
         } else if vertical {
             root.flex_col()
                 .items_center()
-                .px(Self::VERTICAL_EDGE_PADDING + self.inset)
+                .px(Self::vertical_edge_padding() + self.inset)
                 .py(Spacing::Medium.pixels())
-                .when(border && edge == BarEdge::Left, |el| el.border_r_1())
-                .when(border && edge == BarEdge::Right, |el| el.border_l_1())
+                .when(border && edge == BarEdge::Left, |el| {
+                    el.border_r(border_width())
+                })
+                .when(border && edge == BarEdge::Right, |el| {
+                    el.border_l(border_width())
+                })
         } else {
             root.items_center()
                 .px(self.padding)
                 .py(self.inset)
-                .when(border && edge == BarEdge::Top, |el| el.border_b_1())
-                .when(border && edge == BarEdge::Bottom, |el| el.border_t_1())
+                .when(border && edge == BarEdge::Top, |el| {
+                    el.border_b(border_width())
+                })
+                .when(border && edge == BarEdge::Bottom, |el| {
+                    el.border_t(border_width())
+                })
         };
 
         let gap = self.segment_gap;
@@ -398,7 +412,9 @@ impl RenderOnce for BarSegment {
                 }
             })
             .rounded(self.radius)
-            .when_some(self.border, |el, color| el.border_1().border_color(color))
+            .when_some(self.border, |el, color| {
+                el.border(border_width()).border_color(color)
+            })
             .children(self.children);
         let fill = self.fill.unwrap_or_default();
         hovered_fill(segment, fill, self.hover, window, cx)
@@ -422,19 +438,15 @@ fn hovered_fill(
     }
 }
 
-/// The bar's spacing grid, derived from the thickness a segment has across
-/// it. One unit sets every other distance, so a bar of any size reads as one
-/// rhythm:
+/// The bar's spacing grid: keyed spacing steps around the thickness a
+/// segment has across it, so a bar of any size reads as one rhythm:
 ///
-/// | name        | ratio                  | 32px bar |
-/// |-------------|------------------------|----------|
-/// | `unit`      | thickness / 16, 1..=4  | 2        |
-/// | `breath`    | 2 × unit               | 4        |
-/// | chip        | thickness − 2 × breath | 24       |
+/// | name        | value                         | 36px bar |
+/// |-------------|-------------------------------|----------|
+/// | `unit`      | `Spacing::XXSmall`            | 2        |
+/// | `breath`    | `Spacing::XSmall`             | 4        |
+/// | chip        | thickness − 2 × breath        | 28       |
 /// | chip ends   | 2 × breath (single), breath + unit (group), unit when the chip draws no chrome | 8 / 6 / 2 |
-/// | icon        | chip × 2 / 3           | 16       |
-/// | cell        | chip − 2 × unit        | 20       |
-/// | icon gap    | 2 × breath             | 8        |
 ///
 /// `breath` is the space above a chip, between two chips (one `unit` of
 /// margin each) and between the first chip and the bar's end (its `unit` of
@@ -450,27 +462,16 @@ pub struct BarRhythm {
 
 impl BarRhythm {
     pub fn derive(thickness: Pixels) -> Self {
-        let unit = px((f32::from(thickness) / 16.).round().clamp(1., 4.));
         Self {
             thickness,
-            unit,
-            breath: unit * 2.,
+            unit: Spacing::XXSmall.pixels(),
+            breath: Spacing::XSmall.pixels(),
         }
     }
 
     /// Cross-axis size of a chip that breathes on both sides.
     pub fn chip(&self) -> Pixels {
         (self.thickness - self.breath * 2.).max(px(0.))
-    }
-
-    /// Icon size for this bar, in whole pixels.
-    pub fn icon(&self) -> Pixels {
-        px((f32::from(self.chip()) * 2. / 3.).round())
-    }
-
-    /// Distance between the icons of a widget that shows several.
-    pub fn icon_gap(&self) -> Pixels {
-        self.breath * 2.
     }
 }
 
@@ -522,9 +523,9 @@ impl ChipGeometry {
         }
     }
 
-    /// The chip of a 32px bar, for stories and callers without a bar.
+    /// The chip of a default bar, for stories and callers without a bar.
     pub fn standard(vertical: bool, grouped: bool) -> Self {
-        let rhythm = BarRhythm::derive(Self::STANDARD_THICKNESS);
+        let rhythm = BarRhythm::derive(Self::standard_thickness());
         let radius = if vertical {
             Radius::Small.pixels()
         } else {
@@ -533,8 +534,10 @@ impl ChipGeometry {
         Self::derive(&rhythm, grouped, radius)
     }
 
-    /// What a 32px bar leaves a segment after its hairline.
-    pub const STANDARD_THICKNESS: Pixels = px(31.);
+    /// What a default bar gives a segment; the hairline is drawn over it.
+    pub fn standard_thickness() -> Pixels {
+        BarCtx::island()
+    }
 }
 
 /// The pill a bar widget lives in, plus the breathing room around it.
@@ -639,7 +642,9 @@ impl RenderOnce for BarChip {
             })
             .justify_center()
             .rounded(geometry.radius)
-            .when_some(self.border, |el, color| el.border_1().border_color(color))
+            .when_some(self.border, |el, color| {
+                el.border(border_width()).border_color(color)
+            })
             .child(self.content);
         let chip = hovered_fill(chip, self.background, self.hover, window, cx);
 
@@ -661,24 +666,16 @@ impl RenderOnce for BarChip {
 mod tests {
     use super::*;
 
-    /// The rhythm table in the docs, pinned: a 32px bar with a hairline
-    /// gives unit 2, breath 4, a 23px chip and 16px icons.
+    /// The rhythm table in the docs, pinned: a 36px bar gives unit 2,
+    /// breath 4 and a 28px chip, on the grid.
     #[test]
     fn rhythm_of_the_default_bar() {
-        let rhythm = BarRhythm::derive(px(31.));
+        let rhythm = BarRhythm::derive(ChipGeometry::standard_thickness());
+        assert_eq!(rhythm.thickness, px(36.));
         assert_eq!((rhythm.unit, rhythm.breath), (px(2.), px(4.)));
-        assert_eq!(rhythm.chip(), px(23.));
-        assert_eq!(rhythm.icon(), px(15.));
-        assert_eq!(rhythm.icon_gap(), px(8.));
-
-        let borderless = BarRhythm::derive(px(32.));
-        assert_eq!(borderless.chip(), px(24.));
-        assert_eq!(borderless.icon(), px(16.));
-
-        // The unit is clamped: a tiny bar still breathes, a huge one does
-        // not drown its content.
-        assert_eq!(BarRhythm::derive(px(12.)).unit, px(1.));
-        assert_eq!(BarRhythm::derive(px(120.)).unit, px(4.));
+        assert_eq!(rhythm.chip(), px(28.));
+        // A bar thinner than its breath has no chip left, never a negative one.
+        assert_eq!(BarRhythm::derive(px(6.)).chip(), px(0.));
     }
 
     #[test]

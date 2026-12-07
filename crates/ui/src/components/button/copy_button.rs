@@ -1,8 +1,6 @@
 //! [`CopyButton`] - an icon button that copies a string to the clipboard.
 
-use std::time::Duration;
-
-use crate::theme::Color;
+use crate::theme::{Color, motion};
 use std::time::Instant;
 
 use gpui::{
@@ -15,8 +13,6 @@ use crate::components::icon::{IconName, IconSize};
 use crate::components::tooltip::Tooltip;
 use crate::traits::{Clickable, Disableable};
 
-const COPIED_STATE_DURATION: Duration = Duration::from_secs(2);
-
 struct CopyButtonState {
     copied_at: Option<Instant>,
 }
@@ -28,7 +24,7 @@ impl CopyButtonState {
 
     fn is_copied(&self) -> bool {
         self.copied_at
-            .map(|t| t.elapsed() < COPIED_STATE_DURATION)
+            .map(|t| t.elapsed() < motion::hold())
             .unwrap_or(false)
     }
 
@@ -53,7 +49,7 @@ impl CopyButton {
         Self {
             id: id.into(),
             message: message.into(),
-            icon_size: IconSize::Small,
+            icon_size: IconSize::Medium,
             disabled: false,
             tooltip_label: "Copy".into(),
         }
@@ -106,7 +102,7 @@ impl RenderOnce for CopyButton {
 
                 let state_id = state.entity_id();
                 cx.spawn(async move |cx: &mut gpui::AsyncApp| {
-                    cx.background_executor().timer(COPIED_STATE_DURATION).await;
+                    cx.background_executor().timer(motion::hold()).await;
                     cx.update(|cx: &mut App| {
                         cx.notify(state_id);
                     })

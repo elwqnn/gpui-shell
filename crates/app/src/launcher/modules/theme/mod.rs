@@ -6,13 +6,13 @@ use std::collections::{HashMap, HashSet};
 use std::time::SystemTime;
 
 use gpui::{App, AppContext, Context, Hsla, SharedString};
-use services::{THEME_PROVIDERS, ThemeProvider, ThemeRepository, load_stylix_scheme};
+use services::{LocalSlot, THEME_PROVIDERS, ThemeProvider, ThemeRepository, load_stylix_scheme};
 use ui::patterns::theme_thumbnail;
 use ui::{ActiveTheme, Base16Palette, ChipStyle, IconName, Theme, builtin_schemes};
 
 use self::config::ThemesConfig;
 use self::registry::RegistryPage;
-use crate::config::Config;
+use crate::config::{Config, one_line};
 use crate::launcher::action::{Action, ActionPanel, Outcome};
 use crate::launcher::content::{
     Content, EmptyView, Facet, Facets, Hero, Inspector, Item, Lead, List, Meta, Related,
@@ -22,6 +22,7 @@ use crate::launcher::modules::wallpaper::{
     GeneratedTheme, generated_palettes, generated_theme_name, wallpaper_of_theme_name,
 };
 use crate::launcher::page::{LauncherPage, ModuleDescriptor, ModuleMeta};
+use crate::state::AppState;
 
 pub fn descriptor(config: &ThemesConfig) -> ModuleDescriptor {
     ModuleDescriptor::new(
@@ -380,15 +381,26 @@ pub(crate) fn apply_palette(name: SharedString, palette: Base16Palette, cx: &mut
     apply_theme(theme, cx);
 }
 
-/// Install `theme` and save it to `theme.toml`.
-pub(crate) fn apply_theme(theme: Theme, cx: &mut App) {
-    Theme::set(theme.clone(), cx);
-    cx.background_spawn(async move {
-        if let Err(err) = Config::save_theme_value(&theme) {
-            tracing::warn!("Failed to persist theme: {err}");
+/// Save `theme` to `theme.toml` and install it; `false`, and a sticky
+/// notification, when the file could not be written. Written in place, not
+/// detached: one small file, and the next edit must start from this theme.
+pub(crate) fn apply_theme(theme: Theme, cx: &mut App) -> bool {
+    match Config::save_theme_value(&theme) {
+        Ok(()) => {
+            Theme::set(theme, cx);
+            AppState::notification(cx).clear_local(LocalSlot::ThemeError);
+            true
         }
-    })
-    .detach();
+        Err(err) => {
+            tracing::warn!("Failed to write theme.toml: {err:#}");
+            AppState::notification(cx).post_local(
+                LocalSlot::ThemeError,
+                "theme.toml was not written".into(),
+                one_line(&err),
+            );
+            false
+        }
+    }
 }
 
 pub(crate) fn palette_is_active(palette: &Base16Palette, theme: &Theme) -> bool {
@@ -459,7 +471,10 @@ fn inspector(entry: &Entry, more: Related, cx: &App) -> Inspector {
         .fact("Source", entry.source.label().to_lowercase())
         .fact("Variant", variant)
         .fact("Colours", "16")
-        .fact("Font size", format!("{:.0} px", f32::from(theme.font_size)))
+        .fact(
+            "Font size",
+            format!("{:.0} px", f32::from(theme.font_size())),
+        )
         .related(more);
     if palette_is_active(&palette, theme) {
         inspector.tag("Active", ChipStyle::Accent)

@@ -8,7 +8,7 @@ use gpui::{AnyElement, App, Context, FontWeight, div, prelude::*, px};
 use ui::patterns::PanelSurface;
 use ui::{
     ActiveTheme, Color, Icon, IconName, IconSize, Label, LabelCommon, Radius, Spacing, TextSize,
-    Theme,
+    Theme, border_width,
 };
 
 use super::apply_theme;
@@ -38,8 +38,8 @@ const FONT: Knob = Knob {
     subtitle: "Base size every text size scales from",
     icon: IconName::FileText,
     keywords: "font text size scale",
-    get: |theme| f32::from(theme.font_size),
-    set: |theme, value| theme.font_size = px(value),
+    get: |theme| f32::from(theme.font_size()),
+    set: |theme, value| theme.set_font_size(px(value)),
     presets: &[
         ("11 px", 11.0),
         ("12 px", 12.0),
@@ -59,7 +59,7 @@ const RADIUS: Knob = Knob {
     subtitle: "Square at 0, rounder past 1; applies to every surface and chip",
     icon: IconName::Square,
     keywords: "corner radius round square blocky rounded shape",
-    get: |theme| theme.radius_scale,
+    get: |theme| theme.radius_scale(),
     set: Theme::set_radius_scale,
     presets: &[
         ("Square", 0.0),
@@ -85,7 +85,7 @@ const OPACITY: Knob = Knob {
     subtitle: "Bar, panels, launcher, OSD, popups and dock; each can override it in config.toml",
     icon: IconName::Eye,
     keywords: "opacity transparent translucent blur alpha background",
-    get: |theme| theme.opacity,
+    get: |theme| theme.opacity(),
     set: Theme::set_opacity,
     presets: &[
         ("100%", 1.0),
@@ -124,40 +124,39 @@ pub(super) fn summary(theme: &Theme) -> String {
     )
 }
 
-/// The rows, in the order they are listed: the bar look first, since it
+/// The rows, in the order they are listed: the profile first, since it
 /// is what people come looking for, then the three knobs.
 pub(super) fn items<V: 'static>(cx: &Context<V>) -> Vec<Item> {
     let theme = cx.theme();
-    std::iter::once(look_row(cx))
+    std::iter::once(profile_row(cx))
         .chain(KNOBS.iter().map(|knob| knob.item(theme, cx)))
         .collect()
 }
 
-/// A pointer to the config editor's Look page, which sets the `[bar]`
-/// keys and the radius scale together.
-fn look_row<V: 'static>(cx: &Context<V>) -> Item {
-    let bar = &crate::config::Config::global(cx).bar;
-    let current = crate::bar::look::Look::current(bar, cx.theme().radius_scale)
-        .map_or("Custom", |look| look.label());
-    let prefix = crate::config::Config::global(cx)
-        .launcher
-        .modules
-        .config
-        .prefix
-        .clone();
-    Item::new("appearance:look", "Bar look")
-        .subtitle("Blocky or floating - a preset for bar and corners")
+/// A pointer to the config editor's profile row, which sets the tokens and
+/// the bar's look keys together.
+fn profile_row<V: 'static>(cx: &Context<V>) -> Item {
+    let config = crate::config::Config::global(cx);
+    let current = crate::bar::profile::current(&config.bar, cx.theme().tokens())
+        .map_or("Custom", |profile| profile.name);
+    let prefix = config.launcher.modules.config.prefix.clone();
+    let names: Vec<&str> = ui::profiles().iter().map(|p| p.name).collect();
+    Item::new("appearance:profile", "Profile")
+        .subtitle(names.join(", "))
         .icon(IconName::Sparkles)
-        .keywords("look preset blocky floating islands bar style")
+        .keywords(format!(
+            "profile look preset bar {}",
+            names.join(" ").to_lowercase()
+        ))
         .meta(Meta::text(current))
         .inspector(knob_inspector(
-            "Bar look",
-            "Blocky or floating",
+            "Profile",
+            "Sizes, corners, motion and the bar's look in one",
             current.to_string(),
         ))
         .action(
-            Action::new("Choose a look", move |_, _| {
-                Outcome::SetQuery(format!("{prefix}look"))
+            Action::new("Choose a profile", move |_, _| {
+                Outcome::SetQuery(format!("{prefix}profile"))
             })
             .icon(IconName::ChevronRight),
         )
@@ -241,15 +240,15 @@ fn preview(cx: &App) -> AnyElement {
             .py(Spacing::XSmall.pixels())
             .rounded(Radius::Large.pixels())
             .bg(colors.elevated_surface_background)
-            .border_1()
+            .border(border_width())
             .border_color(colors.border)
-            .child(Icon::new(icon).size(IconSize::Small))
+            .child(Icon::new(icon).size(IconSize::XSmall))
             .child(Label::new(text).size(TextSize::Small))
     };
 
     // Something behind the sample so its opacity shows.
     div()
-        .w(px(480.))
+        .w_full()
         .p(Spacing::Medium.pixels())
         .rounded(Radius::Large.pixels())
         .bg(colors.accent)
@@ -266,7 +265,7 @@ fn preview(cx: &App) -> AnyElement {
                 .py(Spacing::XSmall.pixels())
                 .rounded(Radius::XLarge.pixels())
                 .bg(theme.surface(None))
-                .border_1()
+                .border(border_width())
                 .border_color(colors.border)
                 .child(chip(IconName::Layers, "1"))
                 .child(chip(IconName::Clock, "09:41")),
@@ -277,7 +276,7 @@ fn preview(cx: &App) -> AnyElement {
                 .p(Spacing::Large.pixels())
                 .rounded(Radius::Large.pixels())
                 .bg(theme.surface(None))
-                .border_1()
+                .border(border_width())
                 .border_color(colors.border)
                 .child(
                     div()

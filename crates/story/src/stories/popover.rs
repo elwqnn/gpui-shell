@@ -65,7 +65,7 @@ impl Render for PopoverStory {
             vec![example(
                 "Anchored popover",
                 v_flex()
-                    .gap(Spacing::Small.pixels())
+                    .gap(Spacing::Medium.pixels())
                     .child(trigger_with_capture)
                     .when(is_open, |this| {
                         let Some(bounds) = trigger_bounds else {
@@ -77,7 +77,7 @@ impl Render for PopoverStory {
                             bounds,
                             Popover::new().child(
                                 v_flex()
-                                    .gap(Spacing::Small.pixels())
+                                    .gap(Spacing::Medium.pixels())
                                     .child(Label::new("Popover content"))
                                     .child(
                                         Label::new("This is a basic popover.")

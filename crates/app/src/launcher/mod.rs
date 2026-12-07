@@ -8,20 +8,20 @@ mod route;
 
 use std::ops::Range;
 use std::rc::Rc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use gpui::{
-    Animation, AnimationExt as _, AnyElement, App, Bounds, ClickEvent, Context, ElementId,
-    EntityId, FocusHandle, Focusable, MouseButton, Point, SharedString, Size, Subscription, Window,
+    AnimationExt as _, AnyElement, App, Bounds, ClickEvent, Context, ElementId, EntityId,
+    FocusHandle, Focusable, MouseButton, Point, SharedString, Size, Subscription, Window,
     WindowBackgroundAppearance, WindowBounds, WindowKind, WindowOptions, div, layer_shell::*,
     point, prelude::*, px,
 };
 use ui::patterns::{
-    ActionBar, ActionHint, CELL_GAP, CELL_HEIGHT, Facets as FacetsView, IndexRow, LauncherFrame,
-    MenuEntry, MenuView, ScopeChip, ThumbCell, panel_fill, render_inspector, scope_count,
+    ActionBar, ActionHint, Facets as FacetsView, IndexRow, LauncherFrame, MenuEntry, MenuView,
+    ScopeChip, ThumbCell, cell_gap, cell_height, panel_fill, render_inspector, scope_count,
 };
 use ui::{
-    ActiveTheme, IconName, InputBuffer, SectionLabel, ThumbnailCache, VariableList,
+    ActiveTheme, IconName, InputBuffer, SectionLabel, Spacing, ThumbnailCache, VariableList,
     VariableListScrollHandle, motion, render_query_line,
 };
 
@@ -40,10 +40,6 @@ use crate::keybinds::{
 /// Rows to jump on Page Up/Down.
 const ROWS_PER_PAGE: usize = 7;
 const GRID_COLUMNS: usize = 2;
-/// How far a row rises as it cascades in.
-const CASCADE_RISE: f32 = 4.;
-/// A selection change sooner than this after the last one skips the inspector fade.
-const INSPECTOR_REPEAT: Duration = Duration::from_millis(150);
 const PLACEHOLDER: &str = "Search apps, modules and settings…";
 /// Universal search groups in order, with their row limit.
 const GROUPS: [(&str, usize); 5] = [
@@ -92,6 +88,7 @@ struct ActionMenu {
 }
 
 pub struct Launcher {
+    fit: crate::windows::WindowFit,
     input: InputBuffer,
     focus_handle: FocusHandle,
     list: VariableListScrollHandle,
@@ -172,11 +169,12 @@ impl Launcher {
             modules_first: false,
             cascade: 0,
             cascade_since: None,
+            fit: Default::default(),
             // Backdated, so the first item fades in.
             inspected: (
                 SharedString::default(),
                 Instant::now()
-                    .checked_sub(INSPECTOR_REPEAT)
+                    .checked_sub(motion::fast())
                     .unwrap_or_else(Instant::now),
             ),
             inspector_fade: true,
@@ -955,7 +953,8 @@ impl Launcher {
             return div().into_any_element();
         };
         let since = self.cascade_since.unwrap_or_else(Instant::now);
-        let rise = point(px(0.), px(CASCADE_RISE));
+        // How far a row rises as it cascades in.
+        let rise = point(px(0.), Spacing::XSmall.pixels());
         let row_id = (
             SharedString::from(format!("launcher-row-{}", self.cascade)),
             ix,
@@ -1024,8 +1023,8 @@ impl Launcher {
         if body.grid {
             div()
                 .flex()
-                .gap(CELL_GAP)
-                .h(CELL_HEIGHT + CELL_GAP)
+                .gap(cell_gap())
+                .h(cell_height() + cell_gap())
                 .children(cells)
                 .into_any_element()
         } else {
@@ -1133,7 +1132,7 @@ impl Launcher {
                     ElementId::from("launcher-inspector"),
                     self.inspected.0.clone(),
                 ),
-                Animation::new(motion::FAST).with_easing(motion::ease_out()),
+                motion::animation(motion::Transition::Fade, motion::fast(), motion::ease_out()),
                 |el, t| el.opacity(t),
             )
             .into_any_element()
@@ -1227,7 +1226,10 @@ impl Focusable for Launcher {
 
 impl Render for Launcher {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        window.set_rem_size(cx.theme().font_size);
+        window.set_rem_size(cx.theme().font_size());
+        // A theme reload that changes the launcher tokens resizes it in place.
+        let wanted = launcher_size(&Config::global(cx).launcher, cx);
+        self.fit.request(window, wanted);
         if !self.focus_handle.is_focused(window) {
             self.focus_handle.focus(window, cx);
         }
@@ -1244,7 +1246,8 @@ impl Render for Launcher {
             .map_or(SharedString::default(), |item| item.id.clone());
         if key != self.inspected.0 {
             let now = Instant::now();
-            self.inspector_fade = now - self.inspected.1 > INSPECTOR_REPEAT;
+            // A change while the last fade still runs skips the next one.
+            self.inspector_fade = now - self.inspected.1 > motion::fast();
             self.inspected = (key, now);
         }
         let inspector = self.render_inspector(window, cx);
@@ -1324,7 +1327,7 @@ impl Render for Launcher {
             .size_full()
             .child(
                 LauncherFrame::new(self.scope_chip(), query)
-                    .background(panel_fill(Config::global(cx).launcher.opacity, cx))
+                    .background(panel_fill(cx.theme().tokens().surface.launcher, cx))
                     .trailing(trailing)
                     .index(index)
                     .inspector(inspector)
@@ -1339,11 +1342,9 @@ pub fn init(cx: &mut App) {
 
 fn launcher_size(cfg: &config::LauncherConfig, cx: &App) -> Size<gpui::Pixels> {
     let screen = crate::state::display_extent(None, cx);
-    let width = cfg
-        .width
+    let width = f32::from(ui::dimension(|s| s.launcher_width))
         .min(f32::from(screen.width) - cfg.margin_left - cfg.margin_right);
-    let height = cfg
-        .height
+    let height = f32::from(ui::dimension(|s| s.launcher_height))
         .min(f32::from(screen.height) - cfg.margin_top - cfg.margin_bottom);
     Size::new(px(width.max(1.)), px(height.max(1.)))
 }

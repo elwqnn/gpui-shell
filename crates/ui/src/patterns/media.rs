@@ -3,7 +3,7 @@
 
 use gpui::{
     App, ImageSource, IntoElement, ObjectFit, ParentElement, RenderOnce, ScrollHandle,
-    SharedString, Window, div, img, prelude::*, px,
+    SharedString, Window, div, img, prelude::*,
 };
 
 use super::launcher::Handler;
@@ -11,13 +11,8 @@ use super::surface::{PanelFrame, card, on_click};
 use crate::{
     ActiveTheme, ButtonCommon, ButtonSize, Clickable, Color, EmptyState, Icon, IconButton,
     IconName, IconSize, Label, LabelCommon, PanelHeader, ProgressBar, Radius, Spacing, TextRole,
-    Toggleable, format_track_time, h_flex, v_flex,
+    Toggleable, dimension, format_track_time, h_flex, v_flex,
 };
-
-pub const PANEL_WIDTH: f32 = 380.;
-pub const PANEL_MAX_HEIGHT: f32 = 600.;
-const COVER_SIZE: f32 = 56.;
-const COVER_ICON_SIZE: f32 = 18.;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum PlayerStatus {
@@ -92,16 +87,16 @@ fn track_progress(position_us: i64, duration_us: i64) -> impl IntoElement {
 fn cover(source: Option<ImageSource>, cx: &App) -> impl IntoElement {
     let well = h_flex()
         .flex_none()
-        .size(px(COVER_SIZE))
+        .size(dimension(|s| s.artwork))
         .justify_center()
-        .rounded(Radius::Medium.pixels())
+        .rounded(Radius::Large.pixels())
         .overflow_hidden()
         .bg(cx.theme().colors().elevated_surface_background);
     match source {
         Some(source) => well.child(img(source).size_full().object_fit(ObjectFit::Cover)),
         None => well.child(
             Icon::new(IconName::Music)
-                .size(IconSize::design(COVER_ICON_SIZE))
+                .size(IconSize::Large)
                 .color(Color::Muted),
         ),
     }
@@ -125,7 +120,7 @@ impl RenderOnce for MediaPlayer {
                 v_flex()
                     .flex_1()
                     .min_w_0()
-                    .gap(px(1.))
+                    .gap(Spacing::XXSmall.pixels())
                     .child(Label::new(self.title).role(TextRole::Title).truncate())
                     .children(self.artist.map(|artist| {
                         Label::new(artist)
@@ -180,7 +175,7 @@ impl RenderOnce for MediaPlayer {
                 )
                 .children(volume.map(|volume| {
                     h_flex()
-                        .gap(Spacing::Small.pixels())
+                        .gap(Spacing::Medium.pixels())
                         .child(step("volume-down", IconName::Dash, controls.on_volume_down))
                         .child(Label::new(volume_label(volume)).role(TextRole::DataSm))
                         .child(step("volume-up", IconName::Plus, controls.on_volume_up))

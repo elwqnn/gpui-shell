@@ -1,7 +1,6 @@
 use gpui::{App, Bounds, DisplayId, Size, point, px};
 
 use super::config::DockGeometry;
-use ui::patterns::dock::HIDDEN_STRIP;
 
 pub(super) fn monitor_name_for_display(
     display_id: Option<DisplayId>,
@@ -82,9 +81,9 @@ pub(super) fn hidden_strip_size(
     dock_size: Size<gpui::Pixels>,
 ) -> Size<gpui::Pixels> {
     if position.is_vertical() {
-        Size::new(px(HIDDEN_STRIP), dock_size.height)
+        Size::new(ui::dimension(|s| s.dock_hidden_strip), dock_size.height)
     } else {
-        Size::new(dock_size.width, px(HIDDEN_STRIP))
+        Size::new(dock_size.width, ui::dimension(|s| s.dock_hidden_strip))
     }
 }
 

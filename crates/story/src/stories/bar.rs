@@ -46,14 +46,14 @@ fn content(icon: IconName, label: &'static str, vertical: bool) -> AnyElement {
             .items_center()
             .gap(px(2.))
             .whitespace_nowrap()
-            .child(Icon::new(icon).size(IconSize::Small))
+            .child(Icon::new(icon).size(IconSize::Medium))
             .child(Label::new(label).size(TextSize::XSmall))
             .into_any_element()
     } else {
         h_flex()
             .items_center()
             .gap(px(4.))
-            .child(Icon::new(icon).size(IconSize::Small))
+            .child(Icon::new(icon).size(IconSize::Medium))
             .child(Label::new(label).size(TextSize::Small))
             .into_any_element()
     }
@@ -63,7 +63,7 @@ fn group(icons: &[IconName], vertical: bool, cx: &App) -> AnyElement {
     let colors = cx.theme().colors();
     let dots = icons
         .iter()
-        .map(|icon| Icon::new(*icon).size(IconSize::Small).into_any_element());
+        .map(|icon| Icon::new(*icon).size(IconSize::Medium).into_any_element());
 
     BarChip::new(
         div()
@@ -99,7 +99,7 @@ fn horizontal_bar(cx: &App) -> AnyElement {
         .child(
             BarSurface::new(BarEdge::Top)
                 .border(true)
-                .padding(BarRhythm::derive(ChipGeometry::STANDARD_THICKNESS).unit)
+                .padding(BarRhythm::derive(ChipGeometry::standard_thickness()).unit)
                 .start([flush([
                     chip(IconName::Layout, "1", false, cx),
                     group(&[IconName::Cpu, IconName::MemoryStick], false, cx),
@@ -144,7 +144,7 @@ fn floating_bar(cx: &App) -> AnyElement {
                     radius: Radius::XLarge.pixels(),
                 })
                 .border(true)
-                .padding(BarRhythm::derive(ChipGeometry::STANDARD_THICKNESS).unit)
+                .padding(BarRhythm::derive(ChipGeometry::standard_thickness()).unit)
                 .start([chip(IconName::Layout, "1", false, cx)])
                 .end([chip(IconName::Clock, "09:41", false, cx)]),
         )
@@ -179,7 +179,7 @@ fn framed_screen(cx: &App) -> AnyElement {
             div().absolute().left(px(6.)).right(px(6.)).h(BAR).child(
                 BarSurface::new(BarEdge::Top)
                     .shape(BarShape::Framed)
-                    .padding(BarRhythm::derive(ChipGeometry::STANDARD_THICKNESS).unit)
+                    .padding(BarRhythm::derive(ChipGeometry::standard_thickness()).unit)
                     .start([chip(IconName::Layout, "1", false, cx)])
                     .end([chip(IconName::Clock, "09:41", false, cx)]),
             ),
@@ -199,7 +199,7 @@ fn bare_chips(cx: &App) -> AnyElement {
                 h_flex()
                     .items_center()
                     .gap(px(4.))
-                    .child(Icon::new(IconName::Wifi).size(IconSize::Small))
+                    .child(Icon::new(IconName::Wifi).size(IconSize::Medium))
                     .child(Label::new("Home").size(TextSize::Small)),
             )
             .border(transparent),

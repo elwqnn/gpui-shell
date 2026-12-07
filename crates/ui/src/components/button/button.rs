@@ -1,6 +1,6 @@
 //! [`Button`] - text button with an optional leading icon and trailing mark.
 
-use crate::theme::{Color, Spacing, TextRole, radius_px};
+use crate::theme::{Color, Radius, Spacing, TextRole, dimension};
 use gpui::{
     AnyView, App, ClickEvent, CursorStyle, ElementId, FocusHandle, IntoElement, ParentElement,
     Pixels, RenderOnce, SharedString, Styled, Window, prelude::FluentBuilder, px,
@@ -133,11 +133,11 @@ impl RenderOnce for Button {
             .padding(metrics.padding_x, px(0.))
             .child(
                 h_flex()
-                    .when(has_end_icon, |this| this.mr(px(-2.)))
+                    .when(has_end_icon, |this| this.mr(-Spacing::XXSmall.pixels()))
                     .gap(if has_end_icon {
                         Spacing::Medium.pixels()
                     } else {
-                        Spacing::Small.pixels()
+                        Spacing::XSmall.pixels()
                     })
                     .when_some(self.icon, |this, name| this.child(icon(name)))
                     .child(
@@ -162,25 +162,25 @@ struct Metrics {
 fn metrics_for(size: ButtonSize) -> Metrics {
     match size {
         ButtonSize::Compact => Metrics {
-            height: px(22.),
+            height: dimension(|s| s.control_small),
             padding_x: Spacing::Medium.pixels(),
-            radius: radius_px(6.),
+            radius: Radius::Small.pixels(),
             role: TextRole::Tag,
-            icon: IconSize::design(12.),
+            icon: IconSize::XSmall,
         },
         ButtonSize::Default => Metrics {
-            height: px(28.),
+            height: dimension(|s| s.control_medium),
             padding_x: Spacing::Large.pixels(),
-            radius: radius_px(7.),
+            radius: Radius::Large.pixels(),
             role: TextRole::Action,
-            icon: IconSize::design(14.),
+            icon: IconSize::Medium,
         },
         ButtonSize::Large => Metrics {
-            height: px(36.),
+            height: dimension(|s| s.control_xlarge),
             padding_x: Spacing::XLarge.pixels(),
-            radius: radius_px(10.),
+            radius: Radius::XLarge.pixels(),
             role: TextRole::Action,
-            icon: IconSize::design(16.),
+            icon: IconSize::Medium,
         },
     }
 }

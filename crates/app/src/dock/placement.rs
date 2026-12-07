@@ -110,8 +110,9 @@ pub(super) fn dock_panel_placement_from_event(
         .unwrap_or_else(|| Bounds::new(point(px(0.0), px(0.0)), window.viewport_size()));
     // The dock is laid out inside the bar's and the frame's zones; the menu
     // inside the dock's own as well, when it reserves its space.
-    let around_dock = frame_hole(display, ShellWindows::reserved_edges(cx, false));
-    let usable = frame_hole(display, ShellWindows::reserved_edges(cx, true));
+    let display_id = ShellWindows::display(cx, window).map(|display| display.id());
+    let around_dock = frame_hole(display, ShellWindows::reserved_edges(display_id, cx, false));
+    let usable = frame_hole(display, ShellWindows::reserved_edges(display_id, cx, true));
 
     dock_panel_placement(geometry, anchor, dock_size, menu_size, around_dock, usable)
 }

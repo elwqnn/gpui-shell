@@ -3,9 +3,9 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use crate::theme::{ActiveTheme, Color, Radius, Spacing, TextRole};
+use crate::theme::{ActiveTheme, Color, Radius, Spacing, TextRole, dimension, popover_shadow};
 use gpui::{
-    AnyElement, AnyView, App, Bounds, BoxShadow, Context, Div, ElementId, FontStyle, IntoElement,
+    AnyElement, AnyView, App, Bounds, Context, Div, ElementId, FontStyle, Hsla, IntoElement,
     ParentElement, Pixels, Point, Render, SharedString, Size, Stateful, Styled, TextRun, Window,
     canvas, div, font, point, prelude::*, px, size,
 };
@@ -13,9 +13,6 @@ use gpui::{
 use crate::components::label::{Label, LabelCommon};
 use crate::components::stack::{h_flex, v_flex};
 use crate::traits::StyledExt;
-
-const ANCHOR_GAP: Pixels = px(6.);
-const WINDOW_EDGE: Pixels = px(4.);
 
 /// The only part of the shell with a shadow.
 pub struct Tooltip {
@@ -81,15 +78,9 @@ impl Tooltip {
             .ui_font()
             .px(Spacing::Medium.pixels())
             .py(Spacing::XSmall.pixels())
-            .rounded(Radius::Medium.pixels())
+            .rounded(Radius::Large.pixels())
             .bg(colors.elevated_surface_background)
-            .shadow(vec![BoxShadow {
-                color: colors.background,
-                offset: point(px(0.), px(2.)),
-                blur_radius: px(8.),
-                spread_radius: px(0.),
-                inset: false,
-            }])
+            .shadow(popover_shadow(colors.background))
             .child(
                 Label::new(self.title.clone())
                     .role(TextRole::Tag)
@@ -117,7 +108,8 @@ impl Tooltip {
             let run = TextRun {
                 len: text.len(),
                 font: tag.clone(),
-                color: gpui::black(),
+                // Measurement only; the colour never paints.
+                color: Hsla::default(),
                 background_color: None,
                 underline: None,
                 strikethrough: None,
@@ -147,15 +139,17 @@ pub fn tooltip_origin(
     size: Size<Pixels>,
     area: Bounds<Pixels>,
 ) -> Point<Pixels> {
-    let above = control.top() - ANCHOR_GAP - size.height;
+    let gap = dimension(|s| s.tooltip_anchor_gap);
+    let edge = dimension(|s| s.tooltip_window_edge);
+    let above = control.top() - gap - size.height;
     let y = if above >= area.top() {
         above
     } else {
-        control.bottom() + ANCHOR_GAP
+        control.bottom() + gap
     };
     let x = (control.center().x - size.width / 2.)
-        .min(area.right() - WINDOW_EDGE - size.width)
-        .max(area.left() + WINDOW_EDGE);
+        .min(area.right() - edge - size.width)
+        .max(area.left() + edge);
     point(x, y)
 }
 
@@ -197,7 +191,7 @@ impl Render for Tooltip {
             // Outer offset keeps the card from appearing directly under the cursor.
             return div()
                 .pl(Spacing::XSmall.pixels())
-                .pt(Spacing::Small.pixels())
+                .pt(Spacing::Medium.pixels())
                 .child(chip)
                 .into_any_element();
         };
@@ -231,10 +225,10 @@ mod tests {
         let viewport = bounds(0., 0., 340., 482.);
         let chip = size(px(102.), px(24.));
         let middle = tooltip_origin(bounds(100., 356., 22., 22.), chip, viewport);
-        assert_eq!(middle, point(px(60.), px(326.)));
+        assert_eq!(middle, point(px(60.), px(324.)));
         let right = tooltip_origin(bounds(283., 356., 22., 22.), chip, viewport);
-        assert_eq!(right, point(px(234.), px(326.)));
+        assert_eq!(right, point(px(234.), px(324.)));
         let top = tooltip_origin(bounds(4., 13., 28., 28.), chip, viewport);
-        assert_eq!(top, point(px(4.), px(47.)));
+        assert_eq!(top, point(px(4.), px(49.)));
     }
 }

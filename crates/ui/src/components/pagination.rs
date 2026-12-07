@@ -2,9 +2,9 @@
 
 use std::rc::Rc;
 
-use crate::theme::{ActiveTheme, Color, Radius, Spacing};
+use crate::theme::{ActiveTheme, Color, Radius, Spacing, border_width, dimension};
 use gpui::{
-    App, ElementId, IntoElement, RenderOnce, SharedString, Styled, Window, div, prelude::*, px,
+    App, ElementId, IntoElement, RenderOnce, SharedString, Styled, Window, div, prelude::*,
 };
 
 use crate::components::icon::{Icon, IconName, IconSize};
@@ -133,7 +133,7 @@ impl RenderOnce for Pagination {
         let current = self.current_page.clamp(1, self.total_pages);
         let total = self.total_pages;
 
-        let btn_size = px(32.0);
+        let btn_size = dimension(|s| s.control_large);
         let radius = Radius::XSmall.pixels();
 
         let nav_button = |id_suffix: &str,
@@ -148,9 +148,9 @@ impl RenderOnce for Pagination {
                 .items_center()
                 .justify_center()
                 .rounded(radius)
-                .border_1()
+                .border(border_width())
                 .border_color(colors.border_variant)
-                .child(Icon::new(icon).size(IconSize::Small).color(if enabled {
+                .child(Icon::new(icon).size(IconSize::XSmall).color(if enabled {
                     Color::Default
                 } else {
                     Color::Disabled
@@ -204,7 +204,7 @@ impl RenderOnce for Pagination {
                             .items_center()
                             .justify_center()
                             .rounded(radius)
-                            .border_1()
+                            .border(border_width())
                             .px(Spacing::XSmall.pixels());
 
                         let btn = if is_current {

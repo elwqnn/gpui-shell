@@ -31,11 +31,26 @@ impl ConfigSignals {
             revision: Mutable::new(0),
         };
         cx.set_global(signals);
+        cx.observe_global::<ui::Theme>(Self::resend).detach();
     }
 
     #[inline(always)]
     pub fn global(cx: &App) -> &Self {
         cx.global::<Self>()
+    }
+
+    /// Wake the layout watchers after a theme change: their deduped keys
+    /// read token sizes, so only a size that moved reopens a window.
+    fn resend(cx: &mut App) {
+        // A mutable borrow marks a `Mutable` changed without a clone.
+        fn wake<T>(value: &Mutable<T>) {
+            let _ = &mut *value.lock_mut();
+        }
+        let signals = Self::global(cx);
+        wake(&signals.bar);
+        wake(&signals.dock);
+        wake(&signals.frame);
+        wake(&signals.panels);
     }
 
     pub(super) fn publish(cx: &App) {

@@ -95,7 +95,7 @@ impl Render for MenuStory {
             vec![example(
                 "Anchored popover menu",
                 v_flex()
-                    .gap(Spacing::Small.pixels())
+                    .gap(Spacing::Medium.pixels())
                     .child(trigger_with_capture)
                     .when(menu_open, |this| {
                         let Some(bounds) = trigger_bounds else {

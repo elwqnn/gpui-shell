@@ -1,9 +1,9 @@
 //! Sheet - a panel overlay that slides in from a window edge.
 
-use crate::theme::{ActiveTheme, Spacing};
+use crate::theme::{ActiveTheme, Fade, Opacity, Spacing, border_width, dimension};
 use gpui::{
     AnyElement, App, FocusHandle, IntoElement, ParentElement, Pixels, RenderOnce, SharedString,
-    Window, hsla, prelude::*, px,
+    Window, prelude::*,
 };
 use smallvec::SmallVec;
 
@@ -41,8 +41,8 @@ impl Sheet {
             side: SheetSide::default(),
             title: None,
             children: SmallVec::new(),
-            width: px(360.0),
-            height: px(300.0),
+            width: dimension(|s| s.sheet_width),
+            height: dimension(|s| s.sheet_height),
         }
     }
 
@@ -89,14 +89,14 @@ impl RenderOnce for Sheet {
             .gap(Spacing::Medium.pixels())
             .p(Spacing::Large.pixels())
             .bg(colors.elevated_surface_background)
-            .border_1()
+            .border(border_width())
             .border_color(colors.border)
             .when_some(self.title, |this, title| {
                 this.child(Label::new(title).size(TextSize::Large))
             })
             .child(
                 v_flex()
-                    .gap(Spacing::Small.pixels())
+                    .gap(Spacing::Medium.pixels())
                     .children(self.children),
             );
 
@@ -114,6 +114,7 @@ pub fn sheet_overlay(
     focus_handle: FocusHandle,
     sheet: Sheet,
     on_dismiss: impl Fn(&mut Window, &mut App) + 'static,
+    cx: &App,
 ) -> impl IntoElement {
     let side = sheet.side;
     overlay_shell(
@@ -121,7 +122,7 @@ pub fn sheet_overlay(
             id: "sheet-backdrop",
             focus_handle,
             priority: OVERLAY_PRIORITY_MODAL,
-            backdrop: Some(hsla(0.0, 0.0, 0.0, 0.35)),
+            backdrop: Some(cx.theme().ink().fade(Opacity::Scrim)),
             placement: OverlayPlacement::Edge(side),
         },
         on_dismiss,

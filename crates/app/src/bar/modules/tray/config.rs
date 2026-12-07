@@ -6,11 +6,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TrayConfig {
-    /// Size in px of each tray icon. Unset, tray icons are as big as the
-    /// bar's other icons.
+    /// Deprecated: `[tokens.size] tray_icon` in theme.toml.
+    #[serde(skip_serializing)]
     pub icon_size: Option<f32>,
-}
-
-impl TrayConfig {
-    pub const ICON_SIZE: f32 = 15.0;
 }

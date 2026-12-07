@@ -9,17 +9,28 @@ The `[notification]` section controls the notification center and the popups.
 
 | Option               | Type     | Default       | Description |
 | -------------------- | -------- | ------------- | ----------- |
-| `center_width`       | `float`  | `420.0`       | Width of the notification center. |
-| `center_height`      | `float`  | `540.0`       | Maximum height of the notification center. Past it, the list scrolls. |
 | `popup_position`     | `string` | `"top-right"` | `top-left`, `top-right`, `bottom-left` or `bottom-right`. |
-| `popup_width`        | `float`  | `360.0`       | Width of a popup. The popup window is 24 px wider. |
-| `popup_height`       | `float`  | `320.0`       | Maximum height of the popup stack at rest. Hovered, the stack grows to the screen height and then scrolls. |
 | `popup_margin_top`   | `float`  | `0.0`         | Space added past the gap that the popups keep from the bar and the screen edge. |
 | `popup_margin_right` | `float`  | `0.0`         | Same, on the right. |
 | `popup_margin_bottom`| `float`  | `0.0`         | Same, at the bottom. |
 | `popup_margin_left`  | `float`  | `0.0`         | Same, on the left. |
 | `popup_stack_limit`  | `int`    | `16`          | Most popups at once. Older ones stay in the notification center. |
-| `opacity`            | `float`  | unset         | Opacity of the popups, from 0.0 to 1.0. Unset, it follows `opacity` in `theme.toml`. The center follows `[panels] opacity`. |
+
+## Sizes
+
+The sizes are theme tokens in `theme.toml`; a theme hot reload resizes the
+windows:
+
+| Token | Default | Description |
+| ----- | ------- | ----------- |
+| `[tokens.size] notification_center_width` | `105` (420 px) | Width of the notification center. |
+| `[tokens.size] notification_center_height` | `135` (540 px) | Maximum height of the notification center. Past it, the list scrolls. |
+| `[tokens.size] toast_width` | `90` (360 px) | Width of a popup. The popup window is 24 px wider. |
+| `[tokens.size] notification_popup_height` | `80` (320 px) | Maximum height of the popup stack at rest. Hovered, the stack grows to the screen height and then scrolls. |
+| `[tokens.surface] notification` | unset | Opacity of the popups. Unset, it follows `opacity`. The center follows `[tokens.surface] panel`. |
+
+`center_width`, `center_height`, `popup_width`, `popup_height` and `opacity`
+in `[notification]` are deprecated. For one release the old key still applies, with a warning and a `gpuishell --validate` note; a token set in `theme.toml` wins over it. See the [theme reference](/gpui-shell/reference/theme/#moved-from-configtoml).
 
 Only the margins on the anchored sides apply. With the default margins, the
 popups sit 12 px under the bar and their edge lines up with the bar islands.

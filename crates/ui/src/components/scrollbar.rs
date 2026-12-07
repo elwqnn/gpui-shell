@@ -1,5 +1,6 @@
 //! Minimal scrollbar indicator for [`gpui::ScrollHandle`]-driven content.
 
+use crate::components::scroll_metrics::{SCROLLBAR_MIN_THUMB_RATIO, scrollbar_thickness};
 use crate::theme::{ActiveTheme, Radius};
 use gpui::{
     App, IntoElement, MouseButton, ParentElement, Pixels, RenderOnce, ScrollHandle, Styled, Window,
@@ -27,7 +28,7 @@ impl Scrollbar {
         Self {
             scroll_handle,
             axis: ScrollbarAxis::Vertical,
-            thickness: px(10.0),
+            thickness: scrollbar_thickness(),
         }
     }
 
@@ -35,7 +36,7 @@ impl Scrollbar {
         Self {
             scroll_handle,
             axis: ScrollbarAxis::Horizontal,
-            thickness: px(10.0),
+            thickness: scrollbar_thickness(),
         }
     }
 
@@ -46,9 +47,6 @@ impl Scrollbar {
         self
     }
 }
-
-/// Minimum thumb length as a fraction of the track.
-const MIN_THUMB_RATIO: f32 = 0.08;
 
 impl RenderOnce for Scrollbar {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
@@ -67,7 +65,7 @@ impl RenderOnce for Scrollbar {
                     (px(0.0), px(0.0))
                 } else {
                     let content_height = viewport + max;
-                    let ratio = (viewport / content_height).clamp(MIN_THUMB_RATIO, 1.0);
+                    let ratio = (viewport / content_height).clamp(SCROLLBAR_MIN_THUMB_RATIO, 1.0);
                     let th = viewport * ratio;
                     let scroll_ratio = ((-offset.y.as_f32()) / max).clamp(0.0, 1.0);
                     let tt = (viewport - th) * scroll_ratio;
@@ -113,7 +111,7 @@ impl RenderOnce for Scrollbar {
                     (px(0.0), px(0.0))
                 } else {
                     let content_width = viewport + max;
-                    let ratio = (viewport / content_width).clamp(MIN_THUMB_RATIO, 1.0);
+                    let ratio = (viewport / content_width).clamp(SCROLLBAR_MIN_THUMB_RATIO, 1.0);
                     let tw = viewport * ratio;
                     let scroll_ratio = ((-offset.x.as_f32()) / max).clamp(0.0, 1.0);
                     let tl = (viewport - tw) * scroll_ratio;

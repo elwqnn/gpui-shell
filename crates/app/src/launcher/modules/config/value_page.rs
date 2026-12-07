@@ -4,7 +4,7 @@
 use gpui::Context;
 use ui::IconName;
 
-use super::schema::{ConfigPath, Editable, Editor, Field};
+use super::schema::{ConfigPath, Editable, Editor, Field, ThemeToken};
 use super::section_page::{file_actions, file_fact, watch_revision};
 use crate::launcher::action::{Action, ActionPanel, Outcome};
 use crate::launcher::content::{Content, EmptyView, Inspector, Item, List};
@@ -59,7 +59,10 @@ impl<S: Editable> ValuePage<S> {
                     title: format!("Set to {shown}"),
                     subtitle: None,
                     action: Action::new("Set", move |_, cx| {
-                        path.write(&field, |s| (lens.set)(s, value), cx);
+                        match field.token {
+                            Some(token) => ThemeToken::write(&[(token, Some(value))], cx),
+                            None => path.write(&field, |s| (lens.set)(s, value), cx),
+                        }
                         Outcome::Pop
                     }),
                 })
@@ -85,12 +88,12 @@ impl<S: Editable> ValuePage<S> {
 impl<S: Editable> LauncherPage for ValuePage<S> {
     fn content(&mut self, query: &str, cx: &mut Context<Self>) -> Content {
         let current = self.field.display(self.path.read(cx));
-        let key = self.path.key_string(self.field.key);
+        let key = self.path.field_key(&self.field);
         let inspector = |title: String| {
             let inspector = Inspector::new(title)
                 .fact("Key", key.clone())
                 .fact("Current", current.clone())
-                .fact("Default", self.field.display(&S::default()))
+                .fact("Default", self.field.display_default())
                 .fact("File", file_fact());
             if self.field.description.is_empty() {
                 inspector

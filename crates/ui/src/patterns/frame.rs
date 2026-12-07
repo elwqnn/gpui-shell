@@ -9,6 +9,7 @@ use gpui::{
 };
 
 use super::BarEdge;
+use crate::theme::border_width;
 
 #[derive(IntoElement)]
 #[must_use = "ScreenFrame does nothing unless rendered"]
@@ -224,12 +225,14 @@ impl RenderOnce for ScreenFrame {
 
                 if let Some(color) = self.border {
                     // Centre the hairline on the hole's edge pixel, not between two.
+                    let width = border_width();
+                    let half = width / 2.;
                     let line = Bounds {
-                        origin: point(hole.origin.x + px(0.5), hole.origin.y + px(0.5)),
-                        size: size(hole.size.width - px(1.), hole.size.height - px(1.)),
+                        origin: point(hole.origin.x + half, hole.origin.y + half),
+                        size: size(hole.size.width - width, hole.size.height - width),
                     };
-                    let mut stroke = PathBuilder::stroke(px(1.));
-                    rounded_rect(&mut stroke, line, self.radius - px(0.5));
+                    let mut stroke = PathBuilder::stroke(width);
+                    rounded_rect(&mut stroke, line, self.radius - half);
                     if let Ok(path) = stroke.build() {
                         window.paint_path(path, color);
                     }

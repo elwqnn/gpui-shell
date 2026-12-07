@@ -20,7 +20,7 @@ impl Render for ButtonLinkStory {
                 example(
                     "Colors",
                     v_flex()
-                        .gap(Spacing::Small.pixels())
+                        .gap(Spacing::Medium.pixels())
                         .child(ButtonLink::new("Default", "https://example.com"))
                         .child(
                             ButtonLink::new("Accent", "https://example.com")
@@ -35,7 +35,7 @@ impl Render for ButtonLinkStory {
                 example(
                     "Sizes",
                     v_flex()
-                        .gap(Spacing::Small.pixels())
+                        .gap(Spacing::Medium.pixels())
                         .child(
                             ButtonLink::new("XSmall", "https://example.com")
                                 .label_size(TextSize::XSmall),

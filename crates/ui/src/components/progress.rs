@@ -2,11 +2,10 @@
 
 use std::f32::consts::PI;
 
-use crate::theme::{ActiveTheme, motion};
+use crate::theme::{ActiveTheme, dimension, motion};
 use gpui::{
     AnimationExt as _, App, ElementId, Hsla, IntoElement, PathBuilder, PathStyle, Pixels,
-    RenderOnce, SpringAnimation, StrokeOptions, Styled, Window, canvas, div, point, prelude::*, px,
-    relative,
+    RenderOnce, StrokeOptions, Styled, Window, canvas, div, point, prelude::*, px, relative,
 };
 use lyon::tessellation::LineCap;
 
@@ -44,7 +43,7 @@ impl ProgressBar {
             max_value,
             tone: ProgressTone::default(),
             vertical: false,
-            thickness: px(4.),
+            thickness: dimension(|s| s.track_thickness),
             length: None,
             bg_color: None,
             fg_color: None,
@@ -60,7 +59,9 @@ impl ProgressBar {
         } else {
             ProgressTone::Success
         };
-        Self::new(value, max_value).tone(tone).length(px(40.))
+        Self::new(value, max_value)
+            .tone(tone)
+            .length(dimension(|s| s.meter_length))
     }
 
     /// Springs the level to each new value; without an id it jumps.
@@ -161,7 +162,7 @@ impl RenderOnce for ProgressBar {
             Some(id) => track
                 .with_spring(
                     id,
-                    SpringAnimation::new(motion::SNAPPY).to(level),
+                    motion::spring_to(motion::Transition::Value, motion::snappy(), level),
                     move |track, level| track.child(fill(level)),
                 )
                 .into_any_element(),

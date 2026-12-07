@@ -51,7 +51,7 @@ impl Render for ModalStory {
                         .child(Label::new("This action cannot be undone.").color(Color::Muted))
                         .footer(
                             h_flex()
-                                .gap(Spacing::Small.pixels())
+                                .gap(Spacing::Medium.pixels())
                                 .justify_end()
                                 .child(
                                     Button::new("modal-cancel", "Cancel")
@@ -89,6 +89,7 @@ impl Render for ModalStory {
                         })
                         .ok();
                     },
+                    cx,
                 ))
             })
     }

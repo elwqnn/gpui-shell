@@ -64,11 +64,12 @@ impl NotificationWidget {
 
     fn toggle_center(&self, at: Point<Pixels>, window: &Window, cx: &mut App) {
         let config = Config::global(cx);
-        let notification_config = &config.notification;
-        let size = PanelSize::FitHeight {
-            width: notification_config.center_width,
-            max_height: notification_config.center_height,
-        };
+        let size = PanelSize::fit_height(|| {
+            gpui::size(
+                ui::dimension(|s| s.notification_center_width),
+                ui::dimension(|s| s.notification_center_height),
+            )
+        });
         // The chip ends of the island lie past the widget.
         let island = self
             .bounds

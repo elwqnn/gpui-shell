@@ -12,13 +12,14 @@ use std::rc::Rc;
 use gpui::{AnyElement, App, AppContext};
 use serde::Serialize;
 use toml_edit::ser::ValueSerializer;
-use ui::IconName;
+use ui::{ActiveTheme, IconName, Token as _, Tokens, TokensPartial};
 
 use super::section_page::{SectionPage, child_row, hoisted_item, primary_action, search_items};
 use crate::config::Config;
 use crate::config::store::{self, Edit};
 use crate::launcher::action::Action;
 use crate::launcher::content::{Hero, Item, RelatedRow};
+use crate::launcher::modules::theme::apply_theme;
 use crate::launcher::page::Page;
 
 pub trait Editable: Serialize + Default + Clone + 'static {
@@ -110,6 +111,88 @@ macro_rules! lens {
     };
 }
 pub(crate) use lens;
+
+/// A number that lives in theme.toml's `[tokens]`, not in `config.toml`.
+#[derive(Clone, Copy)]
+pub struct ThemeToken {
+    /// As theme.toml spells it.
+    pub key: &'static str,
+    pub slot: fn(&mut TokensPartial) -> &mut Option<f32>,
+    /// The value in effect, an unset optional token's stand-in included.
+    pub read: fn(&Tokens) -> f32,
+    /// A size in grid units, shown in px.
+    pub px: bool,
+    /// Stored in whole grid units, as the bar lays itself out.
+    pub whole: bool,
+}
+
+impl ThemeToken {
+    fn shown(self, tokens: &Tokens) -> f64 {
+        let scale = if self.px { tokens.grid.unit } else { 1. };
+        f64::from((self.read)(tokens) * scale)
+    }
+
+    pub fn value(self) -> f64 {
+        self.shown(&ui::tokens())
+    }
+
+    fn default_value(self) -> f64 {
+        self.shown(&Tokens::default())
+    }
+
+    fn is_modified(self) -> bool {
+        (self.slot)(&mut ui::tokens().fill()) != (self.slot)(&mut Tokens::default().fill())
+    }
+
+    /// `shown` as the token stores it, with `unit` px per grid unit.
+    fn stored(self, shown: f64, unit: f64) -> f32 {
+        let value = if self.px { shown / unit } else { shown };
+        (if self.whole { value.round() } else { value }) as f32
+    }
+
+    /// Set each token, `None` to unset it, and save theme.toml once.
+    pub fn write(edits: &[(ThemeToken, Option<f64>)], cx: &mut App) {
+        let mut theme = cx.theme().clone();
+        let unit = f64::from(theme.tokens().grid.unit);
+        for (token, value) in edits {
+            theme.set_token(token.slot, value.map(|v| token.stored(v, unit)));
+        }
+        apply_theme(theme, cx);
+    }
+}
+
+/// `token!(size.launcher_width)` for a size, `token!(whole size.bar_thickness)`
+/// for one in whole units, `token!(size.bar_padding or |t| ..)` for an
+/// optional one with its stand-in, `token!(raw surface.bar or |t| ..)` for an
+/// optional number shown as is.
+macro_rules! token {
+    (raw $family:ident.$name:ident or $unset:expr) => {
+        $crate::launcher::modules::config::schema::token!(@ $family.$name, false, false,
+            |t: &ui::Tokens| t.$family.$name.unwrap_or_else(|| ($unset)(t)))
+    };
+    ($family:ident.$name:ident or $unset:expr) => {
+        $crate::launcher::modules::config::schema::token!(@ $family.$name, true, false,
+            |t: &ui::Tokens| t.$family.$name.unwrap_or_else(|| ($unset)(t)))
+    };
+    (whole $family:ident.$name:ident) => {
+        $crate::launcher::modules::config::schema::token!(@ $family.$name, true, true,
+            |t: &ui::Tokens| t.$family.$name)
+    };
+    ($family:ident.$name:ident) => {
+        $crate::launcher::modules::config::schema::token!(@ $family.$name, true, false,
+            |t: &ui::Tokens| t.$family.$name)
+    };
+    (@ $family:ident.$name:ident, $px:expr, $whole:expr, $read:expr) => {
+        $crate::launcher::modules::config::schema::ThemeToken {
+            key: concat!("tokens.", stringify!($family), ".", stringify!($name)),
+            slot: |p: &mut ui::TokensPartial| &mut p.$family.$name,
+            read: $read,
+            px: $px,
+            whole: $whole,
+        }
+    };
+}
+pub(crate) use token;
 
 /// What a free-text field holds, for validation and preview.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -332,6 +415,8 @@ pub struct Field<S> {
     pub hero: Option<HeroFn<S>>,
     pub notes: Option<fn(usize) -> &'static str>,
     pub editor: Editor<S>,
+    /// Set for a row that edits theme.toml; `key` is then the token's.
+    pub token: Option<ThemeToken>,
 }
 
 impl<S> Clone for Field<S> {
@@ -345,6 +430,7 @@ impl<S> Clone for Field<S> {
             hero: self.hero.clone(),
             notes: self.notes,
             editor: self.editor.clone(),
+            token: self.token,
         }
     }
 }
@@ -360,6 +446,24 @@ impl<S: Editable> Field<S> {
             hero: None,
             notes: None,
             editor,
+            token: None,
+        }
+    }
+
+    /// A number backed by a theme token: px for a size, else 0 to 1.
+    pub fn token(label: &'static str, token: ThemeToken) -> Self {
+        let lens = Lens {
+            get: |_| 0.,
+            set: |_, _| {},
+            reset: |_| {},
+            to_toml: |_| toml_edit::Value::from(""),
+        };
+        let mut field = Self::number(token.key, label, lens);
+        field.token = Some(token);
+        if token.px {
+            field.unit("px")
+        } else {
+            field.range(0., 1.).step(0.05)
         }
     }
 
@@ -630,6 +734,9 @@ impl<S: Editable> Field<S> {
     /// The field as TOML; `None` for nested and custom fields, which span
     /// several keys.
     pub fn current_value(&self, section: &S) -> Option<toml_edit::Value> {
+        if self.token.is_some() {
+            return None;
+        }
         match &self.editor {
             Editor::Toggle(lens) => Some((lens.to_toml)(section)),
             Editor::Number { lens, .. } => Some((lens.to_toml)(section)),
@@ -651,16 +758,10 @@ impl<S: Editable> Field<S> {
                 unit,
                 ..
             } => {
-                let value = (lens.get)(section);
-                let number = if *integer {
-                    format!("{value:.0}")
-                } else {
-                    trim_float(value)
-                };
-                match unit {
-                    Some(unit) => format!("{number} {unit}"),
-                    None => number,
-                }
+                let value = self
+                    .token
+                    .map_or_else(|| (lens.get)(section), ThemeToken::value);
+                number_text(value, *integer, *unit)
             }
             Editor::Text { lens, .. } => (lens.get)(section),
             Editor::Choice {
@@ -674,9 +775,22 @@ impl<S: Editable> Field<S> {
         }
     }
 
+    /// The default as the row would show it.
+    pub fn display_default(&self) -> String {
+        match (&self.editor, self.token) {
+            (Editor::Number { integer, unit, .. }, Some(token)) => {
+                number_text(token.default_value(), *integer, *unit)
+            }
+            _ => self.display(&S::default()),
+        }
+    }
+
     /// Differs from the default. `toml_edit::Value` has no `PartialEq`, so the
     /// comparison goes through its text.
     pub fn is_modified(&self, section: &S) -> bool {
+        if let Some(token) = self.token {
+            return token.is_modified();
+        }
         match &self.editor {
             Editor::Nested { modified, .. } => return modified(section),
             Editor::Bundle(fields) => return fields.iter().any(|f| f.is_modified(section)),
@@ -815,6 +929,13 @@ impl<S: 'static> ConfigPath<S> {
         self.keys_for(field_key).join(".")
     }
 
+    /// The field's key in its file: a token's, or its dotted config path.
+    pub fn field_key(&self, field: &Field<S>) -> String {
+        field
+            .token
+            .map_or_else(|| self.key_string(field.key), |token| token.key.into())
+    }
+
     /// Apply `set` to the section and record the field's new value.
     pub fn write(&self, field: &Field<S>, set: impl FnOnce(&mut S), cx: &mut App)
     where
@@ -838,11 +959,18 @@ impl<S: 'static> ConfigPath<S> {
     {
         let mut section = self.read(cx).clone();
         field.reset(&mut section);
-        let keys: Vec<&'static str> = match &field.editor {
-            Editor::Bundle(fields) => fields.iter().map(|f| f.key).collect(),
-            _ => vec![field.key],
+        let fields = match &field.editor {
+            Editor::Bundle(fields) => fields.to_vec(),
+            _ => vec![field.clone()],
         };
-        for key in keys {
+        let tokens: Vec<_> = fields
+            .iter()
+            .filter_map(|f| Some((f.token?, None)))
+            .collect();
+        if !tokens.is_empty() {
+            ThemeToken::write(&tokens, cx);
+        }
+        for key in fields.iter().filter(|f| f.token.is_none()).map(|f| f.key) {
             let get_mut = self.get_mut.clone();
             let section = section.clone();
             store::apply(cx, Edit::Remove(self.keys_for(key)), move |config| {
@@ -872,6 +1000,18 @@ impl<S: 'static> ConfigPath<S> {
         store::apply(cx, Edit::Set(keys, value), move |config| {
             *get_mut(config) = section;
         });
+    }
+}
+
+fn number_text(value: f64, integer: bool, unit: Option<&str>) -> String {
+    let number = if integer {
+        format!("{value:.0}")
+    } else {
+        trim_float(value)
+    };
+    match unit {
+        Some(unit) => format!("{number} {unit}"),
+        None => number,
     }
 }
 
@@ -914,20 +1054,44 @@ mod tests {
     /// then, and goes back to unset - not to the stand-in - on reset.
     #[test]
     fn an_optional_number_resets_to_unset() {
-        let opacity = crate::bar::config::BarConfig::fields()
+        use crate::bar::config::BarFloatingConfig;
+        let gap = BarFloatingConfig::fields()
             .into_iter()
-            .find(|field| field.key == "opacity")
+            .find(|field| field.key == "gap")
             .unwrap();
-        let mut bar = crate::bar::config::BarConfig::default();
-        assert!(!opacity.is_modified(&bar));
-        assert_eq!(opacity.display(&bar), "1");
+        let mut floating = BarFloatingConfig::default();
+        assert!(!gap.is_modified(&floating));
 
-        bar.opacity = Some(0.5);
-        assert!(opacity.is_modified(&bar));
-        assert_eq!(opacity.display(&bar), "0.5");
+        floating.gap = Some(5.0);
+        assert!(gap.is_modified(&floating));
+        assert_eq!(gap.display(&floating), "5 px");
 
-        opacity.reset(&mut bar);
-        assert_eq!(bar.opacity, None);
+        gap.reset(&mut floating);
+        assert_eq!(floating.gap, None);
+    }
+
+    /// A token row reads the token, names its theme.toml key and never
+    /// writes `config.toml`.
+    #[test]
+    fn a_token_row_reads_the_theme() {
+        let size = Field::<Config>::token("Size", token!(whole size.bar_thickness));
+        let tokens = Tokens::default();
+        let shown = f64::from(tokens.size.bar_thickness * tokens.grid.unit);
+        assert_eq!(
+            size.display_default(),
+            number_text(shown, false, Some("px"))
+        );
+        assert!(size.current_value(&Config::default()).is_none());
+        assert_eq!(
+            ConfigPath::root().field_key(&size),
+            "tokens.size.bar_thickness"
+        );
+        let opacity = token!(raw surface.bar or |t: &Tokens| t.surface.opacity);
+        assert_eq!(opacity.default_value(), f64::from(tokens.surface.opacity));
+        // 37 px is not a whole unit: the bar would render 36 and the row show 37.
+        assert_eq!(token!(whole size.bar_thickness).stored(37., 4.), 9.);
+        assert_eq!(token!(size.launcher_width).stored(37., 4.), 9.25);
+        assert_eq!(opacity.stored(0.35, 4.), 0.35);
     }
 
     #[test]
@@ -939,7 +1103,7 @@ mod tests {
         let mut config = Config::default();
         assert!(!bar.is_modified(&config));
         assert!(!bar.display(&config).is_empty());
-        config.bar.size += 1.0;
+        config.bar.floating.gap = Some(1.0);
         assert!(bar.is_modified(&config));
     }
 }

@@ -8,7 +8,7 @@ use gpui::{
     Styled, Window, div, prelude::*, relative,
 };
 
-use crate::theme::{ActiveTheme, Color, Fade, Opacity, Radius};
+use crate::theme::{ActiveTheme, Color, Fade, Opacity, Radius, Spacing, border_width};
 
 use super::button_like::{
     ButtonCommon, ButtonLike, ButtonLikeRounding, ButtonSize, ButtonStyle, SelectableButton,
@@ -269,12 +269,12 @@ impl<T: ButtonBuilder, const N: usize> RenderOnce for ToggleButtonGroup<T, N> {
                     .child(
                         h_flex()
                             .w_full()
-                            .px_2()
-                            .gap_1p5()
+                            .px(Spacing::Medium.pixels())
+                            .gap(Spacing::XSmall.pixels())
                             .justify_center()
                             .flex_none()
                             .when_some(icon, |this, icon_name| {
-                                this.py_2().child(
+                                this.py(Spacing::Medium.pixels()).child(
                                     Icon::new(icon_name).size(IconSize::XSmall).color(
                                         if is_selected {
                                             Color::Accent
@@ -300,7 +300,7 @@ impl<T: ButtonBuilder, const N: usize> RenderOnce for ToggleButtonGroup<T, N> {
                 let last_item = i == N - 1;
                 div()
                     .when(is_outlined && !last_item, |this| {
-                        this.border_r_1().border_color(border_color)
+                        this.border_r(border_width()).border_color(border_color)
                     })
                     .when(!self.auto_width, |this| this.w(relative(1. / N as f32)))
                     .overflow_hidden()
@@ -319,15 +319,15 @@ impl<T: ButtonBuilder, const N: usize> RenderOnce for ToggleButtonGroup<T, N> {
                     this.w_full()
                 }
             })
-            .rounded(Radius::Medium.pixels())
+            .rounded(Radius::Large.pixels())
             .overflow_hidden()
             .when(is_filled, |this| this.bg(colors.element_background))
             .when(is_outlined, |this| {
-                this.border_1().border_color(border_color)
+                this.border(border_width()).border_color(border_color)
             })
             .child(
                 h_flex()
-                    .when(is_transparent || is_filled, |this| this.gap_px())
+                    .when(is_transparent || is_filled, |this| this.gap(border_width()))
                     .children(entries),
             )
     }

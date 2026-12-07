@@ -4,14 +4,14 @@ use std::rc::Rc;
 
 use gpui::{
     AnimationExt as _, AnyElement, App, ClickEvent, Div, ElementId, FontStyle, FontWeight, Hsla,
-    IntoElement, Pixels, RenderOnce, SharedString, SpringAnimation, StyledText, TextRun, Window,
-    div, font, prelude::*, px,
+    IntoElement, Pixels, RenderOnce, SharedString, StyledText, TextRun, Window, div, font,
+    prelude::*, px,
 };
 
 use super::{BarCtx, BarSegment, IslandEnds};
 use crate::{
     ClickHandler, Color, FontFamily, Icon, IconName, IconSize, IconSource, Label, LabelCommon,
-    StyledExt, TextRole, h_flex, motion, v_flex,
+    StyledExt, TextRole, border_width, h_flex, motion, v_flex,
 };
 use motion::mix;
 
@@ -46,10 +46,16 @@ pub fn icon(ctx: &BarCtx, icon: impl Into<IconSource>, color: Hsla) -> Icon {
         .color(Color::Custom(color))
 }
 
-fn small_icon(ctx: &BarCtx, icon: impl Into<IconSource>, color: Hsla) -> Icon {
-    Icon::new(icon)
-        .size(ctx.metrics.small_icon)
-        .color(Color::Custom(color))
+/// Never wider than a chip, which a thin island shrinks below the glyph.
+fn small_icon(ctx: &BarCtx, icon: impl Into<IconSource>, color: Hsla) -> Div {
+    div()
+        .flex_none()
+        .size(ctx.metrics.small_icon.pixels().min(ctx.metrics.chip))
+        .child(
+            Icon::new(icon)
+                .size(IconSize::Fill)
+                .color(Color::Custom(color)),
+        )
 }
 
 pub fn value(ctx: &BarCtx, text: impl Into<SharedString>, color: Hsla) -> Label {
@@ -222,7 +228,7 @@ pub fn media_cover(ctx: &BarCtx) -> Div {
         .bg(ctx.ink.cover)
         .child(
             Icon::new(IconName::GlyphRings)
-                .size(crate::IconSize::Exact(f32::from(side)))
+                .size(IconSize::Fill)
                 .color(Color::Custom(ctx.ink.cover_glyph)),
         )
 }
@@ -274,9 +280,9 @@ pub fn layout_code(ctx: &BarCtx, code: impl Into<SharedString>) -> Label {
 pub fn divider(ctx: &BarCtx) -> Div {
     let line = div().flex_none().bg(ctx.divider_color());
     if ctx.vertical {
-        line.w(ctx.metrics.divider).h(px(1.))
+        line.w(ctx.metrics.divider).h(border_width())
     } else {
-        line.w(px(1.)).h(ctx.metrics.divider)
+        line.w(border_width()).h(ctx.metrics.divider)
     }
 }
 
@@ -363,9 +369,8 @@ pub fn bell(ctx: &BarCtx, name: impl Into<IconSource>, unread: usize, pops: usiz
                 )
                 .with_spring(
                     ("notification-bell-pop", pops),
-                    SpringAnimation::new(motion::BOUNCY)
-                        .to(0.)
-                        .from(if pops > 0 { -4. } else { 0. })
+                    motion::spring_to(motion::Transition::Bounce, motion::bouncy(), 0.)
+                        .from(motion::Metered(if pops > 0 { -4. } else { 0. }))
                         .with_epsilon(0.05),
                     |count, y| count.top(px(y)),
                 ),

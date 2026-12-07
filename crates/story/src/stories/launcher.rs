@@ -1,7 +1,7 @@
 use gpui::div;
 use ui::patterns::{
-    ActionBar, ActionHint, Hero, IndexRow, Inspector, LAUNCHER_HEIGHT, LAUNCHER_WIDTH,
-    LauncherFrame, Lead, Meta, ScopeChip, render_inspector, scope_count,
+    ActionBar, ActionHint, Hero, IndexRow, Inspector, LauncherFrame, Lead, Meta, ScopeChip,
+    render_inspector, scope_count,
 };
 
 use crate::prelude::*;
@@ -70,8 +70,8 @@ impl Render for LauncherStory {
                 example(
                     "Scope, index, inspector, act",
                     div()
-                        .w(px(LAUNCHER_WIDTH))
-                        .h(px(LAUNCHER_HEIGHT))
+                        .w(ui::dimension(|s| s.launcher_width))
+                        .h(ui::dimension(|s| s.launcher_height))
                         .child(frame)
                         .into_any_element(),
                 )

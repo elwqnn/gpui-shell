@@ -3,7 +3,7 @@
 
 use gpui::{
     AnyElement, App, Div, ElementId, IntoElement, ParentElement, RenderOnce, SharedString, Window,
-    div, prelude::*, px,
+    div, prelude::*,
 };
 
 use super::launcher::Handler;
@@ -12,12 +12,9 @@ use crate::{
     ActiveTheme, Banner, Button, ButtonCommon, ButtonSize, ButtonStyle, Chip, Clickable, Color,
     Disableable, Divider, EmptyState, F32Handler, Icon, IconButton, IconName, IconSize, Indicator,
     InputField, Label, LabelCommon, ListItem, PanelHeader, Radius, SectionLabel, Severity, Slider,
-    Spacing, Spinner, TextRole, ToggleTile, Toggleable, h_flex, swap_on_row_hover, tooltip_above,
-    v_flex,
+    Spacing, Spinner, TextRole, ToggleTile, Toggleable, dimension, h_flex, swap_on_row_hover,
+    tooltip_above, v_flex,
 };
-
-pub const PANEL_WIDTH: f32 = 340.;
-pub const PANEL_MAX_HEIGHT: f32 = 900.;
 
 pub fn icon_button(
     id: impl Into<SharedString>,
@@ -104,17 +101,17 @@ impl RenderOnce for Header {
         let md = ButtonSize::Default;
         h_flex()
             .w_full()
-            .h(px(36.))
+            .h(dimension(|s| s.control_xlarge))
             .gap(Spacing::Medium.pixels())
             .child(
                 h_flex()
                     .flex_1()
                     .min_w_0()
-                    .pl(px(10.))
-                    .gap(px(10.))
+                    .pl(Spacing::Large.pixels())
+                    .gap(Spacing::Medium.pixels())
                     .child(
                         Icon::new(self.battery_icon)
-                            .size(IconSize::design(18.))
+                            .size(IconSize::Large)
                             .color(self.battery_color),
                     )
                     .child(
@@ -149,7 +146,7 @@ impl RenderOnce for Header {
                 md,
                 self.on_profile,
             ))
-            .child(Divider::vertical().length(px(16.)))
+            .child(Divider::vertical().length(IconSize::Medium.pixels()))
             .child(icon_button("config", IconName::Sliders, "Settings", md, self.on_config).round())
             .child(
                 icon_button("power", IconName::Power, "Power", md, self.on_power)
@@ -323,12 +320,12 @@ fn scan_button(
     if spinning {
         return h_flex()
             .flex_none()
-            .size(px(28.))
+            .size(dimension(|s| s.control_medium))
             .justify_center()
             .child(
                 Spinner::new()
                     .icon(IconName::Refresh)
-                    .size(IconSize::design(16.))
+                    .size(IconSize::Medium)
                     .color(Color::Muted),
             )
             .into_any_element();
@@ -353,7 +350,7 @@ struct RowParts {
 
 /// `hovered` pins the hover, for a story.
 fn row(parts: RowParts, cx: &App) -> AnyElement {
-    let items = |items: Vec<AnyElement>| h_flex().gap(Spacing::Small.pixels()).children(items);
+    let items = |items: Vec<AnyElement>| h_flex().gap(Spacing::Medium.pixels()).children(items);
     let end = match parts.hover {
         Some(hover) if parts.hovered => Some(items(hover).into_any_element()),
         Some(hover) => {
@@ -364,22 +361,23 @@ fn row(parts: RowParts, cx: &App) -> AnyElement {
     let pinned = parts.hovered && !parts.selected;
     let hover_fill = cx.theme().colors().element_hover;
 
-    let item =
-        ListItem::new(ElementId::Name(parts.id))
-            .start_slot(Icon::new(parts.icon).size(IconSize::design(16.)).color(
-                if parts.selected {
+    let item = ListItem::new(ElementId::Name(parts.id))
+        .start_slot(
+            Icon::new(parts.icon)
+                .size(IconSize::Medium)
+                .color(if parts.selected {
                     Color::Accent
                 } else {
                     Color::Default
-                },
-            ))
-            .label(parts.label)
-            .when_some(parts.sublabel, ListItem::sublabel)
-            .toggle_state(parts.selected)
-            .when_some(parts.on_click, |item, handler| {
-                item.on_click(move |_, window, cx| handler(window, cx))
-            })
-            .when_some(end, ListItem::end_slot);
+                }),
+        )
+        .label(parts.label)
+        .when_some(parts.sublabel, ListItem::sublabel)
+        .toggle_state(parts.selected)
+        .when_some(parts.on_click, |item, handler| {
+            item.on_click(move |_, window, cx| handler(window, cx))
+        })
+        .when_some(end, ListItem::end_slot);
 
     div()
         .w_full()
@@ -391,7 +389,7 @@ fn row(parts: RowParts, cx: &App) -> AnyElement {
 
 fn spinner() -> AnyElement {
     Spinner::new()
-        .size(IconSize::design(14.))
+        .size(IconSize::Medium)
         .color(Color::Accent)
         .into_any_element()
 }
@@ -458,7 +456,7 @@ impl RenderOnce for NetworkRow {
                 NetworkState::Saved => Some(Chip::new("Saved").into_any_element()),
                 NetworkState::Secured => Some(
                     Icon::new(IconName::Lock)
-                        .size(IconSize::design(14.))
+                        .size(IconSize::Medium)
                         .color(Color::Muted)
                         .into_any_element(),
                 ),
@@ -534,8 +532,8 @@ impl RenderOnce for DeviceRow {
                 };
                 items.push(
                     h_flex()
-                        .gap(Spacing::Small.pixels())
-                        .child(Icon::new(icon).size(IconSize::design(14.)).color(color))
+                        .gap(Spacing::Medium.pixels())
+                        .child(Icon::new(icon).size(IconSize::Medium).color(color))
                         .child(
                             Label::new(format!("{level}%"))
                                 .role(TextRole::DataSm)
@@ -672,11 +670,11 @@ impl RenderOnce for PasswordPrompt {
             .child(
                 h_flex()
                     .w_full()
-                    .pl(px(10.))
-                    .gap(px(10.))
+                    .pl(Spacing::Large.pixels())
+                    .gap(Spacing::Medium.pixels())
                     .child(
                         Icon::new(IconName::Lock)
-                            .size(IconSize::design(16.))
+                            .size(IconSize::Medium)
                             .color(Color::Accent),
                     )
                     .child(

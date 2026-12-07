@@ -87,6 +87,16 @@ pub(crate) fn display_extent(display_id: Option<DisplayId>, cx: &App) -> gpui::S
         .unwrap_or_else(|| gpui::size(gpui::px(1920.), gpui::px(1080.)))
 }
 
+/// The most an exclusive zone on a `vertical` edge may take: half the display across.
+pub(crate) fn max_zone(display_id: Option<DisplayId>, vertical: bool, cx: &App) -> gpui::Pixels {
+    let extent = display_extent(display_id, cx);
+    (if vertical {
+        extent.width
+    } else {
+        extent.height
+    }) * 0.5
+}
+
 pub(crate) fn record_window_display(
     handle: AnyWindowHandle,
     display_id: Option<DisplayId>,

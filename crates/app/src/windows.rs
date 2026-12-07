@@ -1,6 +1,6 @@
 //! The shell's transient windows: panels (one at a time), the launcher and
 //! the notification popups. [`ShellWindows`] tracks what is open; [`PanelHost`]
-//! sizes a [`PanelSize::FitHeight`] panel to its content before painting it.
+//! sizes a [`PanelSize`] panel to its content before painting it.
 
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -24,9 +24,8 @@ pub struct PanelsConfig {
     /// Close the open panel when you click anywhere outside it. That click
     /// is not passed on to what is underneath.
     pub close_on_click_outside: bool,
-    /// Opacity of every panel's surface (control center, notification
-    /// center, tray menus, media panel), from 0.0 to 1.0. Unset, it follows
-    /// `opacity` in `theme.toml`.
+    /// Deprecated: `[tokens.surface] panel` in theme.toml.
+    #[serde(skip_serializing)]
     pub opacity: Option<f32>,
 }
 
@@ -43,19 +42,26 @@ impl Default for PanelsConfig {
 // Panel sizing and placement
 // ============================================================================
 
-/// How a panel window is sized.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum PanelSize {
-    /// Height follows the content, capped at `max_height` and the output.
-    FitHeight { width: f32, max_height: f32 },
-}
+/// How a panel window is sized: its width and a height cap the content
+/// fits under. Read again on every render, so a theme reload that changes
+/// the tokens behind it resizes an open panel.
+#[derive(Clone)]
+pub struct PanelSize(Rc<dyn Fn() -> Size<Pixels>>);
 
 impl PanelSize {
-    /// The size the window opens at: a fitted panel's cap.
+    pub fn fit_height(cap: impl Fn() -> Size<Pixels> + 'static) -> Self {
+        Self(Rc::new(cap))
+    }
+
+    /// The size the window opens at: the cap.
     pub fn initial(&self) -> Size<Pixels> {
-        match self {
-            PanelSize::FitHeight { width, max_height } => size(px(*width), px(*max_height)),
-        }
+        (self.0)()
+    }
+}
+
+impl std::fmt::Debug for PanelSize {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("PanelSize").field(&self.initial()).finish()
     }
 }
 
@@ -66,20 +72,6 @@ pub struct PanelConfig {
     pub anchor: Anchor,
     pub margin: (f32, f32, f32, f32), // top, right, bottom, left
     pub namespace: String,
-}
-
-impl Default for PanelConfig {
-    fn default() -> Self {
-        PanelConfig {
-            size: PanelSize::FitHeight {
-                width: 320.0,
-                max_height: 400.0,
-            },
-            anchor: Anchor::TOP | Anchor::RIGHT,
-            margin: (5.0, 5.0, 5.0, 5.0),
-            namespace: "panel".to_string(),
-        }
-    }
 }
 
 /// How far a panel or popup keeps from the bar and from the screen edges,
@@ -390,8 +382,13 @@ impl WindowFit {
         self.request(window, desired)
     }
 
-    /// Bring the window to `desired`. Returns whether to paint this frame.
+    /// Bring the window to `desired`, in whole px and never under one, with
+    /// a bounded number of tries. Returns whether to paint this frame.
     pub fn request(&mut self, window: &mut Window, desired: Size<Pixels>) -> bool {
+        let desired = size(
+            desired.width.round().max(px(1.)),
+            desired.height.round().max(px(1.)),
+        );
         if window.viewport_size() == desired {
             self.settled = true;
             self.requested = Some(desired);
@@ -427,16 +424,15 @@ pub struct PanelHost<V: Render> {
 
 impl<V: Render> Render for PanelHost<V> {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let paint = match self.size {
-            PanelSize::FitHeight { width, max_height } => self.fit.fit_height(
-                window,
-                cx,
-                self.content.clone().into_any_element(),
-                px(width),
-                px(max_height),
-                self.vertical_margin,
-            ),
-        };
+        let cap = self.size.initial();
+        let paint = self.fit.fit_height(
+            window,
+            cx,
+            self.content.clone().into_any_element(),
+            cap.width,
+            cap.height,
+            self.vertical_margin,
+        );
         div()
             .id("panel-host")
             .size_full()
@@ -540,7 +536,12 @@ impl ShellWindows {
     /// the frame's strips and, `with_dock`, a dock that reserves its space.
     /// The compositor lays a new layer surface out inside these and counts
     /// its margins from there, which gpui's display bounds do not know.
-    pub fn reserved_edges(cx: &App, with_dock: bool) -> gpui::Edges<Pixels> {
+    /// Each is capped on `display_id` as its window is.
+    pub fn reserved_edges(
+        display_id: Option<DisplayId>,
+        cx: &App,
+        with_dock: bool,
+    ) -> gpui::Edges<Pixels> {
         use ui::patterns::frame::edge_mut;
         let config = crate::config::Config::global(cx);
         let mut edges = gpui::Edges::all(px(0.));
@@ -548,16 +549,19 @@ impl ShellWindows {
             let slot = edge_mut(edges, edge.edge());
             *slot += px(depth);
         };
-        add(&mut edges, config.bar.position, config.bar.depth());
-        for (edge, thickness) in crate::frame::strips(config) {
-            add(&mut edges, edge, thickness);
+        let half = |vertical| f32::from(crate::state::max_zone(display_id, vertical, cx));
+        let (gap, thickness) = config.bar.fit(half(config.bar.is_vertical()));
+        add(&mut edges, config.bar.position, gap + thickness);
+        for (edge, _) in crate::frame::strips(config) {
+            add(&mut edges, edge, crate::frame::thickness(half));
         }
         if with_dock && config.dock.reserve_space {
             let dock = &config.dock;
             add(
                 &mut edges,
                 dock.position,
-                crate::dock::thickness(dock) + dock.edge_gap(),
+                crate::dock::thickness(dock).min(half(dock.position.is_vertical()))
+                    + dock.edge_gap(),
             );
         }
         edges
@@ -663,7 +667,7 @@ impl ShellWindows {
 
         let size = config.size;
         let Ok(handle) = cx.open_window(window_options, move |window, cx| {
-            window.set_rem_size(cx.theme().font_size);
+            window.set_rem_size(cx.theme().font_size());
             let handle = window.window_handle();
             cx.new(|cx| {
                 // Panels also close themselves (Escape, picking an entry).

@@ -2,7 +2,7 @@ use std::rc::Rc;
 
 use gpui::{AnyElement, Bounds, Div, Entity, ScrollHandle, div, point, size};
 use ui::patterns::control_center::{
-    BluetoothCard, DeviceRow, Header, Level, NetworkRow, NetworkState, PANEL_WIDTH, PasswordPrompt,
+    BluetoothCard, DeviceRow, Header, Level, NetworkRow, NetworkState, PasswordPrompt,
     PowerActions, Tile, Toggles, VpnRow, WifiCard, bluetooth_card, levels_card, password_card,
     power_card, toggles, vpn_card, wifi_card,
 };
@@ -319,6 +319,7 @@ impl Render for ControlCenterState {
         };
         // gpui draws a tooltip at the pointer + 1.
         let tooltip = self.tooltip.clone().map(|tooltip| {
+            tooltip.update(cx, |tooltip, _| *tooltip = forget_tooltip());
             let (x, y, side) = FORGET;
             div()
                 .absolute()
@@ -329,7 +330,7 @@ impl Render for ControlCenterState {
 
         div()
             .relative()
-            .w(px(PANEL_WIDTH))
+            .w(ui::dimension(|s| s.control_center_width))
             .h_full()
             .child(
                 PanelFrame::new(&self.scroll)
@@ -342,17 +343,21 @@ impl Render for ControlCenterState {
     }
 }
 
+/// Built at render: the panel width is a live token.
+fn forget_tooltip() -> Tooltip {
+    let (x, y, side) = FORGET;
+    let forget = Bounds::new(point(px(x), px(y)), size(px(side), px(side)));
+    let panel = Bounds::new(
+        point(px(0.), px(0.)),
+        size(ui::dimension(|s| s.control_center_width), px(482.)),
+    );
+    Tooltip::new("Forget network")
+        .above(forget, forget.center())
+        .inside(panel)
+}
+
 fn view(fixture: Fixture, cx: &mut App) -> AnyView {
-    let tooltip = (fixture.section == Section::Tooltip).then(|| {
-        let (x, y, side) = FORGET;
-        let forget = Bounds::new(point(px(x), px(y)), size(px(side), px(side)));
-        let panel = Bounds::new(point(px(0.), px(0.)), size(px(PANEL_WIDTH), px(482.)));
-        cx.new(|_| {
-            Tooltip::new("Forget network")
-                .above(forget, forget.center())
-                .inside(panel)
-        })
-    });
+    let tooltip = (fixture.section == Section::Tooltip).then(|| cx.new(|_| forget_tooltip()));
     cx.new(|_| ControlCenterState {
         fixture,
         scroll: ScrollHandle::new(),

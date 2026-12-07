@@ -601,7 +601,7 @@ pub fn divider(_: &mut Window, cx: &mut App) -> AnyView {
                             .gap(Spacing::Medium.pixels())
                             .child(value("EN", Color::Default))
                             .child(Divider::vertical().length(px(16.)))
-                            .child(Icon::new(IconName::Wifi).size(IconSize::Small)),
+                            .child(Icon::new(IconName::Wifi).size(IconSize::Medium)),
                     ),
                 ),
             ],
@@ -725,7 +725,11 @@ pub fn glyphs(_: &mut Window, cx: &mut App) -> AnyView {
                     IconName::GlyphRings,
                     IconName::GlyphQuatrefoil,
                 ]
-                .map(|glyph| Icon::new(glyph).size(IconSize::Exact(size))),
+                .map(|glyph| {
+                    div()
+                        .size(px(size))
+                        .child(Icon::new(glyph).size(IconSize::Fill))
+                }),
             )
         };
         page(vec![

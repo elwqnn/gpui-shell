@@ -17,7 +17,7 @@ use gpui::{
     ParentElement, Pixels, Point, RenderOnce, StyleRefinement, Styled, Window, div, list, px,
 };
 
-use super::scroll_metrics::{SCROLLBAR_THICKNESS, ThumbMetrics};
+use super::scroll_metrics::{ThumbMetrics, scrollbar_thickness};
 
 pub use gpui::ListAlignment as VariableListAlignment;
 
@@ -128,7 +128,7 @@ impl RenderOnce for VariableList {
         if !self.show_scrollbar {
             return div().size_full().child(inner).into_any_element();
         }
-        inner = inner.pr(SCROLLBAR_THICKNESS);
+        inner = inner.pr(scrollbar_thickness());
 
         let colors = cx.theme().colors();
         let state = self.scroll_handle.state.clone();
@@ -184,7 +184,7 @@ impl RenderOnce for VariableList {
                 .absolute()
                 .top(px(0.0))
                 .right_0()
-                .w(SCROLLBAR_THICKNESS)
+                .w(scrollbar_thickness())
                 .h_full()
                 .bg(colors.element_background)
                 .rounded(Radius::Full.pixels())

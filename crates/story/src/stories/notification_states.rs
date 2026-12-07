@@ -3,8 +3,7 @@ use std::rc::Rc;
 
 use gpui::div;
 use ui::patterns::notification::{
-    CENTER_HEIGHT, CENTER_WIDTH, NotificationCenterPanel, NotificationItem, NotificationPopup,
-    PEEK_COUNT, POPUP_WIDTH, popup_stack,
+    NotificationCenterPanel, NotificationItem, NotificationPopup, PEEK_COUNT, popup_stack,
 };
 use ui::patterns::{Handler, Lead};
 
@@ -109,8 +108,8 @@ fn steam() -> NotificationItem {
 
 fn center(dnd: bool, items: fn() -> Vec<NotificationItem>, cx: &mut App) -> AnyView {
     panel_story(
-        CENTER_WIDTH,
-        Some(CENTER_HEIGHT),
+        |s| s.notification_center_width,
+        Some(|s| s.notification_center_height),
         move |scroll| NotificationCenterPanel {
             scroll: scroll.clone(),
             opacity: None,
@@ -158,18 +157,21 @@ impl Render for PopupState {
         let compact = !self.hovered;
         let popups = (self.popups)();
         let peeks = if compact { PEEK_COUNT } else { 0 };
-        div().w(px(POPUP_WIDTH)).h_full().child(popup_stack(
-            popups.into_iter().map(|(item, expiry)| NotificationPopup {
-                item,
-                compact,
-                expiry,
-                opacity: None,
-                leaving: false,
-            }),
-            peeks,
-            None,
-            cx,
-        ))
+        div()
+            .w(ui::dimension(|s| s.toast_width))
+            .h_full()
+            .child(popup_stack(
+                popups.into_iter().map(|(item, expiry)| NotificationPopup {
+                    item,
+                    compact,
+                    expiry,
+                    opacity: None,
+                    leaving: false,
+                }),
+                peeks,
+                None,
+                cx,
+            ))
     }
 }
 
@@ -213,4 +215,51 @@ pub fn critical(_: &mut Window, cx: &mut App) -> AnyView {
         },
         cx,
     )
+}
+
+struct Toasts;
+
+impl Render for Toasts {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        v_flex()
+            .gap(Spacing::Large.pixels())
+            .children(
+                [
+                    (
+                        Severity::Info,
+                        "Update ready",
+                        "Version 0.9 installs on restart.",
+                    ),
+                    (Severity::Success, "Saved", "Your changes were saved."),
+                    (Severity::Warning, "Battery at 15%", "Plug in soon."),
+                    (
+                        Severity::Error,
+                        "Sync failed",
+                        "Check the network and retry.",
+                    ),
+                ]
+                .map(|(severity, title, body)| {
+                    Notification::new(severity, title)
+                        .description(body)
+                        .on_dismiss(|_, _, _| {})
+                }),
+            )
+            .child(div().w(ui::dimension(|s| s.toast_width)).child(popup_stack(
+                [NotificationPopup {
+                    item: signal("14:31"),
+                    compact: true,
+                    expiry: Some(0.7),
+                    opacity: None,
+                    leaving: false,
+                }],
+                0,
+                None,
+                cx,
+            )))
+    }
+}
+
+/// A toast card per severity, then a shell popup at rest.
+pub fn toast(_: &mut Window, cx: &mut App) -> AnyView {
+    cx.new(|_| Toasts).into()
 }

@@ -1,7 +1,7 @@
 //! Indicator - small status marker (dot, bar, or icon).
 
-use crate::theme::{ActiveTheme, Color, Radius};
-use gpui::{App, IntoElement, RenderOnce, Window, div, prelude::*, px};
+use crate::theme::{ActiveTheme, Color, Radius, border_width, dimension};
+use gpui::{App, IntoElement, RenderOnce, Window, div, prelude::*};
 
 use crate::components::icon::{Icon, IconSize};
 
@@ -62,26 +62,26 @@ impl RenderOnce for Indicator {
 
         let container = div().flex_none();
         let container = match self.border_color {
-            Some(border) if !matches!(self.kind, IndicatorKind::Icon(_)) => {
-                container.border_1().border_color(border.hsla(colors))
-            }
+            Some(border) if !matches!(self.kind, IndicatorKind::Icon(_)) => container
+                .border(border_width())
+                .border_color(border.hsla(colors)),
             _ => container,
         };
 
         match self.kind {
             IndicatorKind::Dot => container
-                .size(px(8.0))
+                .size(dimension(|s| s.dot))
                 .rounded(Radius::Full.pixels())
                 .bg(fg)
                 .into_any_element(),
             IndicatorKind::Bar => container
-                .h(px(6.0))
+                .h(dimension(|s| s.track_thickness))
                 .w_full()
                 .rounded(Radius::XSmall.pixels())
                 .bg(fg)
                 .into_any_element(),
             IndicatorKind::Icon(icon) => container
-                .child(icon.size(IconSize::Indicator).color(self.color))
+                .child(icon.size(IconSize::XSmall).color(self.color))
                 .into_any_element(),
         }
     }

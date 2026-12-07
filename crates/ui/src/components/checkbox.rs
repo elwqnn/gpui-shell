@@ -3,8 +3,8 @@
 
 use std::rc::Rc;
 
-use crate::theme::{ActiveTheme, Color, Radius, Spacing, motion};
-use gpui::{App, ElementId, IntoElement, RenderOnce, SharedString, Window, div, prelude::*, px};
+use crate::theme::{ActiveTheme, Color, Radius, Spacing, border_width, motion};
+use gpui::{App, ElementId, IntoElement, RenderOnce, SharedString, Window, div, prelude::*};
 
 use crate::components::icon::{Icon, IconName, IconSize};
 use crate::components::label::{Label, LabelCommon};
@@ -22,19 +22,20 @@ pub enum CheckboxSize {
 }
 
 impl CheckboxSize {
-    const fn box_size(self) -> gpui::Pixels {
+    fn box_size(self) -> gpui::Pixels {
         match self {
-            Self::Small => px(12.0),
-            Self::Default => px(14.0),
-            Self::Large => px(16.0),
+            Self::Small => IconSize::XSmall.pixels(),
+            Self::Default => IconSize::Medium.pixels(),
+            Self::Large => IconSize::Large.pixels(),
         }
     }
 
     const fn icon_size(self) -> IconSize {
         match self {
-            Self::Small => IconSize::Indicator,
+            // The 12 px box has no room for a 12 px glyph inside its border.
+            Self::Small => IconSize::Fill,
             Self::Default => IconSize::XSmall,
-            Self::Large => IconSize::Small,
+            Self::Large => IconSize::Medium,
         }
     }
 
@@ -149,7 +150,7 @@ impl RenderOnce for Checkbox {
             .items_center()
             .justify_center()
             .rounded(Radius::XSmall.pixels())
-            .border_1()
+            .border(border_width())
             .when(!disabled, |this| this.cursor_pointer())
             .when_some(
                 (!disabled).then_some(self.on_click).flatten(),
@@ -180,7 +181,7 @@ impl RenderOnce for Checkbox {
             });
 
         h_flex()
-            .gap(Spacing::Small.pixels())
+            .gap(Spacing::Medium.pixels())
             .child(checkbox_box)
             .when_some(self.label, |this, label| {
                 this.child(Label::new(label).size(label_size).color(label_color))

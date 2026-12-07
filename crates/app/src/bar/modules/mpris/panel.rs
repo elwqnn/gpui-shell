@@ -11,7 +11,7 @@ use ui::image_source;
 use ui::patterns::Handler;
 use ui::patterns::media::{MediaPanel, MediaPlayer, PlayerControls, PlayerStatus};
 
-use crate::config::{ActiveConfig, Config};
+use crate::config::ActiveConfig;
 use crate::state::watch;
 
 /// Panel content for controlling media players exposed via MPRIS.
@@ -121,7 +121,7 @@ impl Render for MprisPanel {
         let show_cover = cx.config().bar.modules.mpris.show_cover;
         MediaPanel {
             scroll: self.scroll.clone(),
-            opacity: Config::global(cx).panels.opacity,
+            opacity: ui::tokens().surface.panel,
             players: self
                 .data
                 .players

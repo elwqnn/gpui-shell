@@ -9,9 +9,9 @@ use services::{
     ActiveConnectionInfo, AudioData, BluetoothData, BluetoothState, NetworkData, PrivacyData,
     UPowerData,
 };
+use ui::dimension;
 use ui::patterns::IslandEnds;
 use ui::patterns::bar::parts;
-use ui::patterns::control_center::{PANEL_MAX_HEIGHT, PANEL_WIDTH};
 use ui::{ButtonCommon, ButtonLike, ButtonStyle, Clickable, IconName};
 
 mod config;
@@ -93,10 +93,12 @@ impl Settings {
     fn toggle_panel(&self, at: Point<Pixels>, window: &Window, cx: &mut gpui::App) {
         let at = self.bounds.get().map_or(at, |bounds| bounds.center());
         let config = Config::global(cx);
-        let size = PanelSize::FitHeight {
-            width: PANEL_WIDTH,
-            max_height: PANEL_MAX_HEIGHT,
-        };
+        let size = PanelSize::fit_height(|| {
+            gpui::size(
+                dimension(|s| s.control_center_width),
+                dimension(|s| s.control_center_max_height),
+            )
+        });
         let (anchor, margin) =
             panel_placement_from_event(config.bar.position, at, window, cx, size.initial());
         let config = PanelConfig {

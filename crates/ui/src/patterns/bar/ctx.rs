@@ -3,7 +3,8 @@
 use gpui::{Hsla, Pixels, px};
 
 use super::{BarRhythm, ChipGeometry};
-use crate::{IconSize, Radius, StatusColors, TextRole, Theme};
+use crate::theme::dimension;
+use crate::{IconSize, Radius, Spacing, StatusColors, TextRole, Theme};
 
 /// The role map of the bar notes `272:8089`.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -104,21 +105,19 @@ pub struct BarMetrics {
 
 impl BarMetrics {
     pub fn new(vertical: bool) -> Self {
-        let pick =
-            |horizontal: f32, vertical_px: f32| px(if vertical { vertical_px } else { horizontal });
+        let pick = |horizontal: Spacing, vertical_step: Spacing| {
+            if vertical { vertical_step } else { horizontal }.pixels()
+        };
+        let cell = dimension(|s| s.control_medium);
         Self {
-            icon: IconSize::Exact(15.),
-            small_icon: IconSize::Exact(13.),
-            glyph: IconSize::Exact(14.),
-            logo: IconSize::Exact(20.),
-            launcher: px(36.),
-            chip: px(24.),
-            chip_ends: if vertical {
-                (px(6.), px(6.))
-            } else {
-                (px(7.), px(9.))
-            },
-            cover: px(28.),
+            icon: IconSize::Medium,
+            small_icon: IconSize::XSmall,
+            glyph: IconSize::Medium,
+            logo: IconSize::Large,
+            launcher: BarCtx::island(),
+            chip: dimension(|s| s.control_small),
+            chip_ends: (End::Chip.pixels(), End::Chip.pixels()),
+            cover: dimension(|s| s.control_medium),
             value: if vertical {
                 TextRole::ValueXs
             } else {
@@ -129,24 +128,41 @@ impl BarMetrics {
             } else {
                 TextRole::ValueSm
             },
-            stat_gap: pick(6., 4.),
-            stats_gap: pick(14., 12.),
-            item_gap: px(12.),
-            chip_gap: pick(12., 8.),
-            title_gap: px(10.),
-            media_gap: pick(10., 8.),
-            clock_gap: px(8.),
-            battery_gap: pick(5., 3.),
-            bell_gap: pick(4., 2.),
-            cell_gap: px(2.),
-            divider: px(16.),
-            title_width: px(560.),
+            stat_gap: pick(Spacing::Medium, Spacing::XSmall),
+            stats_gap: Spacing::Large.pixels(),
+            item_gap: Spacing::Large.pixels(),
+            chip_gap: pick(Spacing::Large, Spacing::Medium),
+            title_gap: Spacing::Medium.pixels(),
+            media_gap: Spacing::Medium.pixels(),
+            clock_gap: Spacing::Medium.pixels(),
+            battery_gap: Spacing::XSmall.pixels(),
+            bell_gap: pick(Spacing::XSmall, Spacing::XXSmall),
+            cell_gap: Spacing::XXSmall.pixels(),
+            divider: IconSize::Medium.pixels(),
+            title_width: dimension(|s| s.bar_title_width),
             cell: CellMetrics {
-                width: px(28.),
-                width_active: px(34.),
-                height: px(28.),
-                radius: px(14.),
+                width: cell,
+                width_active: dimension(|s| s.control_xlarge),
+                height: cell,
+                radius: cell / 2.,
             },
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum End {
+    Step(Spacing),
+    /// A chip at the end sits as far from it as from the island's sides,
+    /// so the two round ends are concentric.
+    Chip,
+}
+
+impl End {
+    fn pixels(self) -> Pixels {
+        match self {
+            Self::Step(step) => step.pixels(),
+            Self::Chip => ((BarCtx::island() - dimension(|s| s.control_small)) / 2.).max(px(0.)),
         }
     }
 }
@@ -154,36 +170,38 @@ impl BarMetrics {
 /// The padding at an island's two ends, as the bar states draw each widget.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct IslandEnds {
-    horizontal: (f32, f32),
-    vertical: (f32, f32),
+    horizontal: (End, End),
+    vertical: (End, End),
 }
 
 impl IslandEnds {
-    pub const WORKSPACES: Self = Self::new((3., 3.), (3., 3.));
-    pub const STATS: Self = Self::new((14., 14.), (12., 12.));
-    pub const TITLE: Self = Self::new((16., 16.), (0., 0.));
-    pub const MEDIA: Self = Self::new((4., 14.), (4., 10.));
-    pub const ICONS: Self = Self::new((12., 12.), (12., 12.));
-    pub const STATUS: Self = Self::new((14., 14.), (14., 14.));
-    pub const CLOCK: Self = Self::new((16., 16.), (12., 12.));
-    pub const CHIP: Self = Self::new((6., 6.), (6., 6.));
+    pub const WORKSPACES: Self = Self::new((XS, XS), (XS, XS));
+    pub const STATS: Self = Self::new((XL, XL), (L, L));
+    pub const TITLE: Self = Self::new((XL, XL), (Spacing::None, Spacing::None));
+    pub const MEDIA: Self = Self::new((XS, XL), (XS, L));
+    pub const ICONS: Self = Self::new((L, L), (L, L));
+    pub const STATUS: Self = Self::new((XL, XL), (XL, XL));
+    pub const CLOCK: Self = Self::new((XL, XL), (L, L));
+    pub const CHIP: Self = Self {
+        horizontal: (End::Chip, End::Chip),
+        vertical: (End::Chip, End::Chip),
+    };
 
-    pub const fn new(horizontal: (f32, f32), vertical: (f32, f32)) -> Self {
+    pub const fn new(horizontal: (Spacing, Spacing), vertical: (Spacing, Spacing)) -> Self {
         Self {
-            horizontal,
-            vertical,
+            horizontal: (End::Step(horizontal.0), End::Step(horizontal.1)),
+            vertical: (End::Step(vertical.0), End::Step(vertical.1)),
         }
     }
 
     pub fn with_chips(mut self, start: bool, end: bool) -> Self {
-        let chip = Self::CHIP;
         if start {
-            self.horizontal.0 = chip.horizontal.0;
-            self.vertical.0 = chip.vertical.0;
+            self.horizontal.0 = End::Chip;
+            self.vertical.0 = End::Chip;
         }
         if end {
-            self.horizontal.1 = chip.horizontal.1;
-            self.vertical.1 = chip.vertical.1;
+            self.horizontal.1 = End::Chip;
+            self.vertical.1 = End::Chip;
         }
         self
     }
@@ -194,9 +212,13 @@ impl IslandEnds {
         } else {
             self.horizontal
         };
-        (px(start), px(end))
+        (start.pixels(), end.pixels())
     }
 }
+
+const XS: Spacing = Spacing::XSmall;
+const L: Spacing = Spacing::Large;
+const XL: Spacing = Spacing::XLarge;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SegmentStyle {
@@ -223,13 +245,23 @@ pub struct BarCtx {
 }
 
 impl BarCtx {
-    pub const ISLAND: Pixels = px(36.);
-    pub const ISLAND_MARGIN: Pixels = px(12.);
-    pub const ISLAND_GAP: Pixels = px(8.);
+    /// The bar across, which is also each island's thickness, on whole
+    /// grid units so its chips land on the grid; never under one unit.
+    pub fn island() -> Pixels {
+        crate::theme::grid(crate::theme::tokens().size.bar_thickness.round().max(1.))
+    }
+
+    pub fn island_margin() -> Pixels {
+        dimension(|s| s.bar_island_margin)
+    }
+
+    pub fn island_gap() -> Pixels {
+        dimension(|s| s.bar_island_gap)
+    }
 
     pub fn islands(vertical: bool, theme: &Theme) -> Self {
         let colors = theme.colors();
-        let rhythm = BarRhythm::derive(Self::ISLAND);
+        let rhythm = BarRhythm::derive(Self::island());
         let bare = ChipGeometry {
             padding_main: px(0.),
             padding_cross: px(0.),
@@ -252,14 +284,14 @@ impl BarCtx {
             segment: SegmentStyle {
                 fill: Some(colors.surface_background),
                 border: Some(colors.border),
-                radius: Radius::Full.pixels().min(Self::ISLAND / 2.),
-                thickness: Self::ISLAND,
+                radius: Radius::Full.pixels().min(Self::island() / 2.),
+                thickness: Self::island(),
                 padding: None,
-                gap: Self::ISLAND_GAP,
-                inset: Self::ISLAND_MARGIN,
+                gap: Self::island_gap(),
+                inset: Self::island_margin(),
             },
             rhythm,
-            end_padding: Self::ISLAND_MARGIN,
+            end_padding: Self::island_margin(),
         }
     }
 
@@ -288,9 +320,9 @@ mod tests {
     #[test]
     fn chip_ends_replace_only_the_chip_side() {
         let ends = IslandEnds::STATUS.with_chips(true, false);
-        assert_eq!(ends.get(false), (px(6.), px(14.)));
-        assert_eq!(ends.get(true), (px(6.), px(14.)));
-        assert_eq!(IslandEnds::MEDIA.get(true), (px(4.), px(10.)));
+        assert_eq!(ends.get(false), (px(6.), px(16.)));
+        assert_eq!(ends.get(true), (px(6.), px(16.)));
+        assert_eq!(IslandEnds::MEDIA.get(true), (px(4.), px(12.)));
     }
 
     #[test]
@@ -300,6 +332,6 @@ mod tests {
         assert_eq!(ctx.segment.radius, px(18.));
         assert_eq!(ctx.segment.inset, px(12.));
         assert_eq!(ctx.segment.gap, px(8.));
-        assert_eq!(ctx.metrics.cell.width_active, px(34.));
+        assert_eq!(ctx.metrics.cell.width_active, px(36.));
     }
 }

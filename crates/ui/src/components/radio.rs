@@ -2,8 +2,10 @@
 
 use std::rc::Rc;
 
-use crate::theme::{ActiveTheme, Color, Radius, Spacing, motion};
-use gpui::{App, ElementId, IntoElement, RenderOnce, SharedString, Window, div, prelude::*, px};
+use crate::theme::{
+    ActiveTheme, Color, IconSize, Radius, Spacing, border_width, dimension, motion,
+};
+use gpui::{App, ElementId, IntoElement, RenderOnce, SharedString, Window, div, prelude::*};
 
 use crate::components::label::{Label, LabelCommon};
 use crate::components::stack::h_flex;
@@ -92,14 +94,14 @@ impl RenderOnce for Radio {
             Color::Default
         };
 
-        let outer = px(16.0);
-        let dot = px(8.0);
+        let outer = IconSize::Medium.pixels();
+        let dot = dimension(|s| s.dot);
 
         let radio_circle = div()
             .id(self.id.clone())
             .size(outer)
             .rounded(Radius::Full.pixels())
-            .border_1()
+            .border(border_width())
             .bg(ring_bg)
             .flex()
             .items_center()
@@ -137,7 +139,7 @@ impl RenderOnce for Radio {
         );
 
         h_flex()
-            .gap(Spacing::Small.pixels())
+            .gap(Spacing::Medium.pixels())
             .child(radio_circle)
             .when_some(self.label, |this, label| {
                 this.child(Label::new(label).size(TextSize::Small).color(label_color))

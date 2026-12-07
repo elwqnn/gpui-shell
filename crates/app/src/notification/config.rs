@@ -1,7 +1,6 @@
 //! Notification module configuration.
 
 use serde::{Deserialize, Serialize};
-use ui::patterns::notification::{CENTER_HEIGHT, CENTER_WIDTH, POPUP_WIDTH};
 use ui::{IconName, IconSource};
 
 use crate::icons::{self, ConfigIcon};
@@ -39,13 +38,19 @@ impl NotificationPopupPosition {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct NotificationConfig {
-    pub center_width: f32,
-    pub center_height: f32,
+    /// Deprecated: `[tokens.size] notification_center_width` in theme.toml.
+    #[serde(skip_serializing)]
+    pub center_width: Option<f32>,
+    /// Deprecated: `[tokens.size] notification_center_height` in theme.toml.
+    #[serde(skip_serializing)]
+    pub center_height: Option<f32>,
     pub popup_position: NotificationPopupPosition,
-    pub popup_width: f32,
-    /// Maximum height of the popup stack at rest; it is as tall as its
-    /// notifications. Hovered, it fans out up to the screen height.
-    pub popup_height: f32,
+    /// Deprecated: `[tokens.size] toast_width` in theme.toml.
+    #[serde(skip_serializing)]
+    pub popup_width: Option<f32>,
+    /// Deprecated: `[tokens.size] notification_popup_height` in theme.toml.
+    #[serde(skip_serializing)]
+    pub popup_height: Option<f32>,
     /// Margins past the gap the popups keep from the bar and the screen
     /// edges. Only the margins on the anchored sides apply.
     pub popup_margin_top: f32,
@@ -58,9 +63,8 @@ pub struct NotificationConfig {
     pub popup_card_collapsed_height: Option<()>,
     #[serde(skip_serializing, deserialize_with = "removed_expanded")]
     pub popup_card_expanded_height: Option<()>,
-    /// Opacity of popup cards, from 0.0 to 1.0. Unset, it follows `opacity`
-    /// in `theme.toml`. The notification center is a panel and follows
-    /// `[panels] opacity`.
+    /// Deprecated: `[tokens.surface] notification` in theme.toml.
+    #[serde(skip_serializing)]
     pub opacity: Option<f32>,
     pub icons: NotificationIcons,
 }
@@ -68,11 +72,11 @@ pub struct NotificationConfig {
 impl Default for NotificationConfig {
     fn default() -> Self {
         Self {
-            center_width: CENTER_WIDTH,
-            center_height: CENTER_HEIGHT,
+            center_width: None,
+            center_height: None,
             popup_position: NotificationPopupPosition::TopRight,
-            popup_width: POPUP_WIDTH,
-            popup_height: 320.0,
+            popup_width: None,
+            popup_height: None,
             popup_margin_top: 0.0,
             popup_margin_right: 0.0,
             popup_margin_bottom: 0.0,

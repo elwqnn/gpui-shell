@@ -2,10 +2,12 @@
 
 use std::rc::Rc;
 
-use crate::theme::{ActiveTheme, Color, Radius, Spacing, TextRole, motion};
+use crate::theme::{
+    ActiveTheme, Color, Radius, Spacing, TextRole, border_width, dimension, motion,
+};
 use gpui::{
     AnyElement, AnyView, App, ClickEvent, CursorStyle, Div, ElementId, IntoElement, MouseButton,
-    MouseDownEvent, ParentElement, Pixels, RenderOnce, SharedString, Window, div, prelude::*, px,
+    MouseDownEvent, ParentElement, Pixels, RenderOnce, SharedString, Window, div, prelude::*,
     relative,
 };
 use smallvec::SmallVec;
@@ -85,7 +87,7 @@ impl ListItem {
             selected: false,
             spacing: ListItemSpacing::default(),
             indent_level: 0,
-            indent_step_size: px(12.0),
+            indent_step_size: Spacing::Large.pixels(),
             inset: false,
             flush: false,
             outlined: false,
@@ -241,7 +243,7 @@ impl RenderOnce for ListItem {
         let py = match self.spacing {
             ListItemSpacing::ExtraDense => Spacing::None.pixels(),
             ListItemSpacing::Dense => Spacing::XXSmall.pixels(),
-            ListItemSpacing::Sparse => Spacing::Small.pixels(),
+            ListItemSpacing::Sparse => Spacing::Medium.pixels(),
         };
 
         let (fill, accent) = (colors.element_hover, colors.accent);
@@ -278,9 +280,9 @@ impl RenderOnce for ListItem {
                 .absolute()
                 .left_0()
                 .top(relative(0.5))
-                .mt(px(-8. * on))
-                .w(px(2.))
-                .h(px(16. * on))
+                .mt(dimension(|s| s.accent_bar) * (-0.5 * on))
+                .w(dimension(|s| s.accent_line))
+                .h(dimension(|s| s.accent_bar) * on)
                 .rounded(Radius::XSmall.pixels() / 2.)
                 .bg(accent)
         };
@@ -297,24 +299,20 @@ impl RenderOnce for ListItem {
             .group(group_name)
             .relative()
             .w_full()
-            .when(sparse, |this| this.min_h(px(36.)))
-            .gap(px(10.))
-            .when(!self.flush, |this| this.px(px(10.)))
+            .when(sparse, |this| this.min_h(dimension(|s| s.control_xlarge)))
+            .gap(Spacing::Medium.pixels())
+            .when(!self.flush, |this| this.px(Spacing::Large.pixels()))
             .py(py)
             .when(!self.inset && self.indent_level > 0, |this| this.ml(indent))
             .when(self.rounded, |this| this.rounded(Radius::Large.pixels()))
             .when(self.outlined, |this| {
-                this.border_1()
+                this.border(border_width())
                     .border_color(colors.border)
                     .overflow_hidden()
             })
             .when(interactive, |this| this.cursor(self.cursor_style))
             .when_some(self.icon, |this, icon| {
-                this.child(
-                    Icon::new(icon)
-                        .size(IconSize::design(16.))
-                        .color(label_color),
-                )
+                this.child(Icon::new(icon).size(IconSize::Medium).color(label_color))
             })
             .when_some(self.start_slot, |this, slot| this.child(slot))
             .children(text)
@@ -324,7 +322,7 @@ impl RenderOnce for ListItem {
                         .flex_grow(1.)
                         .min_w_0()
                         .overflow_hidden()
-                        .gap(Spacing::Small.pixels())
+                        .gap(Spacing::Medium.pixels())
                         .children(self.children),
                 )
             })
