@@ -78,7 +78,7 @@ pub fn launcher_button(ctx: &BarCtx, logo: impl Into<IconSource>) -> Div {
         .items_center()
         .justify_center()
         .size(ctx.metrics.launcher)
-        .rounded(ctx.metrics.launcher / 2.)
+        .rounded(ctx.inner_radius(ctx.metrics.launcher))
         .bg(ctx.ink.launcher)
         .child(logo)
 }
@@ -229,7 +229,7 @@ pub fn media_cover(ctx: &BarCtx) -> Div {
         .flex()
         .flex_none()
         .size(side)
-        .rounded(side / 2.)
+        .rounded(ctx.inner_radius(side))
         .overflow_hidden()
         .bg(ctx.ink.cover)
         .child(
@@ -295,7 +295,10 @@ pub fn divider(ctx: &BarCtx) -> Div {
 pub fn chip(ctx: &BarCtx, fill: Hsla, round: bool) -> Div {
     let side = ctx.metrics.chip;
     let (start, end) = ctx.metrics.chip_ends;
-    let el = stack(ctx).flex_none().rounded(side / 2.).bg(fill);
+    let el = stack(ctx)
+        .flex_none()
+        .rounded(ctx.inner_radius(side))
+        .bg(fill);
     match (round, ctx.vertical) {
         (true, _) => el.size(side),
         (false, false) => el.h(side).pl(start).pr(end),
@@ -478,10 +481,10 @@ pub enum Shell {
 pub struct Chrome {
     pub shell: Shell,
     /// Clickable: the chip paints a hover and a pointer cursor.
-    pub interactive: bool,
-    pub ends: IslandEnds,
+    interactive: bool,
+    ends: IslandEnds,
     /// Drawn as a chip, so it needs no divider beside it.
-    pub chip: bool,
+    chip: bool,
 }
 
 impl Chrome {

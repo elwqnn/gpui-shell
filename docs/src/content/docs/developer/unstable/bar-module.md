@@ -166,11 +166,10 @@ The bar wraps the content in its island (or its chip in the `attached` and
 `STATUS`, `WORKSPACES`, ...), which the stories read too. Its `shell` is
 `Shell::Group` for a strip of items (workspaces, tray), `Shell::Bare` for a
 widget that draws its own shape or `Shell::Standard`; `.hidden(true)` takes
-no island when there is nothing to show. `interactive` gives the hover style
-to a widget that opens something, `ends` sets the island padding at the two
-ends (`IslandEnds`, with `.with_chips(..)` for a chip at an end), and `chip`
-marks a widget drawn as a chip, which needs no divider when it shares an
-island.
+no island when there is nothing to show. Each constant also fixes whether
+the widget takes clicks (the hover style), the island padding at its two
+ends and whether it is drawn as a chip, which needs no divider when it
+shares an island; `.with_chips(..)` marks a chip at the start or end.
 
 ### Data from a service
 

@@ -6,7 +6,7 @@ mod spec;
 
 pub use ctx::{BarChipStyle, BarCtx, BarInk, BarMetrics, CellMetrics, IslandEnds, SegmentStyle};
 pub use parts::{BatteryTone, Chrome, IslandMember, Shell};
-pub use spec::{BarSpec, BarStyle, SegmentSpacing};
+pub use spec::{BarSpec, BarStyle, island_radius};
 
 use gpui::{
     AnyElement, App, ElementId, FontWeight, Hsla, IntoElement, Pixels, Point, RenderOnce, Window,

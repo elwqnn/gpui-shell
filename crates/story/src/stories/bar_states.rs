@@ -81,7 +81,7 @@ const PAIRS: Fixture = Fixture {
 /// The bar as `Bar::render` lays it out: the stock layout through the
 /// same `parts::section` and chrome, from fixture data in place of the services.
 fn bar(fixture: &Fixture, spec: BarSpec, cx: &App) -> BarSurface {
-    let vertical = spec.is_vertical();
+    let vertical = spec.edge.is_vertical();
     let ctx = spec.ctx(cx.theme());
     let ctx = &ctx;
     let percent = |value: u32| {

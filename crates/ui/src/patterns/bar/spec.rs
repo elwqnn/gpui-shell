@@ -9,7 +9,7 @@ use super::{
     CellMetrics, ChipGeometry, SegmentStyle,
 };
 use crate::{
-    BarLook, Radius, Spacing, Theme, border_width, dimension, dimension_opt, inset_radius,
+    BarLook, Radius, Spacing, Theme, Tokens, border_width, dimension, dimension_opt, inset_radius,
 };
 
 /// How the bar meets the screen.
@@ -43,9 +43,15 @@ impl BarStyle {
     }
 }
 
+/// An island's corner radius under `tokens`: the surface radius, a pill at
+/// most.
+pub fn island_radius(tokens: &Tokens, thickness: f32) -> f32 {
+    (Radius::Surface.base_in(tokens) * tokens.radius.scale).min(thickness / 2.)
+}
+
 /// The space between and around the segments widgets sit in, in px.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct SegmentSpacing {
+pub(crate) struct SegmentSpacing {
     pub gap: f32,
     pub inset: f32,
     pub padding: f32,
@@ -86,10 +92,6 @@ impl BarSpec {
     /// `floating_gap`'s upper bound, in grid units.
     pub const MAX_FLOATING_GAP: f32 = 50.;
 
-    pub fn is_vertical(&self) -> bool {
-        self.edge.is_vertical()
-    }
-
     /// Set the keys `look` owns.
     pub fn apply(&mut self, look: &BarLook) {
         self.style = if look.attached {
@@ -114,6 +116,21 @@ impl BarSpec {
     /// The bar, or each island with `bubbles`, across in px.
     pub fn size(&self) -> f32 {
         f32::from(BarCtx::island())
+    }
+
+    /// [`Self::size`] under `tokens`.
+    pub fn size_in(tokens: &Tokens) -> f32 {
+        tokens.size.bar_thickness.round().max(1.) * tokens.grid.unit
+    }
+
+    /// The corner radius the bar draws under `tokens`: each island's, a
+    /// floating surface's; an attached or framed bar is square.
+    pub fn radius_in(&self, tokens: &Tokens) -> f32 {
+        match self.style {
+            BarStyle::Bubbles => island_radius(tokens, Self::size_in(tokens)),
+            BarStyle::Floating => Radius::BarFloating.base_in(tokens) * tokens.radius.scale,
+            BarStyle::Attached | BarStyle::Frame => 0.,
+        }
     }
 
     /// Padding in px at the bar's two ends; `None` leaves it to the style.
@@ -160,7 +177,7 @@ impl BarSpec {
     /// gap and margin tokens, every other style sits flush. A stretched bar
     /// has no chip chrome to tell entries apart, so its segments keep a
     /// breath of padding at their ends unless the theme sets one.
-    pub fn segment_spacing(&self) -> SegmentSpacing {
+    pub(crate) fn segment_spacing(&self) -> SegmentSpacing {
         let padding = dimension_opt(|s| s.bar_segment_padding);
         let (gap, inset) = match self.style {
             BarStyle::Bubbles => (BarCtx::island_gap(), BarCtx::island_margin()),
@@ -195,11 +212,11 @@ impl BarSpec {
     /// its edge padding and the segment inset on both sides. Explicit, so a
     /// stretched chip or a square workspace cell is exact rather than
     /// "fill whatever is left".
-    pub fn segment_thickness(&self) -> f32 {
+    pub(crate) fn segment_thickness(&self) -> f32 {
         if self.style == BarStyle::Bubbles {
             return self.size();
         }
-        let edge = if self.is_vertical() {
+        let edge = if self.edge.is_vertical() {
             f32::from(BarSurface::vertical_edge_padding()) * 2.
         } else {
             0.
@@ -211,7 +228,7 @@ impl BarSpec {
     /// The spacing grid everything in and around the bar is laid out on,
     /// from the size itself: hairlines draw over it, so chips stay on the
     /// grid whatever the border.
-    pub fn rhythm(&self) -> BarRhythm {
+    pub(crate) fn rhythm(&self) -> BarRhythm {
         BarRhythm::derive(px(self.size()))
     }
 
@@ -243,7 +260,7 @@ impl BarSpec {
             BarStyle::Attached | BarStyle::Frame => BarShape::Attached,
             BarStyle::Bubbles => BarShape::Islands,
             BarStyle::Floating => BarShape::Floating {
-                radius: Radius::BarFloating.pixels(),
+                radius: px(self.radius_in(&crate::tokens())),
             },
         }
     }
@@ -270,11 +287,11 @@ impl BarSpec {
     fn island_ctx(&self, theme: &Theme, thickness: Pixels) -> BarCtx {
         let colors = theme.colors();
         let spacing = self.segment_spacing();
-        let mut ctx = BarCtx::islands(self.is_vertical(), theme);
+        let mut ctx = BarCtx::islands(self.edge.is_vertical(), theme);
         ctx.segment = SegmentStyle {
             fill: Some(theme.surface_for(crate::Surface::Bar)),
             border: self.show_border.then_some(colors.border),
-            radius: Radius::Full.pixels().min(thickness / 2.),
+            radius: px(island_radius(&crate::tokens(), f32::from(thickness))),
             thickness,
             padding: dimension_opt(|s| s.bar_segment_padding),
             gap: px(spacing.gap),
@@ -283,28 +300,30 @@ impl BarSpec {
         ctx.end_padding = px(self.padding().unwrap_or(spacing.inset).max(0.));
         // The design margins around each part, kept in an island thinner than 36.
         let fit = |size: Pixels, margin: Spacing| size.min(thickness - margin.pixels()).max(px(0.));
+        let cell = fit(ctx.metrics.cell.height, Spacing::Medium);
+        let cell_radius = ctx.inner_radius(cell);
         let metrics = &mut ctx.metrics;
         metrics.launcher = thickness;
         metrics.chip = fit(metrics.chip, Spacing::Large);
         metrics.cover = fit(metrics.cover, Spacing::Medium);
-        let cell = fit(metrics.cell.height, Spacing::Medium);
         metrics.cell = CellMetrics {
             width: cell,
             width_active: cell + metrics.cell.width_active - metrics.cell.width,
             height: cell,
-            radius: cell / 2.,
+            radius: cell_radius,
         };
         ctx
     }
 
     fn chip_ctx(&self, theme: &Theme) -> BarCtx {
-        let vertical = self.is_vertical();
+        let vertical = self.edge.is_vertical();
         let colors = theme.colors();
         let spacing = self.segment_spacing();
         let thickness = px(self.segment_thickness());
         let segment = SegmentStyle {
             fill: None,
             border: None,
+            // Never drawn: a chip bar's segments have no fill or border.
             radius: Radius::Full.pixels().min(thickness / 2.),
             thickness,
             padding: Some(px(spacing.padding)),
@@ -562,6 +581,11 @@ mod tests {
         spec.apply(&profile("Blocky").bar);
         assert_eq!(spec.shape(), BarShape::Attached);
         assert_eq!(spec.fit(f32::INFINITY), (0., 36.));
+        assert_eq!(spec.segment_thickness(), spec.size());
+        assert_eq!(
+            spec.segment_spacing().padding,
+            f32::from(spec.rhythm().breath)
+        );
         let ctx = spec.ctx(&Theme::default());
         assert!(!ctx.islands);
         assert_eq!(ctx.segment.thickness, px(36.));
@@ -575,6 +599,57 @@ mod tests {
         assert_eq!(ctx.chip.border, None);
         assert_eq!(ctx.metrics.cell.height, px(36.));
         assert_eq!(ctx.metrics.cell_gap, px(1.));
+    }
+
+    /// Islands round to the surface radius, a pill at most: the stock 20 px
+    /// caps at 18, Sharp's 2 units are 8 px and Blocky's zero scale is square.
+    #[test]
+    fn islands_follow_the_surface_radius() {
+        let radius = |name: &str| {
+            let tokens = (profile(name).tokens)();
+            island_radius(&tokens, BarSpec::size_in(&tokens))
+        };
+        assert_eq!(radius("Floating"), 18.);
+        assert_eq!(radius("Sharp"), 8.);
+        assert_eq!(radius("Blocky"), 0.);
+
+        // `radius_in` is what the ctx and the surface draw.
+        let tokens = crate::tokens();
+        let stock = BarSpec::default();
+        assert_eq!(stock.ctx(&Theme::default()).segment.radius, px(18.));
+        assert_eq!(
+            px(stock.radius_in(&tokens)),
+            stock.ctx(&Theme::default()).segment.radius
+        );
+        let floating = BarSpec {
+            style: BarStyle::Floating,
+            ..stock
+        };
+        assert_eq!(
+            floating.shape(),
+            BarShape::Floating {
+                radius: px(floating.radius_in(&tokens))
+            }
+        );
+        assert_eq!(attached().radius_in(&tokens), 0.);
+    }
+
+    /// Parts in an island nest in its corner: pills at the stock radius,
+    /// tighter under a smaller one.
+    #[test]
+    fn island_parts_nest_in_its_corner() {
+        let mut ctx = BarSpec::default().ctx(&Theme::default());
+        assert_eq!(ctx.metrics.cell.radius, ctx.metrics.cell.height / 2.);
+        assert_eq!(ctx.inner_radius(px(24.)), px(12.));
+        assert_eq!(ctx.inner_radius(ctx.segment.thickness), ctx.segment.radius);
+        ctx.segment.radius = px(8.);
+        assert_eq!(ctx.inner_radius(px(24.)), px(2.));
+        assert_eq!(ctx.inner_radius(px(20.)), px(0.));
+        // A chip bar's parts stay pills.
+        assert_eq!(
+            attached().ctx(&Theme::default()).inner_radius(px(24.)),
+            px(12.)
+        );
     }
 
     #[test]

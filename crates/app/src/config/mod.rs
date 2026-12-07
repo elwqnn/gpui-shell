@@ -278,7 +278,7 @@ pub fn validate() -> bool {
     let theme = theme::persistence::load_theme().unwrap_or_default();
     check::<Config>(persistence::config_path(), |config| {
         let mut notes = legacy::fold(config, &theme).1;
-        let max = crate::bar::config::BarConfig::MAX_FLOATING_GAP * theme.tokens().grid.unit;
+        let max = ui::patterns::BarSpec::MAX_FLOATING_GAP * theme.tokens().grid.unit;
         if let Some(gap) = config.bar.floating.gap
             && !(0.0..=max).contains(&gap)
         {

@@ -29,18 +29,16 @@ impl Render for FrameState {
             Layout::AttachedDock => SHORT_SCREEN,
             _ => SCREEN.1,
         };
-        // The workbench's bar: a frame side in the attached layout, islands otherwise.
+        // The workbench's bar, a frame side in the attached layout.
         let merged = matches!(self.0, Layout::AttachedBar);
-        let bar = BarSpec {
-            edge: BarEdge::Top,
-            style: if merged {
-                BarStyle::Attached
-            } else {
-                BarStyle::Bubbles
-            },
+        let mut bar = BarSpec {
             framed: merged,
             ..bar_states::spec(cx)
         };
+        if merged {
+            // This layout shows a frame side, which only an attached bar draws.
+            bar.style = BarStyle::Attached;
+        }
         let depth = bar.fit(f32::INFINITY).1;
         let sides = FrameSides::new(
             px(band),

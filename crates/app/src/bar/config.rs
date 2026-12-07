@@ -221,9 +221,6 @@ impl Default for BarConfig {
 }
 
 impl BarConfig {
-    /// `floating.gap`'s upper bound, in grid units.
-    pub const MAX_FLOATING_GAP: f32 = BarSpec::MAX_FLOATING_GAP;
-
     #[inline(always)]
     pub fn is_vertical(&self) -> bool {
         self.position.is_vertical()
@@ -299,10 +296,7 @@ mod tests {
         let bar: BarConfig = toml::from_str("style = \"bubbles\"\n[segments]\ngap = 12\n")
             .expect("bar config parses");
         assert_eq!(bar.segments.gap, Some(12.0));
-        assert_eq!(
-            bar.spec().segment_spacing(),
-            BarSpec::default().segment_spacing()
-        );
+        assert_eq!(bar.spec(), BarSpec::default());
     }
 
     /// The stock bar is the islands of the bar states: 36 px islands in a
@@ -311,7 +305,6 @@ mod tests {
     fn the_stock_bar_is_the_islands() {
         let bar = BarConfig::default();
         assert_eq!(bar.spec(), BarSpec::default());
-        assert_eq!(bar.spec().segment_thickness(), 36.0);
         assert_eq!(bar.spec().depth(), 60.0);
         let names = |items: &[BarItem]| -> Vec<Vec<String>> {
             items.iter().map(|item| item.names().to_vec()).collect()
@@ -346,15 +339,17 @@ mod tests {
         assert!(blocky.widget_stretch);
         assert_eq!(blocky.padding, Some(0.0));
         assert_eq!(blocky.end.len(), 5);
-        let spec = blocky.spec();
-        assert_eq!(spec.segment_thickness(), spec.size());
-        // Flush segments still pad their ends by a breath, so entries read
-        // as blocks without colour fills.
         assert_eq!(
-            spec.segment_spacing().padding,
-            f32::from(spec.rhythm().breath)
+            blocky.spec(),
+            BarSpec {
+                style: BarStyle::Attached,
+                show_border: false,
+                widget_background: false,
+                widget_border: false,
+                widget_stretch: true,
+                ..BarSpec::default()
+            }
         );
-        assert_eq!(spec.segment_spacing().gap, 0.0);
 
         let rounded: BarConfig = toml::from_str(concat!(
             "position = \"top\"\n",
@@ -367,8 +362,12 @@ mod tests {
         ))
         .expect("rounded config parses");
         assert_eq!(
-            rounded.spec().segment_spacing(),
-            BarSpec::default().segment_spacing()
+            rounded.spec(),
+            BarSpec {
+                widget_background: false,
+                widget_border: false,
+                ..BarSpec::default()
+            }
         );
         assert_eq!(rounded.end[2].names().len(), 2);
     }
