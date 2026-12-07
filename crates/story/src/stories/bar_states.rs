@@ -1,6 +1,7 @@
-use gpui::{Div, ElementId, Global, Stateful, div};
+use gpui::{Div, ElementId, Global, Pixels, Size, Stateful, div};
 use ui::patterns::bar::parts;
-use ui::patterns::{BarEdge, BarSpec, BarSurface, BatteryTone, Chrome, IslandMember};
+use ui::patterns::frame::{self, FrameSides};
+use ui::patterns::{BarEdge, BarSpec, BarSurface, BatteryTone, Chrome, IslandMember, ScreenFrame};
 
 use crate::prelude::*;
 
@@ -180,36 +181,58 @@ fn bar(fixture: &Fixture, spec: BarSpec, cx: &App) -> BarSurface {
 }
 
 /// The least screen a bar is drawn on: the one the Figma states were drawn on.
-const SCREEN: (f32, f32) = (2560., 1440.);
+pub const SCREEN: Size<Pixels> = Size {
+    width: px(2560.),
+    height: px(1440.),
+};
 
 /// The default fixture on `spec`, for the bar and screen frame stories.
 pub fn surface(spec: BarSpec, cx: &App) -> BarSurface {
     bar(&DEFAULT, spec, cx)
 }
 
-/// `bar` in the window the shell opens for `spec`: `gap` in from every
-/// screen edge, on a screen at least [`SCREEN`] long that scrolls when the
-/// card is shorter and fills it when it is longer.
+/// `bar` in the window the shell opens for `spec`, past the frame's band
+/// when it is framed, on a screen at least [`SCREEN`] long that scrolls when
+/// the card is shorter and fills it when it is longer.
 pub fn on_screen(id: impl Into<ElementId>, spec: BarSpec, bar: BarSurface) -> Stateful<Div> {
     let vertical = spec.edge.is_vertical();
     let (gap, thickness) = spec.fit(f32::INFINITY);
-    let depth = px(gap + thickness);
+    let band = if spec.framed {
+        px(frame::band(|_| f32::INFINITY))
+    } else {
+        px(0.)
+    };
+    // A framed bar is one side of the frame: room for the hole's corners and the far band.
+    let depth = if spec.framed {
+        px(gap + thickness) + Radius::BarFrame.pixels() * 2. + band
+    } else {
+        px(gap + thickness)
+    };
     let screen = div()
         .relative()
         .flex_none()
-        .child(spec.window(px(0.), 1.).child(bar));
+        .when(spec.framed, |screen| {
+            let sides = FrameSides::new(band, Some((spec.edge, px(thickness))), None);
+            screen.child(
+                div()
+                    .absolute()
+                    .size_full()
+                    .child(ScreenFrame::new(sides).bar_border(spec.show_border)),
+            )
+        })
+        .child(spec.window(band, 1.).child(bar));
     if vertical {
         div()
             .id(id)
             .h_full()
             .overflow_y_scroll()
-            .child(screen.w(depth).h_full().min_h(px(SCREEN.1)))
+            .child(screen.w(depth).h_full().min_h(SCREEN.height))
     } else {
         div()
             .id(id)
             .w_full()
             .overflow_x_scroll()
-            .child(screen.h(depth).w_full().min_w(px(SCREEN.0)))
+            .child(screen.h(depth).w_full().min_w(SCREEN.width))
     }
 }
 
