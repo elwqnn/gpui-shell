@@ -69,9 +69,10 @@ write reaches your session. The system bus is shared, so Wi-Fi, Bluetooth
 and power actions still apply to the machine. Audio and PipeWire are not
 reachable from it.
 
-`start` builds outside Nix into `target/sandbox`, because a shell built in
-`nix develop` opens no window on some machines. Set `GPUISHELL_BIN` to run
-another binary.
+`start` builds with `nix develop --command cargo build -p gpuishell`, the
+same build as `cargo run`, and runs it with the dev shell's libraries and the
+flake's mesa, because the host's Vulkan drivers need a newer glibc. Set
+`GPUISHELL_BIN` to run another binary as is, with no build.
 
 ## Checks
 
