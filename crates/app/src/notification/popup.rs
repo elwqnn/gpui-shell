@@ -206,11 +206,14 @@ impl Render for NotificationPopupStack {
 }
 
 /// How much of the popup's time is left, frozen while the popups are held.
+/// A card under the top one has not started yet.
 fn expiry_fraction(notification: &Notification, held_since_ms: Option<i64>) -> Option<f32> {
-    let expires_at = notification.expires_at_ms?;
     if notification.timeout_ms <= 0 {
         return None;
     }
+    let Some(expires_at) = notification.expires_at_ms else {
+        return Some(1.0);
+    };
     let now = held_since_ms.unwrap_or_else(|| Utc::now().timestamp_millis());
     let remaining = (expires_at - now).max(0) as f32;
     Some((remaining / notification.timeout_ms as f32).clamp(0.0, 1.0))

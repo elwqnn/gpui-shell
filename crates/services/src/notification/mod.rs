@@ -7,9 +7,8 @@ use std::time::Duration;
 
 use anyhow::Context;
 use chrono::Utc;
-use futures_signals::signal::Mutable;
+use futures_signals::signal::{Mutable, SignalExt};
 use futures_util::StreamExt;
-use tokio::sync::watch;
 use tracing::{debug, warn};
 use zbus::{
     Connection,
@@ -51,8 +50,9 @@ pub struct Notification {
     pub urgency: u8,
     pub timeout_ms: i32,
     pub timestamp_ms: i64,
-    /// When the popup goes on its own, in unix ms; `None` keeps it until
-    /// dismissed. Moves forward by however long the popups were held.
+    /// When the popup goes on its own, in unix ms, set only while it is the
+    /// top one; `None` keeps it. Moves forward by however long the popups were
+    /// held.
     pub expires_at_ms: Option<i64>,
     pub actions: Vec<(String, String)>,
     pub read: bool,
@@ -101,6 +101,37 @@ impl NotificationData {
         let id = self.popup_ids.first().copied()?;
         self.notifications.iter().find(|n| n.id == id).cloned()
     }
+
+    /// Put `notification` on top, replacing any card with its id.
+    fn push(&mut self, notification: Notification) {
+        let id = notification.id;
+        self.notifications.retain(|n| n.id != id);
+        self.popup_ids.retain(|n| *n != id);
+        self.notifications.insert(0, Arc::new(notification));
+        self.notifications.truncate(MAX_NOTIFICATION_HISTORY);
+        if !self.dnd {
+            self.popup_ids.insert(0, id);
+        }
+        self.recompute_unread();
+        self.start_top_countdown();
+    }
+
+    /// Only the top popup counts down, so none expires unseen under it. A card
+    /// that reaches the top gets its full timeout from then, or from the hold
+    /// instant while the popups are held.
+    fn start_top_countdown(&mut self) {
+        let top = self.popup_ids.first().copied();
+        let start = self.popups_held_since_ms.unwrap_or_else(now_ms);
+        for item in &mut self.notifications {
+            let expires = (Some(item.id) == top && item.timeout_ms > 0).then(|| {
+                item.expires_at_ms
+                    .unwrap_or(start + i64::from(item.timeout_ms))
+            });
+            if item.expires_at_ms != expires {
+                Arc::make_mut(item).expires_at_ms = expires;
+            }
+        }
+    }
 }
 
 /// A notification the shell posts about itself, one per slot: posting the same
@@ -140,8 +171,6 @@ pub enum NotificationCommand {
 #[derive(Debug, Clone, Default)]
 pub struct NotificationSubscriber {
     core: crate::ServiceCore<NotificationData, NotificationCommand>,
-    /// Expiry timers wait while set.
-    popups_held: Arc<watch::Sender<bool>>,
 }
 
 impl std::ops::Deref for NotificationSubscriber {
@@ -197,15 +226,8 @@ impl NotificationSubscriber {
             ..Notification::default()
         };
 
-        let mut data = self.data.lock_mut();
-        data.notifications.retain(|n| n.id != id);
-        data.popup_ids.retain(|n| *n != id);
-        data.notifications.insert(0, Arc::new(notification));
         // Do-not-disturb still applies: it lands in the center, unread.
-        if !data.dnd {
-            data.popup_ids.insert(0, id);
-        }
-        data.recompute_unread();
+        self.data.lock_mut().push(notification);
     }
 
     /// Drop a slot's notification, once whatever it complained about is fixed.
@@ -245,27 +267,24 @@ impl NotificationSubscriber {
                 data.recompute_unread();
             }
             NotificationCommand::HoldPopups(held) => {
-                if *self.popups_held.borrow() == held {
+                let mut data = self.data.lock_mut();
+                if data.popups_held_since_ms.is_some() == held {
                     return;
                 }
-                {
-                    let mut data = self.data.lock_mut();
-                    if held {
-                        data.popups_held_since_ms = Some(now_ms());
-                    } else if let Some(since) = data.popups_held_since_ms.take() {
-                        // Deadlines move before the timers wake, so none fires on a stale one.
-                        let shift = now_ms().saturating_sub(since);
-                        let popups = data.popup_ids.clone();
-                        for item in data.notifications.iter_mut() {
-                            if let Some(at) = item.expires_at_ms
-                                && popups.contains(&item.id)
-                            {
-                                Arc::make_mut(item).expires_at_ms = Some(at + shift);
-                            }
+                if held {
+                    data.popups_held_since_ms = Some(now_ms());
+                } else if let Some(since) = data.popups_held_since_ms.take() {
+                    // Deadlines move in the same write that wakes the timers.
+                    let shift = now_ms().saturating_sub(since);
+                    let popups = data.popup_ids.clone();
+                    for item in data.notifications.iter_mut() {
+                        if let Some(at) = item.expires_at_ms
+                            && popups.contains(&item.id)
+                        {
+                            Arc::make_mut(item).expires_at_ms = Some(at + shift);
                         }
                     }
                 }
-                self.popups_held.send_replace(held);
             }
             command if !self.lifecycle.is_up() => {
                 for id in self.target_ids(&command) {
@@ -389,7 +408,6 @@ impl ManagedService for NotificationSubscriber {
     fn start(&self) {
         let token = self.lifecycle.begin();
         let data = self.data.clone();
-        let popups_held = self.popups_held.clone();
 
         let subscriber = self.clone();
         self.jobs.run(token.clone(), move |command| {
@@ -398,9 +416,7 @@ impl ManagedService for NotificationSubscriber {
         });
 
         tokio::task::spawn_blocking(prune_image_cache);
-        token.supervise(self.name(), move |token| {
-            register(data.clone(), popups_held.clone(), token)
-        });
+        token.supervise(self.name(), move |token| register(data.clone(), token));
     }
 
     /// Releases the bus name as well: a stopped notification daemon must let
@@ -431,11 +447,7 @@ impl ManagedService for NotificationSubscriber {
 
 /// One attempt: serve the interface, claim the bus name and follow who holds
 /// it. Another daemon holding the name is not a failure to retry.
-async fn register(
-    data: Mutable<NotificationData>,
-    popups_held: Arc<watch::Sender<bool>>,
-    token: RunToken,
-) -> anyhow::Result<()> {
+async fn register(data: Mutable<NotificationData>, token: RunToken) -> anyhow::Result<()> {
     let registration = REGISTRATION.lock().await;
     let conn = crate::bus::session()
         .await
@@ -447,7 +459,7 @@ async fn register(
         .remove::<NotificationServer, _>(OBJECT_PATH)
         .await;
 
-    let server = NotificationServer::new(data, conn.clone(), popups_held);
+    let server = NotificationServer::new(data, conn.clone());
     conn.object_server()
         .at(OBJECT_PATH, server)
         .await
@@ -498,15 +510,10 @@ struct NotificationServer {
     next_id: u32,
     next_timer_generation: u64,
     timer_generations: Arc<Mutex<HashMap<u32, u64>>>,
-    popups_held: Arc<watch::Sender<bool>>,
 }
 
 impl NotificationServer {
-    fn new(
-        data: Mutable<NotificationData>,
-        conn: Connection,
-        popups_held: Arc<watch::Sender<bool>>,
-    ) -> Self {
+    fn new(data: Mutable<NotificationData>, conn: Connection) -> Self {
         let next_id = first_free_id(&data.lock_ref());
         Self {
             data,
@@ -514,7 +521,6 @@ impl NotificationServer {
             next_id,
             next_timer_generation: 1,
             timer_generations: Arc::new(Mutex::new(HashMap::new())),
-            popups_held,
         }
     }
 
@@ -653,7 +659,6 @@ impl NotificationServer {
             })
             .collect();
 
-        let timestamp_ms = now_ms();
         let notification = Notification {
             id,
             app_name: app_name.to_string(),
@@ -664,27 +669,16 @@ impl NotificationServer {
             body: body.to_string(),
             urgency,
             timeout_ms,
-            timestamp_ms,
-            expires_at_ms: (timeout_ms > 0).then(|| timestamp_ms + i64::from(timeout_ms)),
+            timestamp_ms: now_ms(),
+            // Its countdown starts on top of the popups.
+            expires_at_ms: None,
             actions: parsed_actions,
             read: false,
             desktop_entry,
             sender_pid,
         };
 
-        {
-            let mut data = self.data.lock_mut();
-            data.notifications.retain(|n| n.id != id);
-            data.popup_ids.retain(|n| *n != id);
-            data.notifications.insert(0, Arc::new(notification));
-            if data.notifications.len() > MAX_NOTIFICATION_HISTORY {
-                data.notifications.truncate(MAX_NOTIFICATION_HISTORY);
-            }
-            if !data.dnd {
-                data.popup_ids.insert(0, id);
-            }
-            data.recompute_unread();
-        }
+        self.data.lock_mut().push(notification);
 
         if timeout_ms > 0 {
             self.next_timer_generation = self.next_timer_generation.saturating_add(1);
@@ -696,23 +690,25 @@ impl NotificationServer {
             let conn = self.conn.clone();
             let data = self.data.clone();
             let timer_generations = self.timer_generations.clone();
-            let popups_held = self.popups_held.clone();
             tokio::spawn(async move {
-                let mut held = popups_held.subscribe();
-                // The deadline moves while the popups are held, so sleep up
-                // to it, then check again; one that is no longer a popup
-                // (dismissed, do-not-disturb) still closes for its sender.
+                // Any write may move the deadline: a card above went, the
+                // popups were held or let go.
+                let mut changes = data.signal_ref(|_| ()).to_stream();
+                // One that is no longer a popup (dismissed, do-not-disturb)
+                // still closes for its sender.
                 while let Some(deadline) = popup_deadline(&data, id) {
-                    let remaining = deadline - now_ms();
-                    if remaining > 0 {
-                        tokio::time::sleep(Duration::from_millis(remaining as u64)).await;
-                    } else if *held.borrow() {
-                        // Err only once the subscriber is gone; expire anyway.
-                        if held.wait_for(|held| !held).await.is_err() {
-                            break;
+                    match deadline.map(|deadline| deadline - now_ms()) {
+                        Some(remaining) if remaining <= 0 => break,
+                        Some(remaining) => {
+                            let due = tokio::time::sleep(Duration::from_millis(remaining as u64));
+                            tokio::select! {
+                                _ = due => {}
+                                _ = changes.next() => {}
+                            }
                         }
-                    } else {
-                        break;
+                        None => {
+                            changes.next().await;
+                        }
                     }
                 }
 
@@ -803,6 +799,7 @@ fn remove_notification(data: &Mutable<NotificationData>, id: u32) -> bool {
     state.notifications.retain(|n| n.id != id);
     state.popup_ids.retain(|x| *x != id);
     state.recompute_unread();
+    state.start_top_countdown();
     len_before != state.notifications.len()
 }
 
@@ -810,22 +807,26 @@ fn now_ms() -> i64 {
     Utc::now().timestamp_millis()
 }
 
-/// When `id`'s popup is due, while it is one and has a deadline.
-fn popup_deadline(data: &Mutable<NotificationData>, id: u32) -> Option<i64> {
+/// When `id`'s popup is due: `None` once it is no longer a popup, `Some(None)`
+/// while it waits under another card or the popups are held.
+fn popup_deadline(data: &Mutable<NotificationData>, id: u32) -> Option<Option<i64>> {
     let data = data.lock_ref();
     if !data.popup_ids.contains(&id) {
         return None;
     }
-    data.notifications
-        .iter()
-        .find(|n| n.id == id)?
-        .expires_at_ms
+    let deadline = data.notifications.iter().find(|n| n.id == id);
+    Some(
+        deadline
+            .and_then(|n| n.expires_at_ms)
+            .filter(|_| data.popups_held_since_ms.is_none()),
+    )
 }
 
 fn deactivate_notification(data: &Mutable<NotificationData>, id: u32) -> bool {
     let mut state = data.lock_mut();
     let had_popup = state.popup_ids.contains(&id);
     state.popup_ids.retain(|x| *x != id);
+    state.start_top_countdown();
     had_popup || state.notifications.iter().any(|n| n.id == id)
 }
 
@@ -1146,5 +1147,45 @@ mod tests {
         // A closed connection is a failure for the supervisor to retry.
         drop(tx);
         assert!(follow.await.unwrap().is_err());
+    }
+
+    /// In a burst only the top card counts down; the next one gets its full
+    /// timeout once it reaches the top, so none expires unseen.
+    #[test]
+    fn only_the_top_popup_counts_down() {
+        let notifications = NotificationSubscriber::new();
+        let data = &notifications.data;
+        let card = |id| Notification {
+            id,
+            timeout_ms: 5000,
+            ..Notification::default()
+        };
+        for id in 1..=3 {
+            data.lock_mut().push(card(id));
+        }
+        assert!(matches!(popup_deadline(data, 3), Some(Some(_))));
+        assert_eq!(popup_deadline(data, 2), Some(None));
+        assert_eq!(popup_deadline(data, 1), Some(None));
+
+        let before = now_ms();
+        deactivate_notification(data, 3);
+        assert!(matches!(popup_deadline(data, 2), Some(Some(at)) if at >= before + 5000));
+        assert_eq!(popup_deadline(data, 1), Some(None));
+
+        // Held, the card that reaches the top starts at the hold instant.
+        notifications.dispatch(NotificationCommand::HoldPopups(true));
+        let since = notifications.popups_held_since_ms().unwrap();
+        remove_notification(data, 2);
+        assert_eq!(popup_deadline(data, 1), Some(None));
+        let expires = |id| {
+            data.lock_ref()
+                .notifications
+                .iter()
+                .find(|n| n.id == id)?
+                .expires_at_ms
+        };
+        assert_eq!(expires(1), Some(since + 5000));
+        notifications.dispatch(NotificationCommand::HoldPopups(false));
+        assert!(matches!(popup_deadline(data, 1), Some(Some(at)) if at >= since + 5000));
     }
 }
