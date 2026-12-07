@@ -7,10 +7,15 @@ use serde::{Deserialize, Serialize};
 #[serde(default)]
 pub struct CalculatorConfig {
     pub prefix: String,
+    /// Other prefixes that reach the module; `[]` turns them off.
+    pub aliases: Vec<String>,
 }
 
 impl Default for CalculatorConfig {
     fn default() -> Self {
-        Self { prefix: "=".into() }
+        Self {
+            prefix: "=".into(),
+            aliases: Vec::new(),
+        }
     }
 }

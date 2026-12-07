@@ -19,6 +19,7 @@ pub fn descriptor(config: &SysInfoConfig) -> ModuleDescriptor {
         ModuleMeta {
             id: "sysinfo",
             prefix: config.prefix.clone().into(),
+            aliases: config.aliases.clone(),
             name: "System Info",
             icon: GLYPH,
             description: "CPU, memory, temperature, network and disks at a glance",

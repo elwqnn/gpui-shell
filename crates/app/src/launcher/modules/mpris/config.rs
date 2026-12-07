@@ -7,12 +7,15 @@ use serde::{Deserialize, Serialize};
 pub struct MprisConfig {
     /// Command prefix that opens the media module.
     pub prefix: String,
+    /// Other prefixes that reach the module; `[]` turns them off.
+    pub aliases: Vec<String>,
 }
 
 impl Default for MprisConfig {
     fn default() -> Self {
         Self {
-            prefix: ";m".into(),
+            prefix: ";media".into(),
+            aliases: vec![";m".into()],
         }
     }
 }

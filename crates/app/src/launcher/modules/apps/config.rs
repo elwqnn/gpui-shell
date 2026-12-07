@@ -7,10 +7,15 @@ use serde::{Deserialize, Serialize};
 #[serde(default)]
 pub struct AppsConfig {
     pub prefix: String,
+    /// Other prefixes that reach the module; `[]` turns them off.
+    pub aliases: Vec<String>,
 }
 
 impl Default for AppsConfig {
     fn default() -> Self {
-        Self { prefix: "@".into() }
+        Self {
+            prefix: "@".into(),
+            aliases: Vec::new(),
+        }
     }
 }

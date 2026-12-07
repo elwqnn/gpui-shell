@@ -19,6 +19,7 @@ pub fn descriptor(config: &WorkspacesConfig) -> ModuleDescriptor {
         ModuleMeta {
             id: "workspaces",
             prefix: config.prefix.clone().into(),
+            aliases: config.aliases.clone(),
             name: "Workspaces",
             icon: GLYPH,
             description: "Switch between workspaces",

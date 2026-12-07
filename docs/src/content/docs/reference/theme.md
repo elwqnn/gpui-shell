@@ -8,7 +8,7 @@ The theme is loaded from:
 - `$XDG_CONFIG_HOME/gpuishell/theme.toml`
 - or `~/.config/gpuishell/theme.toml` (fallback)
 
-`theme.toml` is written when you apply a theme from the launcher (`~`
+`theme.toml` is written when you apply a theme from the launcher (`;theme`
 module) or change one of its appearance knobs there. If it is missing the
 Earthy scheme is used; if it does not parse, the last good theme stays and a
 notification names the file. Hot reload picks up edits when
@@ -115,7 +115,7 @@ Reset all goes back to the defaults.
 ### Profiles
 
 A profile is a named set of every token plus the bar's style keys. Pick one
-under **Profile** in `;cfg` (the `~` module links to it). A profile writes these
+under **Profile** in `;cfg` (the `;theme` module links to it). A profile writes these
 keys:
 
 - `theme.toml`: the whole `[tokens]` set, every table, at once. Hand-edited

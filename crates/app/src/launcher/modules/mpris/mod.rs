@@ -27,6 +27,7 @@ pub fn descriptor(config: &MprisConfig) -> ModuleDescriptor {
         ModuleMeta {
             id: "mpris",
             prefix: config.prefix.clone().into(),
+            aliases: config.aliases.clone(),
             name: "Media",
             icon: GLYPH,
             description: "Play, pause and skip in any media player",

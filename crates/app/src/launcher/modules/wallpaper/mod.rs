@@ -24,6 +24,7 @@ pub fn descriptor(config: &WallpaperConfig) -> ModuleDescriptor {
         ModuleMeta {
             id: "wallpaper",
             prefix: config.prefix.clone().into(),
+            aliases: config.aliases.clone(),
             name: "Wallpaper",
             icon: IconName::GlyphEllipse,
             description: "Browse and set wallpapers",

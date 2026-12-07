@@ -7,12 +7,15 @@ use serde::{Deserialize, Serialize};
 #[serde(default)]
 pub struct WorkspacesConfig {
     pub prefix: String,
+    /// Other prefixes that reach the module; `[]` turns them off.
+    pub aliases: Vec<String>,
 }
 
 impl Default for WorkspacesConfig {
     fn default() -> Self {
         Self {
-            prefix: ";ws".into(),
+            prefix: ";win".into(),
+            aliases: vec![";ws".into()],
         }
     }
 }

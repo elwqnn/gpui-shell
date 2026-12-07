@@ -26,6 +26,7 @@ pub fn descriptor(config: &ServicesConfig) -> ModuleDescriptor {
         ModuleMeta {
             id: "services",
             prefix: config.prefix.clone().into(),
+            aliases: config.aliases.clone(),
             name: "Services",
             icon: GLYPH,
             description: "Inspect, restart and configure services",

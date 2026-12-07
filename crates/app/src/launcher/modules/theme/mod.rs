@@ -29,6 +29,7 @@ pub fn descriptor(config: &ThemesConfig) -> ModuleDescriptor {
         ModuleMeta {
             id: "themes",
             prefix: config.prefix.clone().into(),
+            aliases: config.aliases.clone(),
             name: "Themes",
             icon: IconName::GlyphRings,
             description: "Browse and apply themes",

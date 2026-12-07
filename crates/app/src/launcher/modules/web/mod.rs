@@ -19,6 +19,7 @@ pub fn descriptor(config: &WebConfig) -> ModuleDescriptor {
         ModuleMeta {
             id: "web",
             prefix: config.prefix.clone().into(),
+            aliases: config.aliases.clone(),
             name: "Web Search",
             icon: IconName::GlyphEye,
             description: "Search the web (!g, !yt, !gh, !nix, !ddg)",

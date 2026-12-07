@@ -23,6 +23,7 @@ pub fn descriptor(config: &CalculatorConfig) -> ModuleDescriptor {
         ModuleMeta {
             id: "calculator",
             prefix: config.prefix.clone().into(),
+            aliases: config.aliases.clone(),
             name: "Calculator",
             icon: GLYPH,
             description: "Evaluate arithmetic: + - * / % ^ ( )",

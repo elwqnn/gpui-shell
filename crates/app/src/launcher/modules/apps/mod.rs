@@ -27,6 +27,7 @@ pub fn descriptor(config: &AppsConfig) -> ModuleDescriptor {
         ModuleMeta {
             id: "apps",
             prefix: config.prefix.clone().into(),
+            aliases: config.aliases.clone(),
             name: "Applications",
             icon: GLYPH,
             description: "Search and launch applications",
