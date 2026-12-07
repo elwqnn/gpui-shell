@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-const ROOTS: &[&str] = &["crates/ui/src", "crates/app/src"];
+const ROOTS: &[&str] = &["crates/ui/src", "crates/app/src", "crates/story/src"];
 const EXEMPT: &str = "crates/ui/src/theme/";
 const BASELINE: &str = "tests/token_audit.baseline";
 
@@ -210,6 +210,54 @@ fn hardcoded_design_values_never_grow() {
     assert!(
         failures.is_empty(),
         "use a token instead:\n  {}",
+        failures.join("\n  ")
+    );
+}
+
+/// Stories of shell surfaces: they draw through the shell's builders only.
+const SHELL_STORIES: &[&str] = &[
+    "crates/story/src/stories/bar.rs",
+    "crates/story/src/stories/bar_states.rs",
+    "crates/story/src/stories/frame_states.rs",
+    "crates/story/src/stories/osd_states.rs",
+    "crates/story/src/stories/dock_states.rs",
+    "crates/story/src/stories/notification_states.rs",
+    "crates/story/src/stories/launcher_states.rs",
+    "crates/story/src/stories/control_center_states.rs",
+    "crates/story/src/stories/tray_states.rs",
+    "crates/story/src/stories/media_states.rs",
+    "crates/story/src/stories/shell_parts.rs",
+    "crates/story/src/workbench/pages.rs",
+];
+
+/// A bar look or surface fill built by hand instead of by `BarSpec`, `Chrome`
+/// or a pattern's surface builder.
+const HAND_BUILT: &[&str] = &[
+    "BarCtx {",
+    "BarCtx::",
+    "BarChip",
+    "BarSegment",
+    "ChipGeometry",
+    ".surface_for(",
+];
+
+#[test]
+fn shell_stories_use_the_shell_builders() {
+    let workspace = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let failures: Vec<String> = SHELL_STORIES
+        .iter()
+        .flat_map(|path| {
+            let text = std::fs::read_to_string(workspace.join(path)).unwrap();
+            HAND_BUILT
+                .iter()
+                .filter(move |pattern| text.contains(*pattern))
+                .map(move |pattern| format!("{path}: {pattern}"))
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    assert!(
+        failures.is_empty(),
+        "draw through BarSpec, Chrome or the pattern's surface builder:\n  {}",
         failures.join("\n  ")
     );
 }
