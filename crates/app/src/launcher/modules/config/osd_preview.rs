@@ -1,10 +1,10 @@
 //! A thumbnail screen showing the on-screen display pill mid-edge, where a
 //! volume or brightness change would flash it up. Clicking an edge moves it.
 
-use gpui::{AnyElement, App, div, prelude::*, relative};
+use gpui::{AnyElement, App, div, prelude::*, px};
 use ui::patterns::osd::pill_chrome;
-use ui::patterns::preview::{captioned, scale, screen, unit};
-use ui::{ActiveTheme, Radius, Spacing, dimension};
+use ui::patterns::preview::{captioned, legible, screen, stand_in_dot, unit};
+use ui::{ProgressBar, Spacing, dimension};
 
 use super::preview::{Zone, hit_zones, set_field};
 use super::schema::ConfigPath;
@@ -15,36 +15,21 @@ const LEVEL: f32 = 0.65;
 
 pub fn osd_preview(path: &ConfigPath<OsdConfig>, cx: &App) -> AnyElement {
     let position = path.read(cx).position;
-    let colors = cx.theme().colors();
     let vertical = matches!(position, OsdPosition::Left | OsdPosition::Right);
-    let long = scale(f32::from(dimension(|s| s.osd_length)), 40., 100.);
-    let short = scale(f32::from(dimension(|s| s.osd_breadth)), 8., 20.);
-    let margin = scale(f32::from(Spacing::XXXLarge.pixels()), 0., 20.);
+    let long = legible(f32::from(dimension(|s| s.osd_length)), 40., 100.);
+    let short = legible(f32::from(dimension(|s| s.osd_breadth)), 8., 20.);
+    let margin = legible(f32::from(Spacing::XXXLarge.pixels()), 0., 20.);
 
-    let icon = div()
-        .flex_none()
-        .size(unit() * 4.)
-        .rounded(Radius::Full.pixels())
-        .bg(colors.accent);
-    let fill = div().rounded(Radius::Full.pixels()).bg(colors.accent);
-    let track = div()
-        .flex_1()
-        .rounded(Radius::Full.pixels())
-        .bg(colors.border)
-        .overflow_hidden()
-        .map(|track| {
-            if vertical {
-                // Grows upward, so the fill sits at the bottom of the track.
-                track
-                    .w(unit() * 3.)
-                    .flex()
-                    .flex_col()
-                    .justify_end()
-                    .child(fill.w_full().h(relative(LEVEL)))
-            } else {
-                track.h(unit() * 3.).child(fill.h_full().w(relative(LEVEL)))
-            }
-        });
+    let icon = stand_in_dot(unit() * 4., cx);
+    // The shell's level track, at the pill's breadth.
+    let level = ProgressBar::new(LEVEL * 100., 100.).thickness(unit() * 3.);
+    let track = div().flex_1().map(|track| {
+        if vertical {
+            track.min_h(px(0.)).child(level.vertical())
+        } else {
+            track.min_w(px(0.)).child(level)
+        }
+    });
     let pill = pill_chrome(div(), cx)
         .flex()
         .items_center()

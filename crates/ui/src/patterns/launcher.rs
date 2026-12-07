@@ -33,6 +33,12 @@ pub fn window_size(room: Size<Pixels>) -> Size<Pixels> {
     )
 }
 
+/// The hairline under the query row.
+pub fn query_rule<S: Styled>(row: S, cx: &App) -> S {
+    row.border_b(border_width())
+        .border_color(cx.theme().colors().border)
+}
+
 /// The index pane, its right hairline included.
 pub fn index_width() -> Pixels {
     dimension(|s| s.launcher_index_width)
@@ -839,8 +845,7 @@ impl RenderOnce for LauncherFrame {
                     .gap(Spacing::Large.pixels())
                     .pl(Spacing::Large.pixels())
                     .pr(Spacing::XLarge.pixels())
-                    .border_b(border_width())
-                    .border_color(border)
+                    .map(|row| query_rule(row, cx))
                     .child(self.scope)
                     .child(
                         div()

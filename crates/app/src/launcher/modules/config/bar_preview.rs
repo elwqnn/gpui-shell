@@ -22,7 +22,7 @@ pub fn bar_preview(path: &ConfigPath<BarConfig>, cx: &App) -> AnyElement {
     let mut band = px(0.);
     if config.has_frame() {
         let sides = preview::sides(&crate::frame::sides(&config, crate::frame::uncapped));
-        band = preview::band(&sides);
+        band = sides.band();
         screen = screen.child(preview::frame(sides, spec.show_border));
     }
     screen = screen.child(preview::bar(spec, band, cx));

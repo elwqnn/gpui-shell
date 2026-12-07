@@ -811,9 +811,46 @@ mod tests {
         assert_eq!(bubbles.shape(), BarShape::Islands);
     }
 
-    /// The `;cfg` miniatures scale the shell's ctx and shape; at 1 they are the shell's.
+    /// The `;cfg` miniatures scale every extent of the shell's ctx and shape.
     #[test]
-    fn unit_scale_is_the_shell() {
+    fn a_scale_reaches_every_extent() {
+        let extents = |ctx: &BarCtx| {
+            let mut out = vec![ctx.scale];
+            for chip in [ctx.chip.single, ctx.chip.group] {
+                out.extend(
+                    [
+                        chip.padding_main,
+                        chip.padding_cross,
+                        chip.radius,
+                        chip.margin,
+                    ]
+                    .map(f32::from),
+                );
+                out.extend(chip.thickness.map(f32::from));
+            }
+            let segment = &ctx.segment;
+            out.extend(
+                [
+                    segment.radius,
+                    segment.thickness,
+                    segment.gap,
+                    segment.inset,
+                ]
+                .map(f32::from),
+            );
+            out.extend(segment.padding.map(f32::from));
+            let metrics = &ctx.metrics;
+            out.extend(
+                [
+                    ctx.end_padding,
+                    metrics.divider,
+                    metrics.item_gap,
+                    metrics.chip_gap,
+                ]
+                .map(f32::from),
+            );
+            out
+        };
         let theme = Theme::default();
         for style in [
             BarStyle::Attached,
@@ -826,9 +863,21 @@ mod tests {
                 ..BarSpec::default()
             };
             let ctx = spec.ctx(&theme);
-            assert_eq!(ctx.scale, 1.);
-            assert_eq!(ctx.clone().scaled(1.), ctx);
-            assert_eq!(spec.shape().scaled(1.), spec.shape());
+            let half = ctx.clone().scaled(0.5);
+            let want: Vec<f32> = extents(&ctx).iter().map(|extent| extent * 0.5).collect();
+            assert_eq!(extents(&half), want, "{style:?}");
+            assert_eq!(half.ink, ctx.ink, "{style:?}: a scale leaves the colours");
+            if let BarShape::Floating { radius } = spec.shape() {
+                assert!(radius > px(0.));
+                assert_eq!(
+                    spec.shape().scaled(0.5),
+                    BarShape::Floating {
+                        radius: radius * 0.5
+                    }
+                );
+            }
         }
+        let ctx = BarSpec::default().ctx(&theme);
+        assert_eq!(ctx.clone().scaled(1.), ctx);
     }
 }

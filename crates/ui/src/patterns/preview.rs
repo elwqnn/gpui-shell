@@ -5,7 +5,7 @@
 use gpui::{AnyElement, App, Div, Pixels, SharedString, div, prelude::*, px};
 
 use super::bar::parts;
-use super::frame::{FrameSides, edge_mut};
+use super::frame::FrameSides;
 use super::{BarEdge, BarSpec, Chrome, IslandMember, ScreenFrame};
 use crate::{ActiveTheme, Color, Label, LabelCommon, Radius, Spacing, TextSize, border_width};
 
@@ -14,8 +14,6 @@ pub const SCREEN_HEIGHT: f32 = 120.;
 /// Config pixels to preview pixels: the thumbnail stands for an 800px screen.
 pub const SCALE: f32 = 0.25;
 
-const EDGES: [BarEdge; 4] = [BarEdge::Top, BarEdge::Right, BarEdge::Bottom, BarEdge::Left];
-
 /// One grid unit at preview scale: the step every drawn offset takes.
 pub fn unit() -> Pixels {
     px(crate::tokens().grid.unit * SCALE)
@@ -23,7 +21,7 @@ pub fn unit() -> Pixels {
 
 /// `value` config px as preview px, held within `lo..=hi` [`unit`]s so an
 /// extreme setting still draws something legible.
-pub fn scale(value: f32, lo: f32, hi: f32) -> Pixels {
+pub fn legible(value: f32, lo: f32, hi: f32) -> Pixels {
     px(value * SCALE).clamp(unit() * lo, unit() * hi)
 }
 
@@ -41,8 +39,45 @@ pub fn screen(cx: &App) -> Div {
         .overflow_hidden()
 }
 
-pub fn caption(text: impl Into<SharedString>) -> Label {
+fn caption(text: impl Into<SharedString>) -> Label {
     Label::new(text).size(TextSize::XSmall).color(Color::Muted)
+}
+
+/// Stands in for a line of text, `width` long.
+pub fn stand_in_line(width: Pixels, cx: &App) -> Div {
+    div()
+        .flex_none()
+        .h(unit() * 2.)
+        .w(width)
+        .rounded(Radius::Full.pixels())
+        .bg(cx.theme().colors().border)
+}
+
+/// Stands in for an icon: an accent disc `size` across.
+pub fn stand_in_dot(size: Pixels, cx: &App) -> Div {
+    div()
+        .flex_none()
+        .size(size)
+        .rounded(Radius::Full.pixels())
+        .bg(cx.theme().colors().accent)
+}
+
+/// Stands in for an app's window: a pane under a title strip.
+pub fn stand_in_window(cx: &App) -> Div {
+    let colors = cx.theme().colors();
+    div()
+        .rounded(Radius::Small.pixels())
+        .border(border_width())
+        .border_color(colors.border)
+        .bg(colors.surface_background)
+        .child(
+            div()
+                .w_full()
+                .h(unit() * 5.)
+                .border_b(border_width())
+                .border_color(colors.border)
+                .bg(colors.element_background),
+        )
 }
 
 /// The screen with its caption underneath, as the detail pane shows them.
@@ -59,7 +94,7 @@ pub fn captioned(screen: Div, text: impl Into<SharedString>) -> AnyElement {
 
 /// The bar's thickness held legible, as a factor on all of it.
 fn bar_scale(spec: &BarSpec) -> f32 {
-    f32::from(scale(spec.size(), 4., 18.)) / spec.size().max(1.)
+    (f32::from(legible(spec.size(), 4., 18.)) / spec.size().max(1.)).min(1.)
 }
 
 /// `spec`'s bar in its window, `band` in past a frame: the shell's surface,
@@ -110,24 +145,9 @@ pub fn bar(spec: BarSpec, band: Pixels, cx: &App) -> Div {
 /// The shell's frame `sides` at miniature scale: the band held legible,
 /// the bar's and dock's sides as deep as their miniatures.
 pub fn sides(sides: &FrameSides) -> FrameSides {
-    let depth = |edge| {
-        let mut depths = sides.depths;
-        f32::from(*edge_mut(&mut depths, edge))
-    };
-    let side = |edge: BarEdge| (edge, scale(depth(edge), 4., 18.));
-    let band = scale(f32::from(band(sides)), 2., 10.);
+    let side = |edge: BarEdge| (edge, legible(f32::from(sides.depth(edge)), 4., 18.));
+    let band = legible(f32::from(sides.band()), 2., 10.);
     FrameSides::new(band, sides.bar.map(side), sides.dock.map(side))
-}
-
-/// The band `sides` keeps on its free edges.
-pub fn band(sides: &FrameSides) -> Pixels {
-    EDGES
-        .into_iter()
-        .find(|edge| sides.is_band(*edge))
-        .map_or(px(0.), |edge| {
-            let mut depths = sides.depths;
-            *edge_mut(&mut depths, edge)
-        })
 }
 
 /// The screen frame over a miniature's whole screen.

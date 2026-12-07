@@ -21,7 +21,7 @@ pub fn frame_preview(path: &ConfigPath<FrameConfig>, cx: &App) -> AnyElement {
     let sides = crate::frame::sides(&config, crate::frame::uncapped);
     let caption = format!(
         "{:.0} px band · {:.0} px corners",
-        f32::from(preview::band(&sides)),
+        f32::from(sides.band()),
         f32::from(Radius::BarFrame.pixels())
     );
     let sides = preview::sides(&sides);
