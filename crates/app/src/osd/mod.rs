@@ -10,12 +10,15 @@ mod config;
 
 pub use config::{OsdConfig, OsdPosition};
 
+use futures_signals::map_ref;
 use futures_signals::signal::SignalExt;
+use futures_util::{Stream, StreamExt};
 use gpui::{
     AnyWindowHandle, App, Bounds, Context, Entity, Pixels, Point, Render, Size, Window,
     WindowBackgroundAppearance, WindowBounds, WindowKind, WindowOptions, layer_shell::*,
     prelude::*, px,
 };
+use services::ManagedService;
 use ui::patterns::OsdIndicator;
 use ui::{ActiveTheme, Spacing};
 
@@ -207,63 +210,115 @@ fn schedule_dismiss(cx: &mut App) {
     .detach();
 }
 
+/// Decides which values the OSD shows. Each transition into Active takes the
+/// current value as the baseline, so startup and restarts stay quiet.
+struct Baseline<T> {
+    last: Option<T>,
+}
+
+impl<T: PartialEq + Copy> Baseline<T> {
+    fn new() -> Self {
+        Self { last: None }
+    }
+
+    /// The value to show, if it changed while the service was Active.
+    fn observe(&mut self, active: bool, value: T) -> Option<T> {
+        if !active {
+            self.last = None;
+            return None;
+        }
+        match self.last.replace(value) {
+            Some(last) if last != value => Some(value),
+            _ => None,
+        }
+    }
+}
+
+/// Show the OSD for every change in `values`, a stream of (active, value).
+fn follow<T: PartialEq + Copy + 'static>(
+    values: impl Stream<Item = (bool, T)> + 'static,
+    kind: fn(T) -> OsdKind,
+    cx: &mut App,
+) {
+    cx.spawn(async move |cx| {
+        let mut baseline = Baseline::new();
+        let mut values = Box::pin(values);
+        while let Some((active, value)) = values.next().await {
+            if let Some(value) = baseline.observe(active, value) {
+                cx.update(|cx| show_osd(kind(value), cx));
+            }
+        }
+    })
+    .detach();
+}
+
 /// Initialize OSD listeners for audio and brightness changes.
 ///
 /// Should be called once during app initialization.
 pub fn init(cx: &mut App) {
-    let audio_service = AppState::audio(cx).clone();
-    let brightness_service = AppState::brightness(cx).clone();
-    // Track initial values to only show OSD on changes (not on startup)
-    let initial_audio = audio_service.get();
-    let initial_brightness = brightness_service.get();
+    let audio = AppState::audio(cx);
+    let volume = map_ref! {
+        let status = audio.status_signal(),
+        let data = audio.subscribe() =>
+            (status.is_operational(), (data.sink_volume, data.sink_muted))
+    }
+    .to_stream();
+    follow(
+        volume,
+        |(level, muted)| OsdKind::Volume { level, muted },
+        cx,
+    );
 
-    // Audio listener
-    cx.spawn({
-        let mut signal = audio_service.subscribe().to_stream();
-        let audio = audio_service.clone();
-        let mut prev_volume = initial_audio.sink_volume;
-        let mut prev_muted = initial_audio.sink_muted;
+    let brightness = AppState::brightness(cx);
+    let level = map_ref! {
+        let status = brightness.status_signal(),
+        let data = brightness.subscribe() => (status.is_operational(), data.percentage())
+    }
+    .to_stream();
+    follow(level, |level| OsdKind::Brightness { level }, cx);
+}
 
-        async move |cx| {
-            use futures_util::StreamExt;
-            signal.next().await;
+#[cfg(test)]
+mod tests {
+    use super::Baseline;
 
-            while signal.next().await.is_some() {
-                let data = audio.get();
-                if data.sink_volume != prev_volume || data.sink_muted != prev_muted {
-                    prev_volume = data.sink_volume;
-                    prev_muted = data.sink_muted;
-                    let kind = OsdKind::Volume {
-                        level: data.sink_volume,
-                        muted: data.sink_muted,
-                    };
-                    cx.update(|cx| show_osd(kind, cx));
-                }
-            }
-        }
-    })
-    .detach();
+    #[test]
+    fn startup_is_quiet() {
+        let mut baseline = Baseline::new();
+        assert_eq!(baseline.observe(false, (0, false)), None);
+        assert_eq!(baseline.observe(true, (40, false)), None);
+    }
 
-    // Brightness listener
-    cx.spawn({
-        let mut signal = brightness_service.subscribe().to_stream();
-        let brightness = brightness_service.clone();
-        let mut prev_percent = initial_brightness.percentage();
+    #[test]
+    fn a_change_after_the_baseline_shows() {
+        let mut baseline = Baseline::new();
+        baseline.observe(true, (40, false));
+        assert_eq!(baseline.observe(true, (45, false)), Some((45, false)));
+        assert_eq!(baseline.observe(true, (45, false)), None);
+    }
 
-        async move |cx| {
-            use futures_util::StreamExt;
-            signal.next().await;
+    #[test]
+    fn a_restart_is_quiet() {
+        let mut baseline = Baseline::new();
+        baseline.observe(true, (40, false));
+        assert_eq!(baseline.observe(false, (40, false)), None);
+        assert_eq!(baseline.observe(false, (55, false)), None);
+        assert_eq!(baseline.observe(true, (55, false)), None);
+    }
 
-            while signal.next().await.is_some() {
-                let data = brightness.get();
-                let percent = data.percentage();
-                if percent != prev_percent {
-                    prev_percent = percent;
-                    let kind = OsdKind::Brightness { level: percent };
-                    cx.update(|cx| show_osd(kind, cx));
-                }
-            }
-        }
-    })
-    .detach();
+    #[test]
+    fn a_mute_toggle_shows() {
+        let mut baseline = Baseline::new();
+        baseline.observe(true, (40, false));
+        assert_eq!(baseline.observe(true, (40, true)), Some((40, true)));
+    }
+
+    #[test]
+    fn a_recovery_is_quiet() {
+        let mut baseline = Baseline::new();
+        baseline.observe(true, 30);
+        assert_eq!(baseline.observe(false, 30), None);
+        assert_eq!(baseline.observe(true, 70), None);
+        assert_eq!(baseline.observe(true, 75), Some(75));
+    }
 }
