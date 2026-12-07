@@ -72,6 +72,9 @@ pub(super) fn write_toml<T: Serialize>(path: &Path, value: &T) -> anyhow::Result
 /// file is never absent: [`load`] treats a missing file as an error and the
 /// watcher's reload would otherwise race the write.
 pub(super) fn write_atomic(path: &Path, text: &str) -> anyhow::Result<()> {
+    // Write through a symlink (stow, home-manager), not over it. A file that
+    // does not exist yet does not resolve and is written where it is.
+    let path = &fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     let parent = path
         .parent()
         .ok_or_else(|| anyhow!("Invalid path has no parent directory: {}", path.display()))?;
@@ -83,4 +86,57 @@ pub(super) fn write_atomic(path: &Path, text: &str) -> anyhow::Result<()> {
     fs::rename(&tmp, path)
         .with_context(|| format!("Failed to move {} over {}", tmp.display(), path.display()))?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("gpuishell-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn entries(dir: &Path) -> Vec<String> {
+        let mut names: Vec<_> = fs::read_dir(dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn a_symlinked_file_stays_a_symlink() {
+        let dir = scratch("symlink");
+        let (links, dotfiles) = (dir.join("config"), dir.join("dotfiles"));
+        fs::create_dir_all(&links).unwrap();
+        fs::create_dir_all(&dotfiles).unwrap();
+        let (link, target) = (links.join("config.toml"), dotfiles.join("config.toml"));
+        fs::write(&target, "old = 1").unwrap();
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+
+        write_atomic(&link, "new = 2").unwrap();
+
+        assert!(fs::symlink_metadata(&link).unwrap().is_symlink());
+        assert_eq!(fs::read_to_string(&target).unwrap(), "new = 2");
+        assert_eq!(entries(&links), ["config.toml"]);
+        assert_eq!(entries(&dotfiles), ["config.toml"]);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_missing_file_is_created_plain() {
+        let dir = scratch("missing");
+        let path = dir.join("nested").join("state.toml");
+
+        write_atomic(&path, "a = 1").unwrap();
+
+        assert!(fs::symlink_metadata(&path).unwrap().is_file());
+        assert_eq!(fs::read_to_string(&path).unwrap(), "a = 1");
+        assert_eq!(entries(&dir.join("nested")), ["state.toml"]);
+        fs::remove_dir_all(&dir).unwrap();
+    }
 }
