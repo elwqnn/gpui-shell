@@ -79,15 +79,21 @@ impl Render for LauncherState {
             on_click: None,
         });
         let inspector = render_inspector(&state.inspector, menu, None, window, cx);
-        // The room the shell would give it: this window, as a screen.
-        let size = ui::patterns::launcher::window_size(window.viewport_size());
-        div().w(size.width).h(size.height).child(
-            LauncherFrame::new(scope_chip(state.scope), query)
-                .trailing(trailing)
-                .index(index)
-                .inspector(inspector)
-                .act(state.act),
-        )
+        // The room the shell would give it: the pane it is drawn in, as a screen.
+        let size =
+            ui::patterns::launcher::window_size(gpui::size(gpui::Pixels::MAX, gpui::Pixels::MAX));
+        div()
+            .w(size.width)
+            .h(size.height)
+            .max_w_full()
+            .max_h_full()
+            .child(
+                LauncherFrame::new(scope_chip(state.scope), query)
+                    .trailing(trailing)
+                    .index(index)
+                    .inspector(inspector)
+                    .act(state.act),
+            )
     }
 }
 
@@ -1328,5 +1334,43 @@ pub fn config_choice(_: &mut Window, cx: &mut App) -> AnyView {
             menu: None,
             act: act(&["Config", "Bar", "Profile"], Some("Save"), "Select"),
         }
+    })
+}
+
+/// A section's preview, drawn as `;cfg` draws it: the shell's bar at
+/// miniature scale, from the workbench's profile.
+pub fn config_preview(_: &mut Window, cx: &mut App) -> AnyView {
+    build(cx, |_| State {
+        scope: (IconName::GlyphHash, "Config"),
+        query: "",
+        placeholder: "Search settings...",
+        trailing: Trailing::Count("5 settings"),
+        index: vec![
+            Line::Header("Profile", "1"),
+            setting("Profile", "Floating"),
+            Line::Header("Widgets", "2"),
+            setting("Layout", "3 slots"),
+            setting("Widget settings", "8 settings"),
+            Line::Header("Placement", "2"),
+            selected(setting("Position and style", "top")),
+            setting("Size", "32 px"),
+        ],
+        inspector: Inspector::new("Position and style")
+            .hero(Hero::custom(|_, cx| {
+                let spec = super::bar_states::spec(cx);
+                ui::patterns::preview::captioned(
+                    ui::patterns::preview::screen(cx).child(ui::patterns::preview::bar(
+                        spec,
+                        px(0.),
+                        cx,
+                    )),
+                    format!("{:?} · {}", spec.edge, spec.style.label()),
+                )
+            }))
+            .subtitle("Where the bar sits and how it meets the screen")
+            .fact("Key", "bar.position")
+            .fact("File", "config.toml"),
+        menu: None,
+        act: act(&["Config", "Bar"], Some("Reset to default"), "Choose"),
     })
 }

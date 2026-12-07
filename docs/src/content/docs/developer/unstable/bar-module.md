@@ -227,6 +227,8 @@ Before the PR:
   the reference pages from changed `config.rs` files when `dev` merges into
   `main`. Keep the config in a file named `config.rs` so it's picked up.
 - Add a story in `crates/story` if the module has states worth looking at
-  (empty, error, long text).
+  (empty, error, long text). Draw it with the same `parts` and `Chrome` on
+  `bar_states::spec(cx)`, with fixture data only; see "Stories follow the
+  shell" in the architecture page.
 - Interactive modules open panels through `ShellWindows::toggle_panel` so
   only one is open at a time.

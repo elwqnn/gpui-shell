@@ -404,8 +404,8 @@ pub struct ChromeStyle {
 }
 
 impl ChromeStyle {
-    fn corners<S: Styled>(self, style: S) -> S {
-        let radius = surface_radius();
+    fn corners<S: Styled>(self, style: S, scale: f32) -> S {
+        let radius = surface_radius() * scale;
         match (self.attached, self.stretch) {
             (false, false) => style.rounded(radius),
             (false, true) | (true, true) => style,
@@ -446,9 +446,20 @@ pub fn dock_row(
     cells: impl IntoIterator<Item = impl IntoElement>,
     cx: &App,
 ) -> Div {
+    dock_row_at(style, 1., launcher, cells, cx)
+}
+
+/// [`dock_row`] with its corner, gap and padding at `scale`, for a miniature.
+pub fn dock_row_at(
+    style: ChromeStyle,
+    scale: f32,
+    launcher: Option<impl IntoElement>,
+    cells: impl IntoIterator<Item = impl IntoElement>,
+    cx: &App,
+) -> Div {
     style
         .align
-        .justify(dock_chrome(style, cx))
+        .justify(dock_chrome(style, scale, cx))
         .when(style.stretch, |chrome| {
             if style.edge.is_vertical() {
                 chrome.h_full()
@@ -460,22 +471,22 @@ pub fn dock_row(
         .children(cells)
 }
 
-fn dock_chrome(style: ChromeStyle, cx: &App) -> Div {
+fn dock_chrome(style: ChromeStyle, scale: f32, cx: &App) -> Div {
     // The hairline is an overlay, so it does not push the cells inward.
     let hairline = style.hairline(
         style
-            .corners(div().absolute().inset_0())
+            .corners(div().absolute().inset_0(), scale)
             .border_color(cx.theme().colors().border),
     );
     style
-        .corners(div())
+        .corners(div(), scale)
         .relative()
         .flex()
         .flex_none()
         .when(style.edge.is_vertical(), |chrome| chrome.flex_col())
         .items_center()
-        .gap(surface_gap())
-        .p(dock_padding())
+        .gap(surface_gap() * scale)
+        .p(dock_padding() * scale)
         .bg(cx.theme().surface_for(Surface::Dock))
         .child(hairline)
 }

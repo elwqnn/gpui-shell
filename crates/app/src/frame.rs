@@ -52,7 +52,7 @@ pub(crate) fn thickness(half: impl Fn(bool) -> f32) -> f32 {
 }
 
 /// No display cap, for what does not depend on the display.
-fn uncapped(_vertical: bool) -> f32 {
+pub(crate) fn uncapped(_vertical: bool) -> f32 {
     f32::INFINITY
 }
 
@@ -89,7 +89,7 @@ impl Config {
 
 /// The frame's sides, each as deep as its window on a display whose zones
 /// may take `half` px across.
-fn sides(config: &Config, half: impl Fn(bool) -> f32) -> FrameSides {
+pub(crate) fn sides(config: &Config, half: impl Fn(bool) -> f32) -> FrameSides {
     let (bar, dock) = (&config.bar, &config.dock);
     let bar_side = config
         .bar_is_frame_side()

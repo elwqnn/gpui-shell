@@ -226,13 +226,12 @@ impl Render for ShellPage {
             .child(
                 v_flex()
                     .id("shell-states")
-                    .w(px(220.))
                     .h_full()
                     .flex_none()
                     .overflow_y_scroll()
                     .track_scroll(&self.scroll)
                     .p(Spacing::Medium.pixels())
-                    .border_r_1()
+                    .border_r(border_width())
                     .border_color(colors.border_variant)
                     .children(self.entries.iter().enumerate().map(|(pos, &i)| {
                         let weak = weak.clone();
@@ -340,8 +339,7 @@ impl Render for Foundations {
                                         .size(px(56.))
                                         .rounded(radius.pixels())
                                         .border_2()
-                                        .border_color(colors.accent)
-                                        .bg(colors.element_background),
+                                        .border_color(colors.accent),
                                 )
                                 .child(caption(format!("{radius:?}")))
                                 .child(caption(format!("{} px", radius.value().min(999.))))
@@ -616,7 +614,8 @@ fn contrast_table(colors: &ThemeColors, tokens: &Tokens) -> impl IntoElement {
             status.info_border,
         ),
     ];
-    let (bg, surface) = (colors.background, colors.surface_background);
+    // `state_backgrounds` leads with the background and the surface.
+    let (bg, surface) = (backgrounds[0].1, backgrounds[1].1);
     v_flex()
         .gap(Spacing::Medium.pixels())
         .child(section(format!(

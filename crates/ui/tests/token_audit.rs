@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-const ROOTS: &[&str] = &["crates/ui/src", "crates/app/src"];
+const ROOTS: &[&str] = &["crates/ui/src", "crates/app/src", "crates/story/src"];
 const EXEMPT: &str = "crates/ui/src/theme/";
 const BASELINE: &str = "tests/token_audit.baseline";
 
@@ -210,6 +210,76 @@ fn hardcoded_design_values_never_grow() {
     assert!(
         failures.is_empty(),
         "use a token instead:\n  {}",
+        failures.join("\n  ")
+    );
+}
+
+/// Stories of shell surfaces, which draw through the shell's builders only:
+/// every `stories/*_states.rs` and these.
+const SHELL_STORIES: &[&str] = &[
+    "crates/story/src/stories/bar.rs",
+    "crates/story/src/stories/shell_parts.rs",
+    "crates/story/src/workbench/pages.rs",
+];
+
+/// A bar look or surface fill built by hand instead of by `BarSpec`, `Chrome`
+/// or a pattern's surface builder.
+const HAND_BUILT: &[&str] = &[
+    "BarCtx {",
+    "BarCtx::",
+    "BarChip",
+    "BarSegment",
+    "ChipGeometry",
+    "surface_for(",
+    "theme.surface(",
+    "().surface(",
+    "surface_background",
+    "element_background",
+];
+
+#[test]
+fn shell_stories_use_the_shell_builders() {
+    let workspace = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut files = Vec::new();
+    walk(&workspace.join("crates/story/src"), &mut files);
+    let stories: Vec<(String, String)> = files
+        .into_iter()
+        .filter_map(|path| {
+            let rel = path.strip_prefix(&workspace).unwrap().to_string_lossy();
+            let states =
+                rel.starts_with("crates/story/src/stories/") && rel.ends_with("_states.rs");
+            (states || SHELL_STORIES.contains(&rel.as_ref()))
+                .then(|| (rel.into_owned(), std::fs::read_to_string(&path).unwrap()))
+        })
+        .collect();
+    // The shell's usual spelling of the theme surface must stay covered.
+    assert!(
+        HAND_BUILT
+            .iter()
+            .any(|p| "cx.theme().surface(None)".contains(p))
+    );
+    // A moved folder would otherwise pass with nothing checked.
+    assert!(
+        stories.len() >= 12,
+        "found only {} shell stories",
+        stories.len()
+    );
+    let failures: Vec<String> = stories
+        .iter()
+        .flat_map(|(path, text)| {
+            let code: Vec<&str> = text
+                .lines()
+                .filter(|line| !line.trim_start().starts_with("//"))
+                .collect();
+            HAND_BUILT
+                .iter()
+                .filter(move |pattern| code.iter().any(|line| line.contains(*pattern)))
+                .map(move |pattern| format!("{path}: {pattern}"))
+        })
+        .collect();
+    assert!(
+        failures.is_empty(),
+        "draw through BarSpec, Chrome or the pattern's surface builder:\n  {}",
         failures.join("\n  ")
     );
 }

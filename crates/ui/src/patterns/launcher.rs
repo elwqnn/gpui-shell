@@ -15,7 +15,7 @@ use gpui::{
 pub use hero::{BarCorners, Hero, MediaControls, mini_bar, theme_thumbnail};
 pub use inspector::{Fact, Inspector, MenuEntry, MenuView, Related, RelatedRow, render_inspector};
 
-use super::surface_radius;
+use super::PanelSurface;
 use crate::{
     ActiveTheme, Button, ButtonCommon, ButtonStyle, ClickHandler, Clickable, Color,
     HighlightedLabel, Icon, IconName, IconSize, IconSource, Indicator, KeyBinding, Label,
@@ -31,6 +31,12 @@ pub fn window_size(room: Size<Pixels>) -> Size<Pixels> {
         fit(dimension(|s| s.launcher_width), room.width),
         fit(dimension(|s| s.launcher_height), room.height),
     )
+}
+
+/// The hairline under the query row.
+pub fn query_rule<S: Styled>(row: S, cx: &App) -> S {
+    row.border_b(border_width())
+        .border_color(cx.theme().colors().border)
 }
 
 /// The index pane, its right hairline included.
@@ -819,7 +825,6 @@ impl LauncherFrame {
 
 impl RenderOnce for LauncherFrame {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let background = cx.theme().surface_for(Surface::Launcher);
         let colors = cx.theme().colors();
         let border = colors.border;
 
@@ -827,12 +832,8 @@ impl RenderOnce for LauncherFrame {
             .size_full()
             .flex()
             .flex_col()
-            .ui_font()
             .overflow_hidden()
-            .bg(background)
-            .border(border_width())
-            .border_color(border)
-            .rounded(surface_radius())
+            .panel_surface_for(Surface::Launcher, cx)
             .text_color(colors.text)
             .child(
                 div()
@@ -844,8 +845,7 @@ impl RenderOnce for LauncherFrame {
                     .gap(Spacing::Large.pixels())
                     .pl(Spacing::Large.pixels())
                     .pr(Spacing::XLarge.pixels())
-                    .border_b(border_width())
-                    .border_color(border)
+                    .map(|row| query_rule(row, cx))
                     .child(self.scope)
                     .child(
                         div()

@@ -1,10 +1,13 @@
 //! A thumbnail screen showing the launcher window: hung from the top edge
 //! like the real layer-shell surface, sized and pushed in by the live config.
 
-use gpui::{AnyElement, App, div, prelude::*, px};
-use ui::{ActiveTheme, Fade, Opacity, Radius, border_width};
+use gpui::{AnyElement, App, div, prelude::*};
+use ui::patterns::launcher::query_rule;
+use ui::patterns::preview::{captioned, screen, stand_in_line, unit};
+use ui::patterns::surface::surface_chrome;
+use ui::{Opacity, Surface};
 
-use super::preview::{frame, scale_to_display, screen, unit};
+use super::preview::scale_to_display;
 use super::schema::ConfigPath;
 use crate::launcher::config::LauncherConfig;
 
@@ -14,40 +17,30 @@ pub fn launcher_preview(path: &ConfigPath<LauncherConfig>, cx: &App) -> AnyEleme
         f32::from(ui::dimension(|s| s.launcher_width)),
         f32::from(ui::dimension(|s| s.launcher_height)),
     );
-    let colors = cx.theme().colors();
     // True to the display, so the window reads at its real share of the screen.
     let width = scale_to_display(config_width, 20., 190., cx);
     let height = scale_to_display(config_height, 12., 110., cx);
     let margin = |value: f32| scale_to_display(value, 0., 100., cx);
     let header = (height * 0.2).clamp(unit() * 4., unit() * 8.);
 
-    let line = |width: f32, opacity: Option<Opacity>| {
-        div()
-            .h(unit() * 2.)
-            .w(px(width))
-            .rounded(Radius::Full.pixels())
-            .bg(opacity.map_or(colors.border, |opacity| colors.border.fade(opacity)))
-    };
-    let window = div()
+    let line = |share: f32| stand_in_line(width * share, cx);
+    let faint = |share: f32| line(share).opacity(Opacity::Soft.value());
+    // The launcher's own chrome, its corner at the window's scale.
+    let k = f32::from(width) / config_width.max(1.);
+    let window = surface_chrome(div(), Surface::Launcher, k, cx)
         .flex_none()
         .flex()
         .flex_col()
         .w(width)
         .h(height)
-        .rounded(Radius::Small.pixels())
-        .border(border_width())
-        .border_color(colors.border)
-        .bg(colors.element_background)
         .overflow_hidden()
         .child(
-            div()
+            query_rule(div(), cx)
                 .flex()
                 .items_center()
                 .px(unit() * 4.)
                 .h(header)
-                .border_b(border_width())
-                .border_color(colors.border)
-                .child(line(f32::from(width) * 0.3, None)),
+                .child(line(0.3)),
         )
         .child(
             div()
@@ -56,8 +49,8 @@ pub fn launcher_preview(path: &ConfigPath<LauncherConfig>, cx: &App) -> AnyEleme
                 .gap(unit() * 3.)
                 .px(unit() * 4.)
                 .py(unit() * 3.)
-                .child(line(f32::from(width) * 0.5, Some(Opacity::Soft)))
-                .child(line(f32::from(width) * 0.4, Some(Opacity::Soft))),
+                .child(faint(0.5))
+                .child(faint(0.4)),
         );
 
     // The margins shrink the area the window is centred in, top first.
@@ -72,7 +65,7 @@ pub fn launcher_preview(path: &ConfigPath<LauncherConfig>, cx: &App) -> AnyEleme
         .items_start()
         .child(window);
 
-    frame(
+    captioned(
         screen(cx).child(area),
         format!(
             "{:.0} × {:.0} px · {:.0} px from top",

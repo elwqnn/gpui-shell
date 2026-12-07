@@ -1,7 +1,7 @@
 //! The bar's look and layout as plain data. The shell maps its config onto
 //! it and the workbench holds one, so a profile changes both the same way.
 
-use gpui::{Pixels, px};
+use gpui::{Div, Pixels, Styled, div, px};
 use serde::{Deserialize, Serialize};
 
 use super::{
@@ -265,6 +265,26 @@ impl BarSpec {
         }
     }
 
+    /// The bar's layer window, at `scale`, on a screen whose frame strips
+    /// are `band` deep: flush with its edge as a frame side, else its gap
+    /// in past the strips.
+    pub fn window(&self, band: Pixels, scale: f32) -> Div {
+        let (gap, thickness) = self.fit(f32::INFINITY);
+        let (gap, thickness) = (px(gap * scale), px(thickness * scale));
+        let (out, along) = if self.framed {
+            (px(0.), band)
+        } else {
+            (band + gap, band + gap)
+        };
+        let window = div().absolute();
+        match self.edge {
+            BarEdge::Top => window.top(out).left(along).right(along).h(thickness),
+            BarEdge::Bottom => window.bottom(out).left(along).right(along).h(thickness),
+            BarEdge::Left => window.left(out).top(along).bottom(along).w(thickness),
+            BarEdge::Right => window.right(out).top(along).bottom(along).w(thickness),
+        }
+    }
+
     /// The bar's surface for `ctx`, without its sections.
     pub fn surface(&self, ctx: &BarCtx) -> BarSurface {
         BarSurface::new(self.edge)
@@ -405,6 +425,7 @@ impl BarSpec {
             segment,
             rhythm,
             end_padding,
+            scale: 1.,
         }
     }
 }
@@ -788,5 +809,75 @@ mod tests {
             ..BarSpec::default()
         };
         assert_eq!(bubbles.shape(), BarShape::Islands);
+    }
+
+    /// The `;cfg` miniatures scale every extent of the shell's ctx and shape.
+    #[test]
+    fn a_scale_reaches_every_extent() {
+        let extents = |ctx: &BarCtx| {
+            let mut out = vec![ctx.scale];
+            for chip in [ctx.chip.single, ctx.chip.group] {
+                out.extend(
+                    [
+                        chip.padding_main,
+                        chip.padding_cross,
+                        chip.radius,
+                        chip.margin,
+                    ]
+                    .map(f32::from),
+                );
+                out.extend(chip.thickness.map(f32::from));
+            }
+            let segment = &ctx.segment;
+            out.extend(
+                [
+                    segment.radius,
+                    segment.thickness,
+                    segment.gap,
+                    segment.inset,
+                ]
+                .map(f32::from),
+            );
+            out.extend(segment.padding.map(f32::from));
+            let metrics = &ctx.metrics;
+            out.extend(
+                [
+                    ctx.end_padding,
+                    metrics.divider,
+                    metrics.item_gap,
+                    metrics.chip_gap,
+                ]
+                .map(f32::from),
+            );
+            out
+        };
+        let theme = Theme::default();
+        for style in [
+            BarStyle::Attached,
+            BarStyle::Floating,
+            BarStyle::Frame,
+            BarStyle::Bubbles,
+        ] {
+            let spec = BarSpec {
+                style,
+                ..BarSpec::default()
+            };
+            let ctx = spec.ctx(&theme);
+            let half = ctx.clone().scaled(0.5);
+            let want: Vec<f32> = extents(&ctx).iter().map(|extent| extent * 0.5).collect();
+            assert_eq!(extents(&half), want, "{style:?}");
+            assert_eq!(half.ink, ctx.ink, "{style:?}: a scale leaves the colours");
+            if let BarShape::Floating { radius } = spec.shape() {
+                assert!(radius > px(0.));
+                assert_eq!(
+                    spec.shape().scaled(0.5),
+                    BarShape::Floating {
+                        radius: radius * 0.5
+                    }
+                );
+            }
+        }
+        let ctx = BarSpec::default().ctx(&theme);
+        assert_eq!(ctx.clone().scaled(1.), ctx);
     }
 }

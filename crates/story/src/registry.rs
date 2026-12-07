@@ -523,6 +523,11 @@ pub static STORIES: &[StoryEntry] = &[
         category: StoryCategory::Launcher,
         build: stories::launcher_states::no_results,
     },
+    StoryEntry {
+        name: "Launcher · 21 Config preview",
+        category: StoryCategory::Launcher,
+        build: stories::launcher_states::config_preview,
+    },
     // Bar
     StoryEntry {
         name: "Bar · Top · default",

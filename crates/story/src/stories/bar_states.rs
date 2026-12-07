@@ -1,6 +1,7 @@
-use gpui::{AnyElement, Global, div};
+use gpui::{Div, ElementId, Global, Pixels, Size, Stateful, div};
 use ui::patterns::bar::parts;
-use ui::patterns::{BarEdge, BarSpec, BarSurface, BatteryTone, Chrome, IslandMember};
+use ui::patterns::frame::{self, FrameSides};
+use ui::patterns::{BarEdge, BarSpec, BarSurface, BatteryTone, Chrome, IslandMember, ScreenFrame};
 
 use crate::prelude::*;
 
@@ -114,6 +115,7 @@ fn bar(fixture: &Fixture, spec: BarSpec, cx: &App) -> BarSurface {
         Some(track.into()),
         Some(artist.into()),
         IconName::Play,
+        // The mpris widget's `max_width` default.
         px(220.),
     );
     let tray = fixture.tray.iter().fold(parts::icon_row(ctx), |row, name| {
@@ -178,81 +180,77 @@ fn bar(fixture: &Fixture, spec: BarSpec, cx: &App) -> BarSurface {
         ))
 }
 
-/// The screen the bar states were drawn on.
-const SCREEN: (f32, f32) = (2560., 1440.);
+/// The least screen a bar is drawn on: the one the Figma states were drawn on.
+pub const SCREEN: Size<Pixels> = Size {
+    width: px(2560.),
+    height: px(1440.),
+};
 
-/// The default top bar, for the "Shell Patterns" bar story.
-pub fn sample(cx: &App) -> AnyElement {
-    let spec = BarSpec::default();
-    div()
-        .w_full()
-        .h(px(spec.fit(f32::INFINITY).1))
-        .child(bar(&DEFAULT, spec, cx))
-        .into_any_element()
-}
-
-/// The default fixture on `spec`, for the screen frame stories.
+/// The default fixture on `spec`, for the bar and screen frame stories.
 pub fn surface(spec: BarSpec, cx: &App) -> BarSurface {
     bar(&DEFAULT, spec, cx)
 }
 
-/// One Figma state at its design size. A window smaller than the bar shows
-/// it as equal slices side by side, each a 1:1 crop of the whole.
+/// `bar` in the window the shell opens for `spec`, past the frame's band
+/// when it is framed, on a screen at least [`SCREEN`] long that scrolls when
+/// the card is shorter and fills it when it is longer.
+pub fn on_screen(id: impl Into<ElementId>, spec: BarSpec, bar: BarSurface) -> Stateful<Div> {
+    let vertical = spec.edge.is_vertical();
+    let (gap, thickness) = spec.fit(f32::INFINITY);
+    let band = if spec.framed {
+        px(frame::band(|_| f32::INFINITY))
+    } else {
+        px(0.)
+    };
+    // A framed bar is one side of the frame: room for the hole's corners and the far band.
+    let depth = if spec.framed {
+        px(gap + thickness) + Radius::BarFrame.pixels() * 2. + band
+    } else {
+        px(gap + thickness)
+    };
+    let screen = div()
+        .relative()
+        .flex_none()
+        .when(spec.framed, |screen| {
+            let sides = FrameSides::new(band, Some((spec.edge, px(thickness))), None);
+            screen.child(
+                div()
+                    .absolute()
+                    .size_full()
+                    .child(ScreenFrame::new(sides).bar_border(spec.show_border)),
+            )
+        })
+        .child(spec.window(band, 1.).child(bar));
+    if vertical {
+        div()
+            .id(id)
+            .h_full()
+            .overflow_y_scroll()
+            .child(screen.w(depth).h_full().min_h(SCREEN.height))
+    } else {
+        div()
+            .id(id)
+            .w_full()
+            .overflow_x_scroll()
+            .child(screen.h(depth).w_full().min_w(SCREEN.width))
+    }
+}
+
+/// One Figma state on the workbench's bar.
 pub struct BarState {
     fixture: &'static Fixture,
     vertical: bool,
 }
 
 impl Render for BarState {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let edge = if self.vertical {
             BarEdge::Left
         } else {
             BarEdge::Top
         };
         let spec = BarSpec { edge, ..spec(cx) };
-        // The window the shell opens: `gap` in from every screen edge.
-        let (gap, thickness) = spec.fit(f32::INFINITY);
-        let length = if self.vertical { SCREEN.1 } else { SCREEN.0 };
-        let viewport = window.viewport_size();
-        let room = f32::from(if self.vertical {
-            viewport.height
-        } else {
-            viewport.width
-        });
-        let slices = (length / room.max(1.)).ceil().max(1.) as usize;
-        let step = (length / slices as f32).ceil();
-        let slice = |ix: usize| {
-            let along = px(gap - step * ix as f32);
-            let (long, across) = (px(length - 2. * gap), px(thickness));
-            let whole = div()
-                .absolute()
-                .map(|el| {
-                    if self.vertical {
-                        el.w(across).h(long).top(along).left(px(gap))
-                    } else {
-                        el.w(long).h(across).left(along).top(px(gap))
-                    }
-                })
-                .child(bar(self.fixture, spec, cx));
-            let depth = px(thickness + gap);
-            div()
-                .relative()
-                .flex_none()
-                .overflow_hidden()
-                .map(|el| {
-                    if self.vertical {
-                        el.w(depth).h(px(step))
-                    } else {
-                        el.w(px(step)).h(depth)
-                    }
-                })
-                .child(whole)
-        };
-        div()
-            .flex()
-            .map(|el| if self.vertical { el } else { el.flex_col() })
-            .children((0..slices).map(slice))
+        on_screen("bar-screen", spec, bar(self.fixture, spec, cx))
     }
 }
 

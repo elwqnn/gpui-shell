@@ -6,10 +6,14 @@ use gpui::{AnyElement, App, Div, Pixels, div, prelude::*, px};
 use ui::{ActiveTheme, Fade, Opacity, Radius, border_width, dimension, glow_shadow};
 
 use super::bar_preview::bar_zone;
-use super::preview::{SCALE, frame, hit_zones, scale, screen, set_field, unit};
+use super::preview::{hit_zones, set_field};
 use super::schema::ConfigPath;
 use crate::bar::config::BarPosition;
-use crate::dock::config::{DockConfig, DockHoverEffect, DockStyle, DockVisibility};
+use crate::dock::config::{DockConfig, DockHoverEffect, DockVisibility};
+use ui::patterns::dock::{dock_padding, dock_row_at, magnify_growth};
+use ui::patterns::preview::{
+    SCALE, captioned, legible, screen, stand_in_dot, stand_in_window, unit,
+};
 
 /// A hidden dock shows faintly so the edge it would appear on stays legible.
 const HIDDEN_OPACITY: Opacity = Opacity::Muted;
@@ -21,12 +25,11 @@ pub fn dock_preview(path: &ConfigPath<DockConfig>, cx: &App) -> AnyElement {
     let dock = path.read(cx).clone();
     let colors = cx.theme().colors();
     let position = dock.position;
-    let icon = scale(crate::dock::icon_size(), 5., 14.);
+    let icon = legible(crate::dock::icon_size(), 5., 14.);
 
     let gap = px(dock.edge_gap() * SCALE);
-    let pad = unit() * 2.;
-    // Dock thickness in preview pixels: icon, strip padding and gap.
-    let thickness = icon + pad * 2. + gap;
+    // Dock thickness in preview pixels: icon, chrome padding and gap.
+    let thickness = icon + dock_padding() * (SCALE * 2.) + gap;
 
     let mut screen = screen(cx);
     if dock.reserve_space {
@@ -47,22 +50,15 @@ pub fn dock_preview(path: &ConfigPath<DockConfig>, cx: &App) -> AnyElement {
     });
     let icons = (0..ICONS).map(|ix| {
         let hovered = ix == HOVERED;
-        let mut dot = div()
-            .flex_none()
-            .rounded(Radius::Full.pixels())
-            .size(icon)
-            .bg(if hovered {
-                colors.accent
-            } else {
-                colors.accent.fade(Opacity::Soft)
-            });
+        let mut dot =
+            stand_in_dot(icon, cx).when(!hovered, |dot| dot.opacity(Opacity::Soft.value()));
         if hovered {
             let effect = dock.hover_effect;
             if matches!(
                 effect,
                 DockHoverEffect::Magnify | DockHoverEffect::MagnifyLift
             ) {
-                dot = dot.size(icon * 1.4);
+                dot = dot.size(icon + px(magnify_growth(f32::from(icon))));
             }
             if matches!(effect, DockHoverEffect::Lift | DockHoverEffect::MagnifyLift) {
                 // Twice the scaled lift: a quarter of the real one is invisible.
@@ -80,57 +76,8 @@ pub fn dock_preview(path: &ConfigPath<DockConfig>, cx: &App) -> AnyElement {
         }
         dot
     });
-    let radius = Radius::Small.pixels();
-    let strip = div()
-        .flex()
-        .items_center()
-        .justify_center()
-        .gap(pad)
-        .p(pad)
-        .border_color(colors.border)
-        .bg(colors.element_background)
-        .map(|strip| {
-            if position.is_vertical() {
-                strip.flex_col()
-            } else {
-                strip
-            }
-        })
-        .map(|strip| match (dock.style, dock.stretch) {
-            (DockStyle::Floating, _) => strip.rounded(radius).border(border_width()),
-            // Flush to the edge: round and outline only what faces the screen.
-            (DockStyle::Attached, stretched) => match position {
-                BarPosition::Top => strip.border_b(border_width()).when(!stretched, |s| {
-                    s.rounded_b(radius)
-                        .border_l(border_width())
-                        .border_r(border_width())
-                }),
-                BarPosition::Bottom => strip.border_t(border_width()).when(!stretched, |s| {
-                    s.rounded_t(radius)
-                        .border_l(border_width())
-                        .border_r(border_width())
-                }),
-                BarPosition::Left => strip.border_r(border_width()).when(!stretched, |s| {
-                    s.rounded_r(radius)
-                        .border_t(border_width())
-                        .border_b(border_width())
-                }),
-                BarPosition::Right => strip.border_l(border_width()).when(!stretched, |s| {
-                    s.rounded_l(radius)
-                        .border_t(border_width())
-                        .border_b(border_width())
-                }),
-            },
-        })
-        .when(dock.stretch && position.is_vertical(), |strip| {
-            strip.h_full()
-        })
-        .when(dock.stretch && !position.is_vertical(), |strip| {
-            strip.w_full()
-        })
-        .map(|strip| dock.align.justify(strip))
-        .children(launcher)
-        .children(icons);
+    // The shell's chrome at preview scale; the cells are stand-ins.
+    let strip = dock_row_at(dock.chrome_style(), SCALE, launcher, icons, cx);
     let dock_layer = along_edge(dock.align.justify(div().absolute().flex()), position, gap)
         .when(
             dock.effective_visibility() != DockVisibility::AlwaysVisible,
@@ -167,7 +114,7 @@ pub fn dock_preview(path: &ConfigPath<DockConfig>, cx: &App) -> AnyElement {
     } else {
         dock.visibility.label()
     };
-    frame(
+    captioned(
         screen,
         format!("{} · {shape} · {behaviour}", position.label()),
     )
@@ -188,26 +135,11 @@ fn along_edge(layer: Div, position: BarPosition, offset: Pixels) -> Div {
 /// the dock, it is the reason a dodging dock hides; short of it, what a
 /// reserved dock keeps windows to.
 fn window_near_edge(position: BarPosition, near: Pixels, cx: &App) -> impl IntoElement {
-    let colors = cx.theme().colors();
     let far = unit() * 22.;
-    div()
-        .absolute()
-        .rounded(Radius::Small.pixels())
-        .border(border_width())
-        .border_color(colors.border)
-        .bg(colors.surface_background)
-        .map(|window| match position {
-            BarPosition::Left => window.top(far).bottom(far).right(far).left(near),
-            BarPosition::Right => window.top(far).bottom(far).left(far).right(near),
-            BarPosition::Top => window.left(far).right(far).bottom(far).top(near),
-            BarPosition::Bottom => window.left(far).right(far).top(far).bottom(near),
-        })
-        .child(
-            div()
-                .w_full()
-                .h(unit() * 5.)
-                .border_b(border_width())
-                .border_color(colors.border)
-                .bg(colors.element_background),
-        )
+    stand_in_window(cx).absolute().map(|window| match position {
+        BarPosition::Left => window.top(far).bottom(far).right(far).left(near),
+        BarPosition::Right => window.top(far).bottom(far).left(far).right(near),
+        BarPosition::Top => window.left(far).right(far).bottom(far).top(near),
+        BarPosition::Bottom => window.left(far).right(far).top(far).bottom(near),
+    })
 }

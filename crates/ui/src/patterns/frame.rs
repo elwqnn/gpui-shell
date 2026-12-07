@@ -18,6 +18,7 @@ use crate::{ActiveTheme, Radius, Surface};
 pub struct ScreenFrame {
     sides: FrameSides,
     bar_border: bool,
+    scale: f32,
 }
 
 impl ScreenFrame {
@@ -25,7 +26,14 @@ impl ScreenFrame {
         Self {
             sides,
             bar_border: false,
+            scale: 1.,
         }
+    }
+
+    /// The hole's corner at `scale`, for a miniature of the screen.
+    pub fn scale(mut self, scale: f32) -> Self {
+        self.scale = scale;
+        self
     }
 
     /// The bar's `show_border`: the hole is outlined where it replaces a
@@ -79,14 +87,24 @@ impl FrameSides {
         self.bar != Some(edge) && self.dock != Some(edge)
     }
 
+    pub fn depth(&self, edge: BarEdge) -> Pixels {
+        let mut depths = self.depths;
+        *edge_mut(&mut depths, edge)
+    }
+
+    /// The depth of the free edges; zero when the bar and dock take them all.
+    pub fn band(&self) -> Pixels {
+        [BarEdge::Top, BarEdge::Right, BarEdge::Bottom, BarEdge::Left]
+            .into_iter()
+            .find(|edge| self.is_band(*edge))
+            .map_or(px(0.), |edge| self.depth(edge))
+    }
+
     /// The strips the bar and the dock paint themselves. The bar opens
     /// before the dock, so the dock is laid out beside the bar as well as
     /// the bands, while the bar only clears the bands.
     pub fn cutouts(&self, bounds: Bounds<Pixels>) -> Vec<Bounds<Pixels>> {
-        let depth = |edge| {
-            let mut depths = self.depths;
-            *edge_mut(&mut depths, edge)
-        };
+        let depth = |edge| self.depth(edge);
         let mut cutouts = Vec::new();
         if let Some(bar) = self.bar {
             let mut insets = self.depths;
@@ -196,7 +214,7 @@ impl RenderOnce for ScreenFrame {
             .sides
             .outlined(self.bar_border)
             .then_some(theme.colors().border);
-        let radius = Radius::BarFrame.pixels();
+        let radius = Radius::BarFrame.pixels() * self.scale;
         let sides = self.sides;
         canvas(
             |_, _, _| {},

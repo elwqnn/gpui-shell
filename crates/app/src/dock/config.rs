@@ -169,6 +169,16 @@ impl DockConfig {
         ui::patterns::dock::edge_gap(self.style == DockStyle::Attached)
     }
 
+    /// The chrome the dock and its `;cfg` preview draw.
+    pub fn chrome_style(&self) -> ui::patterns::dock::ChromeStyle {
+        ui::patterns::dock::ChromeStyle {
+            edge: self.position.edge(),
+            attached: self.style == DockStyle::Attached,
+            stretch: self.stretch,
+            align: self.align,
+        }
+    }
+
     pub fn geometry(&self) -> DockGeometry {
         DockGeometry {
             position: self.position,
