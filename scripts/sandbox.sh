@@ -7,8 +7,9 @@ usage() {
   cat <<'EOF'
 Usage: scripts/sandbox.sh <command>
 
-  start             Build gpuishell (outside Nix), start the nested Hyprland
-                    and run the shell in it. GPUISHELL_BIN skips the build.
+  start             Build gpuishell in nix develop, start the nested Hyprland
+                    and run the shell in it. GPUISHELL_BIN runs another binary
+                    as is, with no build.
   capture <out.png> [seconds]
                     Screenshot the sandbox output with grim after a delay
                     (default 1 s: popups and icons map asynchronously).
@@ -25,7 +26,7 @@ EOF
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 SELF=$ROOT/scripts/sandbox.sh
 DIR=${SANDBOX_DIR:-/tmp/gpuishell-sb-$(id -u)}
-BIN=${GPUISHELL_BIN:-$ROOT/target/sandbox/debug/gpuishell}
+BIN=${GPUISHELL_BIN:-$ROOT/target/debug/gpuishell}
 
 die() { echo "sandbox: $*" >&2; exit 1; }
 
@@ -38,6 +39,13 @@ sandbox_env() {
     DBUS_SESSION_BUS_ADDRESS="unix:path=$DIR/bus" \
     XDG_CONFIG_HOME="$DIR/config" XDG_CACHE_HOME="$DIR/cache" \
     XDG_CURRENT_DESKTOP=Hyprland "$@"
+}
+
+# sandbox_env plus the nix runtime env that start saved for its own build.
+shell_env() {
+  local envs
+  mapfile -t envs <"$DIR/shell.env"
+  sandbox_env "${envs[@]}" "$@"
 }
 
 # wait_for <tenths> <command...>
@@ -80,13 +88,21 @@ start() {
   # $DIR/hypr/<61-char signature>/.socket2.sock must fit in 108 bytes.
   ((${#DIR} <= 26)) || die "SANDBOX_DIR is longer than 26 characters"
   [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]] || die "needs a host Hyprland session"
+  local envs=() ld mesa icd e
   if [[ -z ${GPUISHELL_BIN:-} ]]; then
-    (cd "$ROOT" && env -u LD_LIBRARY_PATH CARGO_TARGET_DIR=target/sandbox cargo +stable build -p gpuishell)
+    # Same build as `cargo run` in the dev shell. It links the nix glibc, and the
+    # host's Vulkan drivers need a newer one ("Failed to create surface"): run it
+    # with the dev shell's libraries and the flake's mesa.
+    ld=$(cd "$ROOT" && nix develop --command sh -c 'cargo build -p gpuishell >&2 && echo "$LD_LIBRARY_PATH"')
+    mesa=$(nix build --no-link --print-out-paths --inputs-from "$ROOT" nixpkgs#mesa)
+    icd=$(printf '%s:' "$mesa"/share/vulkan/icd.d/*.json)
+    envs=("LD_LIBRARY_PATH=$ld" "VK_ICD_FILENAMES=${icd%:}" "VK_LOADER_LAYERS_DISABLE=~all~")
   fi
   [[ -x $BIN ]] || die "no binary at $BIN"
 
   mkdir -m 700 "$DIR" "$DIR/cache" "$DIR/config"
   touch "$DIR/.sandbox"
+  for e in "${envs[@]}"; do echo "$e"; done >"$DIR/shell.env"
   # The shell writes state.toml and the ;cfg editor writes config.toml: give it a copy.
   local conf=${XDG_CONFIG_HOME:-$HOME/.config} f
   for f in "$conf"/*; do [[ ${f##*/} == gpuishell ]] || ln -s "$f" "$DIR/config/"; done
@@ -124,7 +140,7 @@ EOF
   wait_for 100 has_monitor || fail "nested Hyprland has no output"
   sandbox_env hyprctl dismissnotify >/dev/null # the "started without start-hyprland" banner
 
-  sandbox_env setsid "$BIN" >"$DIR/gpuishell.log" 2>&1 </dev/null &
+  shell_env setsid "$BIN" >"$DIR/gpuishell.log" 2>&1 </dev/null &
   wait_for 300 test -S "$DIR/gpuishell.sock" || fail "gpuishell did not start"
   echo "sandbox up: $DIR (logs: $DIR/*.log)"
 }
@@ -165,7 +181,7 @@ case $cmd in
   stop) stop ;;
   capture) [[ $# -ge 1 ]] || die "usage: capture <out.png> [seconds]"; running; sleep "${2:-1}"; sandbox_env grim "$1" ;;
   notify) running; sandbox_env notify-send "$@" ;;
-  input) running; sandbox_env "$BIN" --input "$*" ;;
+  input) running; shell_env "$BIN" --input "$*" ;;
   run) [[ -e $DIR ]] || die "not running"; sandbox_env "$@" ;;
   _compositor) _compositor "$@" ;;
   *) usage; [[ $cmd == -h || $cmd == --help ]] ;;
