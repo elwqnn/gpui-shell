@@ -31,6 +31,7 @@ pub fn descriptor(config: &ClipboardConfig) -> ModuleDescriptor {
         ModuleMeta {
             id: "clipboard",
             prefix: config.prefix.clone().into(),
+            aliases: config.aliases.clone(),
             name: "Clipboard",
             icon: GLYPH,
             description: "Search clipboard history, text and images",

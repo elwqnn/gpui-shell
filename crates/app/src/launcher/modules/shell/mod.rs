@@ -42,6 +42,7 @@ pub fn descriptor(config: &ShellConfig) -> ModuleDescriptor {
         ModuleMeta {
             id: "shell",
             prefix: config.prefix.clone().into(),
+            aliases: config.aliases.clone(),
             name: "Shell",
             icon: GLYPH,
             description: "Run shell commands in terminal",

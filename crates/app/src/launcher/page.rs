@@ -17,17 +17,30 @@ use super::content::{Content, Inspector, Section};
 pub struct ModuleMeta {
     pub id: &'static str,
     pub prefix: SharedString,
+    pub aliases: Vec<String>,
     pub name: &'static str,
     pub icon: IconName,
     pub description: &'static str,
 }
 
 impl ModuleMeta {
+    /// The prefix and its aliases; empty ones never match.
+    pub fn prefixes(&self) -> impl Iterator<Item = &str> {
+        std::iter::once(self.prefix.as_ref())
+            .chain(self.aliases.iter().map(String::as_str))
+            .filter(|prefix| !prefix.is_empty())
+    }
+
     /// The base of a module row's inspector on the home.
     pub fn inspector(&self) -> Inspector {
-        Inspector::new(self.name)
+        let inspector = Inspector::new(self.name)
             .subtitle(self.description)
-            .fact("Prefix", self.prefix.clone())
+            .fact("Prefix", self.prefix.clone());
+        if self.aliases.is_empty() {
+            inspector
+        } else {
+            inspector.fact("Aliases", self.aliases.join(" "))
+        }
     }
 }
 

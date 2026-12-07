@@ -1,7 +1,7 @@
 //! Values the shell persists on its own, kept out of `config.toml`.
 //!
 //! `config.toml` is hand-written, so the shell never serializes over it: a
-//! dock pin toggled from the UI or a service mode set from `;s` lands in
+//! dock pin toggled from the UI or a service mode set from `;svc` lands in
 //! `state.toml` instead. The config editor is the one exception, and it edits
 //! `config.toml` one key at a time through `toml_edit` (see `store`), so a
 //! file that does not parse is never written and nothing else in it moves.

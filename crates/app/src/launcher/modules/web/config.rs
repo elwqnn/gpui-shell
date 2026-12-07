@@ -10,6 +10,8 @@ use crate::icons::{self, ConfigIcon};
 #[serde(default)]
 pub struct WebConfig {
     pub prefix: String,
+    /// Other prefixes that reach the module; `[]` turns them off.
+    pub aliases: Vec<String>,
     pub providers: Vec<WebProviderConfig>,
 }
 
@@ -17,6 +19,7 @@ impl Default for WebConfig {
     fn default() -> Self {
         Self {
             prefix: "!".into(),
+            aliases: Vec::new(),
             providers: vec![
                 WebProviderConfig {
                     shebang: "ddg".into(),

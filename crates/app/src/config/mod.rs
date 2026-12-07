@@ -53,7 +53,7 @@ pub struct Config {
     pub panels: PanelsConfig,
     /// Startup mode per service, keyed by the lowercased service name
     /// (`audio`, `tray`, ...). Services absent from the map start eagerly.
-    /// Setting a mode from `;s` writes `state.toml`, which then overrides
+    /// Setting a mode from `;svc` writes `state.toml`, which then overrides
     /// this per service.
     pub services: BTreeMap<String, ServiceMode>,
     /// Watch config.toml for changes and hot-reload (requires restart to change).

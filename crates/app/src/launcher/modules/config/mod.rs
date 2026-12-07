@@ -35,6 +35,7 @@ pub fn descriptor(config: &ConfigEditorConfig) -> ModuleDescriptor {
         ModuleMeta {
             id: "config",
             prefix: config.prefix.clone().into(),
+            aliases: config.aliases.clone(),
             name: "Config",
             icon: IconName::GlyphHash,
             description: "Edit config.toml",

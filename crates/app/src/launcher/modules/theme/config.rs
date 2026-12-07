@@ -7,10 +7,15 @@ use serde::{Deserialize, Serialize};
 #[serde(default)]
 pub struct ThemesConfig {
     pub prefix: String,
+    /// Other prefixes that reach the module; `[]` turns them off.
+    pub aliases: Vec<String>,
 }
 
 impl Default for ThemesConfig {
     fn default() -> Self {
-        Self { prefix: "~".into() }
+        Self {
+            prefix: ";theme".into(),
+            aliases: vec!["~".into()],
+        }
     }
 }

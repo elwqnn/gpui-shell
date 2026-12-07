@@ -9,11 +9,11 @@ The `[launcher]` section controls the command launcher window: its placement and
 
 The launcher has three zones that never move:
 
-- **Scope** (top): the scope chip, the query, then the facets or the result count. A typed prefix (for example `;s`) turns into the chip and leaves the input. Backspace in an empty input removes the scope.
+- **Scope** (top): the scope chip, the query, then the facets or the result count. A typed prefix (for example `;svc`) turns into the chip and leaves the input. Backspace in an empty input removes the scope.
 - **Inspect** (middle): the index on the left lists the items in sections, one line per item (a two-column grid for wallpapers, themes and clipboard images). The inspector on the right explains the selected item: a picture, the title, the facts, then related items or actions.
 - **Act** (bottom): `esc` and the path of open pages on the left, the second action and `Actions tab`, then the primary action as a button.
 
-A prefix that a longer prefix can still become waits for the next character: `;s` waits, because `;sys` can follow. While it waits, the launcher stays on the home and lists only the modules that the text can still become (`;s` lists Services and System Info). Type a space or the query to scope to `;s`, or press `Enter` on a module.
+A prefix that a longer prefix or alias can still become waits for the next character: `;s` waits, because `;svc` and `;sys` can follow. While it waits, the launcher stays on the home and lists only the modules that the text can still become (`;s` lists Services and System Info). Type a space or the query to scope to `;s` (an alias of Services), or press `Enter` on a module.
 
 ## Home
 
@@ -80,32 +80,42 @@ margin_top = 150.0
 
 The launcher is made of modules, each opened by a command prefix. Each module is configured in its `[launcher.modules.<module>]` section (`[launcher.views.<module>]` still works).
 
+The four modules you type most have a symbol: `@` apps, `$` shell, `!` web and `=` calculator. Every other module has `;` and a word. The prefixes of older versions still work as aliases. Each module section takes two keys:
+
+| Option    | Type       | Default                    | Description |
+| --------- | ---------- | -------------------------- | ----------- |
+| `prefix`  | `string`   | See the table below        | Command prefix to invoke the module. |
+| `aliases` | `[string]` | The old prefix, or `[]`    | More prefixes that invoke the module. `aliases = []` turns the old prefix off. |
+
+When several prefixes or aliases match, the longest wins.
+
 The `[launcher.modules.help]` section is no longer used. A config that still has it loads, and the shell logs a warning.
 
-| Module | Prefix | Index | Inspector |
-| --- | --- | --- | --- |
-| Applications | `@` | Apps with their icon and the time since the last launch | Icon, command, desktop file, last launch, open windows, similar apps. `Shift+Enter` opens the app page: actions and windows. |
-| Shell | `$` | The typed command, then the commands run this session | The command, terminal and last run |
-| Web Search | `!` | The providers with their shebang | The query and the URL; other providers under "Try with" |
-| Workspaces | `;ws` | One section per monitor | A preview of the workspace and its windows |
-| Wallpaper | `;wp` | A grid of thumbnails | The wallpaper, its size, "Theme from Wallpaper" |
-| Themes | `~` | Facets All, Built-in, Tinted, Wallpaper; a grid of previews | The 16 colours; Appearance and the registries |
-| Services | `;s` | Each service with a status dot and its start mode | Status, memory; `Enter` opens the service page |
-| System Info | `;sys` | Each metric with a meter | The value as a ring and the last 60 s as a chart |
-| Media | `;m` | Each player with a status dot | Cover, progress and controls |
-| Calculator | `=` | The result, the steps, the results you copied | The result in large digits |
-| Clipboard | `;c` | Facets All, Text, Images; Images shows a grid | The clip, its characters and lines |
-| Config | `;cfg` | Sections, then keys, then options | A preview, the key facts, the values as rows |
+| Module | Prefix | Aliases | Index | Inspector |
+| --- | --- | --- | --- | --- |
+| Applications | `@` | | Apps with their icon and the time since the last launch | Icon, command, desktop file, last launch, open windows, similar apps. `Shift+Enter` opens the app page: actions and windows. |
+| Shell | `$` | | The typed command, then the commands run this session | The command, terminal and last run |
+| Web Search | `!` | | The providers with their shebang | The query and the URL; other providers under "Try with" |
+| Workspaces | `;win` | `;ws` | One section per monitor | A preview of the workspace and its windows |
+| Wallpaper | `;wall` | `;wp` | A grid of thumbnails | The wallpaper, its size, "Theme from Wallpaper" |
+| Themes | `;theme` | `~` | Facets All, Built-in, Tinted, Wallpaper; a grid of previews | The 16 colours; Appearance and the registries |
+| Services | `;svc` | `;s` | Each service with a status dot and its start mode | Status, memory; `Enter` opens the service page |
+| System Info | `;sys` | | Each metric with a meter | The value as a ring and the last 60 s as a chart |
+| Media | `;media` | `;m` | Each player with a status dot | Cover, progress and controls |
+| Calculator | `=` | | The result, the steps, the results you copied | The result in large digits |
+| Clipboard | `;clip` | `;c` | Facets All, Text, Images; Images shows a grid | The clip, its characters and lines |
+| Config | `;cfg` | | Sections, then keys, then options | A preview, the key facts, the values as rows |
 
 ### Wallpaper Module
 
 Browse and apply wallpapers from a directory. Optionally generates a color scheme from the wallpaper using Matugen.
 
-**Invoke with:** `;wp`
+**Invoke with:** `;wall` (alias `;wp`)
 
 | Option                    | Type     | Default                | Description                                   |
 | ------------------------- | -------- | ---------------------- | --------------------------------------------- |
-| `prefix`                  | `string` | `";wp"`               | Command prefix to invoke the wallpaper module. |
+| `prefix`                  | `string` | `";wall"`              | Command prefix to invoke the wallpaper module. |
+| `aliases`                 | `[string]` | `[";wp"]`            | More prefixes that invoke the wallpaper module. |
 | `directory`               | `string` | `"~/Pictures/Wallpapers"` | Directory containing wallpaper images.        |
 | `matugen`                 | `bool`   | `true`                 | After a wallpaper is applied, generate dark and light themes from it in the background and offer them in the Themes module (facet Wallpaper). Nothing is applied until you pick one. "Theme from Wallpaper" generates and applies the theme that matches the current appearance. |
 | `matugen_scheme`          | `string` | `"scheme-tonal-spot"`  | matugen `--type` to generate with.            |
@@ -118,7 +128,8 @@ Thumbnails are decoded once and cached in `$XDG_CACHE_HOME/gpuishell/thumbs/`.
 
 ```toml
 [launcher.modules.wallpaper]
-prefix = ";wp"
+prefix = ";wall"
+aliases = [";wp"]
 directory = "~/Pictures/Wallpapers"
 ```
 
@@ -126,17 +137,19 @@ directory = "~/Pictures/Wallpapers"
 
 View the health status of all system services (Audio, Network, Bluetooth, UPower, MPRIS, Notifications, Tray, Sysinfo, Privacy, Wallpaper, and Brightness). The section header shows how many run. `Enter` opens the service page: restart, stop or start, and the start mode.
 
-**Invoke with:** `;s`
+**Invoke with:** `;svc` (alias `;s`)
 
-| Option    | Type     | Default | Description                            |
-| --------- | -------- | ------- | -------------------------------------- |
-| `prefix`  | `string` | `";s"`  | Command prefix to invoke the services module. |
+| Option    | Type       | Default   | Description                                   |
+| --------- | ---------- | --------- | --------------------------------------------- |
+| `prefix`  | `string`   | `";svc"`  | Command prefix to invoke the services module. |
+| `aliases` | `[string]` | `[";s"]`  | More prefixes that invoke the services module. |
 
 #### Example
 
 ```toml
 [launcher.modules.services]
-prefix = ";s"
+prefix = ";svc"
+aliases = [";s"]
 ```
 
 ### Config Module
@@ -149,9 +162,10 @@ Edits apply immediately so you can preview them, and stay in memory until you sa
 
 **Invoke with:** `;cfg`
 
-| Option    | Type     | Default  | Description                                 |
-| --------- | -------- | -------- | ------------------------------------------- |
-| `prefix`  | `string` | `";cfg"` | Command prefix to invoke the config module. |
+| Option    | Type       | Default  | Description                                 |
+| --------- | ---------- | -------- | ------------------------------------------- |
+| `prefix`  | `string`   | `";cfg"` | Command prefix to invoke the config module. |
+| `aliases` | `[string]` | `[]`     | More prefixes that invoke the config module. |
 
 #### Example
 
@@ -175,14 +189,14 @@ The launcher supports vim-style navigation via Ctrl key combinations alongside s
 | `Enter`          |                        | Run the primary action |
 | `Shift+Enter`    |                        | Second action (e.g. run a shell command in the background) |
 | `Tab`            |                        | Open or close the action menu in the inspector; type to filter it |
-| `Left` / `Right` |                        | Change the facet while the query is empty (`~`, `;c`) |
+| `Left` / `Right` |                        | Change the facet while the query is empty (`;theme`, `;clip`) |
 | `Escape`         |                        | Up one level: close the menu, clear the query, close the page, remove the scope, leave the `?` home, then close |
 
 ### Editing
 
 | Key                | Ctrl Alternative       | Action              |
 | ------------------ | ---------------------- | ------------------- |
-| `Left`             | `Ctrl+H`              | Move cursor left (in a grid such as `;wp`, move the selection) |
+| `Left`             | `Ctrl+H`              | Move cursor left (in a grid such as `;wall`, move the selection) |
 | `Right`            | `Ctrl+L` / `Ctrl+F`   | Move cursor right   |
 | `Ctrl+Left`        | `Ctrl+B`              | Move word left      |
 | `Ctrl+Right`       | `Ctrl+W`              | Move word right     |

@@ -81,4 +81,29 @@ mod tests {
         assert!(config.modules.help.is_none());
         assert_eq!(config.modules.apps.prefix, "@");
     }
+
+    #[test]
+    fn old_prefixes_are_default_aliases() {
+        let modules = ModulesConfig::default();
+        assert_eq!(modules.workspaces.prefix, ";win");
+        assert_eq!(modules.workspaces.aliases, [";ws"]);
+        assert_eq!(modules.services.prefix, ";svc");
+        assert_eq!(modules.services.aliases, [";s"]);
+        assert_eq!(modules.themes.prefix, ";theme");
+        assert_eq!(modules.themes.aliases, ["~"]);
+        assert_eq!(modules.apps.prefix, "@");
+        assert!(modules.apps.aliases.is_empty());
+    }
+
+    #[test]
+    fn a_set_prefix_and_empty_aliases_are_kept() {
+        let config: LauncherConfig = toml::from_str(
+            "[modules.workspaces]\nprefix = \";ws\"\n\n[modules.clipboard]\naliases = []\n",
+        )
+        .expect("parses");
+        assert_eq!(config.modules.workspaces.prefix, ";ws");
+        assert_eq!(config.modules.workspaces.aliases, [";ws"]);
+        assert_eq!(config.modules.clipboard.prefix, ";clip");
+        assert!(config.modules.clipboard.aliases.is_empty());
+    }
 }

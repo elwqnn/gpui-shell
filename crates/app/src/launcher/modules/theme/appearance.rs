@@ -1,5 +1,5 @@
 //! The theme's non-colour knobs - font size, corner radius, surface opacity
-//! and the bar look - on their own page behind one row of the `~` list, so
+//! and the bar look - on their own page behind one row of the `;theme` list, so
 //! the list stays about schemes. Enter steps a knob up, Shift+Enter down, the
 //! action panel offers the presets; every change applies at once and is
 //! saved to `theme.toml`, like a palette.

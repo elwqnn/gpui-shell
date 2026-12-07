@@ -7,12 +7,15 @@ use serde::{Deserialize, Serialize};
 #[serde(default)]
 pub struct ClipboardConfig {
     pub prefix: String,
+    /// Other prefixes that reach the module; `[]` turns them off.
+    pub aliases: Vec<String>,
 }
 
 impl Default for ClipboardConfig {
     fn default() -> Self {
         Self {
-            prefix: ";c".into(),
+            prefix: ";clip".into(),
+            aliases: vec![";c".into()],
         }
     }
 }

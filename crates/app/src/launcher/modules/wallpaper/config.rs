@@ -7,6 +7,8 @@ use serde::{Deserialize, Serialize};
 #[serde(default)]
 pub struct WallpaperConfig {
     pub prefix: String,
+    /// Other prefixes that reach the module; `[]` turns them off.
+    pub aliases: Vec<String>,
     pub directory: String,
     #[serde(default, skip_serializing, deserialize_with = "removed_columns")]
     pub columns: Option<()>,
@@ -20,7 +22,8 @@ pub struct WallpaperConfig {
 impl Default for WallpaperConfig {
     fn default() -> Self {
         Self {
-            prefix: ";wp".into(),
+            prefix: ";wall".into(),
+            aliases: vec![";wp".into()],
             directory: "~/Pictures/Wallpapers".into(),
             columns: None,
             matugen: true,
