@@ -1,8 +1,26 @@
-use gpui::{AnyElement, div};
+use gpui::{AnyElement, Global, div};
 use ui::patterns::bar::parts;
-use ui::patterns::{BarCtx, BarEdge, BarShape, BarSurface, BatteryTone, IslandEnds, IslandMember};
+use ui::patterns::{BarEdge, BarSpec, BarSurface, BatteryTone, Chrome, IslandMember};
 
 use crate::prelude::*;
+
+/// The bar keys the workbench's profile picker set, beside its tokens.
+struct WorkbenchBar(BarSpec);
+
+impl Global for WorkbenchBar {}
+
+/// The bar the stories draw: the workbench's, else a fresh config's.
+pub fn spec(cx: &App) -> BarSpec {
+    cx.try_global::<WorkbenchBar>()
+        .map_or_else(BarSpec::default, |bar| bar.0)
+}
+
+// Only the workbench binary picks a spec; the story binary shares this module.
+#[allow(dead_code)]
+pub fn set_spec(spec: BarSpec, cx: &mut App) {
+    cx.set_global(WorkbenchBar(spec));
+    cx.refresh_windows();
+}
 
 struct Fixture {
     workspaces: i32,
@@ -61,9 +79,10 @@ const PAIRS: Fixture = Fixture {
 };
 
 /// The bar as `Bar::render` lays it out: the stock layout through the
-/// same `parts::section`, from fixture data in place of the services.
-fn bar(fixture: &Fixture, vertical: bool, cx: &App) -> BarSurface {
-    let ctx = BarCtx::islands(vertical, cx.theme());
+/// same `parts::section` and chrome, from fixture data in place of the services.
+fn bar(fixture: &Fixture, spec: BarSpec, cx: &App) -> BarSurface {
+    let vertical = spec.edge.is_vertical();
+    let ctx = spec.ctx(cx.theme());
     let ctx = &ctx;
     let percent = |value: u32| {
         if vertical {
@@ -114,8 +133,8 @@ fn bar(fixture: &Fixture, vertical: bool, cx: &App) -> BarSurface {
         &[IconName::Wifi, IconName::Volume, IconName::Bluetooth],
         Some(battery),
     );
-    let status_ends =
-        IslandEnds::STATUS.with_chips(!fixture.privacy.is_empty(), tone != BatteryTone::Normal);
+    let status_chrome =
+        Chrome::STATUS.with_chips(!fixture.privacy.is_empty(), tone != BatteryTone::Normal);
     let clock: Vec<String> = if vertical {
         vec!["14".into(), "32".into()]
     } else {
@@ -123,72 +142,58 @@ fn bar(fixture: &Fixture, vertical: bool, cx: &App) -> BarSurface {
     };
     let bell = parts::bell(ctx, IconName::Bell, fixture.unread, 0);
 
-    BarSurface::new(if vertical {
-        BarEdge::Left
-    } else {
-        BarEdge::Top
-    })
-    .shape(BarShape::Islands)
-    .padding(ctx.end_padding)
-    .inset(ctx.segment.inset)
-    .segment_gap(ctx.segment.gap)
-    .start(parts::section(
-        ctx,
-        vec![
+    spec.surface(ctx)
+        .start(parts::section(
+            ctx,
             vec![
-                IslandMember::new(launcher, IslandEnds::STATUS)
-                    .bare()
-                    .interactive(),
+                vec![IslandMember::new(launcher, Chrome::LAUNCHER)],
+                vec![IslandMember::new(workspaces, Chrome::WORKSPACES)],
+                vec![IslandMember::new(stats, Chrome::STATS)],
             ],
-            vec![IslandMember::new(workspaces, IslandEnds::WORKSPACES)],
-            vec![IslandMember::new(stats, IslandEnds::STATS).interactive()],
-        ],
-        false,
-    ))
-    .center(parts::section(
-        ctx,
-        vec![vec![IslandMember::new(window, IslandEnds::TITLE)]],
-        true,
-    ))
-    .end(parts::section(
-        ctx,
-        vec![
+            false,
+        ))
+        .center(parts::section(
+            ctx,
+            vec![vec![IslandMember::new(window, Chrome::TITLE)]],
+            true,
+        ))
+        .end(parts::section(
+            ctx,
             vec![
-                IslandMember::new(media, IslandEnds::MEDIA)
-                    .interactive()
-                    .hidden(fixture.media.is_none()),
+                vec![IslandMember::new(
+                    media,
+                    Chrome::MEDIA.hidden(fixture.media.is_none()),
+                )],
+                vec![
+                    IslandMember::new(tray, Chrome::TRAY),
+                    IslandMember::new(parts::layout_code(ctx, "US"), Chrome::LAYOUT),
+                ],
+                vec![IslandMember::new(status, status_chrome)],
+                vec![
+                    IslandMember::new(parts::clock(ctx, &clock), Chrome::CLOCK),
+                    IslandMember::new(bell, Chrome::BELL),
+                ],
             ],
-            vec![
-                IslandMember::new(tray, IslandEnds::ICONS),
-                IslandMember::new(parts::layout_code(ctx, "US"), IslandEnds::ICONS).interactive(),
-            ],
-            vec![IslandMember::new(status, status_ends).interactive()],
-            vec![
-                IslandMember::new(parts::clock(ctx, &clock), IslandEnds::CLOCK),
-                IslandMember::new(bell, IslandEnds::CHIP)
-                    .chip()
-                    .interactive(),
-            ],
-        ],
-        false,
-    ))
+            false,
+        ))
 }
 
-const TOP: (f32, f32) = (2560., 60.);
-const LEFT: (f32, f32) = (60., 1440.);
+/// The screen the bar states were drawn on.
+const SCREEN: (f32, f32) = (2560., 1440.);
 
 /// The default top bar, for the "Shell Patterns" bar story.
 pub fn sample(cx: &App) -> AnyElement {
+    let spec = BarSpec::default();
     div()
         .w_full()
-        .h(px(TOP.1))
-        .child(bar(&DEFAULT, false, cx))
+        .h(px(spec.fit(f32::INFINITY).1))
+        .child(bar(&DEFAULT, spec, cx))
         .into_any_element()
 }
 
-/// The default top bar as the floating bar the screen frame stories put on it.
-pub fn islands(cx: &App) -> BarSurface {
-    bar(&DEFAULT, false, cx)
+/// The default fixture on `spec`, for the screen frame stories.
+pub fn surface(spec: BarSpec, cx: &App) -> BarSurface {
+    bar(&DEFAULT, spec, cx)
 }
 
 /// One Figma state at its design size. A window smaller than the bar shows
@@ -200,38 +205,46 @@ pub struct BarState {
 
 impl Render for BarState {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let (width, height) = if self.vertical { LEFT } else { TOP };
-        let viewport = window.viewport_size();
-        let (length, room) = if self.vertical {
-            (height, f32::from(viewport.height))
+        let edge = if self.vertical {
+            BarEdge::Left
         } else {
-            (width, f32::from(viewport.width))
+            BarEdge::Top
         };
+        let spec = BarSpec { edge, ..spec(cx) };
+        // The window the shell opens: `gap` in from every screen edge.
+        let (gap, thickness) = spec.fit(f32::INFINITY);
+        let length = if self.vertical { SCREEN.1 } else { SCREEN.0 };
+        let viewport = window.viewport_size();
+        let room = f32::from(if self.vertical {
+            viewport.height
+        } else {
+            viewport.width
+        });
         let slices = (length / room.max(1.)).ceil().max(1.) as usize;
         let step = (length / slices as f32).ceil();
         let slice = |ix: usize| {
-            let offset = px(-(step * ix as f32));
+            let along = px(gap - step * ix as f32);
+            let (long, across) = (px(length - 2. * gap), px(thickness));
             let whole = div()
                 .absolute()
-                .w(px(width))
-                .h(px(height))
                 .map(|el| {
                     if self.vertical {
-                        el.top(offset)
+                        el.w(across).h(long).top(along).left(px(gap))
                     } else {
-                        el.left(offset)
+                        el.w(long).h(across).left(along).top(px(gap))
                     }
                 })
-                .child(bar(self.fixture, self.vertical, cx));
+                .child(bar(self.fixture, spec, cx));
+            let depth = px(thickness + gap);
             div()
                 .relative()
                 .flex_none()
                 .overflow_hidden()
                 .map(|el| {
                     if self.vertical {
-                        el.w(px(width)).h(px(step))
+                        el.w(depth).h(px(step))
                     } else {
-                        el.w(px(step)).h(px(height))
+                        el.w(px(step)).h(depth)
                     }
                 })
                 .child(whole)

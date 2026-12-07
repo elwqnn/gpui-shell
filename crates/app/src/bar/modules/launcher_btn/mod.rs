@@ -5,10 +5,11 @@ pub use config::LauncherBtnConfig;
 
 use crate::launcher;
 use gpui::{AnyElement, Context, Window, prelude::*};
+use ui::patterns::Chrome;
 use ui::patterns::bar::parts;
 use ui::{ButtonCommon, ButtonLike, ButtonStyle, Clickable, IconName};
 
-use super::{BarCtx, BarWidget, BarWidgetDescriptor, BarWidgetMeta, BarWidgetShell, boxed};
+use super::{BarCtx, BarWidget, BarWidgetDescriptor, BarWidgetMeta, boxed};
 use crate::config::ActiveConfig;
 
 pub const fn descriptor() -> BarWidgetDescriptor {
@@ -50,12 +51,8 @@ impl LauncherBtn {
 }
 
 impl BarWidget for LauncherBtn {
-    fn is_interactive(&self) -> bool {
-        true
-    }
-
-    fn shell(&self) -> BarWidgetShell {
-        BarWidgetShell::Bare
+    fn chrome(&self) -> Chrome {
+        Chrome::LAUNCHER
     }
 
     fn render_vertical(

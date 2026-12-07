@@ -20,7 +20,8 @@ pub mod tray;
 
 pub use bar::{
     BarChip, BarChipStyle, BarCtx, BarEdge, BarInk, BarMetrics, BarRhythm, BarSegment, BarShape,
-    BarSurface, BatteryTone, CellMetrics, ChipGeometry, IslandEnds, IslandMember, SegmentStyle,
+    BarSpec, BarStyle, BarSurface, BatteryTone, CellMetrics, ChipGeometry, Chrome, IslandEnds,
+    IslandMember, SegmentStyle, Shell, island_radius,
 };
 pub use frame::ScreenFrame;
 pub use launcher::{

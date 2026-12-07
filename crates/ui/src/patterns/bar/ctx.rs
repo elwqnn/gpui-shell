@@ -4,7 +4,7 @@ use gpui::{Hsla, Pixels, px};
 
 use super::{BarRhythm, ChipGeometry};
 use crate::theme::dimension;
-use crate::{IconSize, Radius, Spacing, StatusColors, TextRole, Theme};
+use crate::{IconSize, Spacing, StatusColors, TextRole, Theme, inset_radius};
 
 /// The role map of the bar notes `272:8089`.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -248,7 +248,7 @@ impl BarCtx {
     /// The bar across, which is also each island's thickness, on whole
     /// grid units so its chips land on the grid; never under one unit.
     pub fn island() -> Pixels {
-        crate::theme::grid(crate::theme::tokens().size.bar_thickness.round().max(1.))
+        px(super::BarSpec::size_in(&crate::theme::tokens()))
     }
 
     pub fn island_margin() -> Pixels {
@@ -259,7 +259,7 @@ impl BarCtx {
         dimension(|s| s.bar_island_gap)
     }
 
-    pub fn islands(vertical: bool, theme: &Theme) -> Self {
+    pub(super) fn islands(vertical: bool, theme: &Theme) -> Self {
         let colors = theme.colors();
         let rhythm = BarRhythm::derive(Self::island());
         let bare = ChipGeometry {
@@ -284,7 +284,10 @@ impl BarCtx {
             segment: SegmentStyle {
                 fill: Some(colors.surface_background),
                 border: Some(colors.border),
-                radius: Radius::Full.pixels().min(Self::island() / 2.),
+                radius: px(super::island_radius(
+                    &crate::theme::tokens(),
+                    f32::from(Self::island()),
+                )),
                 thickness: Self::island(),
                 padding: None,
                 gap: Self::island_gap(),
@@ -292,6 +295,16 @@ impl BarCtx {
             },
             rhythm,
             end_padding: Self::island_margin(),
+        }
+    }
+
+    /// The radius of a part `side` across centred in an island, concentric
+    /// with it; a pill anywhere else.
+    pub fn inner_radius(&self, side: Pixels) -> Pixels {
+        if self.islands {
+            inset_radius(self.segment.radius, (self.segment.thickness - side) / 2.)
+        } else {
+            side / 2.
         }
     }
 

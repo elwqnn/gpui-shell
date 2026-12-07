@@ -7,6 +7,8 @@ use crate::prelude::*;
 use crate::schemes::schemes;
 
 use super::export;
+use crate::stories::bar_states;
+use ui::patterns::BarSpec;
 
 struct Row {
     key: String,
@@ -42,6 +44,19 @@ pub fn set_file(file: TokensPartial, cx: &mut App) {
         eprintln!("workbench: {clamped}");
     }
     Theme::set(theme, cx);
+}
+
+/// The bar half of a profile, as `;cfg` applies it to the stock config.
+fn profile_bar(profile: &Profile) -> BarSpec {
+    let mut spec = BarSpec::default();
+    spec.apply(&profile.bar);
+    spec
+}
+
+/// Both halves of a profile: its tokens and its bar keys.
+pub fn set_profile(profile: &Profile, cx: &mut App) {
+    set_file((profile.tokens)().fill(), cx);
+    bar_states::set_spec(profile_bar(profile), cx);
 }
 
 pub fn set(key: &str, leaf: Leaf, cx: &mut App) {
@@ -167,7 +182,8 @@ impl TokenPanel {
     fn header(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
         let current = theme.name.clone();
-        let changed = *theme.tokens() != Tokens::default();
+        let bar = bar_states::spec(cx);
+        let changed = *theme.tokens() != Tokens::default() || bar != BarSpec::default();
         let weak = cx.entity().downgrade();
 
         v_flex()
@@ -194,13 +210,12 @@ impl TokenPanel {
             .child(caption("Profile"))
             .child(h_flex().flex_wrap().gap(Spacing::XSmall.pixels()).children(
                 profiles().iter().map(|profile| {
-                    let tokens = profile.tokens;
                     chip(
                         format!("profile-{}", profile.name),
                         profile.name,
-                        *theme.tokens() == tokens(),
+                        *theme.tokens() == (profile.tokens)() && bar == profile_bar(profile),
                     )
-                    .on_click(move |_, _, cx| set_file(tokens().fill(), cx))
+                    .on_click(move |_, _, cx| set_profile(profile, cx))
                 }),
             ))
             .child(
@@ -210,7 +225,10 @@ impl TokenPanel {
                         Button::new("reset-all", "Reset all")
                             .size(ButtonSize::Compact)
                             .disabled(!changed)
-                            .on_click(|_, _, cx| set_file(TokensPartial::default(), cx)),
+                            .on_click(|_, _, cx| {
+                                set_file(TokensPartial::default(), cx);
+                                bar_states::set_spec(BarSpec::default(), cx);
+                            }),
                     )
                     .child(
                         Button::new("export", "Export")

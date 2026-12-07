@@ -172,12 +172,15 @@ fn profile_field<S: Editable>(get: fn(&S) -> &BarConfig) -> Field<S> {
          chrome. Widgets and their order are kept",
     )
     .notes(|ix| ui::profiles().get(ix).map_or("", |p| p.description))
-    .hero(|_: &ConfigPath<S>, option, _: &App| {
-        Hero::Bar(corners(
-            &option
-                .and_then(|ix| ui::profiles().get(ix))
-                .map_or_else(|| (*ui::tokens()).clone(), |profile| (profile.tokens)()),
-        ))
+    .hero(move |path: &ConfigPath<S>, option, cx: &App| {
+        let mut spec = get(path.read(cx)).spec();
+        Hero::Bar(match option.and_then(|ix| ui::profiles().get(ix)) {
+            Some(profile) => {
+                spec.apply(&profile.bar);
+                corners(&spec, &(profile.tokens)())
+            }
+            None => corners(&spec, &ui::tokens()),
+        })
     })
 }
 

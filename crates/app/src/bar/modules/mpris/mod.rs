@@ -5,11 +5,11 @@ pub use config::MprisConfig;
 
 use gpui::{AnyElement, App, ClickEvent, Context, Pixels, Point, Window, prelude::*, px};
 use services::{MprisData, PlaybackStatus};
-use ui::patterns::IslandEnds;
+use ui::patterns::Chrome;
 use ui::patterns::bar::parts;
 use ui::{ButtonCommon, ButtonLike, ButtonStyle, Clickable, IconName};
 
-use super::{BarCtx, BarWidget, BarWidgetDescriptor, BarWidgetMeta, BarWidgetShell, boxed};
+use super::{BarCtx, BarWidget, BarWidgetDescriptor, BarWidgetMeta, boxed};
 use crate::config::{ActiveConfig, Config};
 use crate::state::AppState;
 use crate::state::watch;
@@ -136,20 +136,8 @@ impl Mpris {
 }
 
 impl BarWidget for Mpris {
-    fn is_interactive(&self) -> bool {
-        true
-    }
-
-    fn shell(&self) -> BarWidgetShell {
-        if self.data.players.is_empty() {
-            BarWidgetShell::Hidden
-        } else {
-            BarWidgetShell::Standard
-        }
-    }
-
-    fn ends(&self) -> IslandEnds {
-        IslandEnds::MEDIA
+    fn chrome(&self) -> Chrome {
+        Chrome::MEDIA.hidden(self.data.players.is_empty())
     }
 
     fn render_vertical(

@@ -15,11 +15,11 @@ use std::rc::Rc;
 use std::sync::Arc;
 use ui::{ButtonCommon, ButtonLike, ButtonStyle, Clickable, Color, Icon, IconName, IconSize};
 
-use ui::patterns::IslandEnds;
+use ui::patterns::Chrome;
 use ui::patterns::bar::parts;
 use ui::patterns::tray::{TrayMenu, TrayMenuItem, TrayRow, menu_check};
 
-use super::{BarCtx, BarWidget, BarWidgetDescriptor, BarWidgetMeta, BarWidgetShell, boxed};
+use super::{BarCtx, BarWidget, BarWidgetDescriptor, BarWidgetMeta, boxed};
 use crate::config::Config;
 use crate::state::AppState;
 use crate::state::watch;
@@ -276,16 +276,8 @@ impl Tray {
 }
 
 impl BarWidget for Tray {
-    fn shell(&self) -> BarWidgetShell {
-        if self.data.items.is_empty() {
-            BarWidgetShell::Hidden
-        } else {
-            BarWidgetShell::Group
-        }
-    }
-
-    fn ends(&self) -> IslandEnds {
-        IslandEnds::ICONS
+    fn chrome(&self) -> Chrome {
+        Chrome::TRAY.hidden(self.data.items.is_empty())
     }
 
     fn render_vertical(

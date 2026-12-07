@@ -6,9 +6,9 @@ pub use config::BatteryConfig;
 use gpui::{AnyElement, Context, Window, div, prelude::*};
 use services::UPowerData;
 use ui::IconName;
-use ui::patterns::IslandEnds;
+use ui::patterns::Chrome;
 
-use super::{BarCtx, BarWidget, BarWidgetDescriptor, BarWidgetMeta, BarWidgetShell, boxed, style};
+use super::{BarCtx, BarWidget, BarWidgetDescriptor, BarWidgetMeta, boxed, style};
 use crate::config::ActiveConfig;
 use crate::state::AppState;
 use crate::state::watch;
@@ -54,21 +54,15 @@ impl Battery {
 }
 
 impl BarWidget for Battery {
-    fn shell(&self) -> BarWidgetShell {
-        if self.data.battery.is_some() {
-            BarWidgetShell::Standard
-        } else {
-            BarWidgetShell::Hidden
-        }
-    }
-
-    fn ends(&self) -> IslandEnds {
+    fn chrome(&self) -> Chrome {
         let chip = self
             .data
             .battery
             .as_ref()
             .is_some_and(|battery| battery.is_low());
-        IslandEnds::STATUS.with_chips(chip, chip)
+        Chrome::BATTERY
+            .hidden(self.data.battery.is_none())
+            .with_chips(chip, chip)
     }
 
     fn render_vertical(

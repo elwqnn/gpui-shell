@@ -1,36 +1,14 @@
 //! The bar widget contract and the host that renders one.
 //!
 //! A widget is an entity with two render methods, one per orientation, that
-//! take the [`BarCtx`] the bar hands it. It declares its chrome (shell and
-//! interactivity) and the host draws it: the widget never builds a chip.
+//! take the [`BarCtx`] the bar hands it. It declares its [`Chrome`] and the
+//! bar's section draws it: the widget never builds a chip.
 //! Each widget directory exposes a [`BarWidgetDescriptor`]; `mod.rs` lists
 //! them once.
 
 use gpui::{AnyElement, App, AppContext, Context, Entity, IntoElement, Window, div};
 use ui::IconName;
-use ui::patterns::{BarChip, BarCtx, IslandEnds, IslandMember};
-
-/// The chip a widget asks for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum BarWidgetShell {
-    /// Nothing to show: no chip and no island.
-    Hidden,
-    /// The widget draws its own shape, so it gets no island.
-    Bare,
-    /// One icon and a value.
-    Standard,
-    /// Several items side by side (workspaces, tray).
-    Group,
-}
-
-/// What the bar needs to know to place a widget.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct Chrome {
-    pub shell: BarWidgetShell,
-    pub interactive: bool,
-    pub ends: IslandEnds,
-    pub chip: bool,
-}
+use ui::patterns::{BarCtx, Chrome, IslandMember, Shell};
 
 /// What a bar widget renders. `Self` is an entity, so handlers come from
 /// `cx.listener`; it never implements `Render`, the host does.
@@ -49,24 +27,8 @@ pub(crate) trait BarWidget: Sized + 'static {
         cx: &mut Context<Self>,
     ) -> AnyElement;
 
-    /// Clickable: the chip paints a hover and a pointer cursor.
-    fn is_interactive(&self) -> bool {
-        false
-    }
-
-    fn shell(&self) -> BarWidgetShell {
-        BarWidgetShell::Standard
-    }
-
-    /// Island padding at the widget's two ends.
-    fn ends(&self) -> IslandEnds {
-        IslandEnds::STATUS
-    }
-
-    /// A widget drawn as a chip needs no divider beside it.
-    fn is_chip(&self) -> bool {
-        false
-    }
+    /// The box the bar draws the widget in.
+    fn chrome(&self) -> Chrome;
 }
 
 /// What the config calls a widget, and how the editor shows it.
@@ -140,13 +102,7 @@ impl<W: BarWidget> DynWidget for Entity<W> {
     }
 
     fn chrome(&self, cx: &App) -> Chrome {
-        let widget = self.read(cx);
-        Chrome {
-            shell: widget.shell(),
-            interactive: widget.is_interactive(),
-            ends: widget.ends(),
-            chip: widget.is_chip(),
-        }
+        self.read(cx).chrome()
     }
 
     fn observe(&self, cx: &mut Context<WidgetHost>) {
@@ -154,22 +110,13 @@ impl<W: BarWidget> DynWidget for Entity<W> {
     }
 }
 
-/// The view the bar places: owns the widget's [`BarCtx`] and draws its chip.
+/// The view the bar places: owns the widget's [`BarCtx`].
 pub(crate) struct WidgetHost {
     widget: Box<dyn DynWidget>,
     ctx: BarCtx,
 }
 
 impl WidgetHost {
-    /// A chip style has no island to leave out, so a bare widget gets a chip there.
-    fn chrome(&self, cx: &App) -> Chrome {
-        let mut chrome = self.widget.chrome(cx);
-        if chrome.shell == BarWidgetShell::Bare && !self.ctx.islands {
-            chrome.shell = BarWidgetShell::Standard;
-        }
-        chrome
-    }
-
     fn set_ctx(&mut self, ctx: &BarCtx, cx: &mut Context<Self>) {
         if self.ctx != *ctx {
             self.ctx = ctx.clone();
@@ -180,30 +127,11 @@ impl WidgetHost {
 
 impl gpui::Render for WidgetHost {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let ctx = self.ctx.clone();
-        let Chrome {
-            shell, interactive, ..
-        } = self.chrome(cx);
-        if shell == BarWidgetShell::Hidden {
+        if self.widget.chrome(cx).shell == Shell::Hidden {
             return div().into_any_element();
         }
-        let content = self.widget.render(&ctx, window, cx);
-        match shell {
-            BarWidgetShell::Hidden | BarWidgetShell::Bare => content,
-            BarWidgetShell::Standard | BarWidgetShell::Group if ctx.islands => content,
-            BarWidgetShell::Standard | BarWidgetShell::Group => BarChip::new(content)
-                .id(("bar-chip", cx.entity_id().as_u64()))
-                .vertical(ctx.vertical)
-                .geometry(if shell == BarWidgetShell::Group {
-                    ctx.chip.group
-                } else {
-                    ctx.chip.single
-                })
-                .background(ctx.chip.background)
-                .border(ctx.chip.border)
-                .hover(interactive.then_some(ctx.chip.hover))
-                .into_any_element(),
-        }
+        let ctx = self.ctx.clone();
+        self.widget.render(&ctx, window, cx)
     }
 }
 
@@ -218,15 +146,8 @@ impl Widget {
     }
 
     pub(crate) fn member(&self, cx: &App) -> IslandMember {
-        let chrome = self.host.read(cx).chrome(cx);
-        IslandMember {
-            element: self.render(),
-            ends: chrome.ends,
-            chip: chrome.chip,
-            bare: chrome.shell == BarWidgetShell::Bare,
-            interactive: chrome.interactive,
-            hidden: chrome.shell == BarWidgetShell::Hidden,
-        }
+        let chrome = self.host.read(cx).widget.chrome(cx);
+        IslandMember::new(self.render(), chrome)
     }
 
     /// Redraw `view` when this widget changes, as its island may come or go.

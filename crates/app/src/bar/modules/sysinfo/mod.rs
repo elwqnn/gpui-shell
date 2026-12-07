@@ -4,7 +4,7 @@
 
 use gpui::{AnyElement, Context, Hsla, Window, prelude::*};
 use services::SysInfoData;
-use ui::patterns::IslandEnds;
+use ui::patterns::Chrome;
 use ui::patterns::bar::parts;
 use ui::{ButtonCommon, ButtonLike, ButtonStyle, Clickable, IconName};
 
@@ -136,12 +136,8 @@ impl SysInfo {
 }
 
 impl BarWidget for SysInfo {
-    fn is_interactive(&self) -> bool {
-        true
-    }
-
-    fn ends(&self) -> IslandEnds {
-        IslandEnds::STATS
+    fn chrome(&self) -> Chrome {
+        Chrome::STATS
     }
 
     fn render_vertical(

@@ -63,6 +63,7 @@ use gpui::{AnyElement, Context, Window, prelude::*};
 use std::time::Duration;
 use ui::IconName;
 
+use ui::patterns::Chrome;
 use ui::patterns::bar::parts;
 
 use super::{BarCtx, BarWidget, BarWidgetDescriptor, BarWidgetMeta, boxed};
@@ -122,6 +123,10 @@ fn read_uptime() -> u64 {
 }
 
 impl BarWidget for Uptime {
+    fn chrome(&self) -> Chrome {
+        Chrome::CLOCK
+    }
+
     fn render_horizontal(
         &mut self,
         ctx: &BarCtx,
@@ -156,14 +161,15 @@ Use `cx.background_executor().timer(..)` for timers, never
 ### Chrome
 
 The bar wraps the content in its island (or its chip in the `attached` and
-`floating` styles); the widget only says which kind. Override `shell()` to
-return `BarWidgetShell::Group` for a strip of items (workspaces, tray),
-`BarWidgetShell::Hidden` to take no island when there is nothing to show, or
-`BarWidgetShell::Bare` for a widget that draws its own shape.
-`is_interactive()` gives the hover style to a widget that opens something.
-`ends()` sets the island padding at the widget's two ends (`IslandEnds`),
-and `is_chip()` marks a widget drawn as a chip, which needs no divider when
-it shares an island.
+`floating` styles); the widget only says which kind. `chrome()` returns a
+`ui::patterns::bar::Chrome`, usually one of its constants (`CLOCK`,
+`STATUS`, `WORKSPACES`, ...), which the stories read too. Its `shell` is
+`Shell::Group` for a strip of items (workspaces, tray), `Shell::Bare` for a
+widget that draws its own shape or `Shell::Standard`; `.hidden(true)` takes
+no island when there is nothing to show. Each constant also fixes whether
+the widget takes clicks (the hover style), the island padding at its two
+ends and whether it is drawn as a chip, which needs no divider when it
+shares an island; `.with_chips(..)` marks a chip at the start or end.
 
 ### Data from a service
 

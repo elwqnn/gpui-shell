@@ -10,7 +10,6 @@ use gpui::{
 };
 use ui::ActiveTheme;
 use ui::patterns::bar::parts;
-use ui::patterns::{BarShape, BarSurface};
 
 use super::config::{BarItem, BarPosition, BarStyle};
 use super::modules::{self, BarCtx, Widget};
@@ -78,10 +77,10 @@ impl Bar {
     /// Create a bar with configuration.
     fn new(cx: &mut Context<Self>) -> Self {
         let config = cx.config().bar.clone();
-        let ctx = config.ctx(cx.theme());
+        let ctx = config.spec().ctx(cx.theme());
         let bar = ConfigSignals::global(cx).bar.signal_cloned();
         watch(cx, bar, |this, bar, cx| {
-            let ctx = bar.ctx(cx.theme());
+            let ctx = bar.spec().ctx(cx.theme());
             this.start.sync(&bar.start, &ctx, cx);
             this.center.sync(&bar.center, &ctx, cx);
             this.end.sync(&bar.end, &ctx, cx);
@@ -103,31 +102,16 @@ impl Render for Bar {
 
         // Config and theme changes both land here, so this is where every
         // widget learns about its new placement.
-        let ctx = cx.config().bar.ctx(cx.theme());
+        let spec = cx.config().bar_spec();
+        let ctx = spec.ctx(cx.theme());
         for section in [&self.start, &self.center, &self.end] {
             section.place(&ctx, cx);
         }
 
-        let bar = &cx.config().bar;
-        // A side of the screen frame draws no hairline of its own: the frame
-        // outlines the whole work area.
-        let framed = cx.config().has_frame() && cx.config().bar_is_frame_side();
-        let shape = match bar.style {
-            BarStyle::Attached | BarStyle::Frame if framed => BarShape::Framed,
-            BarStyle::Attached | BarStyle::Frame => BarShape::Attached,
-            BarStyle::Bubbles => BarShape::Islands,
-            BarStyle::Floating => BarShape::Floating {
-                radius: ui::Radius::BarFloating.pixels(),
-            },
-        };
-
-        BarSurface::new(self.position.edge())
-            .shape(shape)
-            .background(cx.theme().surface_for(ui::Surface::Bar))
-            .border(bar.show_border)
-            .padding(ctx.end_padding)
-            .inset(ctx.segment.inset)
-            .segment_gap(ctx.segment.gap)
+        // The window keeps its edge until the layout signal reopens it.
+        let edge = self.position.edge();
+        ui::patterns::BarSpec { edge, ..spec }
+            .surface(&ctx)
             .start(self.start.render(&ctx, false, cx))
             .center(self.center.render(&ctx, true, cx))
             .end(self.end.render(&ctx, false, cx))
@@ -211,8 +195,9 @@ pub fn init(cx: &mut App) {
     let layout = ConfigSignals::global(cx)
         .bar
         .signal_ref(|bar| {
-            let gap = (bar.style == BarStyle::Floating).then(|| bar.floating_gap());
-            (bar.position, bar.size(), bar.depth(), gap)
+            let spec = bar.spec();
+            let gap = (bar.style == BarStyle::Floating).then(|| spec.floating_gap());
+            (bar.position, spec.size(), spec.depth(), gap)
         })
         .dedupe()
         .to_stream();

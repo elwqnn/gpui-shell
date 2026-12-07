@@ -8,8 +8,8 @@ use gpui::{
     AnyElement, App, Bounds, ClickEvent, Context, Pixels, Point, Window, canvas, prelude::*,
 };
 use services::{NotificationCommand, NotificationData, NotificationSubscriber};
-use ui::patterns::IslandEnds;
 use ui::patterns::bar::parts;
+use ui::patterns::{Chrome, IslandEnds};
 use ui::{ButtonCommon, ButtonLike, ButtonStyle, Clickable, IconName};
 
 use crate::bar::modules::{BarCtx, BarWidget, BarWidgetDescriptor, BarWidgetMeta, boxed};
@@ -116,16 +116,8 @@ impl NotificationWidget {
 }
 
 impl BarWidget for NotificationWidget {
-    fn is_interactive(&self) -> bool {
-        true
-    }
-
-    fn ends(&self) -> IslandEnds {
-        IslandEnds::CHIP
-    }
-
-    fn is_chip(&self) -> bool {
-        true
+    fn chrome(&self) -> Chrome {
+        Chrome::BELL
     }
 
     fn render_vertical(

@@ -1,7 +1,6 @@
 use gpui::div;
-use ui::Surface;
 use ui::patterns::frame::{self, FrameSides};
-use ui::patterns::{BarEdge, ScreenFrame};
+use ui::patterns::{BarEdge, BarSpec, BarStyle, ScreenFrame};
 
 use super::{bar_states, dock_states};
 use crate::prelude::*;
@@ -10,9 +9,6 @@ const SCREEN: (f32, f32) = (2560., 1440.);
 /// The dock story keeps the screen's width and its bottom corners, but not
 /// its height, so the bottom edge sits in the window.
 const SHORT_SCREEN: f32 = 600.;
-// The bar's depths are phase 2's: they move into ui with `BarSpec`.
-const ATTACHED_BAR: f32 = 48.;
-const BAR: f32 = 60.;
 
 #[derive(Clone, Copy)]
 enum Layout {
@@ -33,20 +29,24 @@ impl Render for FrameState {
             Layout::AttachedDock => SHORT_SCREEN,
             _ => SCREEN.1,
         };
-        let sides = match self.0 {
-            Layout::FloatingBar => FrameSides::new(px(band), None, None),
-            Layout::AttachedBar => {
-                FrameSides::new(px(band), Some((BarEdge::Top, px(ATTACHED_BAR))), None)
-            }
-            Layout::AttachedDock => FrameSides::new(
-                px(band),
-                None,
-                Some((BarEdge::Bottom, px(dock_states::taskbar_depth()))),
-            ),
+        // The workbench's bar, a frame side in the attached layout.
+        let merged = matches!(self.0, Layout::AttachedBar);
+        let mut bar = BarSpec {
+            framed: merged,
+            ..bar_states::spec(cx)
         };
-        let merged = sides.bar.is_some();
-        // A fresh config shows the bar's border.
-        let frame = ScreenFrame::new(sides).bar_border(true);
+        if merged {
+            // This layout shows a frame side, which only an attached bar draws.
+            bar.style = BarStyle::Attached;
+        }
+        let depth = bar.fit(f32::INFINITY).1;
+        let sides = FrameSides::new(
+            px(band),
+            merged.then(|| (BarEdge::Top, px(depth))),
+            matches!(self.0, Layout::AttachedDock)
+                .then(|| (BarEdge::Bottom, px(dock_states::taskbar_depth()))),
+        );
+        let frame = ScreenFrame::new(sides).bar_border(bar.show_border);
 
         div().size_full().relative().overflow_hidden().child(
             div()
@@ -54,19 +54,17 @@ impl Render for FrameState {
                 .w(px(SCREEN.0))
                 .h(px(height))
                 .child(div().absolute().size_full().child(frame))
+                // The frame's strips reserve their band first, so the bar
+                // window opens inside them, flush with the top when it is
+                // a frame side.
                 .child(
                     div()
                         .absolute()
                         .top(px(if merged { 0. } else { band }))
                         .left(px(band))
                         .w(px(SCREEN.0 - 2. * band))
-                        .h(px(if merged { ATTACHED_BAR } else { BAR }))
-                        .when(merged, |bar| bar.bg(cx.theme().surface_for(Surface::Bar)))
-                        .child(if merged {
-                            bar_states::islands(cx).inset(px(band))
-                        } else {
-                            bar_states::islands(cx)
-                        }),
+                        .h(px(depth))
+                        .child(bar_states::surface(bar, cx)),
                 )
                 .when_some(taskbar, |screen, taskbar| {
                     screen.child(

@@ -15,8 +15,8 @@ pub fn bar_preview(path: &ConfigPath<BarConfig>, cx: &App) -> AnyElement {
     let theme = cx.theme();
     let colors = theme.colors();
     let bar_color = theme.surface_for(ui::Surface::Bar);
-    let thickness = scale(bar.size(), 4., 18.);
-    let gap = scale(bar.floating_gap(), 0., 24.);
+    let thickness = scale(bar.spec().size(), 4., 18.);
+    let gap = scale(bar.spec().floating_gap(), 0., 24.);
     let frame_width = scale(f32::from(ui::dimension(|s| s.bar_frame_thickness)), 2., 10.);
 
     let mut screen = screen(cx);

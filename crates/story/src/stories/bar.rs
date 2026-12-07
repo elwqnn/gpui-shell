@@ -6,9 +6,10 @@
 //! on a vertical one. The last two examples are the two looks: blocky
 //! (square, flush, full-height) and the floating islands.
 
-use gpui::{AnyElement, Hsla, Pixels, div};
+use gpui::{AnyElement, Pixels, div};
 use ui::patterns::{
-    BarChip, BarEdge, BarRhythm, BarSegment, BarShape, BarSurface, ChipGeometry, ScreenFrame,
+    BarChip, BarCtx, BarEdge, BarRhythm, BarSegment, BarShape, BarSpec, BarStyle, BarSurface,
+    ScreenFrame,
 };
 
 use ui::patterns::frame::FrameSides;
@@ -17,28 +18,29 @@ use crate::prelude::*;
 
 const BAR: Pixels = px(32.);
 
-/// Width of the vertical example bar and what it leaves a segment.
+/// Width of the vertical example bar.
 const VERTICAL_BAR: Pixels = px(44.);
-const VERTICAL_THICKNESS: Pixels = px(41.);
+
+/// The chips' chrome comes from the shell's own spec, never the story's.
+fn attached(vertical: bool, cx: &App) -> BarCtx {
+    BarSpec {
+        edge: if vertical {
+            BarEdge::Left
+        } else {
+            BarEdge::Top
+        },
+        style: BarStyle::Attached,
+        ..BarSpec::default()
+    }
+    .ctx(cx.theme())
+}
 
 /// Stand-in widgets. The real ones are entities wired to services; what the
-/// pattern sees is an element. Vertical chips take their geometry from the
-/// vertical bar's own rhythm, as the shell derives it.
+/// pattern sees is an element.
 fn chip(icon: IconName, label: &'static str, vertical: bool, cx: &App) -> AnyElement {
-    let colors = cx.theme().colors();
-    BarChip::new(content(icon, label, vertical))
+    BarChip::new(&attached(vertical, cx), content(icon, label, vertical))
         .id(label)
-        .vertical(vertical)
-        .when(vertical, |chip| {
-            chip.geometry(ChipGeometry::derive(
-                &BarRhythm::derive(VERTICAL_THICKNESS),
-                false,
-                Radius::Small.pixels(),
-            ))
-        })
-        .background(colors.elevated_surface_background)
-        .border(Some(colors.border))
-        .hover(Some(colors.element_active))
+        .interactive(true)
         .into_any_element()
 }
 
@@ -62,12 +64,12 @@ fn content(icon: IconName, label: &'static str, vertical: bool) -> AnyElement {
 }
 
 fn group(icons: &[IconName], vertical: bool, cx: &App) -> AnyElement {
-    let colors = cx.theme().colors();
     let dots = icons
         .iter()
         .map(|icon| Icon::new(*icon).size(IconSize::Medium).into_any_element());
 
     BarChip::new(
+        &attached(vertical, cx),
         div()
             .flex()
             .when(vertical, |el| el.flex_col())
@@ -75,17 +77,7 @@ fn group(icons: &[IconName], vertical: bool, cx: &App) -> AnyElement {
             .gap(px(3.))
             .children(dots),
     )
-    .vertical(vertical)
     .grouped(true)
-    .when(vertical, |chip| {
-        chip.geometry(ChipGeometry::derive(
-            &BarRhythm::derive(VERTICAL_THICKNESS),
-            true,
-            Radius::Small.pixels(),
-        ))
-    })
-    .background(colors.elevated_surface_background)
-    .border(Some(colors.border))
     .into_any_element()
 }
 
@@ -101,7 +93,7 @@ fn horizontal_bar(cx: &App) -> AnyElement {
         .child(
             BarSurface::new(BarEdge::Top)
                 .border(true)
-                .padding(BarRhythm::derive(ChipGeometry::standard_thickness()).unit)
+                .padding(BarRhythm::derive(BarCtx::island()).unit)
                 .start([flush([
                     chip(IconName::Layout, "1", false, cx),
                     group(&[IconName::Cpu, IconName::MemoryStick], false, cx),
@@ -146,7 +138,7 @@ fn floating_bar(cx: &App) -> AnyElement {
                     radius: Radius::XLarge.pixels(),
                 })
                 .border(true)
-                .padding(BarRhythm::derive(ChipGeometry::standard_thickness()).unit)
+                .padding(BarRhythm::derive(BarCtx::island()).unit)
                 .start([chip(IconName::Layout, "1", false, cx)])
                 .end([chip(IconName::Clock, "09:41", false, cx)]),
         )
@@ -172,7 +164,7 @@ fn framed_screen(cx: &App) -> AnyElement {
             div().absolute().left(px(6.)).right(px(6.)).h(BAR).child(
                 BarSurface::new(BarEdge::Top)
                     .shape(BarShape::Framed)
-                    .padding(BarRhythm::derive(ChipGeometry::standard_thickness()).unit)
+                    .padding(BarRhythm::derive(BarCtx::island()).unit)
                     .start([chip(IconName::Layout, "1", false, cx)])
                     .end([chip(IconName::Clock, "09:41", false, cx)]),
             ),
@@ -183,23 +175,31 @@ fn framed_screen(cx: &App) -> AnyElement {
 /// A chip with no background or border - what `widget_background = false`
 /// and `widget_border = false` in the bar config look like.
 fn bare_chips(cx: &App) -> AnyElement {
-    let transparent: Option<Hsla> = None;
+    let ctx = BarSpec {
+        style: BarStyle::Attached,
+        widget_background: false,
+        widget_border: false,
+        ..BarSpec::default()
+    }
+    .ctx(cx.theme());
     div()
         .flex()
         .items_center()
         .child(
             BarChip::new(
+                &ctx,
                 h_flex()
                     .items_center()
                     .gap(px(4.))
                     .child(Icon::new(IconName::Wifi).size(IconSize::Medium))
                     .child(Label::new("Home").size(TextSize::Small)),
             )
-            .border(transparent),
+            .id("home"),
         )
         .child(
-            BarChip::new(Label::new("09:41").size(TextSize::Small))
-                .hover(Some(cx.theme().colors().element_hover)),
+            BarChip::new(&ctx, Label::new("09:41").size(TextSize::Small))
+                .id("clock")
+                .interactive(true),
         )
         .into_any_element()
 }
@@ -209,14 +209,14 @@ fn bare_chips(cx: &App) -> AnyElement {
 /// touch; workspace cells are full-height squares.
 fn blocky_bar(cx: &App) -> AnyElement {
     let colors = cx.theme().colors();
-    let rhythm = BarRhythm::derive(BAR);
-    let geometry = ChipGeometry::stretched(&rhythm, false, Radius::Large.pixels());
-    let stretched = |content: AnyElement, fill: Hsla| {
-        BarChip::new(content)
-            .geometry(geometry)
-            .background(fill)
-            .into_any_element()
-    };
+    let ctx = BarSpec {
+        style: BarStyle::Attached,
+        show_border: false,
+        widget_stretch: true,
+        ..BarSpec::default()
+    }
+    .ctx(cx.theme());
+    let stretched = |content: AnyElement| BarChip::new(&ctx, content).into_any_element();
     let cell = |label: &'static str, active: bool, occupied: bool| {
         div()
             .flex()
@@ -242,17 +242,14 @@ fn blocky_bar(cx: &App) -> AnyElement {
             )
     };
     let cells = BarChip::new(
+        &ctx,
         h_flex()
             .child(cell("1", false, true))
             .child(cell("2", true, true))
             .child(cell("3", false, false))
             .child(cell("4", false, false)),
     )
-    .geometry(ChipGeometry::stretched(
-        &rhythm,
-        true,
-        Radius::Large.pixels(),
-    ))
+    .grouped(true)
     .into_any_element();
     let icons = |names: &[IconName]| {
         h_flex()
@@ -275,46 +272,35 @@ fn blocky_bar(cx: &App) -> AnyElement {
                     stretched(
                         Icon::new(IconName::Layers)
                             .size(IconSize::Medium)
-                            .color(Color::Custom(colors.background))
+                            .color(Color::Custom(ctx.ink.text))
                             .into_any_element(),
-                        colors.accent,
                     ),
                     cells,
-                    stretched(
-                        content(IconName::Cpu, "12%", false),
-                        gpui::transparent_black(),
-                    ),
+                    stretched(content(IconName::Cpu, "12%", false)),
                 ])])
-                .center([flush([stretched(
-                    content(
-                        IconName::Globe,
-                        "FIREFOX  gpui-shell/crates/app/src/bar",
-                        false,
-                    ),
-                    gpui::transparent_black(),
-                )])])
+                .center([flush([stretched(content(
+                    IconName::Globe,
+                    "FIREFOX  gpui-shell/crates/app/src/bar",
+                    false,
+                ))])])
                 .end([
-                    flush([stretched(
-                        content(IconName::Play, "Boards of Canada", false),
-                        colors.elevated_surface_background,
-                    )]),
-                    flush([stretched(
-                        content(IconName::Bell, "3", false),
-                        colors.status.error_background,
-                    )]),
-                    flush([stretched(
-                        icons(&[
-                            IconName::Wifi,
-                            IconName::Volume,
-                            IconName::Bluetooth,
-                            IconName::Battery,
-                        ]),
-                        gpui::transparent_black(),
-                    )]),
-                    flush([stretched(
-                        content(IconName::Clock, "MON 19 OCT  14:32", false),
-                        colors.elevated_surface_background,
-                    )]),
+                    flush([stretched(content(
+                        IconName::Play,
+                        "Boards of Canada",
+                        false,
+                    ))]),
+                    flush([stretched(content(IconName::Bell, "3", false))]),
+                    flush([stretched(icons(&[
+                        IconName::Wifi,
+                        IconName::Volume,
+                        IconName::Bluetooth,
+                        IconName::Battery,
+                    ]))]),
+                    flush([stretched(content(
+                        IconName::Clock,
+                        "MON 19 OCT  14:32",
+                        false,
+                    ))]),
                 ]),
         )
         .into_any_element()
