@@ -236,7 +236,6 @@ fn run(
     }
 
     debug!("PulseAudio connection established");
-    token.active();
 
     let pending_queries = Rc::new(Cell::new(0u32));
     let local = Rc::new(RefCell::new(Local::default()));
@@ -329,7 +328,10 @@ fn run(
                     current.source_muted
                 );
                 token.write(data, |data| *data = current.clone());
-                published = Some(current);
+                // Active only once `data` holds real values, see the OSD.
+                if published.replace(current).is_none() {
+                    token.active();
+                }
             }
         }
 
