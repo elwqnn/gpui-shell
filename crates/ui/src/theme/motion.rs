@@ -8,8 +8,8 @@ use std::time::{Duration, Instant};
 use gpui::{
     Animation, AnimationElement, AnimationExt, App, Div, Element, ElementId, Hsla, Interpolate,
     IntoElement, Pixels, Point, Rgba, SpringAnimation, SpringAnimationElement, SpringConfig,
-    SpringPlayback, SpringState, Stateful, StatefulInteractiveElement, Styled, Window,
-    ease_out_quint, px,
+    SpringPlayback, SpringState, SpringTarget, Stateful, StatefulInteractiveElement, Styled,
+    Window, ease_out_quint, px,
 };
 
 use super::tokens::{self, SpringTokens, Tokens};
@@ -190,6 +190,35 @@ pub fn spring(kind: Transition, config: SpringConfig) -> SpringAnimation {
         .playback(kind.playback())
 }
 
+/// [`spring`] toward `target`, seen by the [`meter`] while it moves.
+pub fn spring_to<T: SpringTarget>(
+    kind: Transition,
+    config: SpringConfig,
+    target: T,
+) -> SpringAnimation<Metered<T>> {
+    spring(kind, config).to(Metered(target))
+}
+
+/// A spring target that ticks the [`meter`] on every frame off its target.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Metered<T>(pub T);
+
+impl<T: SpringTarget> SpringTarget for Metered<T> {
+    type Output = T::Output;
+
+    fn target(&self) -> f32 {
+        self.0.target()
+    }
+
+    fn resolve(&self, value: f32) -> T::Output {
+        // A settled spring sits exactly on its target.
+        if meter::enabled() && value != self.0.target() {
+            meter::tick();
+        }
+        self.0.resolve(value)
+    }
+}
+
 /// A `kind` animation over `duration`, done at once when the switch is off.
 pub fn animation(
     kind: Transition,
@@ -197,7 +226,12 @@ pub fn animation(
     easing: impl Fn(f32) -> f32 + 'static,
 ) -> Animation {
     if kind.on() {
-        Animation::new(duration).with_easing(easing)
+        Animation::new(duration).with_easing(move |t| {
+            if t < 1. {
+                meter::tick();
+            }
+            easing(t)
+        })
     } else {
         Animation::new(Duration::from_millis(1)).with_easing(|_| 1.)
     }
@@ -300,7 +334,11 @@ pub(crate) fn hover_with(
     })
     .with_spring(
         (id, "hover"),
-        spring(Transition::Hover, if hovered { snappy() } else { smooth() }).to(hovered),
+        spring_to(
+            Transition::Hover,
+            if hovered { snappy() } else { smooth() },
+            hovered,
+        ),
         move |el, phase| animate(el, phase.0.clamp(0., 1.)),
     )
 }
@@ -335,7 +373,7 @@ pub(crate) fn hover_toggle_with(
     // The outer spring lays out first, so the phase is set before the hover reads it.
     .with_spring(
         (id, "on"),
-        spring(Transition::Toggle, smooth()).to(on),
+        spring_to(Transition::Toggle, smooth(), on),
         move |el, on| {
             phase.set(on.0);
             el
@@ -380,6 +418,7 @@ pub fn cascade<E: IntoElement + Styled + 'static>(
         let t = if off || done >= 1. {
             1.
         } else {
+            meter::tick();
             let run = since.elapsed().saturating_sub(delay);
             ease((run.as_secs_f32() / fast.as_secs_f32().max(1e-3)).min(1.))
         };
@@ -388,6 +427,96 @@ pub fn cascade<E: IntoElement + Styled + 'static>(
             .left(from.x * (1. - t))
             .top(from.y * (1. - t))
     })
+}
+
+/// An opt-in count of the transitions moving, for the workbench. Off, a
+/// frame pays one relaxed load per moving transition.
+pub mod meter {
+    use std::cell::RefCell;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::{Duration, Instant};
+
+    static ON: AtomicBool = AtomicBool::new(false);
+    /// Ticks closer than this are one frame's layout.
+    const FRAME_GAP: Duration = Duration::from_millis(4);
+    /// A pause this long ends an interaction.
+    const IDLE: Duration = Duration::from_millis(100);
+
+    /// What the meter saw.
+    #[derive(Debug, Clone, Copy, Default, PartialEq)]
+    pub struct Reading {
+        /// Transitions that moved in the latest frame; 0 once idle.
+        pub running: usize,
+        /// The most at once in the current or last interaction.
+        pub peak: usize,
+        /// First to last moving frame of the last interaction that ended.
+        pub last: Option<Duration>,
+    }
+
+    #[derive(Default)]
+    struct State {
+        tick_at: Option<Instant>,
+        frame: usize,
+        run_start: Option<Instant>,
+        peak: usize,
+        last: Option<Duration>,
+    }
+
+    impl State {
+        fn settle(&mut self, now: Instant) {
+            if let (Some(start), Some(at)) = (self.run_start, self.tick_at)
+                && now.duration_since(at) > IDLE
+            {
+                self.last = Some(at.duration_since(start));
+                self.run_start = None;
+                self.frame = 0;
+            }
+        }
+    }
+
+    thread_local! {
+        static STATE: RefCell<State> = RefCell::default();
+    }
+
+    pub fn set_enabled(on: bool) {
+        ON.store(on, Ordering::Relaxed);
+    }
+
+    pub fn enabled() -> bool {
+        ON.load(Ordering::Relaxed)
+    }
+
+    /// One transition moved this frame.
+    pub(crate) fn tick() {
+        if !enabled() {
+            return;
+        }
+        let now = Instant::now();
+        STATE.with_borrow_mut(|s| {
+            s.settle(now);
+            let same_frame = s
+                .tick_at
+                .is_some_and(|at| now.duration_since(at) < FRAME_GAP);
+            s.frame = if same_frame { s.frame + 1 } else { 1 };
+            if s.run_start.is_none() {
+                s.run_start = Some(now);
+                s.peak = 0;
+            }
+            s.peak = s.peak.max(s.frame);
+            s.tick_at = Some(now);
+        });
+    }
+
+    pub fn read() -> Reading {
+        STATE.with_borrow_mut(|s| {
+            s.settle(Instant::now());
+            Reading {
+                running: s.frame,
+                peak: s.peak,
+                last: s.last,
+            }
+        })
+    }
 }
 
 #[cfg(test)]
@@ -403,5 +532,20 @@ mod tests {
         let mid = Rgba::from(mid);
         assert!((mid.r - rgb.r).abs() < 1e-4 && (mid.b - rgb.b).abs() < 1e-4);
         assert!((mid.a - 0.5).abs() < 1e-4);
+    }
+
+    #[test]
+    fn the_meter_counts_a_frame_and_times_the_run() {
+        meter::tick();
+        assert_eq!(meter::read().running, 0, "off, it sees nothing");
+        meter::set_enabled(true);
+        meter::tick();
+        meter::tick();
+        assert_eq!(meter::read().running, 2);
+        std::thread::sleep(Duration::from_millis(150));
+        let reading = meter::read();
+        meter::set_enabled(false);
+        assert_eq!((reading.running, reading.peak), (0, 2));
+        assert!(reading.last.is_some());
     }
 }

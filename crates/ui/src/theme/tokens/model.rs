@@ -59,6 +59,32 @@ pub trait Token: Clone + PartialEq + fmt::Debug {
 
     /// Every key set to `self`: the full value set as a file would hold it.
     fn fill(&self) -> Self::Partial;
+
+    /// Hands every leaf to `f` with its dotted key and range; a value `f`
+    /// returns replaces the leaf.
+    fn walk(&mut self, key: &str, range: Option<(f32, f32)>, f: &mut Walker<'_>);
+}
+
+/// What [`Token::walk`] calls on each leaf.
+pub type Walker<'a> = dyn FnMut(&str, Option<(f32, f32)>, Leaf) -> Option<Leaf> + 'a;
+
+/// One token value, as the workbench edits it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Leaf {
+    Number(f32),
+    /// An override that may be unset.
+    Optional(Option<f32>),
+    Bool(bool),
+    Slot(Slot),
+    Weight(Weight),
+}
+
+fn join(key: &str, field: &str) -> String {
+    if key.is_empty() {
+        field.to_string()
+    } else {
+        format!("{key}.{field}")
+    }
 }
 
 fn clamp(
@@ -105,6 +131,12 @@ impl Token for f32 {
     fn fill(&self) -> Option<f32> {
         Some(*self)
     }
+
+    fn walk(&mut self, key: &str, range: Option<(f32, f32)>, f: &mut Walker<'_>) {
+        if let Some(Leaf::Number(value)) = f(key, range, Leaf::Number(*self)) {
+            *self = value;
+        }
+    }
 }
 
 /// An optional override: unset falls back to something else at the call site.
@@ -140,10 +172,16 @@ impl Token for Option<f32> {
     fn fill(&self) -> Option<f32> {
         *self
     }
+
+    fn walk(&mut self, key: &str, range: Option<(f32, f32)>, f: &mut Walker<'_>) {
+        if let Some(Leaf::Optional(value)) = f(key, range, Leaf::Optional(*self)) {
+            *self = value;
+        }
+    }
 }
 
 macro_rules! plain_token {
-    ($($ty:ty),*) => {$(
+    ($($ty:ty => $leaf:ident),*) => {$(
         impl Token for $ty {
             type Partial = Option<$ty>;
 
@@ -158,11 +196,17 @@ macro_rules! plain_token {
             fn fill(&self) -> Option<$ty> {
                 Some(*self)
             }
+
+            fn walk(&mut self, key: &str, range: Option<(f32, f32)>, f: &mut Walker<'_>) {
+                if let Some(Leaf::$leaf(value)) = f(key, range, Leaf::$leaf(*self)) {
+                    *self = value;
+                }
+            }
         }
     )*};
 }
 
-plain_token!(bool, Slot, Weight);
+plain_token!(bool => Bool, Slot => Slot, Weight => Weight);
 
 /// Declares token families: `name: Type = default, [min, max];` per key.
 macro_rules! families {
@@ -217,12 +261,16 @@ macro_rules! families {
             fn fill(&self) -> $partial {
                 $partial { $( $field: self.$field.fill(), )* }
             }
+
+            fn walk(&mut self, key: &str, _: Option<(f32, f32)>, f: &mut Walker<'_>) {
+                $( self.$field.walk(&join(key, stringify!($field)), families!(@range $($min, $max)?), f); )*
+            }
         }
     )*};
 }
 
 /// A base16 slot, by name: `"base00"` to `"base0f"`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, strum::EnumIter)]
 #[serde(rename_all = "lowercase")]
 pub enum Slot {
     Base00,
@@ -244,7 +292,7 @@ pub enum Slot {
 }
 
 /// A named font weight; [`WeightTokens`] gives each its number.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, strum::EnumIter)]
 #[serde(rename_all = "lowercase")]
 pub enum Weight {
     Normal,
@@ -671,4 +719,46 @@ impl Tokens {
     pub fn to_partial(&self) -> TokensPartial {
         self.diff(&Self::default())
     }
+
+    /// Every leaf with its dotted key (`grid.unit`) and range, in file
+    /// order; a value `f` returns replaces the leaf.
+    pub fn visit(&mut self, mut f: impl FnMut(&str, Option<(f32, f32)>, Leaf) -> Option<Leaf>) {
+        self.walk("", None, &mut f);
+    }
+
+    /// The full value set as a `[tokens]` file: every key, each number as
+    /// written rather than widened from f32.
+    pub fn to_toml(&self) -> String {
+        fn round(table: &mut toml::Table) {
+            for (_, value) in table.iter_mut() {
+                match value {
+                    toml::Value::Float(f) => *f = (*f as f32).to_string().parse().unwrap_or(*f),
+                    toml::Value::Table(t) => round(t),
+                    _ => {}
+                }
+            }
+        }
+        let mut tokens = toml::Table::try_from(self.fill()).expect("tokens serialize");
+        round(&mut tokens);
+        let file = toml::Table::from_iter([("tokens".to_string(), tokens.into())]);
+        toml::to_string(&file).expect("a table serializes")
+    }
+}
+
+/// A named token set the launcher and the workbench switch to.
+#[derive(Debug, Clone, Copy)]
+pub struct Profile {
+    pub name: &'static str,
+    /// The `[tokens]` keys it sets over the defaults.
+    pub tokens: fn() -> TokensPartial,
+}
+
+static PROFILES: &[Profile] = &[Profile {
+    name: "Default",
+    tokens: TokensPartial::default,
+}];
+
+/// Every built-in profile, `Default` first.
+pub fn profiles() -> &'static [Profile] {
+    PROFILES
 }

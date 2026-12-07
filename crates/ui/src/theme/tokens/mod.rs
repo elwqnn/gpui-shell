@@ -82,7 +82,7 @@ fn shadow(color: Hsla, y: f32, blur: f32, spread: f32) -> Vec<BoxShadow> {
 }
 
 /// Semantic spacing step used for gaps, padding, and margins.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, strum::EnumIter)]
 pub enum Spacing {
     None,
     XXSmall,
@@ -121,7 +121,7 @@ impl Spacing {
 }
 
 /// Semantic text size, a ratio of the base font size.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash, strum::EnumIter)]
 pub enum TextSize {
     XSmall,
     Small,
@@ -163,7 +163,7 @@ impl TextSize {
 }
 
 /// Semantic icon size, a grid dimension: it does not follow the base font size.
-#[derive(Debug, Default, Clone, Copy, PartialEq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, strum::EnumIter)]
 pub enum IconSize {
     XSmall,
     #[default]
@@ -199,7 +199,7 @@ impl IconSize {
 
 /// Semantic border radius. Every value goes through the radius scale, so
 /// `0` is square everywhere (pills and circles included).
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash, strum::EnumIter)]
 pub enum Radius {
     None,
     XSmall,

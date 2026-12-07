@@ -4,8 +4,9 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 
-# Two views of the same component set: `story` isolates one component at a
-# time, `showcase` puts them all on one page against a shared surface.
+# Three views of the same component set: `story` isolates one component at
+# a time, `showcase` puts them all on one page against a shared surface, and
+# `workbench` shows them on live tokens with a panel that edits every token.
 [[bin]]
 name = "story"
 path = "src/story.rs"
@@ -13,6 +14,10 @@ path = "src/story.rs"
 [[bin]]
 name = "showcase"
 path = "src/showcase.rs"
+
+[[bin]]
+name = "workbench"
+path = "src/workbench.rs"
 
 [dependencies]
 ui.workspace = true

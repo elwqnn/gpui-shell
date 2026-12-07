@@ -251,8 +251,11 @@ impl DockCell {
             .child(lead)
             .with_spring(
                 (id.clone(), "lift"),
-                motion::spring(Transition::Hover, if hovered { bouncy() } else { smooth() })
-                    .to(hovered),
+                motion::spring_to(
+                    Transition::Hover,
+                    if hovered { bouncy() } else { smooth() },
+                    hovered,
+                ),
                 move |cell, phase| {
                     let t = phase.0;
                     let ring = glow.then(|| {
@@ -278,8 +281,11 @@ impl DockCell {
             .child(cell)
             .with_spring(
                 (id.clone(), "bounce"),
-                motion::spring(Transition::Bounce, if bounce { bouncy() } else { smooth() })
-                    .to(bounce),
+                motion::spring_to(
+                    Transition::Bounce,
+                    if bounce { bouncy() } else { smooth() },
+                    bounce,
+                ),
                 move |area, phase| edge_offset(area, edge, dimension(|s| s.dock_lift) * phase.0),
             );
 
@@ -294,7 +300,7 @@ impl DockCell {
                 .rounded_full()
                 .with_spring(
                     (id.clone(), format!("focus-{ix}")),
-                    motion::spring(Transition::Fade, smooth()).to(has_focus),
+                    motion::spring_to(Transition::Fade, smooth(), has_focus),
                     move |segment, phase| segment.bg(mix(idle, focused, phase.0.clamp(0., 1.))),
                 )
         });

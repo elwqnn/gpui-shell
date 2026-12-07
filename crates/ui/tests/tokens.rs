@@ -222,3 +222,42 @@ fn a_spring_settles_when_its_tokens_say() {
         );
     }
 }
+
+/// The workbench export parses back as a theme file and resolves to the
+/// values it was written from, for the defaults and for every key moved.
+#[test]
+fn the_exported_toml_round_trips() {
+    let mut changed = Tokens::default();
+    changed.visit(|_, range, leaf| {
+        use strum::IntoEnumIterator;
+        use ui::{Leaf, Slot, Weight};
+        let nudge = |v: f32| match range {
+            Some((min, max)) if v + 0.3 > max => (v - 0.3).max(min),
+            _ => v + 0.3,
+        };
+        Some(match leaf {
+            Leaf::Number(v) => Leaf::Number(nudge(v)),
+            Leaf::Optional(v) => Leaf::Optional(Some(nudge(v.unwrap_or(0.2)))),
+            Leaf::Bool(b) => Leaf::Bool(!b),
+            Leaf::Slot(s) => Leaf::Slot(Slot::iter().find(|&o| o != s).unwrap()),
+            Leaf::Weight(w) => Leaf::Weight(Weight::iter().find(|&o| o != w).unwrap()),
+        })
+    });
+    let mut leaves = Vec::new();
+    Tokens::default().visit(|_, _, leaf| {
+        leaves.push(leaf);
+        None
+    });
+    let mut i = 0;
+    changed.clone().visit(|key, _, leaf| {
+        assert_ne!(leaf, leaves[i], "{key} did not move");
+        i += 1;
+        None
+    });
+    for tokens in [Tokens::default(), changed] {
+        let stored: StoredTheme = toml::from_str(&tokens.to_toml()).unwrap();
+        let (resolved, clamped) = Tokens::resolve(&stored.tokens);
+        assert!(clamped.is_empty(), "{clamped:?}");
+        assert_eq!(resolved, tokens);
+    }
+}

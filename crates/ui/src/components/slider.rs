@@ -197,8 +197,7 @@ impl RenderOnce for Slider {
                     // A value set from outside springs; a drag stays on the pointer.
                     .with_spring(
                         (self.id.clone(), "fill"),
-                        motion::spring(motion::Transition::Value, motion::snappy())
-                            .to(fraction)
+                        motion::spring_to(motion::Transition::Value, motion::snappy(), fraction)
                             .playback(if drag.is_some() {
                                 SpringPlayback::Completed
                             } else {

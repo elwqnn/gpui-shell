@@ -127,7 +127,7 @@ impl RenderOnce for Switch {
             .items_center()
             .with_spring(
                 (self.id.clone(), "switch-slide"),
-                motion::spring(motion::Transition::Toggle, motion::smooth()).to(is_on),
+                motion::spring_to(motion::Transition::Toggle, motion::smooth(), is_on),
                 move |this, t| {
                     let t = t.0;
                     let (track, thumb) = if disabled {

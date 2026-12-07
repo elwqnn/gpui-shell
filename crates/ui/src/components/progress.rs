@@ -162,7 +162,7 @@ impl RenderOnce for ProgressBar {
             Some(id) => track
                 .with_spring(
                     id,
-                    motion::spring(motion::Transition::Value, motion::snappy()).to(level),
+                    motion::spring_to(motion::Transition::Value, motion::snappy(), level),
                     move |track, level| track.child(fill(level)),
                 )
                 .into_any_element(),

@@ -108,8 +108,8 @@ fn steam() -> NotificationItem {
 
 fn center(dnd: bool, items: fn() -> Vec<NotificationItem>, cx: &mut App) -> AnyView {
     panel_story(
-        ui::dimension(|s| s.notification_center_width).as_f32(),
-        Some(ui::dimension(|s| s.notification_center_height).as_f32()),
+        |s| s.notification_center_width,
+        Some(|s| s.notification_center_height),
         move |scroll| NotificationCenterPanel {
             scroll: scroll.clone(),
             opacity: None,

@@ -38,7 +38,7 @@ impl FontFamily {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, strum::EnumIter)]
 pub enum TextRole {
     Query,
     Prefix,

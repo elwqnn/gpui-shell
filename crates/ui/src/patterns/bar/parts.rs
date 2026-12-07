@@ -369,9 +369,8 @@ pub fn bell(ctx: &BarCtx, name: impl Into<IconSource>, unread: usize, pops: usiz
                 )
                 .with_spring(
                     ("notification-bell-pop", pops),
-                    motion::spring(motion::Transition::Bounce, motion::bouncy())
-                        .to(0.)
-                        .from(if pops > 0 { -4. } else { 0. })
+                    motion::spring_to(motion::Transition::Bounce, motion::bouncy(), 0.)
+                        .from(motion::Metered(if pops > 0 { -4. } else { 0. }))
                         .with_epsilon(0.05),
                     |count, y| count.top(px(y)),
                 ),
