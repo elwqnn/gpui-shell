@@ -5,7 +5,7 @@ use gpui::Context;
 use ui::IconName;
 
 use super::schema::{ConfigPath, Editable, Editor, Field, ThemeToken};
-use super::section_page::{file_actions, file_fact, watch_revision};
+use super::section_page::{file_actions, file_facts, watch_revision};
 use crate::launcher::action::{Action, ActionPanel, Outcome};
 use crate::launcher::content::{Content, EmptyView, Inspector, Item, List};
 use crate::launcher::page::LauncherPage;
@@ -94,7 +94,7 @@ impl<S: Editable> LauncherPage for ValuePage<S> {
                 .fact("Key", key.clone())
                 .fact("Current", current.clone())
                 .fact("Default", self.field.display_default())
-                .fact("File", file_fact());
+                .facts(file_facts(&self.field.files()));
             if self.field.description.is_empty() {
                 inspector
             } else {

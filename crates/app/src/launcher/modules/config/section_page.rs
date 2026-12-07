@@ -7,7 +7,7 @@ use super::value_page::ValuePage;
 use crate::config::{ConfigSignals, store};
 use crate::launcher::action::{Action, ActionPanel, Outcome};
 use crate::launcher::content::{
-    Content, Hero, Inspector, Item, Lead, List, Meta, Related, RelatedRow, Section,
+    Content, Fact, Hero, Inspector, Item, Lead, List, Meta, Related, RelatedRow, Section,
 };
 use crate::launcher::page::LauncherPage;
 use crate::state::watch;
@@ -112,11 +112,17 @@ pub fn file_actions(panel: ActionPanel) -> ActionPanel {
     )
 }
 
-pub fn file_fact() -> String {
-    match store::pending() {
-        0 => "config.toml".into(),
-        pending => format!("config.toml · {pending} unsaved"),
-    }
+/// A "File" fact per file, unsaved `config.toml` edits counted.
+pub fn file_facts(files: &[&'static str]) -> Vec<Fact> {
+    files
+        .iter()
+        .map(|&file| match store::pending() {
+            pending if file == "config.toml" && pending > 0 => {
+                Fact::new("File", format!("{file} · {pending} unsaved"))
+            }
+            _ => Fact::new("File", file),
+        })
+        .collect()
 }
 
 pub fn pending_rows() -> Option<Related> {
@@ -400,7 +406,7 @@ fn field_inspector<S: Editable>(
         .fact("Key", key_path.to_string())
         .fact("Value", short(value.clone()))
         .fact("Default", short(field.display_default()))
-        .fact("File", file_fact())
+        .facts(file_facts(&field.files()))
         .related(value_rows(path, field, cx));
     if let Some(pending) = pending_rows() {
         inspector = inspector.related(pending);

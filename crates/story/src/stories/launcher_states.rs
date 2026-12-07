@@ -1026,35 +1026,32 @@ pub fn system_info(_: &mut Window, cx: &mut App) -> AnyView {
         trailing: Trailing::Count("7 metrics"),
         index: vec![
             Line::Header("Metrics", "5"),
-            selected(metric("CPU", Some(0.02), "2 %")),
-            metric("Memory", Some(0.6), "60 %"),
-            metric("Swap", Some(0.04), "4 %"),
+            selected(metric("CPU", Some(0.02), "2%")),
+            metric("Memory", Some(0.6), "60%"),
+            metric("Swap", Some(0.04), "4%"),
             metric("Temperature", Some(0.57), "57 °C"),
-            metric("Network", None, "0 / 3 KB/s"),
+            metric("Network", None, "1.6 MB/s / 3 KB/s"),
             Line::Header("Disks", "2"),
-            metric("/", Some(0.65), "65 %"),
-            metric("/boot", Some(0.07), "7 %"),
+            metric("/", Some(0.65), "65%"),
+            metric("/boot", Some(0.07), "7%"),
         ],
         inspector: Inspector::new("CPU")
             .hero(Hero::Metric {
                 level: 0.02,
-                reading: "2 %".into(),
-                summary: "peak 31 % · avg 6 %".into(),
+                reading: "2%".into(),
+                summary: "peak 31% · avg 6%".into(),
                 history: [7., 11., 19., 12., 7., 5., 4., 9., 5., 4., 5., 4.]
                     .map(|height: f32| height - 4.)
                     .to_vec(),
             })
             .subtitle("Processor load")
-            .fact("Load", "2 %")
+            .fact("Load", "2%")
             .fact("Package", "57 °C")
-            .fact("Peak 60 s", "31 %")
-            .fact("Average 60 s", "6 %")
-            .related(related(
-                "Actions",
-                vec![related_row(IconName::Copy, "Copy IP", "enter")],
-            )),
+            .fact("Peak 60 s", "31%")
+            .fact("Average 60 s", "6%"),
         menu: None,
-        act: act(&["System Info"], None, "Copy IP"),
+        // CPU has no action, so no CTA; Copy IP is Network's.
+        act: ActionBar::new(vec!["System Info".into()]),
     })
 }
 
@@ -1123,7 +1120,7 @@ pub fn media(_: &mut Window, cx: &mut App) -> AnyView {
             .fact("Player", "Spotify")
             .facts([Fact::new("Status", "Playing").dot(Color::Success)])
             .fact("Position", "2:41 / 6:21")
-            .fact("Volume", "100 %")
+            .fact("Volume", "100%")
             .related(related(
                 "Actions",
                 vec![
@@ -1226,6 +1223,7 @@ fn profile_inspector(key: &'static str) -> Inspector {
         .fact("Key", key)
         .fact("Value", "Floating")
         .fact("Default", "Floating")
+        .fact("File", "theme.toml")
         .fact("File", "config.toml")
         .related(
             Related::new("Value").rows(
@@ -1318,6 +1316,7 @@ pub fn config_choice(_: &mut Window, cx: &mut App) -> AnyView {
                 .fact("Key", "bar.profile")
                 .fact("Option", calm.name)
                 .fact("Current", "no")
+                .fact("File", "theme.toml")
                 .fact("File", "config.toml")
                 .related(related(
                     "Pending",

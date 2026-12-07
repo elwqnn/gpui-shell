@@ -70,6 +70,7 @@ struct OsdView {
     kind: OsdKind,
     position: OsdPosition,
     fit: crate::windows::WindowFit,
+    input_cleared: bool,
 }
 
 impl OsdView {
@@ -78,6 +79,7 @@ impl OsdView {
             kind,
             position,
             fit: Default::default(),
+            input_cleared: false,
         }
     }
 
@@ -92,6 +94,11 @@ impl OsdView {
 impl Render for OsdView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         window.set_rem_size(cx.theme().font_size());
+        // Display only: clicks on the strip go to the window below.
+        if !self.input_cleared {
+            window.set_input_region(Some(&[]));
+            self.input_cleared = true;
+        }
         // A theme reload that changes the OSD tokens resizes it in place.
         self.fit.request(window, self.position.window_size());
 

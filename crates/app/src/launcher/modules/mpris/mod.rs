@@ -212,7 +212,7 @@ impl MprisModule {
             inspector = inspector.fact("Position", format!("{elapsed} / {length}"));
         }
         if let Some(volume) = player.volume {
-            inspector = inspector.fact("Volume", format!("{:.0} %", volume.clamp(0.0, 100.0)));
+            inspector = inspector.fact("Volume", ui::format_percent(volume.clamp(0.0, 100.0)));
         }
         if title.is_none() {
             inspector = inspector.tag("idle", ChipStyle::Default);

@@ -290,21 +290,17 @@ pub fn toggles(toggles: Toggles) -> Div {
     )
 }
 
-/// A lone tile keeps half the row.
+/// Two tiles a row; an odd last tile spans the row rather than sit by a hole.
 fn tile_grid(tiles: impl IntoIterator<Item = ToggleTile>) -> Div {
     let mut grid = v_flex().w_full().gap(Spacing::Medium.pixels());
     let mut tiles = tiles.into_iter();
     while let Some(first) = tiles.next() {
-        let second = tiles.next();
         grid = grid.child(
             h_flex()
                 .w_full()
                 .gap(Spacing::Medium.pixels())
                 .child(first)
-                .map(|row| match second {
-                    Some(tile) => row.child(tile),
-                    None => row.child(div().flex_1()),
-                }),
+                .children(tiles.next()),
         );
     }
     grid
@@ -535,7 +531,7 @@ impl RenderOnce for DeviceRow {
                         .gap(Spacing::Medium.pixels())
                         .child(Icon::new(icon).size(IconSize::Medium).color(color))
                         .child(
-                            Label::new(format!("{level}%"))
+                            Label::new(crate::format_percent(level))
                                 .role(TextRole::DataSm)
                                 .color(color),
                         )

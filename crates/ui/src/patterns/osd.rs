@@ -7,7 +7,7 @@ use gpui::{
 
 use crate::{
     ActiveTheme, Color, Icon, IconName, IconSize, ProgressBar, ProgressTone, Radius, Spacing,
-    StyledExt, TextRole, motion,
+    StyledExt, TextRole, Theme, motion,
 };
 
 /// The glyph shown, the one it replaced, and how many swaps came before.
@@ -95,7 +95,8 @@ impl OsdIndicator {
 /// The track tone and the icon colour for a level.
 fn tones(level: u8, muted: bool) -> (ProgressTone, Color) {
     if muted {
-        (ProgressTone::Error, Color::Error)
+        // Not error red: it misses 3:1 on the fill in several schemes.
+        (ProgressTone::Muted, Color::Muted)
     } else if level > 100 {
         (ProgressTone::Warning, Color::Default)
     } else {
@@ -110,13 +111,18 @@ impl RenderOnce for OsdIndicator {
         let theme = cx.theme();
         let colors = theme.colors();
         let background = self.background.unwrap_or_else(|| theme.surface(None));
+        // Floored, not honoured: the OSD is transient status with nothing else to read it by.
+        let background = Hsla {
+            a: background.a.max(Theme::OSD_MIN_OPACITY),
+            ..background
+        };
         let vertical = self.vertical;
 
         let value = div()
             .flex_none()
             .text_role(TextRole::DataMd)
             .text_color(colors.text)
-            .child(format!("{}%", self.level));
+            .child(crate::format_percent(self.level));
 
         // Clamped so the tone above, not the bar's own overflow rule, decides the colour.
         let track = ProgressBar::new(f32::from(self.level.min(100)), 100.)
@@ -150,19 +156,71 @@ impl RenderOnce for OsdIndicator {
                         .child(value.w(value_width).text_right())
                 }
             });
-        motion::enter(pill, "osd-enter")
+        // Lift only: a fade would let the window below show through the pill.
+        pill.with_animation(
+            "osd-enter",
+            motion::animation(
+                motion::Transition::Enter,
+                motion::slow(),
+                motion::ease_out(),
+            ),
+            |el, t| el.relative().top(px((1. - t) * 4.)),
+        )
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::theme::{StateTokens, builtin_schemes, composite, contrast_ratio};
+    use gpui::{black, white};
+
+    /// The least alpha from which every higher one keeps every colour the
+    /// OSD draws (label, icons, each gauge tone) at its minimum over white and black.
+    fn least_legible_alpha(colors: &crate::ThemeColors, state: &StateTokens) -> Option<f32> {
+        let pairs = [
+            (colors.text, state.min_text_contrast),
+            (colors.icon, state.min_icon_contrast),
+            (colors.icon_muted, state.min_icon_contrast),
+            (colors.accent, state.min_icon_contrast),
+            (colors.status.warning, state.min_icon_contrast),
+            (colors.text_muted, state.min_icon_contrast),
+        ];
+        let legible = |alpha: f32| {
+            [white(), black()].into_iter().all(|backdrop| {
+                let fill = composite(colors.surface_background.opacity(alpha), backdrop);
+                pairs
+                    .iter()
+                    .all(|(fg, min)| contrast_ratio(*fg, fill) >= *min)
+            })
+        };
+        (0..=100u8)
+            .rev()
+            .map(|step| f32::from(step) / 100.)
+            .take_while(|alpha| legible(*alpha))
+            .last()
+    }
+
+    #[test]
+    fn the_fill_floor_keeps_every_scheme_legible() {
+        let state = StateTokens::default();
+        for scheme in builtin_schemes() {
+            let colors = scheme.palette.into_colors_with(&state);
+            let least = least_legible_alpha(&colors, &state);
+            assert!(
+                least.is_some_and(|least| least <= Theme::OSD_MIN_OPACITY),
+                "{}: legible from {least:?}, floor {}",
+                scheme.name,
+                Theme::OSD_MIN_OPACITY
+            );
+        }
+    }
 
     #[test]
     fn muted_wins_over_the_overflow_tone() {
         assert_eq!(tones(64, false), (ProgressTone::Accent, Color::Default));
         assert_eq!(tones(125, false), (ProgressTone::Warning, Color::Default));
-        assert_eq!(tones(64, true), (ProgressTone::Error, Color::Error));
-        assert_eq!(tones(125, true), (ProgressTone::Error, Color::Error));
+        assert_eq!(tones(64, true), (ProgressTone::Muted, Color::Muted));
+        assert_eq!(tones(125, true), (ProgressTone::Muted, Color::Muted));
     }
 }

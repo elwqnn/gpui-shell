@@ -34,7 +34,7 @@ impl PlayerStatus {
 
 /// `volume` is 0 to 100.
 fn volume_label(volume: f64) -> String {
-    format!("{:.0}%", volume.clamp(0., 100.))
+    crate::format_percent(volume.clamp(0., 100.))
 }
 
 pub struct PlayerControls {

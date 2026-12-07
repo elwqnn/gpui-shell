@@ -746,7 +746,7 @@ pub static STORIES: &[StoryEntry] = &[
         build: stories::osd_states::muted,
     },
     StoryEntry {
-        name: "OSD · 11 Over 100 %",
+        name: "OSD · 11 Over 100%",
         category: StoryCategory::Osd,
         build: stories::osd_states::over_100,
     },
