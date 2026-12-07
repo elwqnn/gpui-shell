@@ -46,6 +46,33 @@ A running shell owns the IPC socket, so a second `cargo run` only toggles
 the launcher of the first one. Stop your installed shell before running a
 dev build.
 
+## Sandbox
+
+`scripts/sandbox.sh` runs the real shell in a nested Hyprland, isolated from
+your session. Use it to test notifications, the tray, panels and the
+launcher without stopping your own shell. Hyprland is required.
+
+```bash
+scripts/sandbox.sh start                  # build, start Hyprland on workspace 10, run the shell
+scripts/sandbox.sh notify "Title" "Body"  # notify-send on the sandbox bus
+scripts/sandbox.sh input ";s"             # gpuishell --input in the sandbox
+scripts/sandbox.sh capture out.png        # grim the sandbox output (waits 1 s)
+scripts/sandbox.sh run hyprctl layers     # any command inside the sandbox
+scripts/sandbox.sh stop                   # kill everything, remove its files
+```
+
+The nested Hyprland opens as a window on workspace 10, which keeps rendering
+while hidden. The sandbox has its own `XDG_RUNTIME_DIR`
+(`/tmp/gpuishell-sb-$UID`), its own session bus with D-Bus activation off,
+and a copy of your `gpuishell` config, so no socket, bus name or config
+write reaches your session. The system bus is shared, so Wi-Fi, Bluetooth
+and power actions still apply to the machine. Audio and PipeWire are not
+reachable from it.
+
+`start` builds outside Nix into `target/sandbox`, because a shell built in
+`nix develop` opens no window on some machines. Set `GPUISHELL_BIN` to run
+another binary.
+
 ## Checks
 
 CI runs these on every pull request:
