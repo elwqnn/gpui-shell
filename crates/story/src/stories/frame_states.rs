@@ -1,6 +1,6 @@
 use gpui::div;
 use ui::patterns::frame::{self, FrameSides};
-use ui::patterns::{BarEdge, BarSpec, BarStyle, ScreenFrame};
+use ui::patterns::{BarEdge, BarStyle, ScreenFrame};
 
 use super::{bar_states, dock_states};
 use crate::prelude::*;
@@ -29,20 +29,17 @@ impl Render for FrameState {
             Layout::AttachedDock => SHORT_SCREEN,
             _ => SCREEN.1,
         };
-        // The workbench's bar, a frame side in the attached layout.
-        let merged = matches!(self.0, Layout::AttachedBar);
-        let mut bar = BarSpec {
-            framed: merged,
-            ..bar_states::spec(cx)
-        };
-        if merged {
+        let mut bar = bar_states::spec(cx);
+        if matches!(self.0, Layout::AttachedBar) {
             // This layout shows a frame side, which only an attached bar draws.
             bar.style = BarStyle::Attached;
         }
-        let depth = bar.fit(f32::INFINITY).1;
+        // `Config::bar_spec`: with the frame on, an attached bar is one of its sides.
+        bar.framed = matches!(bar.style, BarStyle::Attached | BarStyle::Frame);
+        let thickness = bar.fit(f32::INFINITY).1;
         let sides = FrameSides::new(
             px(band),
-            merged.then(|| (BarEdge::Top, px(depth))),
+            bar.framed.then(|| (bar.edge, px(thickness))),
             matches!(self.0, Layout::AttachedDock)
                 .then(|| (BarEdge::Bottom, px(dock_states::taskbar_depth()))),
         );
@@ -55,17 +52,8 @@ impl Render for FrameState {
                 .h(px(height))
                 .child(div().absolute().size_full().child(frame))
                 // The frame's strips reserve their band first, so the bar
-                // window opens inside them, flush with the top when it is
-                // a frame side.
-                .child(
-                    div()
-                        .absolute()
-                        .top(px(if merged { 0. } else { band }))
-                        .left(px(band))
-                        .w(px(SCREEN.0 - 2. * band))
-                        .h(px(depth))
-                        .child(bar_states::surface(bar, cx)),
-                )
+                // window opens inside them, or flush with its edge as a side.
+                .child(bar.window(px(band), 1.).child(bar_states::surface(bar, cx)))
                 .when_some(taskbar, |screen, taskbar| {
                     screen.child(
                         div()

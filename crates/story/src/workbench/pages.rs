@@ -226,13 +226,12 @@ impl Render for ShellPage {
             .child(
                 v_flex()
                     .id("shell-states")
-                    .w(px(220.))
                     .h_full()
                     .flex_none()
                     .overflow_y_scroll()
                     .track_scroll(&self.scroll)
                     .p(Spacing::Medium.pixels())
-                    .border_r_1()
+                    .border_r(border_width())
                     .border_color(colors.border_variant)
                     .children(self.entries.iter().enumerate().map(|(pos, &i)| {
                         let weak = weak.clone();
