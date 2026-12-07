@@ -95,7 +95,8 @@ impl OsdIndicator {
 /// The track tone and the icon colour for a level.
 fn tones(level: u8, muted: bool) -> (ProgressTone, Color) {
     if muted {
-        (ProgressTone::Error, Color::Error)
+        // Not error red: it misses 3:1 on the fill in several schemes.
+        (ProgressTone::Muted, Color::Muted)
     } else if level > 100 {
         (ProgressTone::Warning, Color::Default)
     } else {
@@ -155,7 +156,16 @@ impl RenderOnce for OsdIndicator {
                         .child(value.w(value_width).text_right())
                 }
             });
-        motion::enter(pill, "osd-enter")
+        // Lift only: a fade would let the window below show through the pill.
+        pill.with_animation(
+            "osd-enter",
+            motion::animation(
+                motion::Transition::Enter,
+                motion::slow(),
+                motion::ease_out(),
+            ),
+            |el, t| el.relative().top(px((1. - t) * 4.)),
+        )
     }
 }
 
@@ -165,14 +175,16 @@ mod tests {
     use crate::theme::{StateTokens, builtin_schemes, composite, contrast_ratio};
     use gpui::{black, white};
 
-    /// The least alpha from which every higher one keeps the label and the
-    /// accent and warning gauges at their minimum over white and black.
-    /// The muted (error) gauge is left out: it misses 3:1 even opaque in three schemes.
+    /// The least alpha from which every higher one keeps every colour the
+    /// OSD draws (label, icons, each gauge tone) at its minimum over white and black.
     fn least_legible_alpha(colors: &crate::ThemeColors, state: &StateTokens) -> Option<f32> {
         let pairs = [
             (colors.text, state.min_text_contrast),
+            (colors.icon, state.min_icon_contrast),
+            (colors.icon_muted, state.min_icon_contrast),
             (colors.accent, state.min_icon_contrast),
             (colors.status.warning, state.min_icon_contrast),
+            (colors.text_muted, state.min_icon_contrast),
         ];
         let legible = |alpha: f32| {
             [white(), black()].into_iter().all(|backdrop| {
@@ -208,7 +220,7 @@ mod tests {
     fn muted_wins_over_the_overflow_tone() {
         assert_eq!(tones(64, false), (ProgressTone::Accent, Color::Default));
         assert_eq!(tones(125, false), (ProgressTone::Warning, Color::Default));
-        assert_eq!(tones(64, true), (ProgressTone::Error, Color::Error));
-        assert_eq!(tones(125, true), (ProgressTone::Error, Color::Error));
+        assert_eq!(tones(64, true), (ProgressTone::Muted, Color::Muted));
+        assert_eq!(tones(125, true), (ProgressTone::Muted, Color::Muted));
     }
 }

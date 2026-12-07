@@ -184,6 +184,24 @@ impl<A> Inspector<A> {
         };
         self.below_title() - facts
     }
+
+    /// How many rows of each related list fit under the facts.
+    fn related_shown(&self) -> Vec<usize> {
+        let label = (gap() + dimension(|s| s.control_medium)).as_f32();
+        let row = row_height().as_f32();
+        let mut left = self.below_facts();
+        self.related
+            .iter()
+            .map(|related| {
+                let room = ((left - label) / row).floor().max(0.) as usize;
+                let shown = related.rows.len().min(room);
+                if shown > 0 {
+                    left -= label + row * shown as f32;
+                }
+                shown
+            })
+            .collect()
+    }
 }
 
 #[derive(Clone)]
@@ -277,19 +295,13 @@ pub fn render_inspector<A>(
         );
     }
 
-    let mut left = inspector.below_facts();
     let mut offset = 0;
-    for related in &inspector.related {
-        let label = (gap() + dimension(|s| s.control_medium)).as_f32();
-        let row = row_height().as_f32();
-        let room = ((left - label) / row).floor().max(0.) as usize;
-        let shown = related.rows.len().min(room);
+    for (related, shown) in inspector.related.iter().zip(inspector.related_shown()) {
         let first = offset;
         offset += related.rows.len();
         if shown == 0 {
             continue;
         }
-        left -= label + row * shown as f32;
         let count = related
             .count
             .clone()
@@ -470,4 +482,20 @@ fn render_menu(menu: MenuView, room: f32, cx: &App) -> AnyElement {
         )
         .child(div().w_full().flex().flex_col().children(rows));
     motion::enter(menu, "launcher-menu").into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_profile_field_shows_all_six_profiles() {
+        let row = || RelatedRow::<()>::new("Earthy");
+        let inspector = Inspector::<()>::new("Profile")
+            .hero(Hero::custom(|_, _| div().into_any_element()))
+            .subtitle("The token profile the theme starts from.")
+            .facts((0..5).map(|ix| Fact::new(format!("Fact {ix}"), "value")))
+            .related(Related::new("Profiles").rows((0..6).map(|_| row())));
+        assert_eq!(inspector.related_shown(), vec![6]);
+    }
 }

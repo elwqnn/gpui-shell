@@ -104,7 +104,7 @@ fn percent(
         level: Some(value as f32 / 100.),
         reading: format_percent(value),
         history,
-        format: |v| format_percent(v),
+        format: format_percent::<f32>,
         facts: Vec::new(),
     }
 }
@@ -169,7 +169,7 @@ fn metrics(data: &SysInfoData, samples: &[SysInfoSample]) -> (Vec<Metric>, Vec<M
             format_rate(net.upload_speed)
         ),
         history: series(samples, |s| s.network as f32),
-        format: |v| format_rate(v),
+        format: format_rate::<f32>,
         facts: vec![
             ("Down", format_rate(net.download_speed)),
             ("Up", format_rate(net.upload_speed)),
@@ -187,7 +187,7 @@ fn metrics(data: &SysInfoData, samples: &[SysInfoSample]) -> (Vec<Metric>, Vec<M
             level: Some(disk.usage_percent as f32 / 100.),
             reading: format_percent(disk.usage_percent),
             history: Vec::new(),
-            format: |v| format_percent(v),
+            format: format_percent::<f32>,
             facts: vec![
                 ("Used", format!("{:.1} GB", disk.used_gb)),
                 ("Total", format!("{:.1} GB", disk.total_gb)),
