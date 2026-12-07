@@ -129,7 +129,7 @@ impl Config {
             Ok(config) => {
                 let mut theme = cx.theme().clone();
                 legacy::apply(&config, &mut theme);
-                if theme.token_fallback() != cx.theme().token_fallback() {
+                if theme.tokens() != cx.theme().tokens() {
                     Theme::set(theme, cx);
                 }
                 *cx.global_mut::<Config>() = config;

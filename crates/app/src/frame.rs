@@ -27,58 +27,33 @@ use crate::dock::DockStyle;
 use crate::state::{display_extent, record_window_display, watch};
 use crate::windows::ShellWindows;
 
-/// The screen frame.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+/// The screen frame. Its geometry is the `bar_frame_thickness` and
+/// `bar_frame` tokens, its band the `surface.frame` opacity.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct FrameConfig {
     pub enabled: bool,
-    /// Width in px of the band on the edges no shell surface sits on.
-    pub thickness: f32,
-    /// Radius in px of the work area's corners. Unset, it follows the
-    /// theme's `radius_scale` (16px at scale 1); set, it is used as is.
+    /// Deprecated: `[tokens.size] bar_frame_thickness` in theme.toml.
+    #[serde(skip_serializing)]
+    pub thickness: Option<f32>,
+    /// Deprecated: `[tokens.radius] bar_frame` in theme.toml.
+    #[serde(skip_serializing)]
     pub radius: Option<f32>,
-    /// Opacity of the band, from 0.0 to 1.0. Unset, it matches the bar's
-    /// background, so a merged bar and frame read as one surface.
+    /// Deprecated: `[tokens.surface] frame` in theme.toml.
+    #[serde(skip_serializing)]
     pub opacity: Option<f32>,
 }
 
-impl Default for FrameConfig {
-    fn default() -> Self {
-        Self {
-            enabled: false,
-            thickness: 6.0,
-            radius: None,
-            opacity: None,
-        }
-    }
-}
-
-impl FrameConfig {
-    /// The token the corners follow when `radius` is unset.
-    pub const RADIUS: Radius = Radius::XXLarge;
-
-    pub fn radius(&self) -> Pixels {
-        self.radius
-            .map_or_else(|| Self::RADIUS.pixels(), |radius| px(radius.max(0.)))
-    }
+/// Width in px of the band on the edges no shell surface sits on.
+fn thickness() -> f32 {
+    f32::from(ui::dimension(|s| s.bar_frame_thickness))
 }
 
 impl Config {
-    /// The frame to draw, if any. `bar.style = "frame"` is the old spelling
-    /// of an attached bar with the frame on, with its geometry under `bar.frame`.
-    pub fn screen_frame(&self) -> Option<FrameConfig> {
-        if self.frame.enabled {
-            Some(self.frame.clone())
-        } else if self.bar.style == BarStyle::Frame {
-            Some(FrameConfig {
-                enabled: true,
-                thickness: f32::from(ui::dimension(|s| s.bar_frame_thickness)),
-                radius: Some(f32::from(Radius::BarFrame.pixels())),
-                opacity: None,
-            })
-        } else {
-            None
-        }
+    /// Whether to draw the frame. `bar.style = "frame"` is the old spelling
+    /// of an attached bar with the frame on.
+    pub fn has_frame(&self) -> bool {
+        self.frame.enabled || self.bar.style == BarStyle::Frame
     }
 
     /// Whether the bar is a side of the frame: attached along its edge.
@@ -102,7 +77,7 @@ impl Config {
     }
 }
 
-fn sides(config: &Config, frame: &FrameConfig) -> FrameSides {
+fn sides(config: &Config) -> FrameSides {
     let bar = config
         .bar_is_frame_side()
         .then(|| (config.bar.position.edge(), px(config.bar.size())));
@@ -112,7 +87,7 @@ fn sides(config: &Config, frame: &FrameConfig) -> FrameSides {
             px(crate::dock::thickness(&config.dock)),
         )
     });
-    FrameSides::new(px(frame.thickness), bar, dock)
+    FrameSides::new(px(thickness()), bar, dock)
 }
 
 /// What forces the frame windows to be reopened.
@@ -126,20 +101,20 @@ struct Layout {
 
 impl Layout {
     fn new(config: &Config) -> Self {
-        let frame = config.screen_frame();
-        let strips = match &frame {
-            Some(frame) if frame.thickness > 0. => {
-                let sides = sides(config, frame);
-                BarPosition::ALL
-                    .into_iter()
-                    .filter(|edge| sides.is_band(edge.edge()))
-                    .map(|edge| (edge, frame.thickness))
-                    .collect()
-            }
-            _ => Vec::new(),
+        let framed = config.has_frame();
+        let thickness = thickness();
+        let strips = if framed && thickness > 0. {
+            let sides = sides(config);
+            BarPosition::ALL
+                .into_iter()
+                .filter(|edge| sides.is_band(edge.edge()))
+                .map(|edge| (edge, thickness))
+                .collect()
+        } else {
+            Vec::new()
         };
         Self {
-            enabled: frame.is_some() || config.panels.close_on_click_outside,
+            enabled: framed || config.panels.close_on_click_outside,
             strips,
         }
     }
@@ -200,17 +175,18 @@ impl Render for Frame {
             self.input_region = Some(region);
         }
 
-        let frame = config.screen_frame().map(|frame| {
+        let frame = config.has_frame().then(|| {
             let theme = cx.theme();
-            let sides = sides(config, &frame);
-            let fill = match frame.opacity {
-                Some(_) => theme.surface(frame.opacity),
+            let sides = sides(config);
+            // Unset, the band matches the bar, so a merged bar and frame read as one.
+            let fill = match theme.tokens().surface.frame {
+                Some(opacity) => theme.surface(Some(opacity)),
                 None => bar.background_color(theme),
             };
             ScreenFrame::new(fill)
                 .depths(sides.depths)
                 .cutouts(sides.cutouts(viewport))
-                .radius(frame.radius())
+                .radius(Radius::BarFrame.pixels())
                 .border(config.frame_border().then_some(theme.colors().border))
         });
 
@@ -294,6 +270,13 @@ fn open_strip(
     cx: &mut App,
 ) -> bool {
     let extent = display_extent(display_id, cx);
+    let thickness = thickness
+        .min(f32::from(crate::state::max_zone(
+            display_id,
+            edge.is_vertical(),
+            cx,
+        )))
+        .max(1.);
     let (size, anchor) = match edge {
         BarPosition::Left => (
             Size::new(px(thickness), extent.height),
@@ -460,7 +443,7 @@ mod tests {
             taskbar(),
             frame(),
         );
-        let sides = sides(&config, &config.frame);
+        let sides = sides(&config);
         assert_eq!(sides.bar, Some(BarPosition::Top.edge()));
         assert_eq!(sides.dock, Some(BarPosition::Bottom.edge()));
         assert_eq!(sides.depths.top, px(36.));
@@ -498,7 +481,7 @@ mod tests {
             DockConfig::default(),
             frame(),
         );
-        let sides = sides(&config, &config.frame);
+        let sides = sides(&config);
         assert_eq!(sides.depths, Edges::all(px(6.)));
         assert!(sides.cutouts(screen()).is_empty());
         assert_eq!(Layout::new(&config).strips.len(), 4);
@@ -518,9 +501,9 @@ mod tests {
             taskbar(),
             FrameConfig::default(),
         );
-        let frame = config.screen_frame().expect("the legacy style is a frame");
-        assert_eq!(frame.thickness, 6.);
-        let sides = sides(&config, &frame);
+        assert!(config.has_frame(), "the legacy style is a frame");
+        assert_eq!(thickness(), 6.);
+        let sides = sides(&config);
         assert_eq!(sides.bar, Some(BarPosition::Bottom.edge()));
         assert_eq!(sides.dock, None);
 
@@ -529,7 +512,7 @@ mod tests {
             DockConfig::default(),
             FrameConfig::default(),
         );
-        assert!(off.screen_frame().is_none());
+        assert!(!off.has_frame());
         assert!(!Layout::new(&off).enabled);
     }
 }

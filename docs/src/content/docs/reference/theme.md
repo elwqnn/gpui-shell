@@ -168,25 +168,26 @@ dimensions: they do not follow `[tokens.text] base_size`.
 
 ### `[tokens.size]`
 
-Named component dimensions in units, each 0-500. The shell surfaces read
-these, and a theme hot reload resizes their windows:
+Named component dimensions in units, each 0-500 unless the table gives a
+range. The shell surfaces read these, and a theme hot reload resizes their
+windows; a bar, dock or frame never reserves more than half the screen:
 
-| Key | Default | Used by |
-|-----|---------|---------|
-| `bar_thickness` | `9` (36 px) | the bar across, or each island of a `bubbles` bar; the bar's icons and chips derive from it |
-| `bar_padding` | unset | padding at the bar's two ends; unset, the bar's rhythm decides |
-| `bar_island_margin` | `3` | between a `bubbles` island and the screen edge |
-| `bar_island_gap` | `2` | between two `bubbles` islands |
-| `bar_segment_padding` | unset | inside a segment's two ends; unset, each widget's own |
-| `bar_frame_thickness` | `1.5` | the frame of `bar.style = "frame"` on its three free edges |
-| `bar_title_width` | `140` | the active window title, at most |
-| `tray_icon` | `4` | a tray icon in the bar |
-| `dock_icon` | `10` | a dock icon at rest |
-| `launcher_width`, `launcher_height` | `275`, `180` | the launcher window |
-| `notification_center_width`, `notification_center_height` | `105`, `135` | the notification center panel |
-| `toast_width` | `90` | a toast and a notification popup |
-| `notification_popup_height` | `80` | the window a popup stack may grow to |
-| `osd_length`, `osd_breadth` | `70`, `14` | the OSD window, along and across its slider |
+| Key | Default | Range | Used by |
+|-----|---------|-------|---------|
+| `bar_thickness` | `9` (36 px) | 1-50 | the bar across, or each island of a `bubbles` bar; the bar's icons and chips derive from it |
+| `bar_padding` | unset | 0-50 | padding at the bar's two ends; unset, the bar's rhythm decides |
+| `bar_island_margin` | `3` | 0-50 | between a `bubbles` island and the screen edge |
+| `bar_island_gap` | `2` | 0-50 | between two `bubbles` islands |
+| `bar_segment_padding` | unset | 0-50 | inside a segment's two ends; unset, each widget's own |
+| `bar_frame_thickness` | `1.5` | 0-50 | the screen frame (`[frame]` or `bar.style = "frame"`) on the edges nothing sits on |
+| `bar_title_width` | `140` | | the active window title, at most |
+| `tray_icon` | `4` | 1-50 | a tray icon in the bar |
+| `dock_icon` | `10` | 1-100 | a dock icon at rest |
+| `launcher_width`, `launcher_height` | `275`, `180` | 1-500 | the launcher window |
+| `notification_center_width`, `notification_center_height` | `105`, `135` | 1-500 | the notification center panel |
+| `toast_width` | `90` | 1-500 | a toast and a notification popup |
+| `notification_popup_height` | `80` | 1-500 | the window a popup stack may grow to |
+| `osd_length`, `osd_breadth` | `70`, `14` | 1-500 | the OSD window, along and across its slider |
 | `media_width`, `media_max_height` | `95`, `150` | the media panel |
 | `control_center_width`, `control_center_max_height` | `85`, `225` | the control center panel |
 | `tray_width`, `tray_max_height` | `65`, `130` | the tray menu panel |
@@ -261,6 +262,7 @@ place of their dark counterparts.
 |-----|---------|-------|------|
 | `opacity` | `1` | 0-1 | alpha of every shell surface; text, icons and cards inside stay opaque |
 | `bar`, `launcher`, `panel`, `osd`, `notification`, `dock` | unset | 0-1 | alpha of that surface (`panel` is every popup panel); unset follows `opacity` |
+| `frame` | unset | 0-1 | alpha of the screen frame's band; unset, it matches the bar |
 
 ### `[tokens.shadow]`
 
@@ -302,10 +304,14 @@ and `bounce`. `animations = false` snaps every one whatever these say.
 
 These keys used to live in `config.toml`. For one release the old key is
 still read: it is applied as if set under `[tokens]` (px divided by the
-grid unit), the shell logs one warning naming its replacement, and
-`gpuishell --validate` lists it as a note under `config.toml`. When
-`theme.toml` sets the token too, the token wins and the old key is ignored,
-with a warning and a note. The shell never writes the old keys back.
+grid unit, `bar.size` rounded to whole units), the shell logs one warning
+per key per session naming its replacement, and `gpuishell --validate`
+lists every one as a note under `config.toml` with the value that applies:
+`bar.size = 5000` gives `tokens.size.bar_thickness = 50` and says it was out
+of range, and a value that is not a number gives the token default.
+When `theme.toml` sets the token too, the token wins and the old key is
+ignored, with a warning and a note. The shell never writes the old keys
+back. `;cfg` edits these as tokens: its rows write `theme.toml`.
 
 | Old `config.toml` key | `theme.toml` key | Old default | Token default |
 |-----------------------|------------------|-------------|---------------|
@@ -315,8 +321,9 @@ with a warning and a note. The shell never writes the old keys back.
 | `bar.segments.inset` | `tokens.size.bar_island_margin` | 12 px | 3 (12 px) |
 | `bar.segments.padding` | `tokens.size.bar_segment_padding` | unset | unset |
 | `bar.floating.radius` | `tokens.radius.bar_floating` | 12 px | 3 (12 px) |
-| `bar.frame.radius` | `tokens.radius.bar_frame` | 16 px | 4 (16 px) |
-| `bar.frame.thickness` | `tokens.size.bar_frame_thickness` | 6 px | 1.5 (6 px) |
+| `frame.radius`, `bar.frame.radius` | `tokens.radius.bar_frame` | 16 px | 4 (16 px) |
+| `frame.thickness`, `bar.frame.thickness` | `tokens.size.bar_frame_thickness` | 6 px | 1.5 (6 px) |
+| `frame.opacity` | `tokens.surface.frame` | unset | unset |
 | `bar.modules.tray.icon_size` | `tokens.size.tray_icon` | 15 px | 4 (16 px) |
 | `dock.icon_size` | `tokens.size.dock_icon` | 40 px | 10 (40 px) |
 | `launcher.width`, `launcher.height` | `tokens.size.launcher_width`, `launcher_height` | 1100, 720 px | 275, 180 |

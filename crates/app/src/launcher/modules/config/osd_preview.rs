@@ -1,10 +1,10 @@
 //! A thumbnail screen showing the on-screen display pill mid-edge, where a
 //! volume or brightness change would flash it up. Clicking an edge moves it.
 
-use gpui::{AnyElement, App, div, prelude::*, px, relative};
+use gpui::{AnyElement, App, div, prelude::*, relative};
 use ui::{ActiveTheme, Radius, Spacing, border_width, dimension};
 
-use super::preview::{Zone, frame, hit_zones, scale, screen, set_field};
+use super::preview::{Zone, frame, hit_zones, scale, screen, set_field, unit};
 use super::schema::ConfigPath;
 use crate::osd::{OsdConfig, OsdPosition};
 
@@ -21,7 +21,7 @@ pub fn osd_preview(path: &ConfigPath<OsdConfig>, cx: &App) -> AnyElement {
 
     let icon = div()
         .flex_none()
-        .size(px(4.))
+        .size(unit() * 4.)
         .rounded(Radius::Full.pixels())
         .bg(colors.accent);
     let fill = div().rounded(Radius::Full.pixels()).bg(colors.accent);
@@ -34,19 +34,19 @@ pub fn osd_preview(path: &ConfigPath<OsdConfig>, cx: &App) -> AnyElement {
             if vertical {
                 // Grows upward, so the fill sits at the bottom of the track.
                 track
-                    .w(px(3.))
+                    .w(unit() * 3.)
                     .flex()
                     .flex_col()
                     .justify_end()
                     .child(fill.w_full().h(relative(LEVEL)))
             } else {
-                track.h(px(3.)).child(fill.h_full().w(relative(LEVEL)))
+                track.h(unit() * 3.).child(fill.h_full().w(relative(LEVEL)))
             }
         });
     let pill = div()
         .flex()
         .items_center()
-        .gap(px(3.))
+        .gap(unit() * 3.)
         .rounded(Radius::Full.pixels())
         .border(border_width())
         .border_color(colors.border)
@@ -56,11 +56,15 @@ pub fn osd_preview(path: &ConfigPath<OsdConfig>, cx: &App) -> AnyElement {
                 pill.flex_col()
                     .w(short)
                     .h(long)
-                    .py(px(4.))
+                    .py(unit() * 4.)
                     .child(track)
                     .child(icon)
             } else {
-                pill.w(long).h(short).px(px(4.)).child(icon).child(track)
+                pill.w(long)
+                    .h(short)
+                    .px(unit() * 4.)
+                    .child(icon)
+                    .child(track)
             }
         });
 

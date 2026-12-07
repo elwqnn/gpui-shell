@@ -46,10 +46,16 @@ pub fn icon(ctx: &BarCtx, icon: impl Into<IconSource>, color: Hsla) -> Icon {
         .color(Color::Custom(color))
 }
 
-fn small_icon(ctx: &BarCtx, icon: impl Into<IconSource>, color: Hsla) -> Icon {
-    Icon::new(icon)
-        .size(ctx.metrics.small_icon)
-        .color(Color::Custom(color))
+/// Never wider than a chip, which a thin island shrinks below the glyph.
+fn small_icon(ctx: &BarCtx, icon: impl Into<IconSource>, color: Hsla) -> Div {
+    div()
+        .flex_none()
+        .size(ctx.metrics.small_icon.pixels().min(ctx.metrics.chip))
+        .child(
+            Icon::new(icon)
+                .size(IconSize::Fill)
+                .color(Color::Custom(color)),
+        )
 }
 
 pub fn value(ctx: &BarCtx, text: impl Into<SharedString>, color: Hsla) -> Label {

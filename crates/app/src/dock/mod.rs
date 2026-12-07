@@ -233,6 +233,7 @@ pub(super) struct Dock {
     input_region: Option<Bounds<Pixels>>,
     /// The hidden strip showed last frame, so the next full render slides in.
     strip_shown: bool,
+    fit: crate::windows::WindowFit,
     /// Reveals from the strip so far; keys the slide-in.
     reveals: usize,
     /// Apps just launched from the dock, bouncing until [`launch_bounce`] ends.
@@ -278,6 +279,7 @@ impl Dock {
             hide_generation: 0,
             input_region: None,
             strip_shown: false,
+            fit: Default::default(),
             reveals: 0,
             launching: HashSet::new(),
         };
@@ -655,9 +657,7 @@ impl Render for Dock {
 
         if !self.revealed {
             let strip_size = hidden_strip_size(position, dock_size);
-            if window.viewport_size() != strip_size {
-                window.resize(strip_size);
-            }
+            self.fit.request(window, strip_size);
             self.set_input_region(dock_input_region(position, strip_size, px(0.)), window);
             self.strip_shown = true;
             return hidden_strip(position.edge(), cx)
@@ -700,9 +700,7 @@ impl Render for Dock {
             dock_size
         };
         let wanted = grow_across(position, wanted, gap);
-        if window.viewport_size() != wanted {
-            window.resize(wanted);
-        }
+        self.fit.request(window, wanted);
         self.set_input_region(dock_input_region(position, wanted, gap), window);
         let elements: Vec<AnyElement> = items
             .iter()

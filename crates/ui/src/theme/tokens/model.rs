@@ -313,7 +313,8 @@ families! {
         surface: f32 = 5.0, [0.0, 32.0];
         /// A floating bar's corners. Was `bar.floating.radius`.
         bar_floating: f32 = 3.0, [0.0, 32.0];
-        /// The screen frame's inner corners. Was `bar.frame.radius`.
+        /// The screen frame's inner corners. Was `frame.radius` and
+        /// `bar.frame.radius`.
         bar_frame: f32 = 4.0, [0.0, 32.0];
     }
 
@@ -393,24 +394,25 @@ families! {
         xxlarge: f32 = 12.0, [0.0, 64.0];
     }
 
-    /// `[tokens.size]`: named component dimensions in grid units, 0..=500.
+    /// `[tokens.size]`: named component dimensions in grid units, 0..=500; a
+    /// size that sets a window or an exclusive zone has a tighter range.
     SizeTokens / SizeTokensPartial {
         /// The bar, or each island of a bubbles bar, across. Was `bar.size`.
-        bar_thickness: f32 = 9.0, [0.0, 500.0];
+        bar_thickness: f32 = 9.0, [1.0, 50.0];
         /// Padding at the bar's two ends; unset, the bar's rhythm decides.
         /// Was `bar.padding`.
-        bar_padding: Option<f32> = None, [0.0, 500.0];
+        bar_padding: Option<f32> = None, [0.0, 50.0];
         /// Between a bubbles island and the screen. Was `bar.segments.inset`.
-        bar_island_margin: f32 = 3.0, [0.0, 500.0];
+        bar_island_margin: f32 = 3.0, [0.0, 50.0];
         /// Between two bubbles islands. Was `bar.segments.gap`.
-        bar_island_gap: f32 = 2.0, [0.0, 500.0];
+        bar_island_gap: f32 = 2.0, [0.0, 50.0];
         /// Inside a segment's two ends; unset, each widget's own. Was
         /// `bar.segments.padding`.
-        bar_segment_padding: Option<f32> = None, [0.0, 500.0];
+        bar_segment_padding: Option<f32> = None, [0.0, 50.0];
         bar_title_width: f32 = 140.0, [0.0, 500.0];
         /// Was `launcher.width` and `launcher.height`.
-        launcher_width: f32 = 275.0, [0.0, 500.0];
-        launcher_height: f32 = 180.0, [0.0, 500.0];
+        launcher_width: f32 = 275.0, [1.0, 500.0];
+        launcher_height: f32 = 180.0, [1.0, 500.0];
         launcher_query_height: f32 = 14.0, [0.0, 500.0];
         launcher_act_height: f32 = 11.0, [0.0, 500.0];
         launcher_index_width: f32 = 80.0, [0.0, 500.0];
@@ -434,24 +436,24 @@ families! {
         tray_max_height: f32 = 130.0, [0.0, 500.0];
         tray_submenu_indent: f32 = 3.0, [0.0, 500.0];
         /// A tray icon in the bar. Was `bar.modules.tray.icon_size`.
-        tray_icon: f32 = 4.0, [0.0, 500.0];
+        tray_icon: f32 = 4.0, [1.0, 50.0];
         /// Was `notification.center_width` and `notification.center_height`.
-        notification_center_width: f32 = 105.0, [0.0, 500.0];
-        notification_center_height: f32 = 135.0, [0.0, 500.0];
+        notification_center_width: f32 = 105.0, [1.0, 500.0];
+        notification_center_height: f32 = 135.0, [1.0, 500.0];
         notification_popup_rest_height: f32 = 26.0, [0.0, 500.0];
         /// The window a popup stack may grow to. Was `notification.popup_height`.
-        notification_popup_height: f32 = 80.0, [0.0, 500.0];
+        notification_popup_height: f32 = 80.0, [1.0, 500.0];
         notification_peek_height: f32 = 2.0, [0.0, 500.0];
         notification_peek_inset: f32 = 3.0, [0.0, 500.0];
         osd_value_width: f32 = 9.0, [0.0, 500.0];
         /// The OSD window along and across its slider.
-        osd_length: f32 = 70.0, [0.0, 500.0];
-        osd_breadth: f32 = 14.0, [0.0, 500.0];
-        /// The frame of `bar.style = "frame"`, on its three free edges. Was
-        /// `bar.frame.thickness`.
-        bar_frame_thickness: f32 = 1.5, [0.0, 500.0];
+        osd_length: f32 = 70.0, [1.0, 500.0];
+        osd_breadth: f32 = 14.0, [1.0, 500.0];
+        /// The screen frame's band on the edges nothing sits on. Was
+        /// `frame.thickness` and `bar.frame.thickness`.
+        bar_frame_thickness: f32 = 1.5, [0.0, 50.0];
         /// A dock icon. Was `dock.icon_size`.
-        dock_icon: f32 = 10.0, [0.0, 500.0];
+        dock_icon: f32 = 10.0, [1.0, 100.0];
         /// The dock's window indicator and its hidden handle, across.
         dock_line: f32 = 1.0, [0.0, 500.0];
         dock_indicator_pill: f32 = 2.0, [0.0, 500.0];
@@ -498,7 +500,7 @@ families! {
         text_field_width: f32 = 55.0, [0.0, 500.0];
         toast_min_width: f32 = 70.0, [0.0, 500.0];
         /// A toast and a notification popup. Was `notification.popup_width`.
-        toast_width: f32 = 90.0, [0.0, 500.0];
+        toast_width: f32 = 90.0, [1.0, 500.0];
     }
 
     /// `[tokens.state]`: which base16 slot each semantic colour takes, the
@@ -577,6 +579,8 @@ families! {
         osd: Option<f32> = None, [0.0, 1.0];
         notification: Option<f32> = None, [0.0, 1.0];
         dock: Option<f32> = None, [0.0, 1.0];
+        /// The screen frame's band; unset, it matches the bar.
+        frame: Option<f32> = None, [0.0, 1.0];
     }
 
     /// `[tokens.shadow]`, in px (0..=64) and alpha (0..=1).

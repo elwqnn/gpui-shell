@@ -63,6 +63,7 @@ bar = 0.9
 
 The old `config.toml` keys (`bar.size`, `bar.padding`, `bar.segments.*`,
 `bar.floating.radius`, `bar.frame.radius`, `bar.frame.thickness`,
+`frame.thickness`, `frame.radius`, `frame.opacity`,
 `bar.modules.tray.icon_size`, `dock.icon_size`, `launcher.width`,
 `launcher.height`, `notification.center_width`, `center_height`,
 `popup_width`, `popup_height`, and the `opacity` of `[bar]`, `[dock]`,
@@ -83,13 +84,16 @@ the frame.
 ```toml
 [frame]
 enabled = true
-thickness = 6.0     # width of the band on the edges nothing sits on
-# radius = 16.0     # inner corner radius; unset, it follows the theme's radius_scale
-# opacity = 0.9     # unset, the band matches the bar's background
 ```
 
+Its geometry is in `theme.toml`: `[tokens.size] bar_frame_thickness` (the
+band on the edges nothing sits on), `[tokens.radius] bar_frame` (the inner
+corners) and `[tokens.surface] frame` (the band's opacity; unset, it matches
+the bar). `frame.thickness`, `frame.radius` and `frame.opacity` are
+deprecated like the other moved keys.
+
 `bar.style = "frame"` is the old spelling of an attached bar with the frame
-on, with the geometry under `[bar.frame]`; it still works.
+on; it still works.
 
 ## Dock
 

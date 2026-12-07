@@ -97,23 +97,15 @@ impl BarStyle {
 }
 
 /// Geometry of a floating bar.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct BarFloatingConfig {
-    /// Distance in px between the bar and the screen edges.
-    pub gap: f32,
+    /// Distance in px between the bar and the screen edges; unset, the
+    /// theme's medium spacing.
+    pub gap: Option<f32>,
     /// Deprecated: `[tokens.radius] bar_floating` in theme.toml.
     #[serde(skip_serializing)]
     pub radius: Option<f32>,
-}
-
-impl Default for BarFloatingConfig {
-    fn default() -> Self {
-        Self {
-            gap: Spacing::Medium.value(),
-            radius: None,
-        }
-    }
 }
 
 /// Geometry of the screen frame of `style = "frame"`, now in theme.toml.
@@ -284,11 +276,20 @@ impl BarConfig {
         dimension_opt(|s| s.bar_padding).map(f32::from)
     }
 
+    /// A floating bar's distance from the screen edges, read at use time so
+    /// it follows the theme's spacing.
+    pub fn floating_gap(&self) -> f32 {
+        self.floating
+            .gap
+            .unwrap_or_else(|| Spacing::Medium.value())
+            .max(0.)
+    }
+
     /// Distance from the screen edge to the bar's far side: what the bar
     /// takes away from the rest of the output.
     pub fn depth(&self) -> f32 {
         match self.style {
-            BarStyle::Floating => self.floating.gap + self.size(),
+            BarStyle::Floating => self.floating_gap() + self.size(),
             BarStyle::Bubbles => self.size() + self.segment_spacing().inset * 2.,
             BarStyle::Attached | BarStyle::Frame => self.size(),
         }
@@ -363,7 +364,7 @@ impl BarConfig {
     /// breath of the bar's rhythm.
     pub fn panel_gap(&self) -> f32 {
         match self.style {
-            BarStyle::Floating => self.floating.gap.max(0.),
+            BarStyle::Floating => self.floating_gap(),
             BarStyle::Bubbles => f32::from(BarCtx::island_margin()),
             BarStyle::Attached | BarStyle::Frame => f32::from(self.rhythm().breath),
         }
@@ -407,7 +408,7 @@ mod tests {
             style: BarStyle::Floating,
             ..BarConfig::default()
         };
-        assert_eq!(bar.depth(), bar.size() + bar.floating.gap);
+        assert_eq!(bar.depth(), bar.size() + bar.floating_gap());
     }
 
     #[test]

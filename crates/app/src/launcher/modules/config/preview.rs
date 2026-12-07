@@ -20,10 +20,15 @@ const EDGE_HIT: f32 = 22.;
 /// Corner zones are squarer and a little bigger, so a corner is easy to hit.
 const CORNER_HIT: f32 = 36.;
 
-/// `value` config px as preview px, held within `lo..=hi` so an extreme
-/// setting still draws something legible.
+/// One grid unit at preview scale: the step every drawn offset takes.
+pub fn unit() -> Pixels {
+    px(ui::tokens().grid.unit * SCALE)
+}
+
+/// `value` config px as preview px, held within `lo..=hi` [`unit`]s so an
+/// extreme setting still draws something legible.
 pub fn scale(value: f32, lo: f32, hi: f32) -> Pixels {
-    px((value * SCALE).clamp(lo, hi))
+    px(value * SCALE).clamp(unit() * lo, unit() * hi)
 }
 
 /// `value` config px as preview px against the real primary display, for a
@@ -32,7 +37,7 @@ pub fn scale_to_display(value: f32, lo: f32, hi: f32, cx: &App) -> Pixels {
     let display_width = Some(f32::from(crate::state::display_extent(None, cx).width))
         .filter(|width| *width > 0.)
         .unwrap_or(1920.);
-    px((value * SCREEN_WIDTH / display_width).clamp(lo, hi))
+    px(value * SCREEN_WIDTH / display_width).clamp(unit() * lo, unit() * hi)
 }
 
 /// The empty screen every preview draws on.

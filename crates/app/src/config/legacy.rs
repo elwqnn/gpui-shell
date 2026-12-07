@@ -1,217 +1,147 @@
 //! Size and opacity keys that left `config.toml` for `theme.toml` `[tokens]`.
-//! For one release each is still read and folded under the theme's own keys:
-//! a token the theme sets wins.
+//! Each is still read and folded under the theme's own keys: a token the
+//! theme sets wins. Remove with this file after the next release.
 
-use ui::{Theme, TokensPartial};
+use std::sync::Mutex;
+
+use ui::{Theme, Token, Tokens, TokensPartial};
 
 use super::Config;
+
+/// How a `config.toml` value becomes a token value.
+#[derive(Clone, Copy, PartialEq)]
+enum Unit {
+    /// px to grid units.
+    Px,
+    /// px to whole grid units, as the bar lays itself out.
+    Whole,
+    /// As is.
+    Raw,
+}
 
 struct Moved {
     key: &'static str,
     token: &'static str,
     read: fn(&Config) -> Option<f32>,
     slot: fn(&mut TokensPartial) -> &mut Option<f32>,
-    /// px in `config.toml`, grid units in `[tokens]`.
-    px: bool,
+    unit: Unit,
 }
 
+macro_rules! moved {
+    (@unit px) => { Unit::Px };
+    (@unit whole) => { Unit::Whole };
+    (@unit raw) => { Unit::Raw };
+    ($first:ident $(. $rest:ident)* => $family:ident . $token:ident, $unit:ident) => {
+        Moved {
+            key: concat!(stringify!($first) $(, ".", stringify!($rest))*),
+            token: concat!("tokens.", stringify!($family), ".", stringify!($token)),
+            read: |c| c.$first $(.$rest)*,
+            slot: |t| &mut t.$family.$token,
+            unit: moved!(@unit $unit),
+        }
+    };
+}
+
+/// `[frame]` comes before its `bar.frame` alias, so it wins.
 const MOVED: &[Moved] = &[
-    Moved {
-        key: "bar.size",
-        token: "tokens.size.bar_thickness",
-        read: |c| c.bar.size,
-        slot: |t| &mut t.size.bar_thickness,
-        px: true,
-    },
-    Moved {
-        key: "bar.padding",
-        token: "tokens.size.bar_padding",
-        read: |c| c.bar.padding,
-        slot: |t| &mut t.size.bar_padding,
-        px: true,
-    },
-    Moved {
-        key: "bar.segments.gap",
-        token: "tokens.size.bar_island_gap",
-        read: |c| c.bar.segments.gap,
-        slot: |t| &mut t.size.bar_island_gap,
-        px: true,
-    },
-    Moved {
-        key: "bar.segments.inset",
-        token: "tokens.size.bar_island_margin",
-        read: |c| c.bar.segments.inset,
-        slot: |t| &mut t.size.bar_island_margin,
-        px: true,
-    },
-    Moved {
-        key: "bar.segments.padding",
-        token: "tokens.size.bar_segment_padding",
-        read: |c| c.bar.segments.padding,
-        slot: |t| &mut t.size.bar_segment_padding,
-        px: true,
-    },
-    Moved {
-        key: "bar.floating.radius",
-        token: "tokens.radius.bar_floating",
-        read: |c| c.bar.floating.radius,
-        slot: |t| &mut t.radius.bar_floating,
-        px: true,
-    },
-    Moved {
-        key: "bar.frame.radius",
-        token: "tokens.radius.bar_frame",
-        read: |c| c.bar.frame.radius,
-        slot: |t| &mut t.radius.bar_frame,
-        px: true,
-    },
-    Moved {
-        key: "bar.frame.thickness",
-        token: "tokens.size.bar_frame_thickness",
-        read: |c| c.bar.frame.thickness,
-        slot: |t| &mut t.size.bar_frame_thickness,
-        px: true,
-    },
-    Moved {
-        key: "bar.modules.tray.icon_size",
-        token: "tokens.size.tray_icon",
-        read: |c| c.bar.modules.tray.icon_size,
-        slot: |t| &mut t.size.tray_icon,
-        px: true,
-    },
-    Moved {
-        key: "dock.icon_size",
-        token: "tokens.size.dock_icon",
-        read: |c| c.dock.icon_size,
-        slot: |t| &mut t.size.dock_icon,
-        px: true,
-    },
-    Moved {
-        key: "launcher.width",
-        token: "tokens.size.launcher_width",
-        read: |c| c.launcher.width,
-        slot: |t| &mut t.size.launcher_width,
-        px: true,
-    },
-    Moved {
-        key: "launcher.height",
-        token: "tokens.size.launcher_height",
-        read: |c| c.launcher.height,
-        slot: |t| &mut t.size.launcher_height,
-        px: true,
-    },
-    Moved {
-        key: "notification.center_width",
-        token: "tokens.size.notification_center_width",
-        read: |c| c.notification.center_width,
-        slot: |t| &mut t.size.notification_center_width,
-        px: true,
-    },
-    Moved {
-        key: "notification.center_height",
-        token: "tokens.size.notification_center_height",
-        read: |c| c.notification.center_height,
-        slot: |t| &mut t.size.notification_center_height,
-        px: true,
-    },
-    Moved {
-        key: "notification.popup_width",
-        token: "tokens.size.toast_width",
-        read: |c| c.notification.popup_width,
-        slot: |t| &mut t.size.toast_width,
-        px: true,
-    },
-    Moved {
-        key: "notification.popup_height",
-        token: "tokens.size.notification_popup_height",
-        read: |c| c.notification.popup_height,
-        slot: |t| &mut t.size.notification_popup_height,
-        px: true,
-    },
-    Moved {
-        key: "bar.opacity",
-        token: "tokens.surface.bar",
-        read: |c| c.bar.opacity,
-        slot: |t| &mut t.surface.bar,
-        px: false,
-    },
-    Moved {
-        key: "dock.opacity",
-        token: "tokens.surface.dock",
-        read: |c| c.dock.opacity,
-        slot: |t| &mut t.surface.dock,
-        px: false,
-    },
-    Moved {
-        key: "launcher.opacity",
-        token: "tokens.surface.launcher",
-        read: |c| c.launcher.opacity,
-        slot: |t| &mut t.surface.launcher,
-        px: false,
-    },
-    Moved {
-        key: "notification.opacity",
-        token: "tokens.surface.notification",
-        read: |c| c.notification.opacity,
-        slot: |t| &mut t.surface.notification,
-        px: false,
-    },
-    Moved {
-        key: "osd.opacity",
-        token: "tokens.surface.osd",
-        read: |c| c.osd.opacity,
-        slot: |t| &mut t.surface.osd,
-        px: false,
-    },
-    Moved {
-        key: "panels.opacity",
-        token: "tokens.surface.panel",
-        read: |c| c.panels.opacity,
-        slot: |t| &mut t.surface.panel,
-        px: false,
-    },
+    moved!(bar.size => size.bar_thickness, whole),
+    moved!(bar.padding => size.bar_padding, px),
+    moved!(bar.segments.gap => size.bar_island_gap, px),
+    moved!(bar.segments.inset => size.bar_island_margin, px),
+    moved!(bar.segments.padding => size.bar_segment_padding, px),
+    moved!(bar.floating.radius => radius.bar_floating, px),
+    moved!(frame.radius => radius.bar_frame, px),
+    moved!(frame.thickness => size.bar_frame_thickness, px),
+    moved!(frame.opacity => surface.frame, raw),
+    moved!(bar.frame.radius => radius.bar_frame, px),
+    moved!(bar.frame.thickness => size.bar_frame_thickness, px),
+    moved!(bar.modules.tray.icon_size => size.tray_icon, px),
+    moved!(dock.icon_size => size.dock_icon, px),
+    moved!(launcher.width => size.launcher_width, px),
+    moved!(launcher.height => size.launcher_height, px),
+    moved!(notification.center_width => size.notification_center_width, px),
+    moved!(notification.center_height => size.notification_center_height, px),
+    moved!(notification.popup_width => size.toast_width, px),
+    moved!(notification.popup_height => size.notification_popup_height, px),
+    moved!(bar.opacity => surface.bar, raw),
+    moved!(dock.opacity => surface.dock, raw),
+    moved!(launcher.opacity => surface.launcher, raw),
+    moved!(notification.opacity => surface.notification, raw),
+    moved!(osd.opacity => surface.osd, raw),
+    moved!(panels.opacity => surface.panel, raw),
 ];
 
-/// The token fallback the old keys of `config` give `theme`, and one note
-/// per key set: applied, or overridden by the token the theme's file sets.
+/// The token fallback `config`'s old keys give `theme`, with a note per key set.
 pub fn fold(config: &Config, theme: &Theme) -> (TokensPartial, Vec<String>) {
     let unit = theme.tokens().grid.unit;
     let mut file = theme.token_file().clone();
     let mut fallback = TokensPartial::default();
+    for moved in MOVED {
+        let Some(value) = (moved.read)(config) else {
+            continue;
+        };
+        if (moved.slot)(&mut file).is_some() || (moved.slot)(&mut fallback).is_some() {
+            continue;
+        }
+        let value = match moved.unit {
+            Unit::Px if unit > 0. => value / unit,
+            Unit::Whole if unit > 0. => (value / unit).round(),
+            _ => value,
+        };
+        *(moved.slot)(&mut fallback) = Some(value);
+    }
+
+    // The notes give the value the shell uses: the one in range.
+    let mut clamped = Vec::new();
+    let mut used = Tokens::default()
+        .refine(&fallback, None, "tokens", &mut clamped)
+        .fill();
     let mut notes = Vec::new();
     for moved in MOVED {
         let Some(value) = (moved.read)(config) else {
             continue;
         };
         let (key, token) = (moved.key, moved.token);
+        let by = MOVED
+            .iter()
+            .find(|other| other.token == token && (other.read)(config).is_some())
+            .map_or(key, |other| other.key);
         if (moved.slot)(&mut file).is_some() {
             notes.push(format!(
                 "`{key}` is deprecated and ignored: theme.toml sets `{token}`"
             ));
-            continue;
-        }
-        let value = if moved.px && unit > 0. {
-            value / unit
+        } else if by != key {
+            notes.push(format!(
+                "`{key}` is deprecated and ignored: `{by}` sets `{token}`"
+            ));
         } else {
-            value
-        };
-        *(moved.slot)(&mut fallback) = Some(value);
-        notes.push(format!(
-            "`{key}` is deprecated: set `{token} = {value}` in theme.toml"
-        ));
+            let to = (moved.slot)(&mut used).unwrap_or(value);
+            let why = if value.is_nan() {
+                format!(" (`{key} = {value}` is not a number)")
+            } else if clamped.iter().any(|c| c.key == token) {
+                format!(" (`{key} = {value}` is out of range)")
+            } else {
+                String::new()
+            };
+            notes.push(format!(
+                "`{key}` is deprecated: set `{token} = {to}` in theme.toml{why}"
+            ));
+        }
     }
     (fallback, notes)
 }
 
-/// Fold `config`'s old keys under `theme`, warning once per key.
+/// Fold `config`'s old keys under `theme`, warning each note once until the
+/// set changes, so a reload of an untouched file stays quiet.
 pub fn apply(config: &Config, theme: &mut Theme) {
+    static WARNED: Mutex<Vec<String>> = Mutex::new(Vec::new());
     let (fallback, notes) = fold(config, theme);
-    for note in notes {
+    let mut warned = WARNED.lock().unwrap_or_else(|e| e.into_inner());
+    for note in notes.iter().filter(|note| !warned.contains(note)) {
         tracing::warn!("config.toml: {note}");
     }
-    for clamped in theme.set_token_fallback(fallback) {
-        tracing::warn!("config.toml: {clamped}");
-    }
+    *warned = notes;
+    theme.set_token_fallback(fallback);
 }
 
 #[cfg(test)]
@@ -307,12 +237,34 @@ mod tests {
         }
     }
 
+    /// A note gives the value the shell uses: in range, in whole units for
+    /// the bar, and the old frame alias yields to `[frame]`.
     #[test]
-    fn every_moved_key_reads_its_own_field() {
+    fn the_notes_give_the_value_that_applies() {
+        let old = config(
+            "[bar]\nsize = 5000\n[bar.frame]\nradius = 8\n\
+             [launcher]\nheight = nan\n[frame]\nradius = 12\n",
+        );
+        let (_, notes) = fold(&old, &Theme::default());
+        let default = ui::Tokens::default().size.launcher_height;
+        assert_eq!(
+            notes,
+            [
+                "`bar.size` is deprecated: set `tokens.size.bar_thickness = 50` in theme.toml (`bar.size = 5000` is out of range)".to_string(),
+                "`frame.radius` is deprecated: set `tokens.radius.bar_frame = 3` in theme.toml".to_string(),
+                "`bar.frame.radius` is deprecated and ignored: `frame.radius` sets `tokens.radius.bar_frame`".to_string(),
+                format!("`launcher.height` is deprecated: set `tokens.size.launcher_height = {default}` in theme.toml (`launcher.height = NaN` is not a number)"),
+            ]
+        );
+    }
+
+    /// Only `[frame]` and its `bar.frame` alias share a token.
+    #[test]
+    fn each_token_has_one_old_key() {
         let mut seen = std::collections::HashSet::new();
         for moved in MOVED {
-            assert!(seen.insert(moved.token), "{} twice", moved.token);
-            assert_eq!((moved.read)(&Config::default()), None, "{}", moved.key);
+            let alias = moved.key.starts_with("bar.frame.");
+            assert!(seen.insert(moved.token) || alias, "{} twice", moved.token);
         }
     }
 }

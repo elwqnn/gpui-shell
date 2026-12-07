@@ -60,9 +60,13 @@ fn window_options(display_id: Option<DisplayId>, cx: &App) -> WindowOptions {
             namespace: "dock".to_string(),
             layer: Layer::Top,
             anchor,
-            exclusive_zone: config
-                .reserve_space
-                .then(|| dock_thickness(config, window_size)),
+            exclusive_zone: config.reserve_space.then(|| {
+                dock_thickness(config, window_size).min(crate::state::max_zone(
+                    display_id,
+                    config.position.is_vertical(),
+                    cx,
+                ))
+            }),
             margin: Some(dock_margin(config)),
             keyboard_interactivity: KeyboardInteractivity::None,
             ..Default::default()

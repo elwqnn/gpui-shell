@@ -5,7 +5,7 @@ use gpui::{AnyElement, App, Hsla, Pixels, div, prelude::*, px};
 use ui::{ActiveTheme, Radius, border_width};
 
 use super::preview::{
-    SCREEN_HEIGHT, SCREEN_WIDTH, Zone, frame, hit_zones, scale, screen, set_field,
+    SCALE, SCREEN_HEIGHT, SCREEN_WIDTH, Zone, frame, hit_zones, scale, screen, set_field,
 };
 use super::schema::ConfigPath;
 use crate::bar::config::{BarConfig, BarPosition, BarStyle};
@@ -16,7 +16,7 @@ pub fn bar_preview(path: &ConfigPath<BarConfig>, cx: &App) -> AnyElement {
     let colors = theme.colors();
     let bar_color = bar.background_color(theme);
     let thickness = scale(bar.size(), 4., 18.);
-    let gap = scale(bar.floating.gap, 0., 24.);
+    let gap = scale(bar.floating_gap(), 0., 24.);
     let frame_width = scale(f32::from(ui::dimension(|s| s.bar_frame_thickness)), 2., 10.);
 
     let mut screen = screen(cx);
@@ -114,7 +114,7 @@ fn bar_strip(
 
 /// Three chips along the edge, the way bubbles group widgets.
 fn bubbles(bar: &BarConfig, thickness: Pixels, color: Hsla, border: Hsla) -> impl IntoElement {
-    let inset = px(4.);
+    let inset = ui::dimension(|s| s.bar_island_margin) * SCALE;
     let vertical = bar.is_vertical();
     let chip = |weight: f32| {
         div()

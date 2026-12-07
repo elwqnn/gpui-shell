@@ -246,9 +246,9 @@ pub struct BarCtx {
 
 impl BarCtx {
     /// The bar across, which is also each island's thickness, on whole
-    /// grid units so its chips land on the grid.
+    /// grid units so its chips land on the grid; never under one unit.
     pub fn island() -> Pixels {
-        crate::theme::grid(crate::theme::tokens().size.bar_thickness.round())
+        crate::theme::grid(crate::theme::tokens().size.bar_thickness.round().max(1.))
     }
 
     pub fn island_margin() -> Pixels {

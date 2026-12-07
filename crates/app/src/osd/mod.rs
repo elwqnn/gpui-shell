@@ -29,8 +29,8 @@ impl OsdPosition {
     }
 
     fn window_size(self) -> Size<Pixels> {
-        let long = dimension(|s| s.osd_length);
-        let short = dimension(|s| s.osd_breadth);
+        let long = dimension(|s| s.osd_length).max(px(1.));
+        let short = dimension(|s| s.osd_breadth).max(px(1.));
         if self.is_vertical() {
             Size::new(short, long)
         } else {
@@ -69,11 +69,16 @@ enum OsdKind {
 struct OsdView {
     kind: OsdKind,
     position: OsdPosition,
+    fit: crate::windows::WindowFit,
 }
 
 impl OsdView {
     fn new(kind: OsdKind, position: OsdPosition) -> Self {
-        Self { kind, position }
+        Self {
+            kind,
+            position,
+            fit: Default::default(),
+        }
     }
 
     fn icon_and_level(&self) -> (ui::IconName, u8, bool) {
@@ -88,10 +93,7 @@ impl Render for OsdView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         window.set_rem_size(cx.theme().font_size());
         // A theme reload that changes the OSD tokens resizes it in place.
-        let wanted = self.position.window_size();
-        if window.viewport_size() != wanted {
-            window.resize(wanted);
-        }
+        self.fit.request(window, self.position.window_size());
 
         let (icon, level, muted) = self.icon_and_level();
 

@@ -382,8 +382,13 @@ impl WindowFit {
         self.request(window, desired)
     }
 
-    /// Bring the window to `desired`. Returns whether to paint this frame.
+    /// Bring the window to `desired`, in whole px and never under one, with
+    /// a bounded number of tries. Returns whether to paint this frame.
     pub fn request(&mut self, window: &mut Window, desired: Size<Pixels>) -> bool {
+        let desired = size(
+            desired.width.round().max(px(1.)),
+            desired.height.round().max(px(1.)),
+        );
         if window.viewport_size() == desired {
             self.settled = true;
             self.requested = Some(desired);

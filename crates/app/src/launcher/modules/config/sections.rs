@@ -13,7 +13,7 @@ use super::layout_page::LayoutPage;
 use super::look_preset::{apply_look, corners};
 use super::notification_preview::notification_preview;
 use super::osd_preview::osd_preview;
-use super::schema::{ConfigPath, Editable, Field, Group, TextHint, flatten, lens};
+use super::schema::{ConfigPath, Editable, Field, Group, TextHint, flatten, lens, token};
 use crate::bar::config::{BarConfig, BarFloatingConfig, BarPosition, BarStyle};
 use crate::bar::look::Look;
 use crate::bar::modules::{
@@ -244,11 +244,24 @@ impl Editable for BarConfig {
                     .icon(IconName::Layout)
                     .describe("Click an edge of the preview to move the bar there")
                     .preview(bar_preview),
+                    Field::token("Size", token!(size.bar_thickness))
+                        .range(4.0, 200.0)
+                        .describe("Thickness along the bar's main axis"),
+                    Field::token(
+                        "End padding",
+                        token!(size.bar_padding or |t: &ui::Tokens| t.size.bar_island_margin),
+                    )
+                    .range(0.0, 200.0)
+                    .describe(
+                        "Space before the first and after the last widget. Unset, it \
+                         matches the segment inset",
+                    ),
                 ],
             ),
             Group::new(
                 "Appearance",
                 vec![
+                    opacity_field("Bar opacity", token!(raw surface.bar or theme_opacity)),
                     Field::toggle("show_border", "Border", lens!(show_border))
                         .describe("Hairline on the inner edge, or around a floating bar"),
                     Field::toggle(
@@ -267,6 +280,26 @@ impl Editable for BarConfig {
             Group::new(
                 "Styles",
                 vec![
+                    Field::bundle(
+                        "segments",
+                        "Segments",
+                        vec![
+                            Field::token("Gap", token!(size.bar_island_gap))
+                                .range(0.0, 200.0)
+                                .describe("Between two bubbles islands"),
+                            Field::token("Inset", token!(size.bar_island_margin))
+                                .range(0.0, 200.0)
+                                .describe("Between a bubbles island and the screen"),
+                            Field::token(
+                                "Padding",
+                                token!(size.bar_segment_padding or |_: &ui::Tokens| 0.),
+                            )
+                            .range(0.0, 200.0)
+                            .describe("Inside a segment's two ends; unset, each widget's own"),
+                        ],
+                    )
+                    .icon(IconName::Layers)
+                    .describe("Gap, inset and padding of the boxes widgets sit in"),
                     Field::nested(
                         "floating",
                         "Floating",
@@ -295,24 +328,21 @@ impl Editable for FrameConfig {
                         "A band around the work area. An attached bar and a taskbar dock \
                          become its sides; a floating bar or dock sits inside it",
                     ),
-                    Field::number("thickness", "Thickness", lens!(thickness as f64))
-                        .range(0.0, 32.0)
-                        .unit("px")
+                    Field::token("Thickness", token!(size.bar_frame_thickness))
+                        .range(0.0, 200.0)
                         .describe("Width of the band on the edges nothing sits on"),
-                    Field::number(
-                        "radius",
-                        "Corner radius",
-                        lens!(radius or f64::from(FrameConfig::RADIUS.base())),
-                    )
-                    .range(0.0, 48.0)
-                    .unit("px")
-                    .describe(RADIUS_FOLLOWS_THEME),
+                    Field::token("Corner radius", token!(radius.bar_frame))
+                        .range(0.0, 128.0)
+                        .describe("The band's inner corners, before the theme's radius scale"),
                 ],
             )
             .icon(IconName::Square)
             .preview(frame_preview),
-            opacity_field("Opacity", lens!(opacity or 1.0))
-                .describe("Unset, the band matches the bar's background"),
+            opacity_field(
+                "Opacity",
+                token!(raw surface.frame or |t: &ui::Tokens| t.surface.bar.unwrap_or(t.surface.opacity)),
+            )
+            .describe("Unset, the band matches the bar's background"),
         ]
     }
 }
@@ -324,26 +354,30 @@ impl Editable for BarFloatingConfig {
 
     fn fields() -> Vec<Field<Self>> {
         vec![
-            Field::number("gap", "Gap", lens!(gap as f64))
-                .range(0.0, 64.0)
-                .unit("px")
-                .describe("Distance from the screen edges"),
+            Field::number(
+                "gap",
+                "Gap",
+                lens!(gap or f64::from(ui::Spacing::Medium.value())),
+            )
+            .range(0.0, 64.0)
+            .unit("px")
+            .describe("Distance from the screen edges; unset, the theme's medium spacing"),
+            Field::token("Corner radius", token!(radius.bar_floating))
+                .range(0.0, 128.0)
+                .describe("Before the theme's radius scale"),
         ]
     }
 }
 
-/// Why an unset radius or opacity shows a number the user never typed.
-const RADIUS_FOLLOWS_THEME: &str =
-    "Unset, the corner follows the theme's radius scale. Reset to default to follow it again";
-const OPACITY_FOLLOWS_THEME: &str =
-    "Unset, the surface follows the theme's opacity. Reset to default to follow it again";
+fn theme_opacity(tokens: &ui::Tokens) -> f32 {
+    tokens.surface.opacity
+}
 
-/// The per-surface override of the theme's surface opacity.
-fn opacity_field<S: Editable>(label: &'static str, lens: super::schema::Lens<S, f64>) -> Field<S> {
-    Field::number("opacity", label, lens)
-        .range(0.0, 1.0)
-        .step(0.05)
-        .describe(OPACITY_FOLLOWS_THEME)
+/// A surface's `[tokens.surface]` opacity; unset, it follows the theme's.
+fn opacity_field<S: Editable>(label: &'static str, token: super::schema::ThemeToken) -> Field<S> {
+    Field::token(label, token).describe(
+        "Unset, the surface follows the theme's opacity. Reset to default to follow it again",
+    )
 }
 
 /// The settings of one bar widget, if it has any; keyed by the widget's
@@ -372,6 +406,7 @@ fn widget_field(widget: &BarWidgetMeta) -> Option<Field<crate::bar::config::Modu
             |m: &M| &m.active_window,
             |m: &mut M| &mut m.active_window,
         ),
+        "Systray" => Field::token("Systray icon size", token!(size.tray_icon)).range(4.0, 200.0),
         "KeyboardLayout" => Field::nested(
             "keyboard_layout",
             label,
@@ -512,6 +547,8 @@ impl Editable for LauncherConfig {
                         "window",
                         "Window",
                         vec![
+                            Field::token("Width", token!(size.launcher_width)).range(4.0, 2000.0),
+                            Field::token("Height", token!(size.launcher_height)).range(4.0, 2000.0),
                             Field::number("margin_top", "Margin top", lens!(margin_top as f64))
                                 .range(0.0, 1000.0)
                                 .unit("px"),
@@ -535,8 +572,9 @@ impl Editable for LauncherConfig {
                         ],
                     )
                     .icon(IconName::Layout)
-                    .describe("Distance of the launcher from the screen edges")
+                    .describe("Size of the launcher and its distance from the screen edges")
                     .preview(launcher_preview),
+                    opacity_field("Opacity", token!(raw surface.launcher or theme_opacity)),
                 ],
             ),
         ]
@@ -708,6 +746,7 @@ impl Editable for OsdConfig {
             )
             .describe("Where volume and brightness indicators appear; click an edge of the preview")
             .preview(osd_preview),
+            opacity_field("Opacity", token!(raw surface.osd or theme_opacity)),
         ]
     }
 }
@@ -722,62 +761,84 @@ impl Editable for NotificationConfig {
     }
 
     fn groups() -> Vec<Group<Self>> {
-        vec![Group::new(
-            "Popups",
-            vec![
-                Field::bundle(
-                    "popups",
-                    "Popups",
-                    vec![
-                        Field::choice(
-                            "popup_position",
-                            "Corner",
-                            lens!(popup_position),
-                            &NotificationPopupPosition::ALL,
-                            NotificationPopupPosition::label,
-                        ),
-                        Field::integer(
-                            "popup_stack_limit",
-                            "Stack limit",
-                            lens!(popup_stack_limit as f64),
-                        )
-                        .range(1.0, 64.0)
-                        .describe("Popups kept on screen before the oldest is dropped"),
-                        Field::number(
-                            "popup_margin_top",
-                            "Margin top",
-                            lens!(popup_margin_top as f64),
-                        )
-                        .range(0.0, 400.0)
-                        .unit("px"),
-                        Field::number(
-                            "popup_margin_right",
-                            "Margin right",
-                            lens!(popup_margin_right as f64),
-                        )
-                        .range(0.0, 400.0)
-                        .unit("px"),
-                        Field::number(
-                            "popup_margin_bottom",
-                            "Margin bottom",
-                            lens!(popup_margin_bottom as f64),
-                        )
-                        .range(0.0, 400.0)
-                        .unit("px"),
-                        Field::number(
-                            "popup_margin_left",
-                            "Margin left",
-                            lens!(popup_margin_left as f64),
-                        )
-                        .range(0.0, 400.0)
-                        .unit("px"),
-                    ],
-                )
-                .icon(IconName::Layout)
-                .describe("Click a corner of the preview to move the popups there")
-                .preview(notification_preview),
-            ],
-        )]
+        vec![
+            Group::new(
+                "Popups",
+                vec![
+                    Field::bundle(
+                        "popups",
+                        "Popups",
+                        vec![
+                            Field::choice(
+                                "popup_position",
+                                "Corner",
+                                lens!(popup_position),
+                                &NotificationPopupPosition::ALL,
+                                NotificationPopupPosition::label,
+                            ),
+                            Field::token("Width", token!(size.toast_width)).range(4.0, 2000.0),
+                            Field::token("Stack height", token!(size.notification_popup_height))
+                                .range(4.0, 2000.0)
+                                .describe("Most the stack of popups may take at rest"),
+                            Field::integer(
+                                "popup_stack_limit",
+                                "Stack limit",
+                                lens!(popup_stack_limit as f64),
+                            )
+                            .range(1.0, 64.0)
+                            .describe("Popups kept on screen before the oldest is dropped"),
+                            Field::number(
+                                "popup_margin_top",
+                                "Margin top",
+                                lens!(popup_margin_top as f64),
+                            )
+                            .range(0.0, 400.0)
+                            .unit("px"),
+                            Field::number(
+                                "popup_margin_right",
+                                "Margin right",
+                                lens!(popup_margin_right as f64),
+                            )
+                            .range(0.0, 400.0)
+                            .unit("px"),
+                            Field::number(
+                                "popup_margin_bottom",
+                                "Margin bottom",
+                                lens!(popup_margin_bottom as f64),
+                            )
+                            .range(0.0, 400.0)
+                            .unit("px"),
+                            Field::number(
+                                "popup_margin_left",
+                                "Margin left",
+                                lens!(popup_margin_left as f64),
+                            )
+                            .range(0.0, 400.0)
+                            .unit("px"),
+                        ],
+                    )
+                    .icon(IconName::Layout)
+                    .describe("Click a corner of the preview to move the popups there")
+                    .preview(notification_preview),
+                ],
+            ),
+            Group::new(
+                "Cards",
+                vec![opacity_field(
+                    "Popup opacity",
+                    token!(raw surface.notification or theme_opacity),
+                )],
+            ),
+            Group::new(
+                "Notification center",
+                vec![
+                    Field::token("Width", token!(size.notification_center_width))
+                        .range(4.0, 2000.0),
+                    Field::token("Height", token!(size.notification_center_height))
+                        .range(4.0, 2000.0),
+                ],
+            ),
+        ]
     }
 }
 
@@ -879,6 +940,8 @@ impl Editable for DockConfig {
                 &DockMonitors::ALL,
                 DockMonitors::label,
             ),
+            Field::token("Icon size", token!(size.dock_icon)).range(4.0, 400.0),
+            opacity_field("Opacity", token!(raw surface.dock or theme_opacity)),
         ]
     }
 }
@@ -896,6 +959,7 @@ impl Editable for PanelsConfig {
                 lens!(close_on_click_outside),
             )
             .describe("That click is not passed on to what is underneath"),
+            opacity_field("Opacity", token!(raw surface.panel or theme_opacity)),
         ]
     }
 }
@@ -926,15 +990,18 @@ mod tests {
             })
             .collect();
         for field in fields {
-            // A custom page or a preset writes its own keys; `key` only names the row.
-            if matches!(
-                field.editor,
-                Editor::Custom { .. }
-                    | Editor::Choice {
-                        commit: Some(_),
-                        ..
-                    }
-            ) {
+            // A custom page or a preset writes its own keys, a token row
+            // writes theme.toml; `key` only names the row.
+            if field.token.is_some()
+                || matches!(
+                    field.editor,
+                    Editor::Custom { .. }
+                        | Editor::Choice {
+                            commit: Some(_),
+                            ..
+                        }
+                )
+            {
                 continue;
             }
             let mut sample = S::default();

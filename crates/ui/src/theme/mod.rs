@@ -120,11 +120,6 @@ impl Theme {
         clamped
     }
 
-    /// The keys set under the file; see [`set_token_fallback`](Self::set_token_fallback).
-    pub fn token_fallback(&self) -> &TokensPartial {
-        &self.fallback
-    }
-
     /// Replace the keys the file's own keys override; returns what had to
     /// be clamped.
     pub fn set_token_fallback(&mut self, fallback: TokensPartial) -> Vec<Clamped> {
@@ -153,7 +148,7 @@ impl Theme {
         self.resolve_tokens();
         let used = key(&mut self.tokens.fill()).take();
         let default = key(&mut Tokens::default().fill()).take();
-        let fallback = key(&mut self.fallback.clone()).is_some();
+        let fallback = key(&mut self.fallback).is_some();
         *key(&mut self.token_file) = value.and(used).filter(|&v| fallback || Some(v) != default);
     }
 

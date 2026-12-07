@@ -8,7 +8,7 @@ mod route;
 
 use std::ops::Range;
 use std::rc::Rc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use gpui::{
     AnimationExt as _, AnyElement, App, Bounds, ClickEvent, Context, ElementId, EntityId,
@@ -40,8 +40,6 @@ use crate::keybinds::{
 /// Rows to jump on Page Up/Down.
 const ROWS_PER_PAGE: usize = 7;
 const GRID_COLUMNS: usize = 2;
-/// A selection change sooner than this after the last one skips the inspector fade.
-const INSPECTOR_REPEAT: Duration = Duration::from_millis(150);
 const PLACEHOLDER: &str = "Search apps, modules and settings…";
 /// Universal search groups in order, with their row limit.
 const GROUPS: [(&str, usize); 5] = [
@@ -90,6 +88,7 @@ struct ActionMenu {
 }
 
 pub struct Launcher {
+    fit: crate::windows::WindowFit,
     input: InputBuffer,
     focus_handle: FocusHandle,
     list: VariableListScrollHandle,
@@ -170,11 +169,12 @@ impl Launcher {
             modules_first: false,
             cascade: 0,
             cascade_since: None,
+            fit: Default::default(),
             // Backdated, so the first item fades in.
             inspected: (
                 SharedString::default(),
                 Instant::now()
-                    .checked_sub(INSPECTOR_REPEAT)
+                    .checked_sub(motion::fast())
                     .unwrap_or_else(Instant::now),
             ),
             inspector_fade: true,
@@ -1229,9 +1229,7 @@ impl Render for Launcher {
         window.set_rem_size(cx.theme().font_size());
         // A theme reload that changes the launcher tokens resizes it in place.
         let wanted = launcher_size(&Config::global(cx).launcher, cx);
-        if window.viewport_size() != wanted {
-            window.resize(wanted);
-        }
+        self.fit.request(window, wanted);
         if !self.focus_handle.is_focused(window) {
             self.focus_handle.focus(window, cx);
         }
@@ -1248,7 +1246,8 @@ impl Render for Launcher {
             .map_or(SharedString::default(), |item| item.id.clone());
         if key != self.inspected.0 {
             let now = Instant::now();
-            self.inspector_fade = now - self.inspected.1 > INSPECTOR_REPEAT;
+            // A change while the last fade still runs skips the next one.
+            self.inspector_fade = now - self.inspected.1 > motion::fast();
             self.inspected = (key, now);
         }
         let inspector = self.render_inspector(window, cx);

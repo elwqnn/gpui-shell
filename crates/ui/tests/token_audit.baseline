@@ -15,26 +15,18 @@
 1 crates/app/src/frame.rs
 # socket timeouts and poll interval, not design
 3 crates/app/src/ipc/service.rs
-# a key-repeat threshold that skips the inspector fade, not motion
-1 crates/app/src/launcher/mod.rs
 # one day, for the "yesterday" label
 1 crates/app/src/launcher/modules/clipboard/mod.rs
-# thumbnail drawn at preview scale
-1 crates/app/src/launcher/modules/config/bar_preview.rs
-# thumbnail drawn at preview scale
-7 crates/app/src/launcher/modules/config/dock_preview.rs
-# thumbnail drawn at preview scale
-5 crates/app/src/launcher/modules/config/launcher_preview.rs
-# thumbnail drawn at preview scale
-7 crates/app/src/launcher/modules/config/notification_preview.rs
-# thumbnail drawn at preview scale; a sample slider level
-7 crates/app/src/launcher/modules/config/osd_preview.rs
+# a sample slider level
+1 crates/app/src/launcher/modules/config/osd_preview.rs
 # the thumbnail screen, its scale and hit areas
 5 crates/app/src/launcher/modules/config/preview.rs
 # the RSS sampling interval, not motion
 1 crates/app/src/launcher/modules/services/mod.rs
 # exclusive_zone -1 is the layer-shell "ignore other zones" value
 1 crates/app/src/notification/popup.rs
+# the 1 px minimum layer-shell length
+2 crates/app/src/osd/mod.rs
 # the 1920x1080 fallback when no display is known
 2 crates/app/src/state.rs
 # a thumb-to-track ratio, not a dimension

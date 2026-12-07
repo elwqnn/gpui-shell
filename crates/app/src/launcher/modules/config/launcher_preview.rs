@@ -4,7 +4,7 @@
 use gpui::{AnyElement, App, div, prelude::*, px};
 use ui::{ActiveTheme, Fade, Opacity, Radius, border_width};
 
-use super::preview::{frame, scale_to_display, screen};
+use super::preview::{frame, scale_to_display, screen, unit};
 use super::schema::ConfigPath;
 use crate::launcher::config::LauncherConfig;
 
@@ -19,11 +19,11 @@ pub fn launcher_preview(path: &ConfigPath<LauncherConfig>, cx: &App) -> AnyEleme
     let width = scale_to_display(config_width, 20., 190., cx);
     let height = scale_to_display(config_height, 12., 110., cx);
     let margin = |value: f32| scale_to_display(value, 0., 100., cx);
-    let header = px((f32::from(height) * 0.2).clamp(4., 8.));
+    let header = (height * 0.2).clamp(unit() * 4., unit() * 8.);
 
     let line = |width: f32, opacity: Option<Opacity>| {
         div()
-            .h(px(2.))
+            .h(unit() * 2.)
             .w(px(width))
             .rounded(Radius::Full.pixels())
             .bg(opacity.map_or(colors.border, |opacity| colors.border.fade(opacity)))
@@ -43,7 +43,7 @@ pub fn launcher_preview(path: &ConfigPath<LauncherConfig>, cx: &App) -> AnyEleme
             div()
                 .flex()
                 .items_center()
-                .px(px(4.))
+                .px(unit() * 4.)
                 .h(header)
                 .border_b(border_width())
                 .border_color(colors.border)
@@ -53,9 +53,9 @@ pub fn launcher_preview(path: &ConfigPath<LauncherConfig>, cx: &App) -> AnyEleme
             div()
                 .flex()
                 .flex_col()
-                .gap(px(3.))
-                .px(px(4.))
-                .py(px(3.))
+                .gap(unit() * 3.)
+                .px(unit() * 4.)
+                .py(unit() * 3.)
                 .child(line(f32::from(width) * 0.5, Some(Opacity::Soft)))
                 .child(line(f32::from(width) * 0.4, Some(Opacity::Soft))),
         );
