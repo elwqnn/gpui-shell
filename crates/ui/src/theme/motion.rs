@@ -448,6 +448,8 @@ pub mod meter {
 
     static ON: AtomicBool = AtomicBool::new(false);
     static FRAME: AtomicU64 = AtomicU64::new(0);
+    /// Ticks further apart start a new frame: a spring in a child view does not bump the epoch.
+    const FRAME_GAP: Duration = Duration::from_millis(4);
     /// A pause this long ends an interaction.
     const IDLE: Duration = Duration::from_millis(100);
 
@@ -509,7 +511,8 @@ pub mod meter {
         let epoch = FRAME.load(Ordering::Relaxed);
         STATE.with_borrow_mut(|s| {
             s.settle(now);
-            let same_frame = s.tick_at.is_some() && s.tick_frame == epoch;
+            let same_frame =
+                s.tick_at.is_some_and(|at| now - at < FRAME_GAP) && s.tick_frame == epoch;
             s.frame = if same_frame { s.frame + 1 } else { 1 };
             if s.run_start.is_none() {
                 s.run_start = Some(now);
@@ -560,6 +563,13 @@ mod tests {
         meter::frame();
         meter::tick();
         assert_eq!(meter::read().running, 1, "a new frame starts a new count");
+        std::thread::sleep(Duration::from_millis(10));
+        meter::tick();
+        assert_eq!(
+            meter::read().running,
+            1,
+            "a gap starts a new count without frame()"
+        );
         std::thread::sleep(Duration::from_millis(150));
         let reading = meter::read();
         meter::set_enabled(false);

@@ -223,7 +223,10 @@ impl TokenPanel {
                     ),
             )
             .child(caption(self.status.clone().unwrap_or_else(|| {
-                format!("Export writes {}", export::path().display()).into()
+                export::path()
+                    .map(|path| format!("Export writes {}", path.display()))
+                    .unwrap_or_else(|| "Export needs an absolute HOME".into())
+                    .into()
             })))
             .child(self.filter.clone())
     }

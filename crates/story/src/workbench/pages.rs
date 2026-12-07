@@ -112,6 +112,7 @@ fn scrolled() -> ScrollHandle {
     if let Some(offset) = std::env::var("WORKBENCH_SCROLL")
         .ok()
         .and_then(|v| v.parse::<f32>().ok())
+        .filter(|v| v.is_finite())
     {
         scroll.set_offset(point(px(0.), px(-offset)));
     }
