@@ -20,8 +20,8 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::time::Duration;
 use ui::patterns::dock::{
-    CellContent, ChromeStyle, DockCell, chrome_length, chrome_thickness, dock_row, hidden_strip,
-    hover_reserve, menu_size,
+    CellContent, DockCell, chrome_length, chrome_thickness, dock_row, hidden_strip, hover_reserve,
+    menu_size,
 };
 use ui::{ActiveTheme, IconName, StyledExt, motion};
 
@@ -677,12 +677,10 @@ impl Render for Dock {
         if std::mem::take(&mut self.strip_shown) {
             self.reveals += 1;
         }
-        let (style, stretch, align, launcher, gap, icon_size) = {
+        let (chrome_style, launcher, gap, icon_size) = {
             let dock = &cx.config().dock;
             (
-                dock.style,
-                dock.stretch,
-                dock.align,
+                dock.chrome_style(),
                 dock.launcher,
                 px(dock.edge_gap()),
                 icon_size(),
@@ -690,7 +688,7 @@ impl Render for Dock {
         };
         // A stretched dock's length is the compositor's to set between the
         // anchors; asking for it again every frame would only argue with it.
-        let wanted = if stretch {
+        let wanted = if chrome_style.stretch {
             let viewport = window.viewport_size();
             if is_vertical {
                 Size::new(dock_size.width, viewport.height)
@@ -707,12 +705,6 @@ impl Render for Dock {
             .iter()
             .map(|item| self.render_item(item, window, cx))
             .collect();
-        let chrome_style = ChromeStyle {
-            edge: position.edge(),
-            attached: style == config::DockStyle::Attached,
-            stretch,
-            align,
-        };
         let launcher = launcher.then(|| self.render_launcher(window, cx));
         let chrome = dock_row(chrome_style, launcher, elements, cx);
         // Slides in from the screen edge after a reveal from the strip.

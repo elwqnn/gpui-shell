@@ -3,10 +3,11 @@
 //! right. Clicking a corner moves the popups there.
 
 use gpui::{AnyElement, App, Div, div, prelude::*, px};
-use ui::dimension;
-use ui::{ActiveTheme, Fade, Opacity, Radius, border_width};
+use ui::patterns::preview::{SCALE, captioned, scale, screen, unit};
+use ui::patterns::surface::{surface_chrome, surface_gap};
+use ui::{ActiveTheme, Opacity, Radius, Surface, dimension};
 
-use super::preview::{Zone, frame, hit_zones, scale, screen, set_field, unit};
+use super::preview::{Zone, hit_zones, set_field};
 use super::schema::ConfigPath;
 use crate::notification::{NotificationConfig, NotificationPopupPosition};
 
@@ -30,7 +31,7 @@ pub fn notification_preview(path: &ConfigPath<NotificationConfig>, cx: &App) -> 
     );
     let stack_height = scale(popup_height, 10., 110.);
     // As many cards as the stack height holds, within the stack limit.
-    let card_gap = unit() * 2.;
+    let card_gap = surface_gap() * SCALE;
     let fits = ((stack_height + card_gap) / (card_height + card_gap)).floor() as usize;
     let cards = fits
         .clamp(1, MAX_CARDS)
@@ -44,10 +45,7 @@ pub fn notification_preview(path: &ConfigPath<NotificationConfig>, cx: &App) -> 
             .px(unit() * 3.)
             .w(card_width)
             .h(card_height)
-            .rounded(Radius::Small.pixels())
-            .border(border_width())
-            .border_color(colors.border)
-            .bg(colors.element_background)
+            .map(|card| surface_chrome(card, Surface::Notification, SCALE, cx))
             .child(
                 div()
                     .flex_none()
@@ -102,7 +100,7 @@ pub fn notification_preview(path: &ConfigPath<NotificationConfig>, cx: &App) -> 
         cx,
     );
 
-    frame(
+    captioned(
         screen,
         format!(
             "{} · {:.0} × {:.0} px",
@@ -124,8 +122,8 @@ fn corner_zone(position: NotificationPopupPosition) -> Zone {
 
 /// The notification center, faint so the popups stay the subject.
 fn center_panel(cx: &App) -> Div {
-    let colors = cx.theme().colors();
-    div()
+    surface_chrome(div(), Surface::Panel, SCALE, cx)
+        .opacity(Opacity::Soft.value())
         .absolute()
         .top(unit() * 2.)
         .right(unit() * 2.)
@@ -139,8 +137,4 @@ fn center_panel(cx: &App) -> Div {
             40.,
             116.,
         ))
-        .rounded(Radius::Small.pixels())
-        .border(border_width())
-        .border_color(colors.border.fade(Opacity::Soft))
-        .bg(colors.element_background.fade(Opacity::Subtle))
 }

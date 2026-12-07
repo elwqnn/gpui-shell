@@ -1,35 +1,19 @@
-//! What the section previews share: a thumbnail screen, its caption and the
-//! clickable zones along its edges or in its corners that move a thing there.
+//! What the section previews share beyond `ui::patterns::preview`: the
+//! clickable zones along a screen's edges or in its corners that move a thing there.
 
 use std::rc::Rc;
 
-use gpui::{AnyElement, App, Div, Pixels, SharedString, div, prelude::*, px};
+use gpui::{App, Div, Pixels, SharedString, div, prelude::*, px};
 use serde::Serialize;
-use ui::{
-    ActiveTheme, Color, Fade, Label, LabelCommon, Opacity, Radius, Spacing, TextSize, border_width,
-};
+use ui::patterns::preview::{SCREEN_WIDTH, unit};
+use ui::{ActiveTheme, Fade, Opacity};
 
 use super::schema::{ConfigPath, to_value};
 
-pub const SCREEN_WIDTH: f32 = 200.;
-pub const SCREEN_HEIGHT: f32 = 120.;
-/// Config pixels to preview pixels: the thumbnail stands for an 800px screen.
-pub const SCALE: f32 = 0.25;
 /// How far in from an edge a click still means "that edge".
 const EDGE_HIT: f32 = 22.;
 /// Corner zones are squarer and a little bigger, so a corner is easy to hit.
 const CORNER_HIT: f32 = 36.;
-
-/// One grid unit at preview scale: the step every drawn offset takes.
-pub fn unit() -> Pixels {
-    px(ui::tokens().grid.unit * SCALE)
-}
-
-/// `value` config px as preview px, held within `lo..=hi` [`unit`]s so an
-/// extreme setting still draws something legible.
-pub fn scale(value: f32, lo: f32, hi: f32) -> Pixels {
-    px(value * SCALE).clamp(unit() * lo, unit() * hi)
-}
 
 /// `value` config px as preview px against the real primary display, for a
 /// preview where true proportions matter more than legibility.
@@ -38,36 +22,6 @@ pub fn scale_to_display(value: f32, lo: f32, hi: f32, cx: &App) -> Pixels {
         .filter(|width| *width > 0.)
         .unwrap_or(1920.);
     px(value * SCREEN_WIDTH / display_width).clamp(unit() * lo, unit() * hi)
-}
-
-/// The empty screen every preview draws on.
-pub fn screen(cx: &App) -> Div {
-    let colors = cx.theme().colors();
-    div()
-        .relative()
-        .w(px(SCREEN_WIDTH))
-        .h(px(SCREEN_HEIGHT))
-        .rounded(Radius::Large.pixels())
-        .border(border_width())
-        .border_color(colors.border)
-        .bg(colors.background)
-        .overflow_hidden()
-}
-
-pub fn caption(text: impl Into<SharedString>) -> Label {
-    Label::new(text).size(TextSize::XSmall).color(Color::Muted)
-}
-
-/// The screen with its caption underneath, as the detail pane shows them.
-pub fn frame(screen: Div, text: impl Into<SharedString>) -> AnyElement {
-    div()
-        .flex()
-        .flex_col()
-        .items_center()
-        .gap(Spacing::Medium.pixels())
-        .child(screen)
-        .child(caption(text))
-        .into_any_element()
 }
 
 /// Where a hit zone sits on the screen.

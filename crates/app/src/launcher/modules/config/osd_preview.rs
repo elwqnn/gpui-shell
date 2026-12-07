@@ -2,9 +2,11 @@
 //! volume or brightness change would flash it up. Clicking an edge moves it.
 
 use gpui::{AnyElement, App, div, prelude::*, relative};
-use ui::{ActiveTheme, Radius, Spacing, border_width, dimension};
+use ui::patterns::osd::pill_chrome;
+use ui::patterns::preview::{captioned, scale, screen, unit};
+use ui::{ActiveTheme, Radius, Spacing, dimension};
 
-use super::preview::{Zone, frame, hit_zones, scale, screen, set_field, unit};
+use super::preview::{Zone, hit_zones, set_field};
 use super::schema::ConfigPath;
 use crate::osd::{OsdConfig, OsdPosition};
 
@@ -43,14 +45,10 @@ pub fn osd_preview(path: &ConfigPath<OsdConfig>, cx: &App) -> AnyElement {
                 track.h(unit() * 3.).child(fill.h_full().w(relative(LEVEL)))
             }
         });
-    let pill = div()
+    let pill = pill_chrome(div(), cx)
         .flex()
         .items_center()
         .gap(unit() * 3.)
-        .rounded(Radius::Full.pixels())
-        .border(border_width())
-        .border_color(colors.border)
-        .bg(colors.element_background)
         .map(|pill| {
             if vertical {
                 pill.flex_col()
@@ -93,7 +91,7 @@ pub fn osd_preview(path: &ConfigPath<OsdConfig>, cx: &App) -> AnyElement {
         cx,
     );
 
-    frame(screen, format!("{} edge", position.label()))
+    captioned(screen, format!("{} edge", position.label()))
 }
 
 fn osd_zone(position: OsdPosition) -> Zone {

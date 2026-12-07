@@ -2,9 +2,11 @@
 //! like the real layer-shell surface, sized and pushed in by the live config.
 
 use gpui::{AnyElement, App, div, prelude::*, px};
-use ui::{ActiveTheme, Fade, Opacity, Radius, border_width};
+use ui::patterns::preview::{captioned, screen, unit};
+use ui::patterns::surface::surface_chrome;
+use ui::{ActiveTheme, Fade, Opacity, Radius, Surface, border_width};
 
-use super::preview::{frame, scale_to_display, screen, unit};
+use super::preview::scale_to_display;
 use super::schema::ConfigPath;
 use crate::launcher::config::LauncherConfig;
 
@@ -28,16 +30,14 @@ pub fn launcher_preview(path: &ConfigPath<LauncherConfig>, cx: &App) -> AnyEleme
             .rounded(Radius::Full.pixels())
             .bg(opacity.map_or(colors.border, |opacity| colors.border.fade(opacity)))
     };
-    let window = div()
+    // The launcher's own chrome, its corner at the window's scale.
+    let k = f32::from(width) / config_width.max(1.);
+    let window = surface_chrome(div(), Surface::Launcher, k, cx)
         .flex_none()
         .flex()
         .flex_col()
         .w(width)
         .h(height)
-        .rounded(Radius::Small.pixels())
-        .border(border_width())
-        .border_color(colors.border)
-        .bg(colors.element_background)
         .overflow_hidden()
         .child(
             div()
@@ -72,7 +72,7 @@ pub fn launcher_preview(path: &ConfigPath<LauncherConfig>, cx: &App) -> AnyEleme
         .items_start()
         .child(window);
 
-    frame(
+    captioned(
         screen(cx).child(area),
         format!(
             "{:.0} × {:.0} px · {:.0} px from top",
