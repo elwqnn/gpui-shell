@@ -4,7 +4,7 @@ use std::rc::Rc;
 use gpui::{Div, div};
 use ui::patterns::dock::{
     CellContent, ChromeStyle, DockAlign, DockCell, DockHoverEffect, DockMenu, DockMenuWindow,
-    chrome_length, chrome_thickness, dock_padding, dock_row, hidden_strip, icon_size,
+    chrome_length, chrome_thickness, dock_padding, dock_row, edge_gap, hidden_strip, icon_size,
 };
 use ui::patterns::{BarEdge, Handler, surface_gap};
 
@@ -121,7 +121,7 @@ fn stretched(state: DockState, window: &mut Window, cx: &mut App) -> Div {
     let step = (SCREEN / SLICES as f32).ceil();
     let height = px(chrome_thickness(icon_size()));
     v_flex()
-        .p(PAD.pixels())
+        .p(px(edge_gap(state.attached)))
         .gap(PAD.pixels())
         .children((0..SLICES).map(|ix| {
             div()

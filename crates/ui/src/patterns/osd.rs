@@ -54,7 +54,12 @@ fn crossfade(glyph: (IconName, Color), window: &mut Window, cx: &mut App) -> Any
     }
 }
 
-/// The OSD window: the pill and its [`Spacing::Medium`] inset all round.
+/// The gap between the OSD window's edge and its pill.
+pub fn inset() -> Pixels {
+    Spacing::Medium.pixels()
+}
+
+/// The OSD window: the pill and its [`inset`] all round.
 pub fn window_size(vertical: bool) -> Size<Pixels> {
     let long = dimension(|s| s.osd_length).max(px(1.));
     let short = dimension(|s| s.osd_breadth).max(px(1.));
@@ -170,7 +175,7 @@ impl RenderOnce for OsdIndicator {
             ),
             |el, t| el.relative().top(px((1. - t) * 4.)),
         );
-        div().size_full().p(Spacing::Medium.pixels()).child(pill)
+        div().size_full().p(inset()).child(pill)
     }
 }
 
@@ -225,7 +230,7 @@ mod tests {
     fn the_window_keeps_the_shell_defaults() {
         assert_eq!(window_size(false), Size::new(px(280.), px(56.)));
         assert_eq!(window_size(true), Size::new(px(56.), px(280.)));
-        assert_eq!(Spacing::Medium.pixels(), px(8.));
+        assert_eq!(inset(), px(8.));
     }
 
     #[test]

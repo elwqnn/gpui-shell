@@ -64,14 +64,16 @@ impl Render for LauncherStory {
                 .primary(ActionHint::new("Open", "enter")),
         );
 
+        // The room the shell would give it: this window, as a screen.
+        let size = ui::patterns::launcher::window_size(window.viewport_size());
         v_flex().gap(Spacing::XLarge.pixels()).child(example_group(
             "Launcher",
             vec![
                 example(
                     "Scope, index, inspector, act",
                     div()
-                        .w(ui::dimension(|s| s.launcher_width))
-                        .h(ui::dimension(|s| s.launcher_height))
+                        .w(size.width)
+                        .h(size.height)
                         .child(frame)
                         .into_any_element(),
                 )

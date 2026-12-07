@@ -21,7 +21,7 @@ pub fn dock_preview(path: &ConfigPath<DockConfig>, cx: &App) -> AnyElement {
     let dock = path.read(cx).clone();
     let colors = cx.theme().colors();
     let position = dock.position;
-    let icon = scale(crate::dock::icon_px(), 5., 14.);
+    let icon = scale(crate::dock::icon_size(), 5., 14.);
 
     let gap = px(dock.edge_gap() * SCALE);
     let pad = unit() * 2.;

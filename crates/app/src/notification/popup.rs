@@ -216,11 +216,6 @@ fn expiry_fraction(notification: &Notification, held_since_ms: Option<i64>) -> O
     Some((remaining / notification.timeout_ms as f32).clamp(0.0, 1.0))
 }
 
-/// The popup stack's height at rest, from the theme.
-fn popup_height() -> Pixels {
-    dimension(|s| s.notification_popup_height)
-}
-
 fn popup_window_options(
     config: &NotificationConfig,
     display_id: Option<DisplayId>,
@@ -232,7 +227,10 @@ fn popup_window_options(
         titlebar: None,
         window_bounds: Some(WindowBounds::Windowed(Bounds {
             origin: Point::new(px(0.), px(0.)),
-            size: Size::new(popup_window_width(), popup_height()),
+            size: Size::new(
+                popup_window_width(),
+                dimension(|s| s.notification_popup_height),
+            ),
         })),
         app_id: Some("gpuishell-notification-popup".to_string()),
         window_background: WindowBackgroundAppearance::Transparent,
