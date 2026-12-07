@@ -153,23 +153,14 @@ pub fn window_options(
     // configure arrives, and a zero there is a protocol error.
     let display_size = crate::state::display_extent(display_id, cx);
     let config = cx.config();
-    // Gap and zone together never take more than half the display.
     let half = f32::from(crate::state::max_zone(
         display_id,
         config.bar.is_vertical(),
         cx,
     ));
     // A floating bar keeps `gap` from every edge, so it is that much shorter at both ends.
-    let gap = match config.bar.style {
-        BarStyle::Floating => config.bar.floating_gap().min(half / 2.),
-        BarStyle::Attached | BarStyle::Frame | BarStyle::Bubbles => 0.,
-    };
-    // Islands carry their margin inside a transparent window.
-    let thickness = px(match config.bar.style {
-        BarStyle::Bubbles => config.bar.depth(),
-        BarStyle::Attached | BarStyle::Frame | BarStyle::Floating => config.bar.size(),
-    }
-    .clamp(1., (half - gap).max(1.)));
+    let (gap, thickness) = config.bar.fit(half);
+    let thickness = px(thickness);
     let length = |extent: gpui::Pixels| (extent - px(gap * 2.)).max(px(1.));
     let (window_size, anchor) = match config.bar.position {
         BarPosition::Left => (

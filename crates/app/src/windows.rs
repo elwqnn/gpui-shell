@@ -536,7 +536,12 @@ impl ShellWindows {
     /// the frame's strips and, `with_dock`, a dock that reserves its space.
     /// The compositor lays a new layer surface out inside these and counts
     /// its margins from there, which gpui's display bounds do not know.
-    pub fn reserved_edges(cx: &App, with_dock: bool) -> gpui::Edges<Pixels> {
+    /// Each is capped on `display_id` as its window is.
+    pub fn reserved_edges(
+        display_id: Option<DisplayId>,
+        cx: &App,
+        with_dock: bool,
+    ) -> gpui::Edges<Pixels> {
         use ui::patterns::frame::edge_mut;
         let config = crate::config::Config::global(cx);
         let mut edges = gpui::Edges::all(px(0.));
@@ -544,16 +549,19 @@ impl ShellWindows {
             let slot = edge_mut(edges, edge.edge());
             *slot += px(depth);
         };
-        add(&mut edges, config.bar.position, config.bar.depth());
-        for (edge, thickness) in crate::frame::strips(config) {
-            add(&mut edges, edge, thickness);
+        let half = |vertical| f32::from(crate::state::max_zone(display_id, vertical, cx));
+        let (gap, thickness) = config.bar.fit(half(config.bar.is_vertical()));
+        add(&mut edges, config.bar.position, gap + thickness);
+        for (edge, _) in crate::frame::strips(config) {
+            add(&mut edges, edge, crate::frame::thickness(half));
         }
         if with_dock && config.dock.reserve_space {
             let dock = &config.dock;
             add(
                 &mut edges,
                 dock.position,
-                crate::dock::thickness(dock) + dock.edge_gap(),
+                crate::dock::thickness(dock).min(half(dock.position.is_vertical()))
+                    + dock.edge_gap(),
             );
         }
         edges

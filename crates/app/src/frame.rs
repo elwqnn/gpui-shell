@@ -44,9 +44,18 @@ pub struct FrameConfig {
     pub opacity: Option<f32>,
 }
 
-/// Width in px of the band on the edges no shell surface sits on.
-fn thickness() -> f32 {
+/// Width in px of the band on the edges no shell surface sits on, within
+/// `half` (the [`crate::state::max_zone`] of a vertical edge or not) on
+/// both axes, so every strip of a display is as deep.
+pub(crate) fn thickness(half: impl Fn(bool) -> f32) -> f32 {
     f32::from(ui::dimension(|s| s.bar_frame_thickness))
+        .min(half(true))
+        .min(half(false))
+}
+
+/// No display cap, for what does not depend on the display.
+fn uncapped(_vertical: bool) -> f32 {
+    f32::INFINITY
 }
 
 impl Config {
@@ -77,17 +86,18 @@ impl Config {
     }
 }
 
-fn sides(config: &Config) -> FrameSides {
-    let bar = config
+/// The frame's sides, each as deep as its window on a display whose zones
+/// may take `half` px across.
+fn sides(config: &Config, half: impl Fn(bool) -> f32) -> FrameSides {
+    let (bar, dock) = (&config.bar, &config.dock);
+    let bar_side = config
         .bar_is_frame_side()
-        .then(|| (config.bar.position.edge(), px(config.bar.size())));
-    let dock = config.dock_is_frame_side().then(|| {
-        (
-            config.dock.position.edge(),
-            px(crate::dock::thickness(&config.dock)),
-        )
+        .then(|| (bar.position.edge(), px(bar.fit(half(bar.is_vertical())).1)));
+    let dock_side = config.dock_is_frame_side().then(|| {
+        let depth = crate::dock::thickness(dock).min(half(dock.position.is_vertical()));
+        (dock.position.edge(), px(depth))
     });
-    FrameSides::new(px(thickness()), bar, dock)
+    FrameSides::new(px(thickness(&half)), bar_side, dock_side)
 }
 
 /// What forces the frame windows to be reopened.
@@ -102,9 +112,9 @@ struct Layout {
 impl Layout {
     fn new(config: &Config) -> Self {
         let framed = config.has_frame();
-        let thickness = thickness();
+        let thickness = thickness(uncapped);
         let strips = if framed && thickness > 0. {
-            let sides = sides(config);
+            let sides = sides(config, uncapped);
             BarPosition::ALL
                 .into_iter()
                 .filter(|edge| sides.is_band(edge.edge()))
@@ -126,12 +136,13 @@ pub fn strips(config: &Config) -> Vec<(BarPosition, f32)> {
 }
 
 struct Frame {
+    display_id: Option<DisplayId>,
     panel_open: bool,
     input_region: Option<Vec<Bounds<Pixels>>>,
 }
 
 impl Frame {
-    fn new(cx: &mut Context<Self>) -> Self {
+    fn new(display_id: Option<DisplayId>, cx: &mut Context<Self>) -> Self {
         let panel_open = ShellWindows::panel_open_signal(cx);
         watch(cx, panel_open, |this, open, cx| {
             this.panel_open = open;
@@ -148,6 +159,7 @@ impl Frame {
         watch(cx, frame, |_, _, cx| cx.notify());
 
         Self {
+            display_id,
             panel_open: false,
             input_region: None,
         }
@@ -159,6 +171,7 @@ impl Render for Frame {
         let config = cx.config();
         let bar = &config.bar;
         let edge = bar.position.edge();
+        let half = |vertical| f32::from(crate::state::max_zone(self.display_id, vertical, cx));
         let viewport = Bounds {
             origin: point(px(0.), px(0.)),
             size: window.viewport_size(),
@@ -166,7 +179,8 @@ impl Render for Frame {
 
         // The bar keeps its own clicks, so a click on another widget swaps panels.
         let region = if self.panel_open && config.panels.close_on_click_outside {
-            vec![outside_bar(viewport, edge, px(bar.depth()))]
+            let (gap, thickness) = bar.fit(half(bar.is_vertical()));
+            vec![outside_bar(viewport, edge, px(gap + thickness))]
         } else {
             Vec::new()
         };
@@ -177,7 +191,7 @@ impl Render for Frame {
 
         let frame = config.has_frame().then(|| {
             let theme = cx.theme();
-            let sides = sides(config);
+            let sides = sides(config, half);
             // Unset, the band matches the bar, so a merged bar and frame read as one.
             let fill = match theme.tokens().surface.frame {
                 Some(opacity) => theme.surface(Some(opacity)),
@@ -253,7 +267,7 @@ fn open_frame(display_id: Option<DisplayId>, cx: &mut App) -> bool {
     );
     match cx.open_window(options, move |window, cx| {
         record_window_display(window.window_handle(), display_id, cx);
-        cx.new(Frame::new)
+        cx.new(|cx| Frame::new(display_id, cx))
     }) {
         Ok(_) => true,
         Err(err) => {
@@ -263,20 +277,10 @@ fn open_frame(display_id: Option<DisplayId>, cx: &mut App) -> bool {
     }
 }
 
-fn open_strip(
-    display_id: Option<DisplayId>,
-    edge: BarPosition,
-    thickness: f32,
-    cx: &mut App,
-) -> bool {
+fn open_strip(display_id: Option<DisplayId>, edge: BarPosition, cx: &mut App) -> bool {
     let extent = display_extent(display_id, cx);
-    let thickness = thickness
-        .min(f32::from(crate::state::max_zone(
-            display_id,
-            edge.is_vertical(),
-            cx,
-        )))
-        .max(1.);
+    let half = |vertical| f32::from(crate::state::max_zone(display_id, vertical, cx));
+    let thickness = thickness(half).max(1.);
     let (size, anchor) = match edge {
         BarPosition::Left => (
             Size::new(px(thickness), extent.height),
@@ -340,8 +344,8 @@ fn open_all(layout: &Layout, cx: &mut App) {
 
     for display_id in displays {
         open_frame(display_id, cx);
-        for (edge, thickness) in &layout.strips {
-            open_strip(display_id, *edge, *thickness, cx);
+        for (edge, _) in &layout.strips {
+            open_strip(display_id, *edge, cx);
         }
     }
 }
@@ -443,7 +447,7 @@ mod tests {
             taskbar(),
             frame(),
         );
-        let sides = sides(&config);
+        let sides = sides(&config, uncapped);
         assert_eq!(sides.bar, Some(BarPosition::Top.edge()));
         assert_eq!(sides.dock, Some(BarPosition::Bottom.edge()));
         assert_eq!(sides.depths.top, px(36.));
@@ -468,6 +472,10 @@ mod tests {
             layout.strips,
             vec![(BarPosition::Left, 6.), (BarPosition::Right, 6.)]
         );
+
+        // On a display too small for them, each side is as deep as its window.
+        let small = super::sides(&config, |_| 4.);
+        assert_eq!(small.depths, Edges::all(px(4.)));
     }
 
     /// A floating bar and a floating dock sit inside a frame with four bands.
@@ -481,7 +489,7 @@ mod tests {
             DockConfig::default(),
             frame(),
         );
-        let sides = sides(&config);
+        let sides = sides(&config, uncapped);
         assert_eq!(sides.depths, Edges::all(px(6.)));
         assert!(sides.cutouts(screen()).is_empty());
         assert_eq!(Layout::new(&config).strips.len(), 4);
@@ -502,8 +510,8 @@ mod tests {
             FrameConfig::default(),
         );
         assert!(config.has_frame(), "the legacy style is a frame");
-        assert_eq!(thickness(), 6.);
-        let sides = sides(&config);
+        assert_eq!(thickness(uncapped), 6.);
+        let sides = sides(&config, uncapped);
         assert_eq!(sides.bar, Some(BarPosition::Bottom.edge()));
         assert_eq!(sides.dock, None);
 

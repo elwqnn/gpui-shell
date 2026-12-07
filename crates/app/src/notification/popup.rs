@@ -232,7 +232,7 @@ fn popup_window_options(
     display_id: Option<DisplayId>,
     cx: &App,
 ) -> WindowOptions {
-    let margin = popup_margin(config, cx);
+    let margin = popup_margin(config, display_id, cx);
     WindowOptions {
         display_id,
         titlebar: None,
@@ -269,8 +269,12 @@ fn popup_anchor(position: NotificationPopupPosition) -> Anchor {
 
 /// Window margins from the screen edges: the popups keep the panel gap from
 /// the bar and the screen edges, plus the configured margin.
-fn popup_margin(config: &NotificationConfig, cx: &App) -> (f32, f32, f32, f32) {
-    let reserved = ShellWindows::reserved_edges(cx, true);
+fn popup_margin(
+    config: &NotificationConfig,
+    display_id: Option<DisplayId>,
+    cx: &App,
+) -> (f32, f32, f32, f32) {
+    let reserved = ShellWindows::reserved_edges(display_id, cx, true);
     let gap = panel_gaps(cx);
     let pad = surface_padding();
     let edge = |reserved: Pixels, gap: Pixels, margin: f32| {

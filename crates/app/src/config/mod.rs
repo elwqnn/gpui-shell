@@ -129,7 +129,8 @@ impl Config {
             Ok(config) => {
                 let mut theme = cx.theme().clone();
                 legacy::apply(&config, &mut theme);
-                if theme.tokens() != cx.theme().tokens() {
+                // The fallback, not just the tokens: `set_token` reads it even where it is shadowed.
+                if theme.token_fallback() != cx.theme().token_fallback() {
                     Theme::set(theme, cx);
                 }
                 *cx.global_mut::<Config>() = config;
@@ -276,7 +277,17 @@ pub fn validate() -> bool {
     // The old keys' notes depend on what theme.toml already sets.
     let theme = theme::persistence::load_theme().unwrap_or_default();
     check::<Config>(persistence::config_path(), |config| {
-        legacy::fold(config, &theme).1
+        let mut notes = legacy::fold(config, &theme).1;
+        let max = crate::bar::config::BarConfig::MAX_FLOATING_GAP * theme.tokens().grid.unit;
+        if let Some(gap) = config.bar.floating.gap
+            && !(0.0..=max).contains(&gap)
+        {
+            let used = gap.max(0.).min(max);
+            notes.push(format!(
+                "clamped: bar.floating.gap = {gap} is out of range, using {used}"
+            ));
+        }
+        notes
     }) & check::<StoredTheme>(theme::persistence::theme_path(), |theme| {
         theme
             .clamped()

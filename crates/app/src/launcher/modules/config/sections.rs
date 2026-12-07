@@ -244,7 +244,7 @@ impl Editable for BarConfig {
                     .icon(IconName::Layout)
                     .describe("Click an edge of the preview to move the bar there")
                     .preview(bar_preview),
-                    Field::token("Size", token!(size.bar_thickness))
+                    Field::token("Size", token!(whole size.bar_thickness))
                         .range(4.0, 200.0)
                         .describe("Thickness along the bar's main axis"),
                     Field::token(

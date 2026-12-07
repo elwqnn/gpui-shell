@@ -14,7 +14,7 @@ The `[bar]` section controls the status bar position, size, style and widget lay
 | `start`    | `array`    | `["LauncherBtn", "Workspaces", "SysInfo"]`         | Widgets in the start section.                      |
 | `center`   | `array`    | `["ActiveWindow"]`                                 | Widgets in the center section.                     |
 | `end`      | `array`    | `["Mpris", ["Systray", "KeyboardLayout"], "Settings", ["Clock", "Notifications"]]` | Widgets in the end section.                     |
-| `floating.gap` | `number` | unset | px between a `floating` bar and the screen edges; unset, the theme's `[tokens.spacing] medium` (12 px). |
+| `floating.gap` | `number` | unset | px between a `floating` bar and the screen edges; unset, the theme's `[tokens.spacing] medium` (12 px). At most 50 grid units (200 px). |
 
 Vertical layout is used when `position` is `left` or `right`. Horizontal layout is used for `top` or `bottom`.
 

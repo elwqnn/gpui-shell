@@ -279,11 +279,14 @@ impl BarConfig {
     /// A floating bar's distance from the screen edges, read at use time so
     /// it follows the theme's spacing.
     pub fn floating_gap(&self) -> f32 {
-        self.floating
-            .gap
-            .unwrap_or_else(|| Spacing::Medium.value())
-            .max(0.)
+        // The island margin's range: an infinite gap would reach every layout sum.
+        let gap = self.floating.gap.unwrap_or_else(|| Spacing::Medium.value());
+        gap.max(0.)
+            .min(Self::MAX_FLOATING_GAP * ui::tokens().grid.unit)
     }
+
+    /// `floating.gap`'s upper bound, in grid units.
+    pub const MAX_FLOATING_GAP: f32 = 50.;
 
     /// Distance from the screen edge to the bar's far side: what the bar
     /// takes away from the rest of the output.
@@ -293,6 +296,22 @@ impl BarConfig {
             BarStyle::Bubbles => self.size() + self.segment_spacing().inset * 2.,
             BarStyle::Attached | BarStyle::Frame => self.size(),
         }
+    }
+
+    /// The floating gap and the window thickness on a display whose
+    /// exclusive zones may take `half` px across (see
+    /// [`crate::state::max_zone`]): together never more than `half`.
+    pub fn fit(&self, half: f32) -> (f32, f32) {
+        let gap = match self.style {
+            BarStyle::Floating => self.floating_gap().min(half / 2.),
+            BarStyle::Attached | BarStyle::Frame | BarStyle::Bubbles => 0.,
+        };
+        // Islands carry their margin inside a transparent window.
+        let thickness = match self.style {
+            BarStyle::Bubbles => self.depth(),
+            BarStyle::Attached | BarStyle::Frame | BarStyle::Floating => self.size(),
+        };
+        (gap, thickness.clamp(1., (half - gap).max(1.)))
     }
 
     /// The bar background at its opacity, or the theme's.
@@ -409,6 +428,24 @@ mod tests {
             ..BarConfig::default()
         };
         assert_eq!(bar.depth(), bar.size() + bar.floating_gap());
+    }
+
+    /// The gap stays in the island margin's range, and gap and window
+    /// together never take more than the display allows.
+    #[test]
+    fn a_floating_bar_fits_its_display() {
+        let mut bar = BarConfig {
+            style: BarStyle::Floating,
+            ..BarConfig::default()
+        };
+        let unit = ui::tokens().grid.unit;
+        bar.floating.gap = Some(f32::INFINITY);
+        assert_eq!(bar.floating_gap(), BarConfig::MAX_FLOATING_GAP * unit);
+        bar.floating.gap = Some(f32::NAN);
+        assert_eq!(bar.floating_gap(), 0.);
+        bar.floating.gap = Some(20.);
+        assert_eq!(bar.fit(1000.), (20., bar.size()));
+        assert_eq!(bar.fit(30.), (15., 15.));
     }
 
     #[test]

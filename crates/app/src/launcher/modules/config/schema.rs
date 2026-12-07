@@ -122,6 +122,8 @@ pub struct ThemeToken {
     pub read: fn(&Tokens) -> f32,
     /// A size in grid units, shown in px.
     pub px: bool,
+    /// Stored in whole grid units, as the bar lays itself out.
+    pub whole: bool,
 }
 
 impl ThemeToken {
@@ -142,40 +144,51 @@ impl ThemeToken {
         (self.slot)(&mut ui::tokens().fill()) != (self.slot)(&mut Tokens::default().fill())
     }
 
+    /// `shown` as the token stores it, with `unit` px per grid unit.
+    fn stored(self, shown: f64, unit: f64) -> f32 {
+        let value = if self.px { shown / unit } else { shown };
+        (if self.whole { value.round() } else { value }) as f32
+    }
+
     /// Set each token, `None` to unset it, and save theme.toml once.
     pub fn write(edits: &[(ThemeToken, Option<f64>)], cx: &mut App) {
         let mut theme = cx.theme().clone();
         let unit = f64::from(theme.tokens().grid.unit);
         for (token, value) in edits {
-            let scale = if token.px { unit } else { 1. };
-            theme.set_token(token.slot, value.map(|v| (v / scale) as f32));
+            theme.set_token(token.slot, value.map(|v| token.stored(v, unit)));
         }
         apply_theme(theme, cx);
     }
 }
 
-/// `token!(size.bar_thickness)` for a size, `token!(size.bar_padding or
-/// |t| ..)` for an optional one with its stand-in, `token!(raw surface.bar or
-/// |t| ..)` for an optional number shown as is.
+/// `token!(size.launcher_width)` for a size, `token!(whole size.bar_thickness)`
+/// for one in whole units, `token!(size.bar_padding or |t| ..)` for an
+/// optional one with its stand-in, `token!(raw surface.bar or |t| ..)` for an
+/// optional number shown as is.
 macro_rules! token {
     (raw $family:ident.$name:ident or $unset:expr) => {
-        $crate::launcher::modules::config::schema::token!(@ $family.$name, false,
+        $crate::launcher::modules::config::schema::token!(@ $family.$name, false, false,
             |t: &ui::Tokens| t.$family.$name.unwrap_or_else(|| ($unset)(t)))
     };
     ($family:ident.$name:ident or $unset:expr) => {
-        $crate::launcher::modules::config::schema::token!(@ $family.$name, true,
+        $crate::launcher::modules::config::schema::token!(@ $family.$name, true, false,
             |t: &ui::Tokens| t.$family.$name.unwrap_or_else(|| ($unset)(t)))
     };
-    ($family:ident.$name:ident) => {
-        $crate::launcher::modules::config::schema::token!(@ $family.$name, true,
+    (whole $family:ident.$name:ident) => {
+        $crate::launcher::modules::config::schema::token!(@ $family.$name, true, true,
             |t: &ui::Tokens| t.$family.$name)
     };
-    (@ $family:ident.$name:ident, $px:expr, $read:expr) => {
+    ($family:ident.$name:ident) => {
+        $crate::launcher::modules::config::schema::token!(@ $family.$name, true, false,
+            |t: &ui::Tokens| t.$family.$name)
+    };
+    (@ $family:ident.$name:ident, $px:expr, $whole:expr, $read:expr) => {
         $crate::launcher::modules::config::schema::ThemeToken {
             key: concat!("tokens.", stringify!($family), ".", stringify!($name)),
             slot: |p: &mut ui::TokensPartial| &mut p.$family.$name,
             read: $read,
             px: $px,
+            whole: $whole,
         }
     };
 }
@@ -1061,7 +1074,7 @@ mod tests {
     /// writes `config.toml`.
     #[test]
     fn a_token_row_reads_the_theme() {
-        let size = Field::<Config>::token("Size", token!(size.bar_thickness));
+        let size = Field::<Config>::token("Size", token!(whole size.bar_thickness));
         let tokens = Tokens::default();
         let shown = f64::from(tokens.size.bar_thickness * tokens.grid.unit);
         assert_eq!(
@@ -1075,6 +1088,10 @@ mod tests {
         );
         let opacity = token!(raw surface.bar or |t: &Tokens| t.surface.opacity);
         assert_eq!(opacity.default_value(), f64::from(tokens.surface.opacity));
+        // 37 px is not a whole unit: the bar would render 36 and the row show 37.
+        assert_eq!(token!(whole size.bar_thickness).stored(37., 4.), 9.);
+        assert_eq!(token!(size.launcher_width).stored(37., 4.), 9.25);
+        assert_eq!(opacity.stored(0.35, 4.), 0.35);
     }
 
     #[test]

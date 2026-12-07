@@ -112,6 +112,11 @@ impl Theme {
         &self.token_file
     }
 
+    /// The keys set from elsewhere, under [`Self::token_file`].
+    pub fn token_fallback(&self) -> &TokensPartial {
+        &self.fallback
+    }
+
     /// Replace the `[tokens]` keys; returns the values that had to be clamped.
     pub fn set_token_file(&mut self, file: TokensPartial) -> Vec<Clamped> {
         self.token_file = file;
@@ -527,5 +532,17 @@ mod tests {
         assert_eq!(theme.surface_opacity(Some(-1.0)), 0.0);
         theme.set_opacity(3.0);
         assert_eq!(theme.opacity(), 1.0);
+    }
+
+    #[test]
+    fn a_nan_optional_token_stays_unset() {
+        let mut file = TokensPartial::default();
+        file.surface.bar = Some(f32::NAN);
+        let (tokens, clamped) = Tokens::resolve(&file);
+        assert_eq!(tokens.surface.bar, None);
+        assert_eq!(
+            clamped[0].to_string(),
+            "tokens.surface.bar is not a number, left unset"
+        );
     }
 }

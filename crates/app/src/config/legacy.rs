@@ -114,8 +114,7 @@ pub fn fold(config: &Config, theme: &Theme) -> (TokensPartial, Vec<String>) {
             notes.push(format!(
                 "`{key}` is deprecated and ignored: `{by}` sets `{token}`"
             ));
-        } else {
-            let to = (moved.slot)(&mut used).unwrap_or(value);
+        } else if let Some(to) = *(moved.slot)(&mut used) {
             let why = if value.is_nan() {
                 format!(" (`{key} = {value}` is not a number)")
             } else if clamped.iter().any(|c| c.key == token) {
@@ -125,6 +124,11 @@ pub fn fold(config: &Config, theme: &Theme) -> (TokensPartial, Vec<String>) {
             };
             notes.push(format!(
                 "`{key}` is deprecated: set `{token} = {to}` in theme.toml{why}"
+            ));
+        } else {
+            // Only a NaN leaves an optional token unset.
+            notes.push(format!(
+                "`{key}` is deprecated and ignored (`{key} = {value}` is not a number)"
             ));
         }
     }
@@ -242,7 +246,7 @@ mod tests {
     #[test]
     fn the_notes_give_the_value_that_applies() {
         let old = config(
-            "[bar]\nsize = 5000\n[bar.frame]\nradius = 8\n\
+            "[bar]\nsize = 5000\nopacity = nan\n[bar.frame]\nradius = 8\n\
              [launcher]\nheight = nan\n[frame]\nradius = 12\n",
         );
         let (_, notes) = fold(&old, &Theme::default());
@@ -254,6 +258,7 @@ mod tests {
                 "`frame.radius` is deprecated: set `tokens.radius.bar_frame = 3` in theme.toml".to_string(),
                 "`bar.frame.radius` is deprecated and ignored: `frame.radius` sets `tokens.radius.bar_frame`".to_string(),
                 format!("`launcher.height` is deprecated: set `tokens.size.launcher_height = {default}` in theme.toml (`launcher.height = NaN` is not a number)"),
+                "`bar.opacity` is deprecated and ignored (`bar.opacity = NaN` is not a number)".to_string(),
             ]
         );
     }

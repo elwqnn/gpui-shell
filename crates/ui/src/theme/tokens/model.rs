@@ -19,13 +19,15 @@ pub struct Clamped {
     pub key: String,
     /// What the file held.
     pub value: f32,
-    /// What the shell uses instead.
+    /// What the shell uses instead; NaN when an optional token is left unset.
     pub used: f32,
 }
 
 impl fmt::Display for Clamped {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if self.value.is_nan() {
+        if self.value.is_nan() && self.used.is_nan() {
+            write!(f, "{} is not a number, left unset", self.key)
+        } else if self.value.is_nan() {
             write!(f, "{} is not a number, using {}", self.key, self.used)
         } else {
             write!(
@@ -117,10 +119,16 @@ impl Token for Option<f32> {
         out: &mut Vec<Clamped>,
     ) -> Self {
         match partial {
-            Some(value) => {
-                let fallback = range.map_or(0.0, |(min, _)| min);
-                Some(clamp(*value, self.unwrap_or(fallback), range, key, out))
+            // NaN means unset: the range minimum could be an invisible surface.
+            Some(value) if value.is_nan() => {
+                out.push(Clamped {
+                    key: key.to_string(),
+                    value: *value,
+                    used: self.unwrap_or(f32::NAN),
+                });
+                *self
             }
+            Some(value) => Some(clamp(*value, *value, range, key, out)),
             None => *self,
         }
     }

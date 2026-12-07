@@ -96,7 +96,8 @@ missing key keeps its default, and a theme that sets none has no `[tokens]`
 table. A key the shell does not know fails the parse, like any other typo
 in `theme.toml`. A number outside its range is clamped to it, logged, and
 listed by `gpuishell --validate` (`clamped: tokens.grid.unit = 40 is out of
-range, using 16`).
+range, using 16`). A value that is not a number gives the default, or leaves
+an optional token (an unset surface opacity) unset.
 
 Units: *units* are grid units (`[tokens.grid] unit` px each), *ratio* is a
 multiple of the base font size, *px* is logical pixels, *alpha* is `0` to
@@ -308,7 +309,8 @@ grid unit, `bar.size` rounded to whole units), the shell logs one warning
 per key per session naming its replacement, and `gpuishell --validate`
 lists every one as a note under `config.toml` with the value that applies:
 `bar.size = 5000` gives `tokens.size.bar_thickness = 50` and says it was out
-of range, and a value that is not a number gives the token default.
+of range, and a value that is not a number gives the token default, or is
+ignored for an optional token.
 When `theme.toml` sets the token too, the token wins and the old key is
 ignored, with a warning and a note. The shell never writes the old keys
 back. `;cfg` edits these as tokens: its rows write `theme.toml`.
