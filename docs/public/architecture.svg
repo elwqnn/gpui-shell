@@ -116,7 +116,7 @@
 
   <rect class="sys" x="24" y="484" width="220" height="96" rx="8"/>
   <text class="t" x="40" y="508">~/.config/gpuishell/</text>
-  <text class="s" x="40" y="530" xml:space="preserve">config.toml  you write</text>
+  <text class="s" x="40" y="530" xml:space="preserve">config.toml  you · ;cfg keys</text>
   <text class="s" x="40" y="548" xml:space="preserve">state.toml   shell writes</text>
   <text class="s" x="40" y="566" xml:space="preserve">theme.toml   both</text>
 

@@ -67,8 +67,10 @@ Windows are matched to compositor monitors by output name
 
 ## Config and IPC
 
-- The shell never writes `config.toml`. What it persists goes to
-  `state.toml`, which overrides config. The theme module also saves
+- The shell writes `config.toml` only from the `;cfg` editor, through
+  `config::store`: only the edited keys change (`toml_edit`), so comments and
+  formatting survive. What it persists on its own (dock pins, service modes)
+  goes to `state.toml`, which overrides config. The theme module also saves
   `theme.toml`.
 - Both files hot-reload. A broken file keeps the last good value and raises a
   notification, and `gpuishell --validate` shows the error.
