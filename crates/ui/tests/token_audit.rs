@@ -232,6 +232,7 @@ const HAND_BUILT: &[&str] = &[
     "ChipGeometry",
     "surface_for(",
     "theme.surface(",
+    "().surface(",
     "surface_background",
     "element_background",
 ];
@@ -251,6 +252,12 @@ fn shell_stories_use_the_shell_builders() {
                 .then(|| (rel.into_owned(), std::fs::read_to_string(&path).unwrap()))
         })
         .collect();
+    // The shell's usual spelling of the theme surface must stay covered.
+    assert!(
+        HAND_BUILT
+            .iter()
+            .any(|p| "cx.theme().surface(None)".contains(p))
+    );
     // A moved folder would otherwise pass with nothing checked.
     assert!(
         stories.len() >= 12,

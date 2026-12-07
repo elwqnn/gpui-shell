@@ -104,7 +104,7 @@ To add a surface story without drift:
   `shell_stories_use_the_shell_builders` fails any `stories/*_states.rs`,
   `bar.rs`, `shell_parts.rs` or `workbench/pages.rs` whose code (comments
   aside) names `BarCtx`, `BarChip`, `BarSegment`, `ChipGeometry`,
-  `surface_for(`, `theme.surface(`, `surface_background` or
+  `surface_for(`, `theme.surface(`, `().surface(`, `surface_background` or
   `element_background`.
 - A literal that is truly fixture data gets a `# why` line above its entry in
   `token_audit.baseline`.
