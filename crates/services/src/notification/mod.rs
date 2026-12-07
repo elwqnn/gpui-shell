@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use anyhow::Context;
 use chrono::Utc;
 use futures_signals::signal::Mutable;
 use tokio::sync::watch;
@@ -22,7 +23,7 @@ use zbus::{
 
 use crate::ServiceStatus;
 use crate::applications::icons::lookup_icon;
-use crate::lifecycle::{Lifecycle, ManagedService};
+use crate::lifecycle::{Lifecycle, ManagedService, RunToken};
 
 const NAME: WellKnownName =
     WellKnownName::from_static_str_unchecked("org.freedesktop.Notifications");
@@ -395,53 +396,9 @@ impl ManagedService for NotificationSubscriber {
             async move { subscriber.execute(command).await }
         });
 
-        tokio::spawn(async move {
-            let _registration = REGISTRATION.lock().await;
-            let _ = tokio::task::spawn_blocking(prune_image_cache).await;
-            if !token.alive() {
-                return;
-            }
-
-            let conn = match crate::bus::session().await {
-                Ok(conn) => conn,
-                Err(e) => {
-                    warn!("Failed to connect to the session bus: {e}");
-                    token.error(e.to_string());
-                    return;
-                }
-            };
-
-            // A previous run may still own the object path.
-            let _ = conn
-                .object_server()
-                .remove::<NotificationServer, _>(OBJECT_PATH)
-                .await;
-
-            let server = NotificationServer::new(data, conn.clone(), popups_held);
-            if let Err(e) = conn.object_server().at(OBJECT_PATH, server).await {
-                warn!("Failed to serve the notification interface: {e}");
-                token.error(e.to_string());
-                return;
-            }
-
-            let flags = RequestNameFlags::AllowReplacement;
-            match DBusProxy::new(&conn).await {
-                Ok(proxy) => match proxy.request_name(NAME, flags.into()).await {
-                    Ok(RequestNameReply::InQueue) => {
-                        warn!("Bus name '{NAME}' already owned, notifications unavailable");
-                        token.set(ServiceStatus::Unavailable);
-                    }
-                    Ok(_) => token.active(),
-                    Err(e) => {
-                        warn!("Failed to request bus name '{NAME}': {e}");
-                        token.error(e.to_string());
-                    }
-                },
-                Err(e) => {
-                    warn!("Failed to reach the session bus: {e}");
-                    token.error(e.to_string());
-                }
-            }
+        tokio::task::spawn_blocking(prune_image_cache);
+        token.supervise(self.name(), move |token| {
+            register(data.clone(), popups_held.clone(), token)
         });
     }
 
@@ -469,6 +426,44 @@ impl ManagedService for NotificationSubscriber {
             }
         });
     }
+}
+
+/// One attempt: serve the interface and claim the bus name. Another daemon
+/// holding the name is a final answer, not a failure to retry.
+async fn register(
+    data: Mutable<NotificationData>,
+    popups_held: Arc<watch::Sender<bool>>,
+    token: RunToken,
+) -> anyhow::Result<()> {
+    let _registration = REGISTRATION.lock().await;
+    let conn = crate::bus::session()
+        .await
+        .context("connecting to the session bus")?;
+
+    // A previous run or attempt may still own the object path.
+    let _ = conn
+        .object_server()
+        .remove::<NotificationServer, _>(OBJECT_PATH)
+        .await;
+
+    let server = NotificationServer::new(data, conn.clone(), popups_held);
+    conn.object_server()
+        .at(OBJECT_PATH, server)
+        .await
+        .context("serving the notification interface")?;
+
+    let reply = DBusProxy::new(&conn)
+        .await?
+        .request_name(NAME, RequestNameFlags::AllowReplacement.into())
+        .await
+        .with_context(|| format!("requesting the bus name '{NAME}'"))?;
+    if reply == RequestNameReply::InQueue {
+        warn!("Bus name '{NAME}' already owned, notifications unavailable");
+        token.set(ServiceStatus::Unavailable);
+    } else {
+        token.active();
+    }
+    Ok(())
 }
 
 #[derive(Debug)]
