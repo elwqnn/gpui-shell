@@ -19,6 +19,7 @@ pub mod config;
 pub mod control_center;
 pub mod dock;
 pub(crate) mod frame;
+mod http;
 pub mod icons;
 mod ipc;
 mod keybinds;
@@ -64,12 +65,11 @@ async fn main() {
         .expect("Failed to initialize services");
 
     // Create and run the GPUI application
-    // gpui ships a no-op client, so `img(url)` (album art) needs a real one.
-    let http_client = reqwest_client::ReqwestClient::user_agent("gpuishell")
-        .expect("Failed to build the HTTP client");
+    let http_client =
+        http::ReqwestClient::new("gpuishell").expect("Failed to build the HTTP client");
     let app = application()
         .with_assets(Assets {})
-        .with_http_client(std::sync::Arc::new(http_client));
+        .with_http_client(http_client);
     app.run(move |cx| {
         if let Err(err) = Assets.load_fonts(cx) {
             tracing::warn!("Failed to load the UI fonts: {err:#}");

@@ -1,5 +1,5 @@
 [toolchain]
 # Matches gpui's own pin; nothing here needs nightly.
-channel = "1.95.0"
+channel = "1.100.0"
 profile = "minimal"
 components = ["rustfmt", "clippy", "rust-analyzer", "rust-src"]

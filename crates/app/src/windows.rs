@@ -2,14 +2,15 @@
 //! the notification popups. [`ShellWindows`] tracks what is open; [`PanelHost`]
 //! sizes a [`PanelSize`] panel to its content before painting it.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use futures_signals::signal::{Mutable, Signal};
 use gpui::{
-    AnyElement, AnyWindowHandle, App, AvailableSpace, Bounds, Context, DisplayId, Entity, Global,
-    Pixels, PlatformDisplay, Point, Render, Size, Window, WindowBackgroundAppearance, WindowBounds,
-    WindowHandle, WindowKind, WindowOptions, div, layer_shell::*, prelude::*, px, size,
+    AnyElement, AnyWindowHandle, App, AsyncApp, AvailableSpace, Bounds, Context, DisplayId, Entity,
+    Global, Pixels, PlatformDisplay, Point, Render, Size, Task, Window, WindowBackgroundAppearance,
+    WindowBounds, WindowHandle, WindowKind, WindowOptions, div, layer_shell::*, prelude::*, px,
+    size,
 };
 use serde::{Deserialize, Serialize};
 use ui::ActiveTheme;
@@ -444,6 +445,67 @@ impl<V: Render> Render for PanelHost<V> {
 // Registry
 // ============================================================================
 
+/// Open a window. gpui opens it on a later tick and cancels the request if the
+/// task is dropped, so detach or await it; it logs a failure.
+pub fn open_window<V: Render + 'static>(
+    cx: &mut App,
+    what: &'static str,
+    options: WindowOptions,
+    build: impl FnOnce(&mut Window, &mut App) -> Entity<V> + 'static,
+) -> Task<Option<WindowHandle<V>>> {
+    let open = cx.open_window(options, build);
+    cx.spawn(async move |_| {
+        open.await
+            .inspect_err(|err| tracing::warn!("Failed to open {what} window: {err:#}"))
+            .ok()
+    })
+}
+
+/// Once `opening` resolves, close every other `V` window. If none opened, the
+/// old ones stay and this returns false.
+pub async fn replace_windows<V: 'static>(
+    opening: Vec<Task<Option<WindowHandle<V>>>>,
+    cx: &mut AsyncApp,
+) -> bool {
+    let opened: Vec<AnyWindowHandle> = futures::future::join_all(opening)
+        .await
+        .into_iter()
+        .flatten()
+        .map(Into::into)
+        .collect();
+    if opened.is_empty() {
+        return false;
+    }
+    cx.update(|cx| {
+        for handle in cx.windows() {
+            if handle.downcast::<V>().is_some() && !opened.contains(&handle) {
+                let _ = handle.update(cx, |_, window, _| window.remove_window());
+            }
+        }
+    });
+    true
+}
+
+/// A window that must not open twice.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum SingleWindow {
+    Launcher,
+    Panel,
+    Osd,
+    Popup(Option<DisplayId>),
+}
+
+impl SingleWindow {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Launcher => "launcher",
+            Self::Panel => "panel",
+            Self::Osd => "OSD",
+            Self::Popup(_) => "notification popup",
+        }
+    }
+}
+
 struct OpenPanel {
     id: String,
     handle: AnyWindowHandle,
@@ -460,6 +522,8 @@ pub struct ShellWindows {
     displays: HashMap<AnyWindowHandle, DisplayId>,
     osd: Option<crate::osd::OsdWindowState>,
     popups: HashMap<Option<DisplayId>, crate::notification::popup::PopupWindowState>,
+    /// Requested but not built yet.
+    opening: HashSet<SingleWindow>,
 }
 
 impl Global for ShellWindows {}
@@ -467,6 +531,25 @@ impl Global for ShellWindows {}
 impl ShellWindows {
     pub fn init(cx: &mut App) {
         cx.set_global(Self::default());
+    }
+
+    /// Open `window` unless it is already opening. Its state is only known once
+    /// it exists, so `build` records it.
+    pub(crate) fn open_single<V: Render + 'static>(
+        cx: &mut App,
+        window: SingleWindow,
+        options: WindowOptions,
+        build: impl FnOnce(&mut Window, &mut App) -> Entity<V> + 'static,
+    ) {
+        if !cx.default_global::<Self>().opening.insert(window) {
+            return;
+        }
+        let open = open_window(cx, window.name(), options, build);
+        cx.spawn(async move |cx| {
+            open.await;
+            cx.update(|cx| cx.default_global::<Self>().opening.remove(&window));
+        })
+        .detach();
     }
 
     fn is_alive(cx: &App, handle: AnyWindowHandle) -> bool {
@@ -601,14 +684,14 @@ impl ShellWindows {
     }
 
     /// Open this panel on `window`'s output, or close it if it is the one
-    /// open. Any other panel closes first. Returns true if opened.
+    /// open. Any other panel closes first.
     pub fn toggle_panel<V: Render + 'static>(
         cx: &mut App,
         window: &Window,
         panel_id: &str,
         config: PanelConfig,
         build: impl FnOnce(&mut Context<V>) -> V + 'static,
-    ) -> bool {
+    ) {
         let display_id = Self::display_for_window(cx, window);
         Self::toggle_panel_on_display(cx, panel_id, config, display_id, build)
     }
@@ -620,7 +703,7 @@ impl ShellWindows {
         config: PanelConfig,
         display_id: Option<DisplayId>,
         build: impl FnOnce(&mut Context<V>) -> V + 'static,
-    ) -> bool {
+    ) {
         if let Some(open) = Self::set_panel(cx, None) {
             // A panel that already closed itself does not count as a toggle.
             let was_open = cx
@@ -629,7 +712,7 @@ impl ShellWindows {
                 })
                 .is_ok();
             if was_open && open.id == panel_id {
-                return false;
+                return;
             }
         }
 
@@ -666,33 +749,29 @@ impl ShellWindows {
         };
 
         let size = config.size;
-        let Ok(handle) = cx.open_window(window_options, move |window, cx| {
-            window.set_rem_size(cx.theme().font_size());
-            let handle = window.window_handle();
-            cx.new(|cx| {
-                // Panels also close themselves (Escape, picking an entry).
-                cx.on_release(move |_, cx| Self::forget_panel(cx, handle))
-                    .detach();
-                PanelHost {
-                    content: cx.new(build),
-                    size,
-                    vertical_margin,
-                    fit: WindowFit::default(),
-                }
-            })
-        }) else {
-            return false;
-        };
-
-        Self::record_display(cx, handle.into(), display_id);
-        Self::set_panel(
+        let id = panel_id.to_string();
+        Self::open_single(
             cx,
-            Some(OpenPanel {
-                id: panel_id.to_string(),
-                handle: handle.into(),
-            }),
+            SingleWindow::Panel,
+            window_options,
+            move |window, cx| {
+                window.set_rem_size(cx.theme().font_size());
+                let handle = window.window_handle();
+                Self::record_display(cx, handle, display_id);
+                Self::set_panel(cx, Some(OpenPanel { id, handle }));
+                cx.new(|cx| {
+                    // Panels also close themselves (Escape, picking an entry).
+                    cx.on_release(move |_, cx| Self::forget_panel(cx, handle))
+                        .detach();
+                    PanelHost {
+                        content: cx.new(build),
+                        size,
+                        vertical_margin,
+                        fit: WindowFit::default(),
+                    }
+                })
+            },
         );
-        true
     }
 
     /// Replace the tracked panel, returning the previous one.

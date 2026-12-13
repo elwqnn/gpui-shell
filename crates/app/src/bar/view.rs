@@ -5,8 +5,8 @@
 use futures::StreamExt;
 use futures_signals::signal::SignalExt;
 use gpui::{
-    AnyElement, App, Bounds, Context, DisplayId, Size, Window, WindowBackgroundAppearance,
-    WindowBounds, WindowKind, WindowOptions, layer_shell::*, point, prelude::*, px,
+    AnyElement, App, Bounds, Context, DisplayId, Size, Task, Window, WindowBackgroundAppearance,
+    WindowBounds, WindowHandle, WindowKind, WindowOptions, layer_shell::*, point, prelude::*, px,
 };
 use ui::ActiveTheme;
 use ui::patterns::bar::parts;
@@ -15,6 +15,7 @@ use super::config::{BarItem, BarPosition, BarStyle};
 use super::modules::{self, BarCtx, Widget};
 use crate::config::{ActiveConfig, ConfigSignals};
 use crate::state::watch;
+use crate::windows::{open_window, replace_windows};
 
 /// One of the bar's three widget lists, kept with the entries it was built from.
 struct Section {
@@ -214,7 +215,7 @@ pub fn init(cx: &mut App) {
         // dock last, so it sits beside the bar. See `reload`.
         cx.update(|cx| {
             crate::frame::reopen(cx);
-            open_all_bar_windows(cx);
+            open_all_bar_windows(cx).into_iter().for_each(Task::detach);
             crate::dock::reload(cx);
         });
 
@@ -228,37 +229,35 @@ pub fn init(cx: &mut App) {
 }
 
 /// Open the bar with custom configuration.
-pub fn open_with_config(display_id: Option<DisplayId>, cx: &mut App) -> bool {
-    match cx.open_window(window_options(display_id, cx), move |window, cx| {
-        crate::state::record_window_display(window.window_handle(), display_id, cx);
-        cx.new(Bar::new)
-    }) {
-        Ok(_) => true,
-        Err(err) => {
-            tracing::warn!("Failed to open bar window: {}", err);
-            false
-        }
-    }
+fn open_with_config(
+    display_id: Option<DisplayId>,
+    cx: &mut App,
+) -> Task<Option<WindowHandle<Bar>>> {
+    open_window(
+        cx,
+        "bar",
+        window_options(display_id, cx),
+        move |window, cx| {
+            crate::state::record_window_display(window.window_handle(), display_id, cx);
+            cx.new(Bar::new)
+        },
+    )
 }
 
-fn open_all_bar_windows(cx: &mut App) -> usize {
-    let mut opened = 0usize;
+fn open_all_bar_windows(cx: &mut App) -> Vec<Task<Option<WindowHandle<Bar>>>> {
     let displays = cx.displays();
     if displays.is_empty() {
         tracing::info!("No displays found, opening bar on default display");
-        if open_with_config(None, cx) {
-            opened += 1;
-        }
-    } else {
-        tracing::info!("Opening bar on {} displays", displays.len());
-        for d in displays {
-            tracing::info!("Opening bar on display {:?}", d.id());
-            if open_with_config(Some(d.id()), cx) {
-                opened += 1;
-            }
-        }
+        return vec![open_with_config(None, cx)];
     }
-    opened
+    tracing::info!("Opening bar on {} displays", displays.len());
+    displays
+        .iter()
+        .map(|d| {
+            tracing::info!("Opening bar on display {:?}", d.id());
+            open_with_config(Some(d.id()), cx)
+        })
+        .collect()
 }
 
 /// Rebuild all bar windows using the latest config.
@@ -267,21 +266,16 @@ fn open_all_bar_windows(cx: &mut App) -> usize {
 /// frame's strips go first, then the bar, then the dock: each is laid out
 /// inside what came before it.
 pub fn reload(cx: &mut App) {
-    let old_windows: Vec<_> = cx
-        .windows()
-        .into_iter()
-        .filter(|h| h.downcast::<Bar>().is_some())
-        .collect();
-
     crate::frame::reopen(cx);
-    let opened = open_all_bar_windows(cx);
-    if opened == 0 {
-        tracing::warn!("Bar reload skipped closing old windows because no new bar window opened");
-        return;
-    }
-
-    for handle in old_windows {
-        let _ = handle.update(cx, |_, window, _| window.remove_window());
-    }
-    crate::dock::reload(cx);
+    let opening = open_all_bar_windows(cx);
+    cx.spawn(async move |cx| {
+        if !replace_windows(opening, cx).await {
+            tracing::warn!(
+                "Bar reload skipped closing old windows because no new bar window opened"
+            );
+            return;
+        }
+        cx.update(crate::dock::reload);
+    })
+    .detach();
 }

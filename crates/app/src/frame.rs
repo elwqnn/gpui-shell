@@ -24,7 +24,7 @@ use ui::patterns::frame::{FrameSides, outside_bar};
 use crate::config::{ActiveConfig, BarPosition, BarStyle, Config, ConfigSignals};
 use crate::dock::DockStyle;
 use crate::state::{display_extent, record_window_display, watch};
-use crate::windows::ShellWindows;
+use crate::windows::{ShellWindows, open_window};
 use ui::patterns::bar::BarSpec;
 
 /// The screen frame. Its geometry is the `bar_frame_thickness` and
@@ -241,7 +241,7 @@ fn layer_window(
     }
 }
 
-fn open_frame(display_id: Option<DisplayId>, cx: &mut App) -> bool {
+fn open_frame(display_id: Option<DisplayId>, cx: &mut App) {
     let options = layer_window(
         display_id,
         display_extent(display_id, cx),
@@ -255,19 +255,14 @@ fn open_frame(display_id: Option<DisplayId>, cx: &mut App) -> bool {
             ..Default::default()
         },
     );
-    match cx.open_window(options, move |window, cx| {
+    open_window(cx, "frame", options, move |window, cx| {
         record_window_display(window.window_handle(), display_id, cx);
         cx.new(|cx| Frame::new(display_id, cx))
-    }) {
-        Ok(_) => true,
-        Err(err) => {
-            tracing::warn!("Failed to open frame window: {err}");
-            false
-        }
-    }
+    })
+    .detach();
 }
 
-fn open_strip(display_id: Option<DisplayId>, edge: BarPosition, cx: &mut App) -> bool {
+fn open_strip(display_id: Option<DisplayId>, edge: BarPosition, cx: &mut App) {
     let extent = display_extent(display_id, cx);
     let half = |vertical| f32::from(crate::state::max_zone(display_id, vertical, cx));
     let thickness = thickness(half).max(1.);
@@ -304,17 +299,12 @@ fn open_strip(display_id: Option<DisplayId>, edge: BarPosition, cx: &mut App) ->
             ..Default::default()
         },
     );
-    match cx.open_window(options, |_, cx| {
+    open_window(cx, "frame exclusion strip", options, |_, cx| {
         cx.new(|_| FrameExclusion {
             input_cleared: false,
         })
-    }) {
-        Ok(_) => true,
-        Err(err) => {
-            tracing::warn!("Failed to open frame exclusion strip: {err}");
-            false
-        }
-    }
+    })
+    .detach();
 }
 
 fn open_all(layout: &Layout, cx: &mut App) {

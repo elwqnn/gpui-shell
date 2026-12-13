@@ -58,7 +58,8 @@ use std::rc::Rc;
 use gpui::{
     App, AppContext, Bounds, Context, Entity, FocusHandle, ImageSource, InteractiveElement,
     IntoElement, ParentElement, Pixels, Render, SharedString, StatefulInteractiveElement, Styled,
-    WeakEntity, Window, WindowBounds, WindowOptions, canvas, div, prelude::FluentBuilder, px, size,
+    TaskExt as _, WeakEntity, Window, WindowBounds, WindowOptions, canvas, div,
+    prelude::FluentBuilder, px, size,
 };
 use gpui_platform::application;
 use ui::*;
@@ -1553,7 +1554,7 @@ fn main() {
                     cx.new(Showcase::new)
                 },
             )
-            .unwrap();
+            .detach_and_log_err(cx);
 
             cx.activate(true);
         });

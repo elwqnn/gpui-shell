@@ -1370,7 +1370,9 @@ pub fn toggle(input: Option<String>, cx: &mut App) {
     }
 
     let cfg = Config::global(cx).launcher.clone();
-    if let Ok(handle) = cx.open_window(
+    crate::windows::ShellWindows::open_single(
+        cx,
+        crate::windows::SingleWindow::Launcher,
         WindowOptions {
             titlebar: None,
             window_bounds: Some(WindowBounds::Windowed(Bounds {
@@ -1396,10 +1398,12 @@ pub fn toggle(input: Option<String>, cx: &mut App) {
             focus: true,
             ..Default::default()
         },
-        move |_, cx| cx.new(|cx| Launcher::new(input.clone(), cx)),
-    ) {
-        crate::windows::ShellWindows::set_launcher(cx, Some(handle));
-    }
+        move |window, cx| {
+            let handle = window.window_handle().downcast();
+            crate::windows::ShellWindows::set_launcher(cx, handle);
+            cx.new(|cx| Launcher::new(input, cx))
+        },
+    );
 }
 
 #[cfg(test)]

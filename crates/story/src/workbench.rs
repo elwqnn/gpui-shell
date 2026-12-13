@@ -27,7 +27,7 @@ mod workbench {
 use std::time::Duration;
 
 use assets::ComposedAssets;
-use gpui::{Bounds, StyleRefinement, WindowBounds, WindowOptions, div, size};
+use gpui::{Bounds, StyleRefinement, TaskExt as _, WindowBounds, WindowOptions, div, size};
 use gpui_platform::application;
 use prelude::*;
 use schemes::schemes;
@@ -205,7 +205,7 @@ fn main() {
                     cx.new(Workbench::new)
                 },
             )
-            .unwrap();
+            .detach_and_log_err(cx);
 
             // `WORKBENCH_LIVE=1` applies `WORKBENCH_SET` once the pages are
             // up, so a capture shows the live path, not a fresh build.

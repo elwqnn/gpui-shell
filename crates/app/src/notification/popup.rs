@@ -21,7 +21,7 @@ use ui::{ActiveTheme, dimension};
 
 use crate::config::ActiveConfig;
 use crate::state::AppState;
-use crate::windows::{ShellWindows, WindowFit, panel_gaps};
+use crate::windows::{ShellWindows, SingleWindow, WindowFit, panel_gaps};
 
 use super::card::notification_item;
 use super::config::{NotificationConfig, NotificationPopupPosition};
@@ -374,19 +374,24 @@ fn sync_popup(subscriber: &NotificationSubscriber, cx: &mut App) {
         popups.remove(&display_id);
         let sub = subscriber.clone();
         let notifications = notifications.clone();
-        if let Ok(handle) = cx.open_window(
+        ShellWindows::open_single(
+            cx,
+            SingleWindow::Popup(display_id),
             popup_window_options(&config, display_id, cx),
-            move |_, cx| cx.new(|_| NotificationPopupStack::new(sub, notifications)),
-        ) {
-            let view = handle.update(cx, |_, _, cx| cx.entity().clone()).unwrap();
-            popups.insert(
-                display_id,
-                PopupWindowState {
-                    handle: handle.into(),
-                    view,
-                },
-            );
-        }
+            move |window, cx| {
+                let view = cx.new(|_| NotificationPopupStack::new(sub.clone(), notifications));
+                let state = PopupWindowState {
+                    handle: window.window_handle(),
+                    view: view.clone(),
+                };
+                let mut popups = ShellWindows::take_popups(cx);
+                popups.insert(display_id, state);
+                ShellWindows::set_popups(cx, popups);
+                // Catch up with what changed while it opened, once it exists.
+                cx.defer(move |cx| sync_popup(&sub, cx));
+                view
+            },
+        );
     }
     ShellWindows::set_popups(cx, popups);
 }
