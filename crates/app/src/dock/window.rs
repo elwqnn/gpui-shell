@@ -1,6 +1,6 @@
 use gpui::{
-    App, Bounds, DisplayId, WindowBackgroundAppearance, WindowBounds, WindowKind, WindowOptions,
-    layer_shell::*, point, prelude::*, px,
+    App, Bounds, DisplayId, Task, WindowBackgroundAppearance, WindowBounds, WindowHandle,
+    WindowKind, WindowOptions, layer_shell::*, point, prelude::*, px,
 };
 
 use futures::StreamExt;
@@ -8,6 +8,7 @@ use futures_signals::signal::SignalExt;
 
 use crate::config::{ActiveConfig, ConfigSignals, State};
 use crate::state::{AppState, record_window_display};
+use crate::windows::{open_window, replace_windows};
 
 use super::{
     Dock, DockMonitors, dock_item_count, dock_margin, dock_thickness, dock_window_extent,
@@ -75,62 +76,47 @@ fn window_options(display_id: Option<DisplayId>, cx: &App) -> WindowOptions {
     }
 }
 
-fn open_with_config(display_id: Option<DisplayId>, cx: &mut App) -> bool {
-    match cx.open_window(window_options(display_id, cx), move |window, cx| {
-        record_window_display(window.window_handle(), display_id, cx);
-        cx.new(|cx| Dock::new(display_id, cx))
-    }) {
-        Ok(_) => true,
-        Err(err) => {
-            tracing::warn!("Failed to open dock window: {err}");
-            false
-        }
-    }
+fn open_with_config(
+    display_id: Option<DisplayId>,
+    cx: &mut App,
+) -> Task<Option<WindowHandle<Dock>>> {
+    open_window(
+        cx,
+        "dock",
+        window_options(display_id, cx),
+        move |window, cx| {
+            record_window_display(window.window_handle(), display_id, cx);
+            cx.new(|cx| Dock::new(display_id, cx))
+        },
+    )
 }
 
-fn open_all(cx: &mut App) -> usize {
-    let mut opened = 0;
+fn open_all(cx: &mut App) -> Vec<Task<Option<WindowHandle<Dock>>>> {
     let monitors = cx.config().dock.monitors;
     let displays = cx.displays();
-
     match monitors {
         DockMonitors::PrimaryOnly => {
-            if open_with_config(cx.primary_display().map(|display| display.id()), cx) {
-                opened += 1;
-            }
+            let primary = cx.primary_display().map(|display| display.id());
+            vec![open_with_config(primary, cx)]
         }
-        DockMonitors::All if displays.is_empty() => {
-            if open_with_config(None, cx) {
-                opened += 1;
-            }
-        }
-        DockMonitors::All => {
-            for display in displays {
-                if open_with_config(Some(display.id()), cx) {
-                    opened += 1;
-                }
-            }
-        }
+        DockMonitors::All if displays.is_empty() => vec![open_with_config(None, cx)],
+        DockMonitors::All => displays
+            .iter()
+            .map(|display| open_with_config(Some(display.id()), cx))
+            .collect(),
     }
-
-    opened
 }
 
 pub fn reload(cx: &mut App) {
-    let old_windows: Vec<_> = cx
-        .windows()
-        .into_iter()
-        .filter(|handle| handle.downcast::<Dock>().is_some())
-        .collect();
-
-    if open_all(cx) == 0 {
-        tracing::warn!("Dock reload skipped closing old windows because no new dock window opened");
-        return;
-    }
-
-    for handle in old_windows {
-        let _ = handle.update(cx, |_, window, _| window.remove_window());
-    }
+    let opening = open_all(cx);
+    cx.spawn(async move |cx| {
+        if !replace_windows(opening, cx).await {
+            tracing::warn!(
+                "Dock reload skipped closing old windows because no new dock window opened"
+            );
+        }
+    })
+    .detach();
 }
 
 pub fn init(cx: &mut App) {

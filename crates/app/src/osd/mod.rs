@@ -162,22 +162,21 @@ fn show_osd(kind: OsdKind, cx: &mut App) {
         // Window was closed externally, fall through to create new one
     }
 
-    // Create new OSD window
-    let result = cx.open_window(window_options(position), move |_, cx| {
-        cx.new(|_| OsdView::new(kind, position))
-    });
-
-    if let Ok(handle) = result {
-        let view = handle.update(cx, |_, _, cx| cx.entity().clone()).unwrap();
-        crate::windows::ShellWindows::set_osd(
-            cx,
-            Some(OsdWindowState {
-                handle: handle.into(),
-                view,
-            }),
-        );
-        schedule_dismiss(cx);
-    }
+    crate::windows::ShellWindows::open_single(
+        cx,
+        crate::windows::SingleWindow::Osd,
+        window_options(position),
+        move |window, cx| {
+            let view = cx.new(|_| OsdView::new(kind, position));
+            let state = OsdWindowState {
+                handle: window.window_handle(),
+                view: view.clone(),
+            };
+            crate::windows::ShellWindows::set_osd(cx, Some(state));
+            view
+        },
+    );
+    schedule_dismiss(cx);
 }
 
 /// Close the OSD window.

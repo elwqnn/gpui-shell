@@ -29,7 +29,7 @@ use assets::ComposedAssets;
 
 use std::ops::DerefMut;
 
-use gpui::{Bounds, Pixels, WindowBounds, WindowOptions, size};
+use gpui::{Bounds, Pixels, TaskExt as _, WindowBounds, WindowOptions, size};
 use gpui_platform::application;
 use prelude::*;
 use registry::{STORIES, StoryCategory, StoryEntry};
@@ -385,7 +385,7 @@ fn main() {
                     cx.new(|cx| Gallery::new(window, cx))
                 },
             )
-            .unwrap();
+            .detach_and_log_err(cx);
 
             cx.activate(true);
         });

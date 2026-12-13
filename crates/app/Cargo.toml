@@ -10,7 +10,7 @@ path = "src/main.rs"
 [dependencies]
 gpui.workspace = true
 gpui_platform.workspace = true
-reqwest_client.workspace = true
+reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
 ui.workspace = true
 assets.workspace = true
 services.workspace = true
