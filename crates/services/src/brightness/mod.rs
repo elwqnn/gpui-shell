@@ -15,6 +15,7 @@ use tokio::io::unix::AsyncFd;
 use tracing::{debug, info, warn};
 use zbus::proxy;
 
+use crate::Percent;
 use crate::jobs::JobQueue;
 use crate::lifecycle::{Lifecycle, ManagedService, RunToken};
 
@@ -28,12 +29,11 @@ pub struct BrightnessData {
 }
 
 impl BrightnessData {
-    /// Get brightness as a percentage (0-100).
-    pub fn percentage(&self) -> u8 {
+    pub fn percentage(&self) -> Percent {
         if self.max == 0 {
-            0
+            Percent::default()
         } else {
-            ((self.current as f64 / self.max as f64) * 100.0).round() as u8
+            Percent::from_ratio(self.current as f64 / self.max as f64)
         }
     }
 }
@@ -44,7 +44,7 @@ pub enum BrightnessCommand {
     /// Set brightness to an absolute value.
     Set(u32),
     /// Set brightness as a percentage (0-100).
-    SetPercent(u8),
+    SetPercent(Percent),
     /// Increase brightness by a percentage.
     Increase(u8),
     /// Decrease brightness by a percentage.
@@ -120,24 +120,18 @@ impl BrightnessSubscriber {
             return Ok(());
         };
 
-        let (max, current) = {
+        let (max, current, percent) = {
             let data = self.data.lock_ref();
-            (data.max, data.current)
+            (data.max, data.current, data.percentage())
         };
+        let raw = |percent: Percent| (percent.ratio() * max as f64).round() as u32;
 
         let new_value = match command {
             BrightnessCommand::Set(v) => v.min(max),
-            BrightnessCommand::SetPercent(p) => {
-                ((p.min(100) as f64 / 100.0) * max as f64).round() as u32
-            }
-            BrightnessCommand::Increase(p) => {
-                let delta = ((p as f64 / 100.0) * max as f64).round() as u32;
-                current.saturating_add(delta).min(max)
-            }
-            BrightnessCommand::Decrease(p) => {
-                let delta = ((p as f64 / 100.0) * max as f64).round() as u32;
-                current.saturating_sub(delta).max(1) // Don't go to 0
-            }
+            BrightnessCommand::SetPercent(p) => raw(p),
+            BrightnessCommand::Increase(p) => raw(percent.step(p.into())),
+            // Never down to 0: a dark backlight cannot show the way back.
+            BrightnessCommand::Decrease(p) => raw(percent.step(-f64::from(p))).max(1),
         };
 
         // Skip if no change needed

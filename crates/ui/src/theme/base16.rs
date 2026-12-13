@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use super::color_string;
 use super::colors::{StatusColors, ThemeColors};
-use super::contrast::{composite, contrast_ratio, state_backgrounds};
+use super::contrast::{CONTRAST_PAIRS, composite, contrast_ratio, state_backgrounds};
 use super::motion::mix;
 use super::tokens::{Slot, StateTokens};
 use super::{Appearance, Theme};
@@ -185,18 +185,13 @@ impl Base16Palette {
                 .into_iter()
                 .map(|(_, bg)| bg)
                 .collect();
-            colors.text_muted = lift(
-                colors.text_muted,
-                colors.text,
-                &backgrounds,
-                state.min_text_contrast,
-            );
-            colors.icon_muted = lift(
-                colors.icon_muted,
-                colors.icon,
-                &backgrounds,
-                state.min_icon_contrast,
-            );
+            for pair in &CONTRAST_PAIRS {
+                if let Some(full) = pair.full {
+                    let full = full(&colors);
+                    let muted = (pair.fg)(&mut colors);
+                    *muted = lift(*muted, full, &backgrounds, (pair.min)(state));
+                }
+            }
         }
         colors
     }

@@ -6,7 +6,7 @@
 //! - [`CountBadge`]: numeric badge, caps large counts at "99+".
 
 use crate::theme::{
-    ActiveTheme, Color, Radius, Spacing, TextRole, TextSize, border_width, radius_px,
+    ActiveTheme, Color, Level, Radius, Spacing, TextRole, TextSize, border_width, radius_px,
 };
 use gpui::{
     App, ImageSource, IntoElement, ParentElement, Pixels, RenderOnce, SharedString, Styled, Window,
@@ -177,34 +177,24 @@ impl RenderOnce for Facepile {
 
 // -------------------- Chip --------------------
 
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub enum ChipStyle {
-    #[default]
-    Default,
-    Accent,
-    Success,
-    Warning,
-    Error,
-    Info,
-}
-
 #[derive(IntoElement)]
 #[must_use = "Chip does nothing unless rendered"]
 pub struct Chip {
     label: SharedString,
-    style: ChipStyle,
+    level: Level,
 }
 
 impl Chip {
     pub fn new(label: impl Into<SharedString>) -> Self {
         Self {
             label: label.into(),
-            style: ChipStyle::Default,
+            level: Level::Muted,
         }
     }
 
-    pub fn style(mut self, style: ChipStyle) -> Self {
-        self.style = style;
+    /// Muted chips are filled; the others are outlined in their colour.
+    pub fn level(mut self, level: Level) -> Self {
+        self.level = level;
         self
     }
 }
@@ -212,14 +202,7 @@ impl Chip {
 impl RenderOnce for Chip {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let colors = cx.theme().colors();
-        let color = match self.style {
-            ChipStyle::Default => Color::Muted,
-            ChipStyle::Accent => Color::Accent,
-            ChipStyle::Success => Color::Success,
-            ChipStyle::Warning => Color::Warning,
-            ChipStyle::Error => Color::Error,
-            ChipStyle::Info => Color::Info,
-        };
+        let color = Color::Level(self.level);
 
         h_flex()
             .flex_none()
@@ -227,8 +210,8 @@ impl RenderOnce for Chip {
             .h(px(20.))
             .px(Spacing::Medium.pixels())
             .rounded(Radius::Full.pixels())
-            .map(|this| match self.style {
-                ChipStyle::Default => this.bg(colors.elevated_surface_background),
+            .map(|this| match self.level {
+                Level::Muted => this.bg(colors.elevated_surface_background),
                 _ => this.border(border_width()).border_color(color.hsla(colors)),
             })
             .child(Label::new(self.label).role(TextRole::Tag).color(color))

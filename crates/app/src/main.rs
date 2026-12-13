@@ -27,6 +27,7 @@ pub mod launcher;
 pub mod notification;
 pub mod osd;
 pub mod state;
+mod status;
 mod windows;
 
 #[tokio::main]

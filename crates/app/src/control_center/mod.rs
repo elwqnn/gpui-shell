@@ -186,10 +186,7 @@ fn header(
         },
     );
     let battery_color = match battery {
-        Some(b) if b.is_critical() => Color::Error,
-        Some(b) if b.is_charging() => Color::Success,
-        Some(b) if b.percentage <= 20 => Color::Warning,
-        Some(_) => Color::Default,
+        Some(b) => Color::Level(crate::status::battery(b.level())),
         None => Color::Muted,
     };
     let charge_limit = upower.charge_limit.map(|limit| limit.enabled);

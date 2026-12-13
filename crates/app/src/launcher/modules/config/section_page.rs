@@ -1,5 +1,5 @@
 use gpui::{App, AppContext, Context, SharedString};
-use ui::{ChipStyle, Color, IconName};
+use ui::{Color, IconName, Level};
 
 use super::choice_page::ChoicePage;
 use super::schema::{ConfigPath, Editable, Editor, Field, Group};
@@ -420,7 +420,7 @@ fn field_inspector<S: Editable>(
             Editor::Choice { .. } | Editor::Toggle(_) | Editor::Number { .. }
         )
     {
-        inspector = inspector.tag(short(value), ChipStyle::Default);
+        inspector = inspector.tag(short(value), Level::Muted);
     }
     if let Some(hero) = &field.hero {
         inspector = inspector.hero(hero(path, None, cx));

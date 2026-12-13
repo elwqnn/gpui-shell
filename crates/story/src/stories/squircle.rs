@@ -153,7 +153,7 @@ impl Render for SquircleStory {
                         Squircle::new()
                             .size(px(64.0))
                             .fill(SquircleFill::Muted)
-                            .child(Icon::new(IconName::Check).color(Color::Success))
+                            .child(Icon::new(IconName::Check).color(Color::Level(Level::Success)))
                             .into_any_element(),
                     ),
                 ],

@@ -5,7 +5,7 @@ use std::time::SystemTime;
 
 use gpui::{App, AppContext, Context, Global, SharedString};
 use services::WallpaperCommand;
-use ui::{ActiveTheme, Base16Palette, ChipStyle, IconName, WallpaperPalettes};
+use ui::{ActiveTheme, Base16Palette, IconName, Level, WallpaperPalettes};
 
 use self::config::WallpaperConfig;
 use crate::launcher::action::{Action, ActionPanel, Outcome};
@@ -220,7 +220,7 @@ impl WallpaperModule {
             .fact("Theme", self.generation(cx))
             .fact("Folder", tilde(&self.directory));
         if current {
-            inspector = inspector.tag("current", ChipStyle::Accent);
+            inspector = inspector.tag("current", Level::Accent);
         }
         let row = |ix: usize| {
             actions.get(ix).map(|action| {

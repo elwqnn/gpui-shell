@@ -4,7 +4,7 @@ mod config;
 pub use config::BatteryConfig;
 
 use gpui::{AnyElement, Context, Window, div, prelude::*};
-use services::UPowerData;
+use services::{BatteryLevel, UPowerData};
 use ui::IconName;
 use ui::patterns::Chrome;
 
@@ -59,7 +59,7 @@ impl BarWidget for Battery {
             .data
             .battery
             .as_ref()
-            .is_some_and(|battery| battery.is_low());
+            .is_some_and(|battery| battery.level() != BatteryLevel::Normal);
         Chrome::BATTERY
             .hidden(self.data.battery.is_none())
             .with_chips(chip, chip)

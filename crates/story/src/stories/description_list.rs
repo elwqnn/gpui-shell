@@ -25,7 +25,7 @@ impl Render for DescriptionListStory {
                     DescriptionList::new()
                         .bordered(true)
                         .label_width(100.0)
-                        .entry("Status", Chip::new("Active").style(ChipStyle::Success))
+                        .entry("Status", Chip::new("Active").level(Level::Success))
                         .entry("Plan", Label::new("Pro"))
                         .entry("Created", Label::new("2026-01-15"))
                         .into_any_element(),

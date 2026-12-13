@@ -41,18 +41,20 @@ impl Render for LabelStory {
                     example(
                         "Success",
                         Label::new("Success")
-                            .color(Color::Success)
+                            .color(Color::Level(Level::Success))
                             .into_any_element(),
                     ),
                     example(
                         "Warning",
                         Label::new("Warning")
-                            .color(Color::Warning)
+                            .color(Color::Level(Level::Warning))
                             .into_any_element(),
                     ),
                     example(
                         "Error",
-                        Label::new("Error").color(Color::Error).into_any_element(),
+                        Label::new("Error")
+                            .color(Color::Level(Level::Error))
+                            .into_any_element(),
                     ),
                     example(
                         "Disabled",

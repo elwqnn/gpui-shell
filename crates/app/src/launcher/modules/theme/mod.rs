@@ -8,7 +8,7 @@ use std::time::SystemTime;
 use gpui::{App, AppContext, Context, Hsla, SharedString};
 use services::{LocalSlot, THEME_PROVIDERS, ThemeProvider, ThemeRepository, load_stylix_scheme};
 use ui::patterns::theme_thumbnail;
-use ui::{ActiveTheme, Base16Palette, ChipStyle, IconName, Theme, builtin_schemes};
+use ui::{ActiveTheme, Base16Palette, IconName, Level, Theme, builtin_schemes};
 
 use self::config::ThemesConfig;
 use self::registry::RegistryPage;
@@ -478,7 +478,7 @@ fn inspector(entry: &Entry, more: Related, cx: &App) -> Inspector {
         )
         .related(more);
     if palette_is_active(&palette, theme) {
-        inspector.tag("Active", ChipStyle::Accent)
+        inspector.tag("Active", Level::Accent)
     } else {
         inspector
     }

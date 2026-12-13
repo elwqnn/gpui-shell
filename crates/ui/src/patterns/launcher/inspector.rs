@@ -3,7 +3,7 @@ use gpui::{AnyElement, App, IntoElement, Pixels, SharedString, Window, div, prel
 
 use super::{Hero, IndexRow, Lead, Meta, RowHandler, row_height};
 use crate::{
-    ActiveTheme, Chip, ChipStyle, Color, Icon, IconName, IconSize, Indicator, Label, LabelCommon,
+    ActiveTheme, Chip, Color, Icon, IconName, IconSize, Indicator, Label, LabelCommon, Level,
     Radius, SectionLabel, Spacing, StyledExt, TextRole, motion,
 };
 
@@ -110,7 +110,7 @@ impl<A> Related<A> {
 pub struct Inspector<A = ()> {
     pub hero: Option<Hero>,
     pub title: SharedString,
-    pub tag: Option<(SharedString, ChipStyle)>,
+    pub tag: Option<(SharedString, Level)>,
     pub subtitle: Option<SharedString>,
     pub facts: Vec<Fact>,
     pub related: Vec<Related<A>>,
@@ -133,8 +133,8 @@ impl<A> Inspector<A> {
         self
     }
 
-    pub fn tag(mut self, tag: impl Into<SharedString>, style: ChipStyle) -> Self {
-        self.tag = Some((tag.into(), style));
+    pub fn tag(mut self, tag: impl Into<SharedString>, level: Level) -> Self {
+        self.tag = Some((tag.into(), level));
         self
     }
 
@@ -249,7 +249,7 @@ pub fn render_inspector<A>(
                     inspector
                         .tag
                         .clone()
-                        .map(|(tag, style)| Chip::new(tag).style(style)),
+                        .map(|(tag, level)| Chip::new(tag).level(level)),
                 ),
         )
         .children(inspector.subtitle.clone().map(|subtitle| {

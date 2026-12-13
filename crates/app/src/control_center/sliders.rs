@@ -3,9 +3,9 @@
 use std::rc::Rc;
 
 use gpui::{App, Div};
-use services::{AudioCommand, BrightnessCommand};
+use services::{AudioCommand, BrightnessCommand, Percent};
 use ui::IconName;
-use ui::patterns::control_center::{Level, levels_card};
+use ui::patterns::control_center::{LevelSlider, levels_card};
 
 use crate::icons;
 use crate::state::AppState;
@@ -14,17 +14,19 @@ pub fn levels(cx: &App) -> Div {
     let audio = AppState::audio(cx).get();
     let sink = AppState::audio(cx).clone();
     let (mute, set, down, up) = (sink.clone(), sink.clone(), sink.clone(), sink);
-    let volume = Level {
+    let volume = LevelSlider {
         id: "volume".into(),
-        icon: icons::volume_icon(audio.sink_volume, audio.sink_muted),
-        value: audio.sink_volume,
+        icon: icons::volume_icon(audio.sink_volume.round(), audio.sink_muted),
+        value: audio.sink_volume.round(),
         muted: audio.sink_muted,
         tooltip: if audio.sink_muted { "Unmute" } else { "Mute" }.into(),
         on_icon: Some(Rc::new(move |_, _| {
             mute.dispatch(AudioCommand::ToggleSinkMute)
         })),
         on_change: Some(Rc::new(move |value, _, _| {
-            set.dispatch(AudioCommand::SetSinkVolume(value as u8))
+            set.dispatch(AudioCommand::SetSinkVolume(Percent::new(
+                value.floor().into(),
+            )))
         })),
         on_decrease: Some(Rc::new(move |_, _| {
             down.dispatch(AudioCommand::AdjustSinkVolume(-5))
@@ -38,8 +40,8 @@ pub fn levels(cx: &App) -> Div {
     let backlight = AppState::brightness(cx).clone();
     let (set, down, up) = (backlight.clone(), backlight.clone(), backlight);
     let screen = (brightness.max != 0).then(|| {
-        let percent = brightness.percentage();
-        Level {
+        let percent = brightness.percentage().round();
+        LevelSlider {
             id: "brightness".into(),
             icon: IconName::Sun,
             value: percent,
@@ -47,7 +49,9 @@ pub fn levels(cx: &App) -> Div {
             tooltip: "Brightness".into(),
             on_icon: None,
             on_change: Some(Rc::new(move |value, _, _| {
-                set.dispatch(BrightnessCommand::SetPercent(value as u8))
+                set.dispatch(BrightnessCommand::SetPercent(Percent::new(
+                    value.floor().into(),
+                )))
             })),
             on_decrease: Some(Rc::new(move |_, _| {
                 down.dispatch(BrightnessCommand::Decrease(5))

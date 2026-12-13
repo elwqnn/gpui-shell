@@ -8,11 +8,10 @@ use gpui::{
     Styled, Window, div, prelude::*, relative,
 };
 
-use crate::theme::{ActiveTheme, Color, Fade, Opacity, Radius, Spacing, border_width};
+use crate::theme::{ActiveTheme, Color, Fade, Level, Opacity, Radius, Spacing, border_width};
 
 use super::button_like::{
     ButtonCommon, ButtonLike, ButtonLikeRounding, ButtonSize, ButtonStyle, SelectableButton,
-    TintColor,
 };
 use crate::components::icon::{Icon, IconName, IconSize};
 use crate::components::label::{Label, LabelCommon};
@@ -263,7 +262,7 @@ impl<T: ButtonBuilder, const N: usize> RenderOnce for ToggleButtonGroup<T, N> {
                     .style(inner_style)
                     .when(is_selected, |this| {
                         this.toggle_state(true)
-                            .selected_style(ButtonStyle::Tinted(TintColor::Accent))
+                            .selected_style(ButtonStyle::Tinted(Level::Accent))
                     })
                     .size(self.size)
                     .child(

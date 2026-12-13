@@ -1,10 +1,9 @@
 //! Callout - a highlighted info/warning/error block for important messages
 //! that require user attention.
 
-use crate::theme::{ActiveTheme, Color, Spacing, border_width};
+use crate::theme::{ActiveTheme, Color, Level, Spacing, border_width};
 use gpui::{AnyElement, App, IntoElement, ParentElement, RenderOnce, Window, div, prelude::*};
 
-use crate::components::banner::Severity;
 use crate::components::icon::{Icon, IconName, IconSize};
 use crate::components::label::{Label, LabelCommon};
 use crate::components::stack::{h_flex, v_flex};
@@ -21,7 +20,7 @@ pub enum BorderPosition {
 #[derive(IntoElement)]
 #[must_use = "Callout does nothing unless rendered"]
 pub struct Callout {
-    severity: Severity,
+    level: Level,
     icon: Option<IconName>,
     title: Option<gpui::SharedString>,
     description: Option<gpui::SharedString>,
@@ -33,7 +32,7 @@ pub struct Callout {
 impl Callout {
     pub fn new() -> Self {
         Self {
-            severity: Severity::Info,
+            level: Level::Muted,
             icon: None,
             title: None,
             description: None,
@@ -43,8 +42,8 @@ impl Callout {
         }
     }
 
-    pub fn severity(mut self, severity: Severity) -> Self {
-        self.severity = severity;
+    pub fn level(mut self, level: Level) -> Self {
+        self.level = level;
         self
     }
 
@@ -88,14 +87,14 @@ impl Default for Callout {
 impl RenderOnce for Callout {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let colors = cx.theme().colors();
-        let status = &colors.status;
-
-        let (icon, icon_color, bg_color) = match self.severity {
-            Severity::Info => (IconName::Info, Color::Muted, status.info_background),
-            Severity::Success => (IconName::Check, Color::Success, status.success_background),
-            Severity::Warning => (IconName::Warning, Color::Warning, status.warning_background),
-            Severity::Error => (IconName::XCircle, Color::Error, status.error_background),
+        let icon = match self.level {
+            Level::Success => IconName::Check,
+            Level::Warning => IconName::Warning,
+            Level::Error => IconName::XCircle,
+            Level::Neutral | Level::Accent | Level::Muted => IconName::Info,
         };
+        let icon_color = Color::Level(self.level);
+        let bg_color = colors.level(self.level).bg;
 
         let has_actions = self.actions_slot.is_some() || self.dismiss_action.is_some();
 

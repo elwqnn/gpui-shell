@@ -579,14 +579,6 @@ fn contrast_table(colors: &ThemeColors, tokens: &Tokens) -> impl IntoElement {
         tokens.state.min_text_contrast,
         tokens.state.min_icon_contrast,
     );
-    let pairs = [
-        ("text", colors.text, text_min),
-        ("text_muted", colors.text_muted, text_min),
-        ("text_accent", colors.text_accent, text_min),
-        ("icon", colors.icon, icon_min),
-        ("icon_muted", colors.icon_muted, icon_min),
-        ("icon_accent", colors.icon_accent, icon_min),
-    ];
     let status = &colors.status;
     let statuses = [
         (
@@ -622,9 +614,10 @@ fn contrast_table(colors: &ThemeColors, tokens: &Tokens) -> impl IntoElement {
             "Contrast · text ≥ {text_min}, icons and borders ≥ {icon_min}"
         )))
         .child(header_row(labels))
-        .children(pairs.map(|(name, fg, min)| {
+        .children(CONTRAST_PAIRS.map(|pair| {
+            let (fg, min) = (pair.color(colors), (pair.min)(&tokens.state));
             h_flex()
-                .child(div().w(px(110.)).child(caption(name)))
+                .child(div().w(px(110.)).child(caption(pair.name)))
                 .children(
                     backgrounds
                         .iter()

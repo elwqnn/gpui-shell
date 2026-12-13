@@ -146,7 +146,7 @@ All of these live in `launcher::content` and `launcher::action`.
 | Want | Use |
 | --- | --- |
 | A list with sections | `List::new().section(Section::new("Title").count(..).items(..))`, `Item::new(id, title)`; the count defaults to the matched items |
-| Data at the end of a row | `Item::meta(Meta::text(..).dot(Color::Success).meter(0.6))`, `.accent()` for "current" |
+| Data at the end of a row | `Item::meta(Meta::text(..).dot(Color::Level(Level::Success)).meter(0.6))`, `.accent()` for "current" |
 | A lead | `Item::icon(..)`: a lucide `IconName`, a `Glyph*` (drawn at 14), `Lead::Image(source)`, `Lead::Swatch(color)`, `Lead::Thumbnail { .. }` |
 | The selected item's inspector | `Item::inspector(Inspector::new(title).hero(Hero::..).subtitle(..).fact(label, value).related(Related::new(title).rows(..)))`; a `RelatedRow` with `.action(..)` runs it on click; `action_rows(&panel)` lists the actions |
 | A message when nothing matches | `List::empty(EmptyView::new(title).description(..))`, or `List::inspector(..)` |

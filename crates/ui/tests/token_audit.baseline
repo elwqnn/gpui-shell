@@ -36,8 +36,6 @@
 # fixture data: the panel height the tooltip clamp is shown against
 1 crates/story/src/stories/control_center_states.rs
 # demo layout of a component story
-1 crates/story/src/stories/decorated_icon.rs
-# demo layout of a component story
 1 crates/story/src/stories/disclosure.rs
 # demo layout of a component story: specimen lengths
 3 crates/story/src/stories/divider.rs

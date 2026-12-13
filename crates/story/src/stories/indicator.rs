@@ -14,9 +14,9 @@ impl Render for IndicatorStory {
                         .gap(Spacing::Large.pixels())
                         .items_center()
                         .child(Indicator::dot())
-                        .child(Indicator::dot().color(Color::Success))
-                        .child(Indicator::dot().color(Color::Warning))
-                        .child(Indicator::dot().color(Color::Error))
+                        .child(Indicator::dot().color(Color::Level(Level::Success)))
+                        .child(Indicator::dot().color(Color::Level(Level::Warning)))
+                        .child(Indicator::dot().color(Color::Level(Level::Error)))
                         .into_any_element(),
                 )],
             ))
@@ -37,8 +37,14 @@ impl Render for IndicatorStory {
                     h_flex()
                         .gap(Spacing::Large.pixels())
                         .items_center()
-                        .child(Indicator::icon(Icon::new(IconName::Check)).color(Color::Success))
-                        .child(Indicator::icon(Icon::new(IconName::Close)).color(Color::Error))
+                        .child(
+                            Indicator::icon(Icon::new(IconName::Check))
+                                .color(Color::Level(Level::Success)),
+                        )
+                        .child(
+                            Indicator::icon(Icon::new(IconName::Close))
+                                .color(Color::Level(Level::Error)),
+                        )
                         .into_any_element(),
                 )],
             ))

@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use gpui::{App, AppContext, Context};
 use services::{ServiceMode, ServiceStatus};
-use ui::{ChipStyle, Color, IconName};
+use ui::{Color, IconName, Level};
 
 use self::config::ServicesConfig;
 use crate::config::State;
@@ -176,21 +176,20 @@ fn service_action<V: 'static>(
     .icon(action.icon())
 }
 
+/// The tag's level; the dot and hero dim an idle service further.
 fn status_color(status: &ServiceStatus) -> Color {
-    match status {
-        ServiceStatus::Active => Color::Success,
-        ServiceStatus::Initializing => Color::Accent,
-        ServiceStatus::Error(_) => Color::Error,
-        ServiceStatus::Stopped | ServiceStatus::Unavailable => Color::Disabled,
+    match status_tag(status) {
+        Level::Muted => Color::Disabled,
+        level => Color::Level(level),
     }
 }
 
-fn status_tag(status: &ServiceStatus) -> ChipStyle {
+fn status_tag(status: &ServiceStatus) -> Level {
     match status {
-        ServiceStatus::Active => ChipStyle::Success,
-        ServiceStatus::Initializing => ChipStyle::Accent,
-        ServiceStatus::Error(_) => ChipStyle::Error,
-        ServiceStatus::Stopped | ServiceStatus::Unavailable => ChipStyle::Default,
+        ServiceStatus::Active => Level::Success,
+        ServiceStatus::Initializing => Level::Accent,
+        ServiceStatus::Error(_) => Level::Error,
+        ServiceStatus::Stopped | ServiceStatus::Unavailable => Level::Muted,
     }
 }
 

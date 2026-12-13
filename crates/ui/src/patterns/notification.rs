@@ -11,7 +11,7 @@ use super::surface::{card, on_click, panel_part, panel_since};
 use super::{PanelSurface, panel_scrollbar, surface_gap, surface_padding};
 use crate::{
     ActiveTheme, Avatar, AvatarSize, Button, ButtonCommon, ButtonSize, ButtonStyle, Clickable,
-    Color, EmptyState, IconButton, IconSource, Label, LabelCommon, PanelHeader, ProgressBar,
+    Color, EmptyState, IconButton, IconSource, Label, LabelCommon, Level, PanelHeader, ProgressBar,
     Radius, Spacing, StyledExt, Surface, TextRole, Toggleable, dimension, h_flex, motion,
     tooltip_above, v_flex,
 };
@@ -29,7 +29,7 @@ pub struct NotificationItem {
     pub body: SharedString,
     pub image: Option<Lead>,
     pub actions: Vec<(SharedString, Handler)>,
-    pub critical: bool,
+    pub level: Level,
     pub close_icon: IconSource,
     pub on_dismiss: Option<Handler>,
     pub on_click: Option<Handler>,
@@ -49,10 +49,9 @@ fn body(item: NotificationItem, compact: bool, window: &mut Window, cx: &mut App
             div().flex_1().min_w_0().child(
                 Label::new(item.app_name)
                     .role(TextRole::Tag)
-                    .color(if item.critical {
-                        Color::Error
-                    } else {
-                        Color::Muted
+                    .color(match item.level {
+                        Level::Neutral => Color::Muted,
+                        level => Color::Level(level),
                     })
                     .truncate(),
             ),
@@ -164,7 +163,7 @@ impl RenderOnce for NotificationCard {
             .read(cx);
         let card = card(cx)
             .id(("notification-card", item.id))
-            .when(item.critical, |card| card.error_tone(cx));
+            .when(item.level == Level::Error, |card| card.error_tone(cx));
         let on_click = item.on_click.clone();
         let id = item.id;
         let card = clickable(card, on_click).child(body(item, false, window, cx));
@@ -196,7 +195,7 @@ impl RenderOnce for NotificationPopup {
             .p(surface_padding())
             .gap(surface_gap())
             .panel_surface_for(Surface::Notification, cx)
-            .when(item.critical, |popup| popup.error_tone(cx));
+            .when(item.level == Level::Error, |popup| popup.error_tone(cx));
         let on_click = item.on_click.clone();
         let id = item.id;
         let popup = clickable(popup, on_click)

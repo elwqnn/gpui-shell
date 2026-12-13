@@ -3,7 +3,7 @@
 use std::rc::Rc;
 
 use gpui::{App, Div};
-use services::{BluetoothCommand, BluetoothDevice};
+use services::{BatteryLevel, BluetoothCommand, BluetoothDevice};
 use ui::IconName;
 use ui::patterns::Handler;
 use ui::patterns::control_center::{BluetoothCard, DeviceRow, bluetooth_card};
@@ -33,9 +33,10 @@ pub fn section(cx: &App) -> Div {
         DeviceRow {
             id: format!("bt-{}", path.as_str()).into(),
             icon: device_icon(device.icon.as_deref(), &device.name),
-            battery: device
-                .battery
-                .map(|level| (icons::battery_icon(level, false), level)),
+            battery: device.battery.map(|charge| {
+                let level = crate::status::battery(BatteryLevel::from_percent(charge));
+                (icons::battery_icon(charge, false), charge, level)
+            }),
             busy: busy.map(Into::into),
             hovered: false,
             on_click: (idle && !device.connected).then(|| {

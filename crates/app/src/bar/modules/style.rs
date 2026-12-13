@@ -4,8 +4,8 @@
 use gpui::Div;
 use services::{PowerProfile, UPowerData};
 use ui::IconName;
+use ui::patterns::BarCtx;
 use ui::patterns::bar::parts;
-use ui::patterns::{BarCtx, BatteryTone};
 
 /// `62%` on a horizontal bar, `62` on a vertical one.
 pub fn compact_percent(ctx: &BarCtx, value: u32) -> String {
@@ -24,13 +24,6 @@ pub fn battery(
     show_percentage: bool,
 ) -> Option<Div> {
     let battery = upower.battery.as_ref()?;
-    let tone = if battery.is_critical() {
-        BatteryTone::Critical
-    } else if battery.is_low() {
-        BatteryTone::Low
-    } else {
-        BatteryTone::Normal
-    };
     let profile = match upower.power_profile {
         PowerProfile::PowerSaver => Some(IconName::Leaf),
         PowerProfile::Performance => Some(IconName::Zap),
@@ -38,7 +31,8 @@ pub fn battery(
     };
     let charge = show_percentage.then(|| compact_percent(ctx, battery.percentage.into()).into());
     let icon = show_icon.then(|| crate::icons::battery_data_icon(Some(battery)));
-    Some(parts::battery(ctx, profile, icon, charge, tone))
+    let level = crate::status::battery(battery.level());
+    Some(parts::battery(ctx, profile, icon, charge, level))
 }
 
 /// `text` cut to at most `max_chars` characters at a word boundary, with an

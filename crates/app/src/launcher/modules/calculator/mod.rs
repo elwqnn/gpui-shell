@@ -4,7 +4,7 @@ mod eval;
 use std::collections::VecDeque;
 
 use gpui::{App, ClipboardItem, Context, Global, SharedString};
-use ui::{ChipStyle, IconName};
+use ui::{IconName, Level};
 
 use self::config::CalculatorConfig;
 use self::eval::{Evaluation, evaluate, format_number};
@@ -63,7 +63,7 @@ fn inspector(expression: &str, eval: &Evaluation) -> Inspector {
     let Ok(value) = eval.result else {
         let error = eval.result.err().unwrap_or("Error");
         return Inspector::new(error)
-            .tag("error", ChipStyle::Error)
+            .tag("error", Level::Error)
             .subtitle(format!("In {expression}"));
     };
     let result = format_number(value);

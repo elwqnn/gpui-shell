@@ -662,7 +662,7 @@ pub fn shell(_: &mut Window, cx: &mut App) -> AnyView {
             .subtitle("Runs in Ghostty. Last run 4 m ago, exit 0.")
             .fact("Terminal", "ghostty")
             .fact("Directory", "~")
-            .facts([Fact::new("Last exit", "0").dot(Color::Success)])
+            .facts([Fact::new("Last exit", "0").dot(Color::Level(Level::Success))])
             .fact("Last run", "4 m ago")
             .related(related(
                 "Similar",
@@ -713,7 +713,7 @@ pub fn web(_: &mut Window, cx: &mut App) -> AnyView {
                 url_query: "rust+lifetimes".into(),
                 note: "Opens in Firefox".into(),
             })
-            .tag("default", ChipStyle::Default)
+            .tag("default", Level::Muted)
             .subtitle("Searches “rust lifetimes” in Firefox")
             .fact("Shebang", "!ddg")
             .fact("Browser", "firefox")
@@ -757,7 +757,7 @@ pub fn workspaces(_: &mut Window, cx: &mut App) -> AnyView {
             row_with(
                 IconName::GlyphPills,
                 "Workspace 3",
-                Meta::text("2 windows").dot(Color::Success),
+                Meta::text("2 windows").dot(Color::Level(Level::Success)),
             ),
             Line::Header("HDMI-A-1", "2"),
             row(IconName::GlyphPills, "Workspace 4", "1 window"),
@@ -827,7 +827,7 @@ pub fn wallpaper_state(_: &mut Window, cx: &mut App) -> AnyView {
         ],
         inspector: Inspector::new("field.png")
             .hero(Hero::Image(wallpaper("Earthy", true)))
-            .tag("current", ChipStyle::Accent)
+            .tag("current", Level::Accent)
             .subtitle("Set on both screens")
             .fact("Size", "2560 × 1440")
             .fact("Format", "PNG")
@@ -888,7 +888,7 @@ pub fn themes(_: &mut Window, cx: &mut App) -> AnyView {
         ],
         inspector: Inspector::new("palette-v1")
             .hero(Hero::Theme(cx.theme().palette))
-            .tag("Active", ChipStyle::Accent)
+            .tag("Active", Level::Accent)
             .subtitle("Built-in · Dark")
             .fact("Source", "built-in")
             .fact("Variant", "dark")
@@ -913,7 +913,7 @@ fn service(name: &'static str, mode: &'static str, dot: Color) -> Line {
 fn status_hero() -> Hero {
     Hero::Status {
         glyph: IconName::GlyphDots,
-        color: Color::Success,
+        color: Color::Level(Level::Success),
         label: "Active".into(),
         lines: vec!["since 09:02:11 · run 3".into(), "start mode eager".into()],
     }
@@ -927,25 +927,25 @@ pub fn services(_: &mut Window, cx: &mut App) -> AnyView {
         trailing: Trailing::Count("13 services"),
         index: vec![
             Line::Header("Services", "11/13 running"),
-            selected(service("Audio", "eager", Color::Success)),
-            service("Network", "eager", Color::Success),
-            service("Bluetooth", "eager", Color::Success),
-            service("UPower", "eager", Color::Success),
-            service("MPRIS", "eager", Color::Success),
-            service("Notifications", "eager", Color::Success),
-            service("Tray", "eager", Color::Success),
-            service("Sysinfo", "lazy", Color::Success),
-            service("Privacy", "eager", Color::Success),
-            service("Compositor", "eager", Color::Success),
-            service("Clipboard", "eager", Color::Success),
+            selected(service("Audio", "eager", Color::Level(Level::Success))),
+            service("Network", "eager", Color::Level(Level::Success)),
+            service("Bluetooth", "eager", Color::Level(Level::Success)),
+            service("UPower", "eager", Color::Level(Level::Success)),
+            service("MPRIS", "eager", Color::Level(Level::Success)),
+            service("Notifications", "eager", Color::Level(Level::Success)),
+            service("Tray", "eager", Color::Level(Level::Success)),
+            service("Sysinfo", "lazy", Color::Level(Level::Success)),
+            service("Privacy", "eager", Color::Level(Level::Success)),
+            service("Compositor", "eager", Color::Level(Level::Success)),
+            service("Clipboard", "eager", Color::Level(Level::Success)),
             service("Wallpaper", "lazy", Color::Disabled),
         ],
         inspector: Inspector::new("Audio")
             .hero(status_hero())
-            .tag("Active", ChipStyle::Success)
+            .tag("Active", Level::Success)
             .subtitle("PipeWire and PulseAudio: devices and volume")
             .facts([
-                Fact::new("Status", "Active").dot(Color::Success),
+                Fact::new("Status", "Active").dot(Color::Level(Level::Success)),
                 Fact::new("Start mode", "eager"),
                 Fact::new("Retained", "4 B"),
                 Fact::new("Controllable", "yes"),
@@ -991,7 +991,7 @@ pub fn service_page(_: &mut Window, cx: &mut App) -> AnyView {
             .subtitle("Stop the current run of Audio and start a fresh one")
             .facts([
                 Fact::new("Service", "Audio"),
-                Fact::new("Status", "Active").dot(Color::Success),
+                Fact::new("Status", "Active").dot(Color::Level(Level::Success)),
                 Fact::new("Start mode", "eager"),
                 Fact::new("Retained", "4 B"),
             ])
@@ -1000,7 +1000,7 @@ pub fn service_page(_: &mut Window, cx: &mut App) -> AnyView {
                 vec![
                     RelatedRow::new("Run 3")
                         .lead(IconName::GlyphDots)
-                        .meta(Meta::text("since 09:02").dot(Color::Success)),
+                        .meta(Meta::text("since 09:02").dot(Color::Level(Level::Success))),
                     RelatedRow::new("Run 2")
                         .lead(IconName::GlyphDots)
                         .meta(Meta::text("08:58 to 09:02").dot(Color::Disabled)),
@@ -1076,7 +1076,7 @@ pub fn media(_: &mut Window, cx: &mut App) -> AnyView {
                 row_with(
                     Lead::Icon(IconName::Spotify.into()),
                     "Spotify",
-                    Meta::text("playing").dot(Color::Success),
+                    Meta::text("playing").dot(Color::Level(Level::Success)),
                 ),
                 "Contact",
             )),
@@ -1123,7 +1123,7 @@ pub fn media(_: &mut Window, cx: &mut App) -> AnyView {
             })
             .subtitle("Daft Punk · Random Access Memories")
             .fact("Player", "Spotify")
-            .facts([Fact::new("Status", "Playing").dot(Color::Success)])
+            .facts([Fact::new("Status", "Playing").dot(Color::Level(Level::Success))])
             .fact("Position", "2:41 / 6:21")
             .fact("Volume", "100%")
             .related(related(
@@ -1220,7 +1220,7 @@ fn option(label: &'static str, current: bool) -> RelatedRow<()> {
 fn profile_inspector(key: &'static str) -> Inspector {
     Inspector::new("Profile")
         .hero(Hero::Bar(BarCorners::Pill))
-        .tag("Floating", ChipStyle::Default)
+        .tag("Floating", Level::Muted)
         .subtitle(
             "A full set of sizes, corners and motion, plus the bar's style and chrome. \
              Widgets and their order are kept",

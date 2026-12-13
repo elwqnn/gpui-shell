@@ -7,7 +7,7 @@ use services::{
     MprisCommand, MprisData, MprisPlayerData, MprisSubscriber, PlaybackStatus, PlayerCommand,
 };
 use ui::patterns::MediaControls;
-use ui::{ChipStyle, Color, IconName, format_track_time, image_source};
+use ui::{Color, IconName, Level, format_track_time, image_source};
 
 use self::config::MprisConfig;
 use crate::bar::modules::mpris::tick_while_playing;
@@ -147,8 +147,7 @@ impl MprisModule {
                     .shortcut("alt-left"),
                 );
             if let Some(volume) = player.volume {
-                let up = (volume + VOLUME_STEP).min(100.0);
-                let down = (volume - VOLUME_STEP).max(0.0);
+                let (up, down) = (volume.step(VOLUME_STEP), volume.step(-VOLUME_STEP));
                 actions = actions.section(
                     "Volume",
                     [
@@ -213,10 +212,10 @@ impl MprisModule {
             inspector = inspector.fact("Position", format!("{elapsed} / {length}"));
         }
         if let Some(volume) = player.volume {
-            inspector = inspector.fact("Volume", ui::format_percent(volume.clamp(0.0, 100.0)));
+            inspector = inspector.fact("Volume", ui::format_percent(volume.get()));
         }
         if title.is_none() {
-            inspector = inspector.tag("idle", ChipStyle::Default);
+            inspector = inspector.tag("idle", Level::Muted);
         }
         if !actions.is_empty() {
             inspector = inspector.related(action_rows(actions));
@@ -294,7 +293,7 @@ fn play_pause(state: PlaybackStatus) -> (&'static str, IconName) {
 
 fn status_display(state: PlaybackStatus) -> (&'static str, Color) {
     match state {
-        PlaybackStatus::Playing => ("Playing", Color::Success),
+        PlaybackStatus::Playing => ("Playing", Color::Level(Level::Success)),
         PlaybackStatus::Paused => ("Paused", Color::Accent),
         PlaybackStatus::Stopped => ("Stopped", Color::Disabled),
     }

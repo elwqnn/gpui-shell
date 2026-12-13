@@ -25,11 +25,11 @@ impl Render for BannerStory {
                             .gap(Spacing::Medium.pixels())
                             .when(self.info_visible, |this| {
                                 this.child(
-                                    Banner::new(Severity::Info, "New version available")
+                                    Banner::new(Level::Accent, "New version available")
                                         .description("Version 0.2 is ready to install.")
                                         .action(
                                             Button::new("banner-update", "Update")
-                                                .style(ButtonStyle::Tinted(TintColor::Accent))
+                                                .style(ButtonStyle::Tinted(Level::Accent))
                                                 .size(ButtonSize::Compact),
                                         )
                                         .on_dismiss({
@@ -65,17 +65,17 @@ impl Render for BannerStory {
                     ),
                     example(
                         "Success",
-                        Banner::new(Severity::Success, "All checks passed").into_any_element(),
+                        Banner::new(Level::Success, "All checks passed").into_any_element(),
                     ),
                     example(
                         "Warning",
-                        Banner::new(Severity::Warning, "Disk usage at 90%")
+                        Banner::new(Level::Warning, "Disk usage at 90%")
                             .description("Consider freeing up some space.")
                             .into_any_element(),
                     ),
                     example(
                         "Error",
-                        Banner::new(Severity::Error, "Build failed")
+                        Banner::new(Level::Error, "Build failed")
                             .description("3 tests failed in `ui`.")
                             .into_any_element(),
                     ),
@@ -86,13 +86,13 @@ impl Render for BannerStory {
                 vec![
                     example(
                         "Success",
-                        Notification::new(Severity::Success, "Saved")
+                        Notification::new(Level::Success, "Saved")
                             .description("Your changes were saved automatically.")
                             .into_any_element(),
                     ),
                     example(
                         "Error",
-                        Notification::new(Severity::Error, "Sync failed")
+                        Notification::new(Level::Error, "Sync failed")
                             .description("Check your network connection and retry.")
                             .into_any_element(),
                     ),

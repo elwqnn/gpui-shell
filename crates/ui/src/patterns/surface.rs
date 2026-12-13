@@ -13,7 +13,8 @@ use super::bar::BarEdge;
 use super::launcher::Handler;
 
 use crate::{
-    ActiveTheme, Radius, Scrollbar, Spacing, StyledExt, Surface, motion, nested_radius, v_flex,
+    ActiveTheme, Level, Radius, Scrollbar, Spacing, StyledExt, Surface, motion, nested_radius,
+    v_flex,
 };
 
 /// The bar edge the open panel hangs from; the app sets it as a panel opens.
@@ -71,7 +72,7 @@ pub trait PanelSurface: Styled + Sized {
     /// A critical notification.
     fn error_tone(self, cx: &App) -> Self {
         self.border(border_width())
-            .border_color(cx.theme().colors().status.error)
+            .border_color(cx.theme().colors().level(Level::Error).fg)
     }
 }
 

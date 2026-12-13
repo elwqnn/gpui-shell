@@ -58,10 +58,10 @@ impl Render for IconStory {
                     "Semantic colors",
                     h_flex()
                         .gap(Spacing::Large.pixels())
-                        .child(Icon::new(IconName::Info).color(Color::Info))
-                        .child(Icon::new(IconName::Check).color(Color::Success))
-                        .child(Icon::new(IconName::Warning).color(Color::Warning))
-                        .child(Icon::new(IconName::XCircle).color(Color::Error))
+                        .child(Icon::new(IconName::Info).color(Color::Accent))
+                        .child(Icon::new(IconName::Check).color(Color::Level(Level::Success)))
+                        .child(Icon::new(IconName::Warning).color(Color::Level(Level::Warning)))
+                        .child(Icon::new(IconName::XCircle).color(Color::Level(Level::Error)))
                         .child(Icon::new(IconName::Settings).color(Color::Muted))
                         .into_any_element(),
                 )],
@@ -73,8 +73,10 @@ impl Render for IconStory {
                     h_flex()
                         .gap(Spacing::Large.pixels())
                         .child(Icon::from_path("demo/story_mark.svg").color(Color::Accent))
-                        .child(Icon::from_path("icons/star.svg").color(Color::Warning))
-                        .child(Icon::from_path("icons/heart.svg").color(Color::Error))
+                        .child(
+                            Icon::from_path("icons/star.svg").color(Color::Level(Level::Warning)),
+                        )
+                        .child(Icon::from_path("icons/heart.svg").color(Color::Level(Level::Error)))
                         .into_any_element(),
                 )],
             ))

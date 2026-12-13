@@ -11,7 +11,7 @@ use gpui::{
 use super::{BarChip, BarCtx, BarSegment, IslandEnds};
 use crate::{
     ClickHandler, Color, FontFamily, Icon, IconName, IconSize, IconSource, Label, LabelCommon,
-    StyledExt, TextRole, border_width, h_flex, motion, v_flex,
+    Level, StyledExt, TextRole, border_width, h_flex, motion, v_flex,
 };
 use motion::mix;
 
@@ -110,7 +110,11 @@ pub fn workspace_cell(
         glyph_size: ctx.metrics.glyph,
         fill: ink.workspace(n),
         hover: ink.hover,
-        glyph: if urgent { ink.status.error } else { ink.muted },
+        glyph: if urgent {
+            ink.level(Level::Error)
+        } else {
+            ink.muted
+        },
         glyph_active: ink.on_accent,
         on_click: None,
     }
@@ -180,12 +184,16 @@ pub fn stat(
     ctx: &BarCtx,
     name: impl Into<IconSource>,
     text: impl Into<SharedString>,
-    attention: Option<Hsla>,
+    level: Level,
 ) -> Div {
+    let (icon_ink, value_ink) = match level {
+        Level::Neutral => (ctx.ink.muted, ctx.ink.text),
+        level => (ctx.ink.level(level), ctx.ink.level(level)),
+    };
     stack(ctx)
         .gap(ctx.metrics.stat_gap)
-        .child(icon(ctx, name, attention.unwrap_or(ctx.ink.muted)))
-        .child(value(ctx, text, attention.unwrap_or(ctx.ink.text)))
+        .child(icon(ctx, name, icon_ink))
+        .child(value(ctx, text, value_ink))
 }
 
 pub fn window_title(
@@ -317,25 +325,15 @@ pub fn status(ctx: &BarCtx, privacy: &[IconName], icons: &[IconName], battery: O
         .children(battery)
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum BatteryTone {
-    Normal,
-    Low,
-    Critical,
-}
-
 pub fn battery(
     ctx: &BarCtx,
     profile: Option<IconName>,
     name: Option<IconName>,
     charge: Option<SharedString>,
-    tone: BatteryTone,
+    level: Level,
 ) -> Div {
-    let fill = match tone {
-        BatteryTone::Normal => None,
-        BatteryTone::Low => Some(ctx.ink.status.warning),
-        BatteryTone::Critical => Some(ctx.ink.status.error),
-    };
+    // A low battery fills a chip in its level; anything calmer stays plain text.
+    let fill = matches!(level, Level::Warning | Level::Error).then(|| ctx.ink.level(level));
     let (icons, text) = match fill {
         Some(_) => (ctx.ink.on_chip, ctx.ink.on_accent),
         None => (ctx.ink.text, ctx.ink.text),
@@ -364,7 +362,7 @@ pub fn bell(ctx: &BarCtx, name: impl Into<IconSource>, unread: usize, pops: usiz
     if unread == 0 {
         return chip(ctx, ctx.ink.chip, true).child(small_icon(ctx, name, ctx.ink.muted));
     }
-    chip(ctx, ctx.ink.status.error, false)
+    chip(ctx, ctx.ink.level(Level::Error), false)
         .gap(ctx.metrics.bell_gap)
         .child(small_icon(ctx, name, ctx.ink.text))
         .child(

@@ -353,7 +353,7 @@ pub fn slider(_: &mut Window, cx: &mut App) -> AnyView {
                 .gap(Spacing::Medium.pixels())
                 .child(
                     IconButton::new(SharedString::from(format!("{id}-mute")), icon)
-                        .when(muted, |this| this.icon_color(Color::Error)),
+                        .when(muted, |this| this.icon_color(Color::Muted)),
                 )
                 .child(
                     Slider::new(id, 60.)
@@ -384,11 +384,11 @@ pub fn slider(_: &mut Window, cx: &mut App) -> AnyView {
     })
 }
 
-const TONES: [(&str, ProgressTone); 4] = [
-    ("accent", ProgressTone::Accent),
-    ("warning", ProgressTone::Warning),
-    ("error", ProgressTone::Error),
-    ("muted", ProgressTone::Muted),
+const TONES: [(&str, Level); 4] = [
+    ("accent", Level::Accent),
+    ("warning", Level::Warning),
+    ("error", Level::Error),
+    ("muted", Level::Muted),
 ];
 
 pub fn track(_: &mut Window, cx: &mut App) -> AnyView {
@@ -404,7 +404,7 @@ pub fn track(_: &mut Window, cx: &mut App) -> AnyView {
                         v_flex()
                             .gap(Spacing::Large.pixels())
                             .children(TONES.map(|(_, tone)| {
-                                ProgressBar::new(65., 100.).tone(tone).length(px(200.))
+                                ProgressBar::new(65., 100.).level(tone).length(px(200.))
                             })),
                     ),
                 ),
@@ -417,7 +417,7 @@ pub fn track(_: &mut Window, cx: &mut App) -> AnyView {
                             .gap(Spacing::XLarge.pixels())
                             .children(TONES.map(|(_, tone)| {
                                 ProgressBar::new(65., 100.)
-                                    .tone(tone)
+                                    .level(tone)
                                     .vertical()
                                     .length(px(120.))
                             })),
@@ -493,7 +493,7 @@ pub fn text_field(_: &mut Window, cx: &mut App) -> AnyView {
                                     )
                                     .error(true),
                                 )
-                                .child(Banner::new(Severity::Error, "Wrong password").line()),
+                                .child(Banner::new(Level::Error, "Wrong password").line()),
                         ),
                     ),
                 ],
@@ -539,12 +539,12 @@ pub fn banner(_: &mut Window, cx: &mut App) -> AnyView {
                     stage(
                         316.,
                         cx,
-                        Banner::new(Severity::Error, "Connection failed").line(),
+                        Banner::new(Level::Error, "Connection failed").line(),
                     ),
                 ),
                 example(
                     "banner",
-                    stage(316., cx, Banner::new(Severity::Error, "Connection failed")),
+                    stage(316., cx, Banner::new(Level::Error, "Connection failed")),
                 ),
             ],
         )])
@@ -681,8 +681,8 @@ pub fn tag(_: &mut Window, cx: &mut App) -> AnyView {
                     h_flex()
                         .gap(Spacing::XXXLarge.pixels())
                         .child(Chip::new("Active"))
-                        .child(Chip::new("Active").style(ChipStyle::Accent))
-                        .child(Chip::new("Active").style(ChipStyle::Success)),
+                        .child(Chip::new("Active").level(Level::Accent))
+                        .child(Chip::new("Active").level(Level::Success)),
                 ),
             )],
         )])
@@ -699,8 +699,13 @@ pub fn dot(_: &mut Window, cx: &mut App) -> AnyView {
                     340.,
                     cx,
                     h_flex().gap(Spacing::XXXLarge.pixels()).children(
-                        [Color::Success, Color::Accent, Color::Error, Color::Disabled]
-                            .map(|color| Indicator::dot().color(color)),
+                        [
+                            Color::Level(Level::Success),
+                            Color::Accent,
+                            Color::Level(Level::Error),
+                            Color::Disabled,
+                        ]
+                        .map(|color| Indicator::dot().color(color)),
                     ),
                 ),
             )],

@@ -3,7 +3,7 @@
 
 use std::rc::Rc;
 
-use crate::theme::{ActiveTheme, Color, Radius, Spacing, TextRole, border_width, dimension};
+use crate::theme::{ActiveTheme, Color, Level, Radius, Spacing, TextRole, border_width, dimension};
 use gpui::{
     AnyElement, App, ClickEvent, IntoElement, ParentElement, RenderOnce, SharedString, Window, div,
     prelude::*,
@@ -16,32 +16,12 @@ use crate::components::stack::{h_flex, v_flex};
 use crate::theme::TextSize;
 use crate::traits::ClickHandler;
 
-/// Severity of an alert.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Severity {
-    Info,
-    Success,
-    Warning,
-    Error,
-}
-
-impl Severity {
-    fn icon(self) -> IconName {
-        match self {
-            Self::Info => IconName::Info,
-            Self::Success => IconName::Check,
-            Self::Warning => IconName::Warning,
-            Self::Error => IconName::CircleAlert,
-        }
-    }
-
-    fn color(self) -> Color {
-        match self {
-            Self::Info => Color::Info,
-            Self::Success => Color::Success,
-            Self::Warning => Color::Warning,
-            Self::Error => Color::Error,
-        }
+fn level_icon(level: Level) -> IconName {
+    match level {
+        Level::Success => IconName::Check,
+        Level::Warning => IconName::Warning,
+        Level::Error => IconName::CircleAlert,
+        Level::Neutral | Level::Accent | Level::Muted => IconName::Info,
     }
 }
 
@@ -50,7 +30,7 @@ impl Severity {
 #[derive(IntoElement)]
 #[must_use = "Banner does nothing unless rendered"]
 pub struct Banner {
-    severity: Severity,
+    level: Level,
     line: bool,
     title: SharedString,
     description: Option<SharedString>,
@@ -59,9 +39,9 @@ pub struct Banner {
 }
 
 impl Banner {
-    pub fn new(severity: Severity, title: impl Into<SharedString>) -> Self {
+    pub fn new(level: Level, title: impl Into<SharedString>) -> Self {
         Self {
-            severity,
+            level,
             line: false,
             title: title.into(),
             description: None,
@@ -97,19 +77,19 @@ impl Banner {
 impl RenderOnce for Banner {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let colors = cx.theme().colors();
-        let severity_color = self.severity.color();
+        let level_color = Color::Level(self.level);
         if self.line {
             return h_flex()
                 .gap(Spacing::Medium.pixels())
                 .child(
-                    Icon::new(self.severity.icon())
+                    Icon::new(level_icon(self.level))
                         .size(IconSize::Medium)
-                        .color(severity_color),
+                        .color(level_color),
                 )
                 .child(
                     Label::new(self.title)
                         .role(TextRole::Body)
-                        .color(severity_color),
+                        .color(level_color),
                 )
                 .into_any_element();
         }
@@ -122,7 +102,7 @@ impl RenderOnce for Banner {
             .py(Spacing::Medium.pixels())
             .rounded(Radius::Large.pixels())
             .border(border_width())
-            .border_color(severity_color.hsla(colors))
+            .border_color(level_color.hsla(colors))
             .bg(colors.background)
             .child(
                 v_flex()
@@ -134,9 +114,9 @@ impl RenderOnce for Banner {
                             .items_center()
                             .gap(Spacing::Medium.pixels())
                             .child(
-                                Icon::new(self.severity.icon())
+                                Icon::new(level_icon(self.level))
                                     .size(IconSize::Medium)
-                                    .color(severity_color),
+                                    .color(level_color),
                             )
                             .child(
                                 div()
@@ -177,16 +157,16 @@ impl RenderOnce for Banner {
 #[derive(IntoElement)]
 #[must_use = "Notification does nothing unless rendered"]
 pub struct Notification {
-    severity: Severity,
+    level: Level,
     title: SharedString,
     description: Option<SharedString>,
     on_dismiss: Option<ClickHandler>,
 }
 
 impl Notification {
-    pub fn new(severity: Severity, title: impl Into<SharedString>) -> Self {
+    pub fn new(level: Level, title: impl Into<SharedString>) -> Self {
         Self {
-            severity,
+            level,
             title: title.into(),
             description: None,
             on_dismiss: None,
@@ -210,7 +190,7 @@ impl Notification {
 impl RenderOnce for Notification {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let colors = cx.theme().colors();
-        let severity_color = self.severity.color();
+        let level_color = Color::Level(self.level);
         let description_indent = IconSize::XSmall.pixels() + Spacing::Medium.pixels();
         let has_description = self.description.is_some();
         h_flex()
@@ -231,9 +211,9 @@ impl RenderOnce for Notification {
                         h_flex()
                             .gap(Spacing::Medium.pixels())
                             .child(
-                                Icon::new(self.severity.icon())
+                                Icon::new(level_icon(self.level))
                                     .size(IconSize::XSmall)
-                                    .color(severity_color),
+                                    .color(level_color),
                             )
                             .child(Label::new(self.title)),
                     )

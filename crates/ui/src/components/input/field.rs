@@ -2,13 +2,13 @@ use gpui::{AnyElement, App, IntoElement, RenderOnce, Styled, Window, div, prelud
 
 use crate::components::icon::{Icon, IconName, IconSize};
 use crate::components::stack::h_flex;
-use crate::theme::{ActiveTheme, Color, Radius, Spacing, TextRole, border_width, dimension};
+use crate::theme::{ActiveTheme, Color, Level, Radius, Spacing, TextRole, border_width, dimension};
 use crate::traits::StyledExt;
 
 pub(crate) fn field_chrome<E: Styled>(el: E, focused: bool, error: bool, cx: &App) -> E {
     let colors = cx.theme().colors();
     let border = if error {
-        colors.status.error
+        colors.level(Level::Error).fg
     } else if focused {
         colors.border_focused
     } else {

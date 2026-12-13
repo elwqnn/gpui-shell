@@ -18,6 +18,7 @@ pub mod network;
 #[allow(clippy::too_many_arguments)]
 // zbus's `#[interface(proxy(..))]` expands `notify` into a generated proxy method clippy flags
 pub mod notification;
+mod percent;
 pub mod privacy;
 pub mod process;
 pub mod status;
@@ -51,8 +52,9 @@ pub use network::{
     NetworkData, NetworkStatistics, NetworkSubscriber, VpnProfile, WifiAttempt, WifiAttemptStatus,
 };
 pub use notification::{
-    LocalSlot, Notification, NotificationCommand, NotificationData, NotificationSubscriber,
+    LocalSlot, Notification, NotificationCommand, NotificationData, NotificationSubscriber, Urgency,
 };
+pub use percent::Percent;
 pub use privacy::{ApplicationNode, Media, PrivacyData, PrivacySubscriber};
 pub use process::spawn_reaped;
 pub use status::ServiceStatus;

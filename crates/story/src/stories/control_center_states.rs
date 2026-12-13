@@ -2,7 +2,7 @@ use std::rc::Rc;
 
 use gpui::{AnyElement, Bounds, Div, Entity, ScrollHandle, div, point, size};
 use ui::patterns::control_center::{
-    BluetoothCard, DeviceRow, Header, Level, NetworkRow, NetworkState, PasswordPrompt,
+    BluetoothCard, DeviceRow, Header, LevelSlider, NetworkRow, NetworkState, PasswordPrompt,
     PowerActions, Tile, Toggles, VpnRow, WifiCard, bluetooth_card, levels_card, password_card,
     power_card, toggles, vpn_card, wifi_card,
 };
@@ -48,7 +48,7 @@ fn header(fixture: Fixture) -> Header {
     let (icon, color, level, status, profile) = if fixture.charging {
         (
             IconName::BatteryCharging,
-            Color::Success,
+            Color::Level(Level::Success),
             "64%",
             "Charging · limit 80%",
             IconName::Zap,
@@ -77,8 +77,8 @@ fn header(fixture: Fixture) -> Header {
     }
 }
 
-fn level(id: &str, icon: IconName, value: u8, muted: bool) -> Level {
-    Level {
+fn level(id: &str, icon: IconName, value: u8, muted: bool) -> LevelSlider {
+    LevelSlider {
         id: id.to_string().into(),
         icon,
         value,
@@ -235,7 +235,7 @@ fn device(
         icon,
         connected,
         paired,
-        battery: connected.then_some((IconName::BatteryMedium, 80)),
+        battery: connected.then_some((IconName::BatteryMedium, 80, Level::Neutral)),
         busy: busy.map(|text| text.to_string().into()),
         hovered: false,
         on_click: None,

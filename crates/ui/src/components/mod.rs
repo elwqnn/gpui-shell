@@ -54,13 +54,13 @@ pub mod virtual_list;
 mod scroll_metrics;
 
 pub use accordion::{Accordion, AccordionItem};
-pub use avatar::{Avatar, AvatarSize, Chip, ChipStyle, CountBadge, Facepile};
-pub use banner::{Banner, Notification, Severity};
+pub use avatar::{Avatar, AvatarSize, Chip, CountBadge, Facepile};
+pub use banner::{Banner, Notification};
 pub use breadcrumb::{Breadcrumb, BreadcrumbItem};
 pub use button::{
     Button, ButtonBuilder, ButtonCommon, ButtonLike, ButtonLink, ButtonSize, ButtonStyle,
     CopyButton, IconButton, SelectableButton, SplitButton, SplitButtonKind, SplitButtonStyle,
-    TintColor, ToggleButtonGroup, ToggleButtonGroupStyle, ToggleButtonSimple, ToggleButtonWithIcon,
+    ToggleButtonGroup, ToggleButtonGroupStyle, ToggleButtonSimple, ToggleButtonWithIcon,
 };
 pub use callout::{BorderPosition, Callout};
 pub use checkbox::{Checkbox, CheckboxSize};
@@ -92,7 +92,7 @@ pub use navigable::{Navigable, NavigableEntry};
 pub use pagination::Pagination;
 pub use panel_header::PanelHeader;
 pub use popover::{Popover, anchored_popover};
-pub use progress::{CircularProgress, ProgressBar, ProgressTone};
+pub use progress::{CircularProgress, ProgressBar};
 pub use radio::Radio;
 pub use scrollbar::{Scrollbar, ScrollbarAxis};
 pub use section_label::SectionLabel;

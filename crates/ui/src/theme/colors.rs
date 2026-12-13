@@ -2,6 +2,8 @@
 
 use gpui::Hsla;
 
+use super::Level;
+
 /// A semantic color reference that components use instead of raw [`Hsla`].
 #[derive(Debug, Default, Clone, Copy, PartialEq)]
 pub enum Color {
@@ -18,20 +20,8 @@ pub enum Color {
     Accent,
     /// Selected foreground - used for items in the selected/active state.
     Selected,
-    /// Hint or suggestion text.
-    Hint,
-    /// Visually hidden / strongly de-emphasized foreground.
-    Hidden,
-    /// Intentionally ignored item.
-    Ignored,
-    /// Success / positive status.
-    Success,
-    /// Warning / caution status.
-    Warning,
-    /// Error / destructive status.
-    Error,
-    /// Informational status.
-    Info,
+    /// A [`Level`]'s foreground.
+    Level(Level),
     /// Raw color, bypassing the theme.
     Custom(Hsla),
 }
@@ -45,13 +35,8 @@ impl Color {
             Self::Placeholder => colors.text_placeholder,
             Self::Disabled => colors.text_disabled,
             Self::Accent | Self::Selected => colors.text_accent,
-            Self::Hint => colors.status.hint,
-            Self::Hidden => colors.status.hidden,
-            Self::Ignored => colors.status.ignored,
-            Self::Success => colors.status.success,
-            Self::Warning => colors.status.warning,
-            Self::Error => colors.status.error,
-            Self::Info => colors.status.info,
+            Self::Level(Level::Accent) => colors.text_accent,
+            Self::Level(level) => colors.level(*level).fg,
             Self::Custom(hsla) => *hsla,
         }
     }
@@ -92,51 +77,6 @@ pub struct StatusColors {
     pub ignored: Hsla,
     pub ignored_background: Hsla,
     pub ignored_border: Hsla,
-}
-
-impl StatusColors {
-    /// Pick a status color from a 0-100 usage percentage.
-    pub fn from_percentage(&self, value: u32) -> Hsla {
-        if value >= 90 {
-            self.error
-        } else if value >= 70 {
-            self.warning
-        } else {
-            self.success
-        }
-    }
-
-    /// Pick a status color from a temperature in degrees Celsius.
-    pub fn from_temperature(&self, temp: i32) -> Hsla {
-        if temp >= 85 {
-            self.error
-        } else if temp >= 70 {
-            self.warning
-        } else {
-            self.success
-        }
-    }
-
-    /// The attention colour a usage percentage earns, if any: warning from
-    /// 70, error from 90, nothing below. For readouts that should stay
-    /// neutral until something is actually wrong.
-    pub fn usage_attention(&self, value: u32) -> Option<Hsla> {
-        match value {
-            90.. => Some(self.error),
-            70.. => Some(self.warning),
-            _ => None,
-        }
-    }
-
-    /// [`usage_attention`](Self::usage_attention) for a temperature in
-    /// degrees Celsius: warning from 70, error from 85.
-    pub fn temperature_attention(&self, temp: i32) -> Option<Hsla> {
-        match temp {
-            85.. => Some(self.error),
-            70.. => Some(self.warning),
-            _ => None,
-        }
-    }
 }
 
 /// The semantic color palette powering every component.

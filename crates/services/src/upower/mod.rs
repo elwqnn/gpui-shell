@@ -16,7 +16,7 @@ use tracing::{debug, info, warn};
 use zbus::Connection;
 
 use crate::lifecycle::{Lifecycle, ManagedService, RunToken};
-pub use dbus::{BatteryLevel, BatteryState, DeviceType, WarningLevel};
+pub use dbus::{BatteryState, DeviceType, WarningLevel};
 use dbus::{DeviceProxy, PowerProfilesProxy, UPowerService};
 
 /// Power profile (performance/balanced/power-saver).
@@ -72,6 +72,25 @@ impl PowerProfile {
     }
 }
 
+/// How close a battery is to running out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BatteryLevel {
+    Critical,
+    Low,
+    Normal,
+}
+
+impl BatteryLevel {
+    /// UPower's default thresholds, for a charge with no warning level of its own.
+    pub fn from_percent(percent: u8) -> Self {
+        match percent {
+            0..=5 => Self::Critical,
+            6..=20 => Self::Low,
+            _ => Self::Normal,
+        }
+    }
+}
+
 /// Battery data from UPower.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct BatteryData {
@@ -91,8 +110,6 @@ pub struct BatteryData {
     pub energy_rate: Option<f64>,
     /// Warning level from UPower.
     pub warning_level: WarningLevel,
-    /// Coarse battery level.
-    pub battery_level: BatteryLevel,
     /// Icon name suggested by UPower.
     pub icon_name: String,
 }
@@ -111,20 +128,16 @@ impl BatteryData {
         matches!(self.state, BatteryState::FullyCharged)
     }
 
-    /// Check if the battery is in a critical state.
-    pub fn is_critical(&self) -> bool {
-        matches!(
-            self.warning_level,
-            WarningLevel::Critical | WarningLevel::Action
-        )
-    }
-
-    /// Check if the battery is low.
-    pub fn is_low(&self) -> bool {
-        matches!(
-            self.warning_level,
-            WarningLevel::Low | WarningLevel::Critical | WarningLevel::Action
-        )
+    /// UPower's warning level, or the charge when UPower reports none.
+    pub fn level(&self) -> BatteryLevel {
+        match self.warning_level {
+            WarningLevel::Critical | WarningLevel::Action => BatteryLevel::Critical,
+            WarningLevel::Low => BatteryLevel::Low,
+            WarningLevel::None | WarningLevel::Discharging => BatteryLevel::Normal,
+            // Charging never colours (D4).
+            WarningLevel::Unknown if self.is_charging() => BatteryLevel::Normal,
+            WarningLevel::Unknown => BatteryLevel::from_percent(self.percentage),
+        }
     }
 
     /// Format time remaining as a human-readable string.
@@ -265,7 +278,6 @@ impl UPowerData {
         let temperature = device.temperature().await.ok().filter(|&t| t > 0.0);
         let energy_rate = device.energy_rate().await.ok().filter(|&r| r != 0.0);
         let warning_level = device.warning_level().await.unwrap_or_default();
-        let battery_level = device.battery_level().await.unwrap_or_default();
         let icon_name = device.icon_name().await.unwrap_or_default();
 
         BatteryData {
@@ -277,7 +289,6 @@ impl UPowerData {
             temperature,
             energy_rate,
             warning_level,
-            battery_level,
             icon_name,
         }
     }
@@ -644,5 +655,38 @@ impl ManagedService for UPowerSubscriber {
             let subscriber = subscriber.clone();
             async move { subscriber.run_from_scratch(token).await }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn level_falls_back_to_the_charge() {
+        let battery = |warning_level, percentage| BatteryData {
+            warning_level,
+            percentage,
+            ..Default::default()
+        };
+        assert_eq!(battery(WarningLevel::Low, 80).level(), BatteryLevel::Low);
+        assert_eq!(battery(WarningLevel::None, 3).level(), BatteryLevel::Normal);
+        assert_eq!(
+            battery(WarningLevel::Unknown, 5).level(),
+            BatteryLevel::Critical
+        );
+        assert_eq!(
+            battery(WarningLevel::Unknown, 20).level(),
+            BatteryLevel::Low
+        );
+        assert_eq!(
+            battery(WarningLevel::Unknown, 21).level(),
+            BatteryLevel::Normal
+        );
+        let charging = BatteryData {
+            state: BatteryState::Charging,
+            ..battery(WarningLevel::Unknown, 3)
+        };
+        assert_eq!(charging.level(), BatteryLevel::Normal);
     }
 }

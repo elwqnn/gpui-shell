@@ -26,7 +26,7 @@ impl Render for ModalStory {
                 vec![example(
                     "Click to open",
                     Button::new("btn-open-modal", "Open modal")
-                        .style(ButtonStyle::Tinted(TintColor::Accent))
+                        .style(ButtonStyle::Tinted(Level::Accent))
                         .on_click({
                             let weak = weak.clone();
                             move |_event, window, cx| {
@@ -69,7 +69,7 @@ impl Render for ModalStory {
                                 )
                                 .child(
                                     Button::new("modal-delete", "Delete")
-                                        .style(ButtonStyle::Tinted(TintColor::Accent))
+                                        .style(ButtonStyle::Tinted(Level::Accent))
                                         .on_click({
                                             let weak = weak_buttons.clone();
                                             move |_, _, cx| {

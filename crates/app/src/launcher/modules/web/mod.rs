@@ -1,7 +1,7 @@
 pub mod config;
 
 use gpui::Context;
-use ui::{ChipStyle, IconName};
+use ui::{IconName, Level};
 
 use self::config::{WebConfig, WebProviderConfig};
 use crate::launcher::action::{Action, ActionPanel};
@@ -98,7 +98,7 @@ impl WebSearchModule {
             .fact("URL", full.trim_start_matches("https://").to_string())
             .fact("Default", if provider.default { "yes" } else { "no" });
         if provider.default {
-            inspector = inspector.tag("default", ChipStyle::Default);
+            inspector = inspector.tag("default", Level::Muted);
         }
         if !search.is_empty() {
             let others = self

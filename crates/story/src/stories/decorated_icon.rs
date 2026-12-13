@@ -3,9 +3,7 @@ use crate::prelude::*;
 pub struct DecoratedIconStory;
 
 impl Render for DecoratedIconStory {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let colors = cx.theme().colors();
-
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
         v_flex().gap(Spacing::Large.pixels()).child(example_group(
             "DecoratedIcon",
             vec![
@@ -17,22 +15,22 @@ impl Render for DecoratedIconStory {
                         .child(DecoratedIcon::new(
                             Icon::new(IconName::File),
                             IconSize::Medium,
-                            Some(IconDecoration::dot(colors.status.info)),
+                            Some(IconDecoration::dot(Level::Accent)),
                         ))
                         .child(DecoratedIcon::new(
                             Icon::new(IconName::File),
                             IconSize::Medium,
-                            Some(IconDecoration::dot(colors.status.warning)),
+                            Some(IconDecoration::dot(Level::Warning)),
                         ))
                         .child(DecoratedIcon::new(
                             Icon::new(IconName::File),
                             IconSize::Medium,
-                            Some(IconDecoration::dot(colors.status.error)),
+                            Some(IconDecoration::dot(Level::Error)),
                         ))
                         .child(DecoratedIcon::new(
                             Icon::new(IconName::File),
                             IconSize::Medium,
-                            Some(IconDecoration::dot(colors.status.success)),
+                            Some(IconDecoration::dot(Level::Success)),
                         ))
                         .into_any_element(),
                 ),
@@ -49,7 +47,7 @@ impl Render for DecoratedIconStory {
                         .child(DecoratedIcon::new(
                             Icon::new(IconName::Folder),
                             IconSize::XLarge,
-                            Some(IconDecoration::dot(colors.status.info).size(px(10.0))),
+                            Some(IconDecoration::dot(Level::Accent)),
                         ))
                         .into_any_element(),
                 ),

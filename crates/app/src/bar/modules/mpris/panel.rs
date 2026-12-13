@@ -5,7 +5,8 @@ use std::time::Duration;
 
 use gpui::{Context, ScrollHandle, Window, prelude::*};
 use services::{
-    MprisCommand, MprisData, MprisPlayerData, MprisSubscriber, PlaybackStatus, PlayerCommand,
+    MprisCommand, MprisData, MprisPlayerData, MprisSubscriber, Percent, PlaybackStatus,
+    PlayerCommand,
 };
 use ui::image_source;
 use ui::patterns::Handler;
@@ -59,7 +60,7 @@ impl MprisPanel {
             .and_then(|m| m.artists.as_ref())
             .map(|a| a.join(", "))
             .filter(|a| !a.is_empty());
-        let volume = player.volume.unwrap_or(0.0);
+        let volume = player.volume.unwrap_or_default();
         let service = player.service.as_str();
         MediaPlayer {
             id: player.service.clone().into(),
@@ -78,13 +79,13 @@ impl MprisPanel {
                 .map(image_source),
             position_us: player.position_us().unwrap_or(0),
             duration_us: player.duration_us.unwrap_or(0),
-            volume: player.volume,
+            volume: player.volume.map(Percent::get),
             controls: player.can_control.then(|| PlayerControls {
                 on_previous: self.command(service, PlayerCommand::Prev),
                 on_play_pause: self.command(service, PlayerCommand::PlayPause),
                 on_next: self.command(service, PlayerCommand::Next),
-                on_volume_down: self.command(service, PlayerCommand::Volume(volume - 5.0)),
-                on_volume_up: self.command(service, PlayerCommand::Volume(volume + 5.0)),
+                on_volume_down: self.command(service, PlayerCommand::Volume(volume.step(-5.))),
+                on_volume_up: self.command(service, PlayerCommand::Volume(volume.step(5.))),
             }),
         }
     }

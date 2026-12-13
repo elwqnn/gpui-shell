@@ -36,7 +36,7 @@ fn item(
         body: body.to_string().into(),
         image: None,
         actions: Vec::new(),
-        critical: false,
+        level: Level::Neutral,
         close_icon: IconName::Close.into(),
         on_dismiss: Some(noop()),
         on_click: Some(noop()),
@@ -73,7 +73,7 @@ fn spotify(time: &str) -> NotificationItem {
 
 fn shell_error() -> NotificationItem {
     NotificationItem {
-        critical: true,
+        level: Level::Error,
         ..item(
             3,
             "GPUi Shell",
@@ -207,7 +207,7 @@ pub fn critical(_: &mut Window, cx: &mut App) -> AnyView {
         || {
             vec![(
                 NotificationItem {
-                    critical: true,
+                    level: Level::Error,
                     ..signal("14:31")
                 },
                 None,
@@ -226,17 +226,13 @@ impl Render for Toasts {
             .children(
                 [
                     (
-                        Severity::Info,
+                        Level::Accent,
                         "Update ready",
                         "Version 0.9 installs on restart.",
                     ),
-                    (Severity::Success, "Saved", "Your changes were saved."),
-                    (Severity::Warning, "Battery at 15%", "Plug in soon."),
-                    (
-                        Severity::Error,
-                        "Sync failed",
-                        "Check the network and retry.",
-                    ),
+                    (Level::Success, "Saved", "Your changes were saved."),
+                    (Level::Warning, "Battery at 15%", "Plug in soon."),
+                    (Level::Error, "Sync failed", "Check the network and retry."),
                 ]
                 .map(|(severity, title, body)| {
                     Notification::new(severity, title)

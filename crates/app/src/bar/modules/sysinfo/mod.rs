@@ -2,11 +2,11 @@
 //!
 //! Clicking the widget opens the launcher's system info module.
 
-use gpui::{AnyElement, Context, Hsla, Window, prelude::*};
+use gpui::{AnyElement, Context, Window, prelude::*};
 use services::SysInfoData;
 use ui::patterns::Chrome;
 use ui::patterns::bar::parts;
-use ui::{ButtonCommon, ButtonLike, ButtonStyle, Clickable, IconName};
+use ui::{ButtonCommon, ButtonLike, ButtonStyle, Clickable, IconName, Level, Thresholds};
 
 mod config;
 pub use config::SysInfoConfig;
@@ -38,7 +38,7 @@ pub struct SysInfo {
 struct SysInfoStat {
     icon: IconName,
     text: String,
-    attention: Option<Hsla>,
+    level: Level,
 }
 
 impl SysInfo {
@@ -74,14 +74,14 @@ impl SysInfo {
     fn stats(&self, ctx: &BarCtx, config: &SysInfoConfig) -> Vec<SysInfoStat> {
         let mut stats = Vec::new();
 
-        let usage_ink = |usage: u32| ctx.ink.status.usage_attention(usage);
+        let usage = |usage: u32| Level::from_ratio(usage as f32, &Thresholds::USAGE);
 
         if config.show_cpu {
             let cpu_usage = self.data.cpu_usage;
             stats.push(SysInfoStat {
                 icon: self.cpu_icon(),
                 text: style::compact_percent(ctx, cpu_usage),
-                attention: usage_ink(cpu_usage),
+                level: usage(cpu_usage),
             });
         }
 
@@ -90,7 +90,7 @@ impl SysInfo {
             stats.push(SysInfoStat {
                 icon: self.memory_icon(),
                 text: style::compact_percent(ctx, memory_usage),
-                attention: usage_ink(memory_usage),
+                level: usage(memory_usage),
             });
         }
 
@@ -108,7 +108,7 @@ impl SysInfo {
                 } else {
                     format!("{temp}°C")
                 },
-                attention: ctx.ink.status.temperature_attention(temp),
+                level: Level::from_ratio(temp as f32, &Thresholds::TEMPERATURE),
             });
         }
 
@@ -128,7 +128,7 @@ impl SysInfo {
                 parts::stats(ctx).children(
                     stats
                         .into_iter()
-                        .map(|stat| parts::stat(ctx, stat.icon, stat.text, stat.attention)),
+                        .map(|stat| parts::stat(ctx, stat.icon, stat.text, stat.level)),
                 ),
             )
             .into_any_element()

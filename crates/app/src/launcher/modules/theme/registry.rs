@@ -3,7 +3,7 @@
 //! module; this page observes it.
 
 use gpui::{Context, Entity, SharedString};
-use ui::{ChipStyle, Color, IconName};
+use ui::{Color, IconName, Level};
 
 use super::{Registry, Source, ThemeModule};
 use crate::launcher::action::{Action, ActionPanel, Outcome};
@@ -17,7 +17,7 @@ pub struct RegistryPage {
 /// A provider's state, worded for the row, the tag and the detail.
 struct Status {
     label: &'static str,
-    color: Color,
+    level: Level,
     detail: SharedString,
 }
 
@@ -59,7 +59,7 @@ impl RegistryPage {
         Item::new(provider.id, provider.name)
             .icon(Source::Registry.icon())
             .keywords(provider.repo)
-            .meta(Meta::text(status.label).dot(status.color))
+            .meta(Meta::text(status.label).dot(Color::Level(status.level)))
             .inspector(inspector(registry, &status))
             .actions(actions)
     }
@@ -99,17 +99,17 @@ fn status(registry: &Registry, fetching: bool, error: Option<&SharedString>) -> 
     match (fetching, error, registry.cached) {
         (true, _, true) => Status {
             label: "Updating…",
-            color: Color::Muted,
+            level: Level::Muted,
             detail: "Pulling the latest schemes".into(),
         },
         (true, _, false) => Status {
             label: "Cloning…",
-            color: Color::Muted,
+            level: Level::Muted,
             detail: format!("Cloning {repo}").into(),
         },
         (false, Some(error), _) => Status {
             label: "Failed",
-            color: Color::Error,
+            level: Level::Error,
             detail: error.clone(),
         },
         (false, None, true) => {
@@ -119,13 +119,13 @@ fn status(registry: &Registry, fetching: bool, error: Option<&SharedString>) -> 
             }
             Status {
                 label: "Downloaded",
-                color: Color::Success,
+                level: Level::Success,
                 detail: detail.into(),
             }
         }
         (false, None, false) => Status {
             label: "Not downloaded",
-            color: Color::Muted,
+            level: Level::Muted,
             detail: format!("Not downloaded · {repo}").into(),
         },
     }
@@ -133,13 +133,8 @@ fn status(registry: &Registry, fetching: bool, error: Option<&SharedString>) -> 
 
 fn inspector(registry: &Registry, status: &Status) -> Inspector {
     let provider = registry.provider;
-    let style = match status.color {
-        Color::Success => ChipStyle::Success,
-        Color::Error => ChipStyle::Error,
-        _ => ChipStyle::Default,
-    };
     Inspector::new(provider.name)
-        .tag(status.label, style)
+        .tag(status.label, status.level)
         .subtitle(status.detail.clone())
         .fact("Schemes", registry.schemes.to_string())
         .fact(

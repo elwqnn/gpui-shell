@@ -14,6 +14,7 @@ use futures_util::stream::select_all;
 use tracing::{debug, info, trace};
 use zbus::{Connection, fdo::DBusProxy, zvariant::OwnedValue};
 
+use crate::Percent;
 use crate::jobs::JobQueue;
 use crate::lifecycle::{Lifecycle, ManagedService, RunToken};
 
@@ -127,7 +128,7 @@ pub struct MprisPlayerData {
     pub metadata: Option<MprisPlayerMetadata>,
     pub art_url: Option<String>,
     pub duration_us: Option<i64>,
-    pub volume: Option<f64>,
+    pub volume: Option<Percent>,
     pub state: PlaybackStatus,
     pub can_control: bool,
     pub position: Option<PlaybackPosition>,
@@ -204,7 +205,7 @@ pub enum PlayerCommand {
     Prev,
     PlayPause,
     Next,
-    Volume(f64),
+    Volume(Percent),
 }
 
 /// Reactive MPRIS subscriber.
@@ -263,8 +264,7 @@ impl MprisSubscriber {
                 proxy.next().await?;
             }
             PlayerCommand::Volume(v) => {
-                let normalized = (v.clamp(0.0, 100.0)) / 100.0;
-                proxy.set_volume(normalized).await?;
+                proxy.set_volume(v.ratio()).await?;
             }
         }
 
@@ -345,7 +345,7 @@ async fn fetch_mpris_data(conn: &Connection) -> anyhow::Result<MprisData> {
         let metadata = metadata_raw.clone().map(MprisPlayerMetadata::from);
         let art_url = metadata_raw.as_ref().and_then(metadata_art_url);
         let duration_us = metadata_raw.as_ref().and_then(metadata_duration_us);
-        let volume = proxy.volume().await.ok().map(|v| v * 100.0);
+        let volume = proxy.volume().await.ok().map(Percent::from_ratio);
         let state = proxy
             .playback_status()
             .await
@@ -567,13 +567,13 @@ async fn run_listener(
                 let Ok(raw_volume) = proxy.volume().await else {
                     continue;
                 };
-                let new_volume = raw_volume * 100.0;
+                let new_volume = Percent::from_ratio(raw_volume);
 
                 let mut guard = data.lock_mut();
                 if let Some(player) = guard.players.iter_mut().find(|p| p.service == service) {
                     let changed = player
                         .volume
-                        .map(|v| (v - new_volume).abs() > 0.01)
+                        .map(|v| (v.get() - new_volume.get()).abs() > 0.01)
                         .unwrap_or(true);
                     if changed {
                         player.volume = Some(new_volume);

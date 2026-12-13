@@ -9,7 +9,7 @@ use gpui::{
 use super::{ElementBuilder, Handler, Lead, render_picture};
 use crate::{
     ActiveTheme, Base16Palette, CircularProgress, Color, Icon, IconName, IconSize, IconSource,
-    Label, LabelCommon, Radius, Spacing, StyledExt, TextRole, radius_px,
+    Label, LabelCommon, Level, Radius, Spacing, StyledExt, TextRole, Thresholds, radius_px,
 };
 
 fn hero_width() -> Pixels {
@@ -347,7 +347,9 @@ impl Hero {
                 summary,
                 history,
             } => {
-                let tone = meter_color(*level, cx);
+                let tone = colors
+                    .level(Level::from_ratio(level.clamp(0., 1.), &Thresholds::METER))
+                    .fg;
                 let peak = history.iter().copied().fold(0f32, f32::max);
                 let shown = history.len().saturating_sub(CHART_BARS);
                 let last = history.len().saturating_sub(1);
@@ -366,7 +368,7 @@ impl Hero {
                         .bg(if ix == last {
                             colors.accent
                         } else {
-                            colors.status.success
+                            colors.level(Level::Success).fg
                         })
                 });
                 let dial = grid(24.);
@@ -652,15 +654,6 @@ impl Hero {
                 .child(build(window, cx))
                 .into_any_element(),
         }
-    }
-}
-
-fn meter_color(level: f32, cx: &App) -> Hsla {
-    let colors = cx.theme().colors();
-    match level {
-        l if l > 0.8 => colors.status.error,
-        l if l >= 0.5 => colors.accent,
-        _ => colors.status.success,
     }
 }
 

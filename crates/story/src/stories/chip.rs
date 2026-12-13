@@ -12,31 +12,23 @@ impl Render for ChipStory {
                     example("Default", Chip::new("Default").into_any_element()),
                     example(
                         "Accent",
-                        Chip::new("Accent")
-                            .style(ChipStyle::Accent)
-                            .into_any_element(),
+                        Chip::new("Accent").level(Level::Accent).into_any_element(),
                     ),
                     example(
                         "Success",
                         Chip::new("Success")
-                            .style(ChipStyle::Success)
+                            .level(Level::Success)
                             .into_any_element(),
                     ),
                     example(
                         "Warning",
                         Chip::new("Warning")
-                            .style(ChipStyle::Warning)
+                            .level(Level::Warning)
                             .into_any_element(),
                     ),
                     example(
                         "Error",
-                        Chip::new("Error")
-                            .style(ChipStyle::Error)
-                            .into_any_element(),
-                    ),
-                    example(
-                        "Info",
-                        Chip::new("Info").style(ChipStyle::Info).into_any_element(),
+                        Chip::new("Error").level(Level::Error).into_any_element(),
                     ),
                 ],
             ))

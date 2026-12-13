@@ -74,7 +74,7 @@ pub(super) fn notification_item(
                 )
             })
             .collect(),
-        critical: notification.urgency == 2,
+        level: crate::status::urgency(notification.urgency),
         close_icon: cx.config().notification.icons.close(),
         on_dismiss: Some(send(subscriber, NotificationCommand::Dismiss(id))),
         on_click: notification.has_default_action().then(|| -> Handler {

@@ -24,6 +24,7 @@ use libpulse_binding::{
 };
 use tracing::{debug, error};
 
+use crate::Percent;
 use crate::jobs::{JobQueue, JobReceiver};
 use crate::lifecycle::{Lifecycle, ManagedService, RunToken};
 
@@ -33,12 +34,12 @@ const DEFAULT_SOURCE: &str = "@DEFAULT_SOURCE@";
 /// Audio device data.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct AudioData {
-    /// Sink (output) volume as percentage (0-100).
-    pub sink_volume: u8,
+    /// Sink (output) volume, in whole percents.
+    pub sink_volume: Percent,
     /// Whether the sink is muted.
     pub sink_muted: bool,
-    /// Source (input) volume as percentage (0-100).
-    pub source_volume: u8,
+    /// Source (input) volume, in whole percents.
+    pub source_volume: Percent,
     /// Whether the source is muted.
     pub source_muted: bool,
 }
@@ -46,10 +47,8 @@ pub struct AudioData {
 /// Commands for controlling audio.
 #[derive(Debug, Clone)]
 pub enum AudioCommand {
-    /// Set sink (output) volume as percentage (0-100).
-    SetSinkVolume(u8),
-    /// Set source (input) volume as percentage (0-100).
-    SetSourceVolume(u8),
+    SetSinkVolume(Percent),
+    SetSourceVolume(Percent),
     /// Toggle sink mute state.
     ToggleSinkMute,
     /// Toggle source mute state.
@@ -169,15 +168,14 @@ fn wake(tx: &UnixStream) {
     let _ = (&*tx).write(&[1]);
 }
 
-/// Convert PulseAudio volume to percentage (0-100).
-fn volume_to_percent(volume: Volume) -> u8 {
+/// Whole percents, so a channel's rounding noise never reads as a change.
+fn volume_to_percent(volume: Volume) -> Percent {
     let ratio = volume.0 as f64 / Volume::NORMAL.0 as f64;
-    (ratio * 100.0).round().clamp(0.0, 100.0) as u8
+    Percent::new((ratio * 100.).round())
 }
 
-/// Convert a percentage (0-100) to a PulseAudio volume.
-fn percent_to_volume(percent: u8) -> Volume {
-    Volume((Volume::NORMAL.0 as f64 * percent.min(100) as f64 / 100.0).round() as u32)
+fn percent_to_volume(percent: Percent) -> Volume {
+    Volume((Volume::NORMAL.0 as f64 * percent.ratio()).round() as u32)
 }
 
 /// What the mainloop thread knows about the default devices.
@@ -322,9 +320,9 @@ fn run(
             if published.as_ref() != Some(&current) {
                 debug!(
                     "Audio state: sink={}% (muted={}), source={}% (muted={})",
-                    current.sink_volume,
+                    current.sink_volume.get(),
                     current.sink_muted,
-                    current.source_volume,
+                    current.source_volume.get(),
                     current.source_muted
                 );
                 token.write(data, |data| *data = current.clone());
@@ -363,13 +361,13 @@ fn apply(
     introspector: &mut Introspector,
     local: &mut Local,
 ) -> anyhow::Result<()> {
-    let step = |current: u8, delta: i8| (current as i16 + delta as i16).clamp(0, 100) as u8;
     let data = &local.data;
+    let step = |current: Percent, delta: i8| Some(current.step(delta.into()));
     let (sink, volume, toggle_mute) = match command {
-        AudioCommand::SetSinkVolume(v) => (true, Some(v.min(100)), false),
-        AudioCommand::SetSourceVolume(v) => (false, Some(v.min(100)), false),
-        AudioCommand::AdjustSinkVolume(d) => (true, Some(step(data.sink_volume, d)), false),
-        AudioCommand::AdjustSourceVolume(d) => (false, Some(step(data.source_volume, d)), false),
+        AudioCommand::SetSinkVolume(v) => (true, Some(v), false),
+        AudioCommand::SetSourceVolume(v) => (false, Some(v), false),
+        AudioCommand::AdjustSinkVolume(d) => (true, step(data.sink_volume, d), false),
+        AudioCommand::AdjustSourceVolume(d) => (false, step(data.source_volume, d), false),
         AudioCommand::ToggleSinkMute => (true, None, true),
         AudioCommand::ToggleSourceMute => (false, None, true),
     };
@@ -425,9 +423,10 @@ mod tests {
 
     #[test]
     fn percent_and_volume_round_trip() {
-        for percent in [0, 1, 33, 50, 99, 100] {
+        for percent in [0., 1., 33., 50., 99., 100.] {
+            let percent = Percent::new(percent);
             assert_eq!(volume_to_percent(percent_to_volume(percent)), percent);
         }
-        assert_eq!(percent_to_volume(150), Volume::NORMAL);
+        assert_eq!(percent_to_volume(Percent::new(150.)), Volume::NORMAL);
     }
 }

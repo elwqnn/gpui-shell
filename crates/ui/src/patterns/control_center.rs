@@ -11,7 +11,7 @@ use super::surface::{card, on_click};
 use crate::{
     ActiveTheme, Banner, Button, ButtonCommon, ButtonSize, ButtonStyle, Chip, Clickable, Color,
     Disableable, Divider, EmptyState, F32Handler, Icon, IconButton, IconName, IconSize, Indicator,
-    InputField, Label, LabelCommon, ListItem, PanelHeader, Radius, SectionLabel, Severity, Slider,
+    InputField, Label, LabelCommon, Level, ListItem, PanelHeader, Radius, SectionLabel, Slider,
     Spacing, Spinner, TextRole, ToggleTile, Toggleable, dimension, h_flex, swap_on_row_hover,
     tooltip_above, v_flex,
 };
@@ -157,7 +157,7 @@ impl RenderOnce for Header {
 }
 
 #[derive(IntoElement)]
-pub struct Level {
+pub struct LevelSlider {
     pub id: SharedString,
     pub icon: IconName,
     pub value: u8,
@@ -169,7 +169,7 @@ pub struct Level {
     pub on_increase: Option<Handler>,
 }
 
-impl RenderOnce for Level {
+impl RenderOnce for LevelSlider {
     fn render(self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
         let id = |part: &str| SharedString::from(format!("{}-{part}", self.id));
         let sm = ButtonSize::Compact;
@@ -189,7 +189,7 @@ impl RenderOnce for Level {
                             ButtonSize::Default,
                             self.on_icon,
                         )
-                        .when(self.muted, |button| button.icon_color(Color::Error)),
+                        .when(self.muted, |button| button.icon_color(Color::Muted)),
                     )
                     .child(
                         div().flex_1().min_w_0().child(
@@ -224,7 +224,7 @@ impl RenderOnce for Level {
     }
 }
 
-pub fn levels_card(levels: impl IntoIterator<Item = Level>, cx: &App) -> Div {
+pub fn levels_card(levels: impl IntoIterator<Item = LevelSlider>, cx: &App) -> Div {
     card(cx).children(levels)
 }
 
@@ -458,9 +458,11 @@ impl RenderOnce for NetworkRow {
                 ),
                 NetworkState::Open => None,
                 NetworkState::Connecting => Some(spinner()),
-                NetworkState::Failed => {
-                    Some(Indicator::dot().color(Color::Error).into_any_element())
-                }
+                NetworkState::Failed => Some(
+                    Indicator::dot()
+                        .color(Color::Level(Level::Error))
+                        .into_any_element(),
+                ),
             };
             let forget = hovered
                 .then(|| {
@@ -497,8 +499,8 @@ pub struct DeviceRow {
     pub icon: IconName,
     pub connected: bool,
     pub paired: bool,
-    /// The battery icon and level of a connected device.
-    pub battery: Option<(IconName, u8)>,
+    /// The battery icon, charge and level of a connected device.
+    pub battery: Option<(IconName, u8, Level)>,
     /// "Pairing...", "Removing..." while the queue works on it.
     pub busy: Option<SharedString>,
     pub hovered: bool,
@@ -519,19 +521,18 @@ impl RenderOnce for DeviceRow {
                 return items;
             }
             if self.connected
-                && let Some((icon, level)) = self.battery
+                && let Some((icon, charge, level)) = self.battery
             {
                 let color = match level {
-                    0..=20 => Color::Error,
-                    21..=40 => Color::Warning,
-                    _ => Color::Muted,
+                    Level::Neutral => Color::Muted,
+                    level => Color::Level(level),
                 };
                 items.push(
                     h_flex()
                         .gap(Spacing::Medium.pixels())
                         .child(Icon::new(icon).size(IconSize::Medium).color(color))
                         .child(
-                            Label::new(crate::format_percent(level))
+                            Label::new(crate::format_percent(charge))
                                 .role(TextRole::DataSm)
                                 .color(color),
                         )
@@ -700,7 +701,7 @@ impl RenderOnce for PasswordPrompt {
                     .error(self.error.is_some()),
             )
             .when_some(self.error, |prompt, error| {
-                prompt.child(Banner::new(Severity::Error, error))
+                prompt.child(Banner::new(Level::Error, error))
             })
             .child(
                 h_flex().w_full().justify_end().child(

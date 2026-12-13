@@ -37,6 +37,25 @@ const MAX_NOTIFICATION_HISTORY: usize = 200;
 /// release tear down the new server.
 static REGISTRATION: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
+/// The spec's `urgency` hint.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Urgency {
+    Low,
+    #[default]
+    Normal,
+    Critical,
+}
+
+impl Urgency {
+    fn from_hint(hint: u8) -> Self {
+        match hint {
+            0 => Self::Low,
+            2 => Self::Critical,
+            _ => Self::Normal,
+        }
+    }
+}
+
 /// A single desktop notification.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Notification {
@@ -47,7 +66,7 @@ pub struct Notification {
     pub image_path: Option<PathBuf>,
     pub summary: String,
     pub body: String,
-    pub urgency: u8,
+    pub urgency: Urgency,
     pub timeout_ms: i32,
     pub timestamp_ms: i64,
     /// When the popup goes on its own, in unix ms, set only while it is the
@@ -220,7 +239,7 @@ impl NotificationSubscriber {
             app_name: "GPUi Shell".to_string(),
             summary,
             body,
-            urgency: 2,
+            urgency: Urgency::Critical,
             timeout_ms: 0,
             timestamp_ms: Utc::now().timestamp_millis(),
             ..Notification::default()
@@ -602,7 +621,7 @@ impl NotificationServer {
         let urgency = hints
             .get("urgency")
             .and_then(|v| u8::try_from(v.clone()).ok())
-            .unwrap_or(1);
+            .map_or(Urgency::Normal, Urgency::from_hint);
         // Some senders (e.g. Chromium) write the icon/image to a temp file and
         // unlink it shortly after sending the notification, so only keep paths
         // that still exist by the time we parse the hints - otherwise gpui's
@@ -642,7 +661,7 @@ impl NotificationServer {
             hint_string(&hints, &["desktop-entry"]).and_then(|entry| lookup_icon(&entry))
         });
         // The spec: critical notifications don't expire on their own.
-        let timeout_ms = if urgency == 2 {
+        let timeout_ms = if urgency == Urgency::Critical {
             0
         } else if expire_timeout < 0 {
             DEFAULT_TIMEOUT_MS

@@ -259,7 +259,7 @@ pub fn init(cx: &mut App) {
     let volume = map_ref! {
         let status = audio.status_signal(),
         let data = audio.subscribe() =>
-            (status.is_operational(), (data.sink_volume, data.sink_muted))
+            (status.is_operational(), (data.sink_volume.round(), data.sink_muted))
     }
     .to_stream();
     follow(
@@ -271,7 +271,7 @@ pub fn init(cx: &mut App) {
     let brightness = AppState::brightness(cx);
     let level = map_ref! {
         let status = brightness.status_signal(),
-        let data = brightness.subscribe() => (status.is_operational(), data.percentage())
+        let data = brightness.subscribe() => (status.is_operational(), data.percentage().round())
     }
     .to_stream();
     follow(level, |level| OsdKind::Brightness { level }, cx);

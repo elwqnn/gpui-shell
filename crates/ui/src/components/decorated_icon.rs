@@ -1,58 +1,32 @@
 //! DecoratedIcon - an icon with an optional overlay decoration (badge dot).
 
-use crate::theme::{Radius, Spacing, dimension};
-use gpui::{App, Hsla, IntoElement, ParentElement, Pixels, Point, RenderOnce, Styled, Window, div};
+use crate::theme::{Color, Level, Spacing};
+use gpui::{App, IntoElement, ParentElement, RenderOnce, Styled, Window, div};
 
 use crate::components::icon::{Icon, IconSize};
+use crate::components::indicator::Indicator;
 
-/// A small overlay decoration rendered on top of an icon.
+/// An [`Indicator::dot`] pinned to the icon's bottom-right corner.
 #[derive(IntoElement)]
 #[must_use = "IconDecoration does nothing unless rendered"]
 pub struct IconDecoration {
-    color: Hsla,
-    size: Pixels,
-    position: Point<Pixels>,
+    level: Level,
 }
 
 impl IconDecoration {
-    /// Create a dot decoration with the given color.
-    pub fn dot(color: Hsla) -> Self {
-        Self {
-            color,
-            size: dimension(|s| s.dot),
-            position: Point {
-                x: -Spacing::XXSmall.pixels(),
-                y: -Spacing::XXSmall.pixels(),
-            },
-        }
-    }
-
-    pub fn color(mut self, color: Hsla) -> Self {
-        self.color = color;
-        self
-    }
-
-    pub fn size(mut self, size: Pixels) -> Self {
-        self.size = size;
-        self
-    }
-
-    pub fn position(mut self, position: Point<Pixels>) -> Self {
-        self.position = position;
-        self
+    pub fn dot(level: Level) -> Self {
+        Self { level }
     }
 }
 
 impl RenderOnce for IconDecoration {
     fn render(self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
+        let inset = -Spacing::XXSmall.pixels();
         div()
-            .size(self.size)
-            .flex_none()
             .absolute()
-            .bottom(self.position.y)
-            .right(self.position.x)
-            .rounded(Radius::Full.pixels())
-            .bg(self.color)
+            .bottom(inset)
+            .right(inset)
+            .child(Indicator::dot().color(Color::Level(self.level)))
     }
 }
 

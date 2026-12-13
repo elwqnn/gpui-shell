@@ -4,7 +4,7 @@ use gpui::{Hsla, Pixels, px};
 
 use super::{BarRhythm, ChipGeometry};
 use crate::theme::dimension;
-use crate::{IconSize, Spacing, StatusColors, TextRole, Theme, inset_radius};
+use crate::{IconSize, Level, Spacing, TextRole, Theme, inset_radius};
 
 /// The role map of the bar notes `272:8089`.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -21,7 +21,9 @@ pub struct BarInk {
     pub cover: Hsla,
     pub cover_glyph: Hsla,
     pub workspaces: [Hsla; 6],
-    pub status: StatusColors,
+    pub success: Hsla,
+    pub warning: Hsla,
+    pub error: Hsla,
 }
 
 impl BarInk {
@@ -49,7 +51,20 @@ impl BarInk {
                 palette.base05,
                 palette.base04,
             ],
-            status: colors.status,
+            success: colors.level(Level::Success).fg,
+            warning: colors.level(Level::Warning).fg,
+            error: colors.level(Level::Error).fg,
+        }
+    }
+
+    pub fn level(&self, level: Level) -> Hsla {
+        match level {
+            Level::Neutral => self.text,
+            Level::Accent => self.accent,
+            Level::Muted => self.muted,
+            Level::Success => self.success,
+            Level::Warning => self.warning,
+            Level::Error => self.error,
         }
     }
 

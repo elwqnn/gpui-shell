@@ -9,6 +9,7 @@ mod base16;
 mod color_string;
 mod colors;
 mod contrast;
+mod level;
 pub mod motion;
 #[macro_use]
 mod refineable;
@@ -19,7 +20,10 @@ mod typography;
 
 pub use base16::{Base16Palette, WallpaperPalettes};
 pub use colors::{Color, StatusColors, ThemeColors};
-pub use contrast::{composite, contrast_ratio, contrast_violations, state_backgrounds};
+pub use contrast::{
+    CONTRAST_PAIRS, composite, contrast_ratio, contrast_violations, state_backgrounds,
+};
+pub use level::{Level, LevelColors, Thresholds};
 pub use refinement::{StatusColorsRefinement, ThemeColorsRefinement};
 pub use schemes::{DEFAULT_SCHEME, ThemeScheme, builtin_schemes};
 pub use tokens::{

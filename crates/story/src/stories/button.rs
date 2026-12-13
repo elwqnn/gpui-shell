@@ -47,25 +47,25 @@ impl Render for ButtonStory {
                     example(
                         "Accent",
                         Button::new("tint-accent", "Accent")
-                            .style(ButtonStyle::Tinted(TintColor::Accent))
+                            .style(ButtonStyle::Tinted(Level::Accent))
                             .into_any_element(),
                     ),
                     example(
                         "Success",
                         Button::new("tint-success", "Success")
-                            .style(ButtonStyle::Tinted(TintColor::Success))
+                            .style(ButtonStyle::Tinted(Level::Success))
                             .into_any_element(),
                     ),
                     example(
                         "Warning",
                         Button::new("tint-warning", "Warning")
-                            .style(ButtonStyle::Tinted(TintColor::Warning))
+                            .style(ButtonStyle::Tinted(Level::Warning))
                             .into_any_element(),
                     ),
                     example(
                         "Error",
                         Button::new("tint-error", "Error")
-                            .style(ButtonStyle::Tinted(TintColor::Error))
+                            .style(ButtonStyle::Tinted(Level::Error))
                             .into_any_element(),
                     ),
                 ],

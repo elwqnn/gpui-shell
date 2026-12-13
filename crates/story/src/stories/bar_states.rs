@@ -1,7 +1,7 @@
 use gpui::{Div, ElementId, Global, Pixels, Size, Stateful, div};
 use ui::patterns::bar::parts;
 use ui::patterns::frame::{self, FrameSides};
-use ui::patterns::{BarEdge, BarSpec, BarSurface, BatteryTone, Chrome, IslandMember, ScreenFrame};
+use ui::patterns::{BarEdge, BarSpec, BarSurface, Chrome, IslandMember, ScreenFrame};
 
 use crate::prelude::*;
 
@@ -30,7 +30,7 @@ struct Fixture {
     media: Option<(&'static str, &'static str)>,
     tray: &'static [IconName],
     privacy: &'static [IconName],
-    battery: (Option<IconName>, IconName, u32, BatteryTone),
+    battery: (Option<IconName>, IconName, u32, Level),
     unread: usize,
 }
 
@@ -41,7 +41,7 @@ const DEFAULT: Fixture = Fixture {
     media: None,
     tray: &[IconName::Inbox, IconName::Folder, IconName::Moon],
     privacy: &[],
-    battery: (None, IconName::BatteryFull, 99, BatteryTone::Normal),
+    battery: (None, IconName::BatteryFull, 99, Level::Neutral),
     unread: 0,
 };
 
@@ -67,7 +67,7 @@ const BUSY: Fixture = Fixture {
         Some(IconName::Leaf),
         IconName::BatteryLow,
         12,
-        BatteryTone::Low,
+        Level::Warning,
     ),
     unread: 3,
 };
@@ -104,8 +104,13 @@ fn bar(fixture: &Fixture, spec: BarSpec, cx: &App) -> BarSurface {
         ))
     });
     let stats = parts::stats(ctx)
-        .child(parts::stat(ctx, IconName::Cpu, percent(12), None))
-        .child(parts::stat(ctx, IconName::MemoryStick, percent(38), None));
+        .child(parts::stat(ctx, IconName::Cpu, percent(12), Level::Neutral))
+        .child(parts::stat(
+            ctx,
+            IconName::MemoryStick,
+            percent(38),
+            Level::Neutral,
+        ));
     let (icon, app, title) = fixture.window;
     let window = parts::window_title(ctx, Some(icon), Some(app.into()), title.into());
     let (track, artist) = fixture.media.unwrap_or_default();
@@ -136,7 +141,7 @@ fn bar(fixture: &Fixture, spec: BarSpec, cx: &App) -> BarSurface {
         Some(battery),
     );
     let status_chrome =
-        Chrome::STATUS.with_chips(!fixture.privacy.is_empty(), tone != BatteryTone::Normal);
+        Chrome::STATUS.with_chips(!fixture.privacy.is_empty(), tone != Level::Neutral);
     let clock: Vec<String> = if vertical {
         vec!["14".into(), "32".into()]
     } else {

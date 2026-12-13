@@ -6,8 +6,8 @@ use std::rc::Rc;
 
 use gpui::{AnyElement, Bounds, Context, Pixels, Point, Window, canvas, prelude::*};
 use services::{
-    ActiveConnectionInfo, AudioData, BluetoothData, BluetoothState, NetworkData, PrivacyData,
-    UPowerData,
+    ActiveConnectionInfo, AudioData, BatteryLevel, BluetoothData, BluetoothState, NetworkData,
+    PrivacyData, UPowerData,
 };
 use ui::dimension;
 use ui::patterns::Chrome;
@@ -165,7 +165,7 @@ impl Settings {
     }
 
     fn render(&self, ctx: &BarCtx, cx: &mut Context<Self>) -> AnyElement {
-        let volume_icon = icons::volume_icon(self.audio.sink_volume, self.audio.sink_muted);
+        let volume_icon = icons::volume_icon(self.audio.sink_volume.round(), self.audio.sink_muted);
         let battery = style::battery(ctx, &self.upower, true, true);
         let icons: Vec<IconName> = [
             Some(self.network_icon()),
@@ -198,7 +198,7 @@ impl BarWidget for Settings {
             .upower
             .battery
             .as_ref()
-            .is_some_and(|battery| battery.is_low());
+            .is_some_and(|battery| battery.level() != BatteryLevel::Normal);
         Chrome::STATUS.with_chips(!self.privacy_icons().is_empty(), battery_chip)
     }
 

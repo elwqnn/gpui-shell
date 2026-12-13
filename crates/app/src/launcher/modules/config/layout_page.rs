@@ -2,7 +2,7 @@
 //! move, change slot or go; a trailing row per slot adds one.
 
 use gpui::{App, AppContext, Context};
-use ui::{Color, IconName};
+use ui::{Color, IconName, Level};
 
 use super::schema::{ConfigPath, to_value};
 use super::section_page::{file_actions, file_facts, watch_revision};
@@ -155,7 +155,7 @@ impl LayoutPage {
             BarItem::Widget(name) => row.subtitle(name.clone()),
         };
         if unknown {
-            row = row.meta(Meta::text("unknown").dot(Color::Warning));
+            row = row.meta(Meta::text("unknown").dot(Color::Level(Level::Warning)));
         }
 
         let mut panel = ActionPanel::new();
