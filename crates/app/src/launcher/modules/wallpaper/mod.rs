@@ -227,13 +227,41 @@ impl WallpaperModule {
     }
 }
 
+/// One blocking matugen run. `--dry-run` skips the user's templates, hooks and
+/// wallpaper setter; the null stdin stops it prompting for a color.
+fn run_matugen(path: &Path, scheme: &str) -> anyhow::Result<WallpaperPalettes> {
+    let path = path.to_string_lossy();
+    let args = [
+        "image",
+        &path,
+        "--dry-run",
+        "--type",
+        scheme,
+        "--base16-backend",
+        "wal",
+        "--source-color-index",
+        "0",
+        "--json",
+        "hex",
+    ];
+    let output = services::process::output("matugen", &args).map_err(|e| match e.kind() {
+        std::io::ErrorKind::NotFound => anyhow::anyhow!("matugen is not installed"),
+        _ => anyhow::anyhow!("Failed to run matugen: {e}"),
+    })?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let first = stderr.lines().find(|l| !l.trim().is_empty()).unwrap_or("");
+        anyhow::bail!("Matugen failed: {first}");
+    }
+    Base16Palette::from_matugen_json(&output.stdout)
+}
+
 fn generate_theme(path: PathBuf, name: SharedString, scheme: String, apply: bool, cx: &mut App) {
     let global = cx.global_mut::<GeneratedTheme>();
     global.state = Generation::Running(name.clone());
     let latest = global.latest.clone();
 
-    let work =
-        cx.background_spawn(async move { Base16Palette::generate_from_wallpaper(&path, &scheme) });
+    let work = cx.background_spawn(async move { run_matugen(&path, &scheme) });
     crate::task::spawn_latest(cx, &latest, work, move |result, cx| {
         let state = match result {
             Ok(palettes) => {

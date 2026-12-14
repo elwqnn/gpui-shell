@@ -8,6 +8,7 @@ pub mod audio;
 pub mod bluetooth;
 pub mod brightness;
 pub mod bus;
+pub mod cache;
 pub mod clipboard;
 pub mod compositor;
 pub mod core;
@@ -23,6 +24,7 @@ pub mod notification;
 mod percent;
 pub mod privacy;
 pub mod process;
+pub mod recent;
 pub mod status;
 pub mod sysinfo;
 pub mod themes;
@@ -31,7 +33,7 @@ pub mod upower;
 pub mod wallpaper;
 pub mod watcher;
 
-pub use applications::{Application, ApplicationsService};
+pub use applications::{Application, ApplicationsService, Target};
 pub use audio::{AudioCommand, AudioData, AudioSubscriber};
 pub use bluetooth::{
     BluetoothCommand, BluetoothData, BluetoothDevice, BluetoothState, BluetoothSubscriber,
@@ -59,7 +61,7 @@ pub use notification::{
 };
 pub use percent::Percent;
 pub use privacy::{ApplicationNode, Media, PrivacyData, PrivacySubscriber};
-pub use process::spawn_reaped;
+pub use recent::Recent;
 pub use status::ServiceStatus;
 pub use sysinfo::{DiskInfo, NetworkInfo, Sample as SysInfoSample, SysInfoData, SysInfoSubscriber};
 pub use themes::{

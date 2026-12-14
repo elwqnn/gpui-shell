@@ -120,7 +120,7 @@ crate::memory::heap_size!(NotificationData {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct NotificationData {
     /// Shared so a write hands each subscriber pointers, not copies.
-    pub notifications: Vec<Arc<Notification>>,
+    pub notifications: crate::Recent<Arc<Notification>, MAX_NOTIFICATION_HISTORY>,
     pub popup_ids: Vec<u32>,
     /// Set while the pointer holds the popups: their countdowns stand still
     /// at this instant.
@@ -142,10 +142,9 @@ impl NotificationData {
     /// Put `notification` on top, replacing any card with its id.
     fn push(&mut self, notification: Notification) {
         let id = notification.id;
-        self.notifications.retain(|n| n.id != id);
         self.popup_ids.retain(|n| *n != id);
-        self.notifications.insert(0, Arc::new(notification));
-        self.notifications.truncate(MAX_NOTIFICATION_HISTORY);
+        self.notifications
+            .push_by(Arc::new(notification), |old, new| old.id == new.id);
         if !self.dnd {
             self.popup_ids.insert(0, id);
         }
@@ -159,7 +158,7 @@ impl NotificationData {
     fn start_top_countdown(&mut self) {
         let top = self.popup_ids.first().copied();
         let start = self.popups_held_since_ms.unwrap_or_else(now_ms);
-        for item in &mut self.notifications {
+        for item in self.notifications.iter_mut() {
             let expires = (Some(item.id) == top && item.timeout_ms > 0).then(|| {
                 item.expires_at_ms
                     .unwrap_or(start + i64::from(item.timeout_ms))
@@ -778,22 +777,16 @@ fn first_free_id(data: &NotificationData) -> u32 {
         .min(LocalSlot::ThemeError.id())
         .min(LocalSlot::ConfigWriteError.id());
     data.notifications
-        .iter()
-        .map(|n| n.id)
-        .filter(|id| *id < lowest_slot)
-        .max()
-        .map_or(1, |id| id.saturating_add(1))
+        .next_id(|n| if n.id < lowest_slot { n.id.into() } else { 0 }) as u32
 }
 
 fn remove_notification(data: &Mutable<NotificationData>, id: u32) -> bool {
     let mut removed = false;
     data.update_if_changed(|state| {
-        let len_before = state.notifications.len();
-        state.notifications.retain(|n| n.id != id);
+        removed = !state.notifications.remove(|n| n.id == id).is_empty();
         state.popup_ids.retain(|x| *x != id);
         state.recompute_unread();
         state.start_top_countdown();
-        removed = len_before != state.notifications.len();
     });
     removed
 }
@@ -892,50 +885,52 @@ trait Notifications {
 
 /// Senders unlink temp images right after `Notify` and `image-data` only
 /// lives in the message, so every image is copied here before it is shown.
-fn image_cache_dir() -> PathBuf {
-    let base = std::env::var_os("XDG_CACHE_HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            let home = std::env::var_os("HOME").unwrap_or_else(|| "/tmp".into());
-            PathBuf::from(home).join(".cache")
-        });
-    base.join("gpuishell").join("notifications")
+fn image_cache_dir() -> Option<PathBuf> {
+    crate::cache::dir("notifications")
 }
 
 /// Drop cached images older than a day; the history never keeps one longer.
 fn prune_image_cache() {
-    let Ok(entries) = std::fs::read_dir(image_cache_dir()) else {
-        return;
-    };
-    let cutoff = std::time::SystemTime::now() - Duration::from_secs(24 * 60 * 60);
-    for entry in entries.flatten() {
-        let stale = entry
-            .metadata()
-            .and_then(|meta| meta.modified())
-            .map(|modified| modified < cutoff)
-            .unwrap_or(false);
-        if stale {
-            let _ = std::fs::remove_file(entry.path());
-        }
+    if let Some(dir) = image_cache_dir() {
+        crate::cache::prune(&dir, Duration::from_secs(24 * 60 * 60));
     }
 }
 
+/// Image files a sender may name; anything else (a FIFO, `/dev/zero`, a key
+/// file) is never read.
+const IMAGE_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "gif", "bmp", "webp", "svg"];
+const MAX_IMAGE_BYTES: u64 = 16 * 1024 * 1024;
+
 fn cache_image_file(source: &Path, id: u32) -> Option<PathBuf> {
-    let bytes = std::fs::read(source).ok()?;
+    use std::io::Read;
+    use std::os::unix::fs::OpenOptionsExt;
+
     let ext = source
         .extension()
         .and_then(|ext| ext.to_str())
-        .unwrap_or("img");
+        .filter(|ext| IMAGE_EXTENSIONS.iter().any(|e| ext.eq_ignore_ascii_case(e)))?;
+    // O_NONBLOCK: a FIFO swapped in after the name check cannot block the open.
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(0o4000)
+        .open(source)
+        .ok()?;
+    let meta = file.metadata().ok()?;
+    if !meta.is_file() || meta.len() > MAX_IMAGE_BYTES {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    file.take(MAX_IMAGE_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    if bytes.len() as u64 > MAX_IMAGE_BYTES {
+        return None;
+    }
     write_cached(id, ext, &bytes)
 }
 
 fn write_cached(id: u32, ext: &str, bytes: &[u8]) -> Option<PathBuf> {
-    let dir = image_cache_dir();
-    std::fs::create_dir_all(&dir).ok()?;
-    // Unique per notification, so gpui's image cache never serves a replaced one.
-    let path = dir.join(format!("{id}-{}.{ext}", Utc::now().timestamp_millis()));
-    std::fs::write(&path, bytes).ok()?;
-    Some(path)
+    crate::cache::store_image(&image_cache_dir()?, id.into(), ext, bytes).ok()
 }
 
 /// `image-data` (`iibiiay`): width, height, row stride, has alpha, bits per
@@ -1038,7 +1033,7 @@ mod tests {
             .iter()
             .map(|n| n.id)
             .collect();
-        assert_eq!(surviving, vec![LocalSlot::ThemeError.id(), 7]);
+        assert_eq!(surviving, vec![7, LocalSlot::ThemeError.id()]);
     }
 
     #[test]

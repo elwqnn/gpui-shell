@@ -5,7 +5,6 @@
 
 use std::fs;
 use std::path::PathBuf;
-use std::process::Command;
 
 use anyhow::{Context, Result};
 use serde::Deserialize;
@@ -116,13 +115,13 @@ pub struct ThemeRepository {
     repo: String,
     branch: String,
     subdirectory: String,
-    cache_dir: PathBuf,
+    cache_dir: Option<PathBuf>,
 }
 
 impl ThemeRepository {
     /// Create a repository handle for the given provider.
     pub fn new(provider: &ThemeProvider) -> Self {
-        let cache_dir = base_cache_directory().join(provider.id);
+        let cache_dir = crate::cache::dir("themes").map(|dir| dir.join(provider.id));
         Self {
             repo: provider.repo.to_string(),
             branch: provider.branch.to_string(),
@@ -133,30 +132,32 @@ impl ThemeRepository {
 
     /// Whether this provider has already been cloned locally.
     pub fn is_cached(&self) -> bool {
-        self.cache_dir.join(".git").exists()
+        self.cache_dir
+            .as_ref()
+            .is_some_and(|dir| dir.join(".git").exists())
     }
 
     /// When the clone was last fetched; `FETCH_HEAD` is rewritten by every
     /// pull, `HEAD` only exists from the clone.
     pub fn last_updated(&self) -> Option<std::time::SystemTime> {
+        let git = self.cache_dir.as_ref()?.join(".git");
         ["FETCH_HEAD", "HEAD"].iter().find_map(|name| {
-            fs::metadata(self.cache_dir.join(".git").join(name))
+            fs::metadata(git.join(name))
                 .and_then(|meta| meta.modified())
                 .ok()
         })
     }
 
     /// Directory containing Base16 YAML files inside the cloned repo.
-    fn schemes_dir(&self) -> PathBuf {
-        self.cache_dir.join(&self.subdirectory)
+    fn schemes_dir(&self) -> Option<PathBuf> {
+        Some(self.cache_dir.as_ref()?.join(&self.subdirectory))
     }
 
     /// Load all cached Base16 schemes from the local clone.
     pub fn load_cached(&self) -> Vec<Base16Scheme> {
-        let dir = self.schemes_dir();
-        if !dir.exists() {
+        let Some(dir) = self.schemes_dir().filter(|dir| dir.exists()) else {
             return Vec::new();
-        }
+        };
 
         let mut schemes = Vec::new();
         let entries = match fs::read_dir(&dir) {
@@ -187,13 +188,15 @@ impl ThemeRepository {
     /// Clone or update the schemes repository, then load all Base16 schemes.
     pub fn fetch_and_cache(&self) -> Result<Vec<Base16Scheme>> {
         let clone_url = format!("https://github.com/{}.git", self.repo);
+        let cache_dir = self
+            .cache_dir
+            .as_ref()
+            .context("No cache directory for themes")?;
 
-        if self.cache_dir.join(".git").exists() {
+        if cache_dir.join(".git").exists() {
             debug!("Updating existing theme repo clone");
-            let output = Command::new("git")
-                .args(["pull", "--ff-only"])
-                .current_dir(&self.cache_dir)
-                .output()
+            let dir = cache_dir.to_string_lossy();
+            let output = crate::process::output("git", &["-C", &dir, "pull", "--ff-only"])
                 .context("Failed to execute git pull")?;
 
             if !output.status.success() {
@@ -201,24 +204,25 @@ impl ThemeRepository {
                 warn!("git pull failed, continuing with cached data: {}", stderr);
             }
         } else {
-            if let Some(parent) = self.cache_dir.parent() {
+            if let Some(parent) = cache_dir.parent() {
                 fs::create_dir_all(parent)
                     .context("Failed to create theme cache parent directory")?;
             }
 
             debug!("Cloning theme repo: {}", clone_url);
-            let output = Command::new("git")
-                .args([
+            let output = crate::process::output(
+                "git",
+                &[
                     "clone",
                     "--depth",
                     "1",
                     "--branch",
                     &self.branch,
                     &clone_url,
-                    &self.cache_dir.to_string_lossy(),
-                ])
-                .output()
-                .context("Failed to execute git clone")?;
+                    &cache_dir.to_string_lossy(),
+                ],
+            )
+            .context("Failed to execute git clone")?;
 
             if !output.status.success() {
                 let stderr = String::from_utf8_lossy(&output.stderr);
@@ -316,16 +320,6 @@ pub fn load_stylix_scheme() -> Option<Base16Scheme> {
 // =============================================================================
 // Helpers
 // =============================================================================
-
-fn base_cache_directory() -> PathBuf {
-    let base = std::env::var("XDG_CACHE_HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| {
-            let home = std::env::var("HOME").unwrap_or_else(|_| "/tmp".to_string());
-            PathBuf::from(home).join(".cache")
-        });
-    base.join("gpuishell").join("themes")
-}
 
 fn parse_scheme_file(path: &std::path::Path) -> Result<Base16Scheme> {
     let content = fs::read_to_string(path)?;

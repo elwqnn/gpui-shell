@@ -32,8 +32,7 @@ pub struct State {
     pinned: Option<Vec<String>>,
     /// Overrides `[services]`, per service.
     services: BTreeMap<String, ServiceMode>,
-    /// Most recent first.
-    launches: Vec<Launch>,
+    launches: Launches,
     /// `state.toml` did not parse: a save would overwrite what it holds.
     #[serde(skip)]
     read_only: bool,
@@ -58,6 +57,8 @@ impl Launch {
 }
 
 const LAUNCHES: usize = 30;
+
+type Launches = services::Recent<Launch, LAUNCHES>;
 
 impl Global for State {}
 
@@ -160,17 +161,9 @@ fn resolve_mode(
         .unwrap_or_default()
 }
 
-fn push_launch(launches: &mut Vec<Launch>, app: &str, at: u64) {
-    let app = services::applications::desktop_id(app);
-    launches.retain(|launch| launch.id() != app);
-    launches.insert(
-        0,
-        Launch {
-            app: app.to_string(),
-            at,
-        },
-    );
-    launches.truncate(LAUNCHES);
+fn push_launch(launches: &mut Launches, app: &str, at: u64) {
+    let app = services::applications::desktop_id(app).to_string();
+    launches.push_by(Launch { app, at }, |old, new| old.id() == new.id());
 }
 
 pub(super) fn state_path() -> anyhow::Result<PathBuf> {
@@ -239,7 +232,8 @@ mod tests {
             launches: vec![Launch {
                 app: "/usr/share/applications/firefox.desktop".to_string(),
                 at: 42,
-            }],
+            }]
+            .into(),
             read_only: false,
         };
 
@@ -274,7 +268,7 @@ mod tests {
 
     #[test]
     fn a_launch_moves_to_the_front_once_and_the_history_stays_bounded() {
-        let mut launches = Vec::new();
+        let mut launches = Launches::default();
         for at in 0..LAUNCHES as u64 + 5 {
             push_launch(&mut launches, &format!("app{at}"), at);
         }
@@ -293,13 +287,13 @@ mod tests {
 
     #[test]
     fn a_launch_replaces_an_older_entry_that_holds_the_full_path() {
-        let mut launches = vec![Launch {
+        let mut launches = Launches::from(vec![Launch {
             app: "/usr/share/applications/kitty.desktop".into(),
             at: 1,
-        }];
+        }]);
         push_launch(&mut launches, "kitty.desktop", 2);
         assert_eq!(
-            launches,
+            *launches,
             [Launch {
                 app: "kitty.desktop".into(),
                 at: 2

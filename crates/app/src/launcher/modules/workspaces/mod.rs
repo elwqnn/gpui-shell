@@ -11,6 +11,7 @@ use crate::launcher::action::{Action, Outcome};
 use crate::launcher::content::{
     Content, Hero, Inspector, Item, Lead, List, Meta, Related, RelatedRow, Section,
 };
+use crate::launcher::modules::apps;
 use crate::launcher::page::{LauncherPage, ModuleDescriptor, ModuleMeta};
 use crate::state::{AppState, Watched};
 
@@ -44,12 +45,7 @@ impl WorkspacesModule {
 
 fn window_lead(window: &CompositorWindow, apps: &[Application]) -> (Lead, String) {
     match services::applications::match_app_id(apps, &window.app_id) {
-        Some(app) => (
-            app.icon_path
-                .clone()
-                .map_or_else(|| Lead::glyph(GLYPH), |path| Lead::Image(path.into())),
-            app.name.clone(),
-        ),
+        Some(app) => (apps::app_lead(app, GLYPH), app.name.clone()),
         None => (Lead::Icon(IconName::Maximize.into()), window.app_id.clone()),
     }
 }
@@ -57,11 +53,7 @@ fn window_lead(window: &CompositorWindow, apps: &[Application]) -> (Lead, String
 fn inspector(ws: &Workspace, title: &str, cx: &App) -> Inspector {
     let compositor = AppState::compositor(cx).get();
     let apps = AppState::applications(cx).all();
-    let windows: Vec<&CompositorWindow> = compositor
-        .windows
-        .iter()
-        .filter(|window| window.workspace_id == ws.id)
-        .collect();
+    let windows: Vec<&CompositorWindow> = compositor.windows_on(ws.id).collect();
     let leads: Vec<(Lead, String)> = windows
         .iter()
         .map(|window| window_lead(window, apps))
@@ -86,18 +78,10 @@ fn inspector(ws: &Workspace, title: &str, cx: &App) -> Inspector {
         .fact("ID", ws.id.to_string())
         .related(Related::new("Windows").rows(windows.iter().zip(&leads).map(
             |(window, (lead, app))| {
-                let id = window.id.clone();
                 RelatedRow::new(window.title.clone())
                     .lead(lead.clone())
                     .meta(Meta::text(app.clone()))
-                    .action(
-                        Action::new("Focus Window", move |_, cx| {
-                            AppState::compositor(cx)
-                                .dispatch(CompositorCommand::FocusWindow(id.clone()));
-                            Outcome::Close
-                        })
-                        .icon(IconName::Maximize),
-                    )
+                    .action(apps::focus_window(window))
             },
         )))
 }
@@ -137,9 +121,7 @@ impl LauncherPage for WorkspacesModule {
             .filter(|ws| !ws.is_special)
             .map(|ws| {
                 let titles: Vec<&str> = compositor
-                    .windows
-                    .iter()
-                    .filter(|window| window.workspace_id == ws.id)
+                    .windows_on(ws.id)
                     .map(|window| window.title.as_str())
                     .collect();
                 let item =

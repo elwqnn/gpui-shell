@@ -4,7 +4,6 @@
 //! Spawns the daemon on startup and provides commands to set wallpapers.
 
 use std::path::PathBuf;
-use std::process::Command;
 
 use anyhow::Context;
 use tracing::debug;
@@ -109,17 +108,12 @@ impl ManagedService for WallpaperSubscriber {
 
 /// Start the awww daemon if it's not already running.
 fn start_daemon(token: &RunToken) -> anyhow::Result<()> {
-    let running = Command::new("awww")
-        .arg("query")
-        .output()
-        .is_ok_and(|o| o.status.success());
+    let running = crate::process::output("awww", &["query"]).is_ok_and(|o| o.status.success());
     if running {
         debug!("awww daemon already running");
     } else {
         debug!("Starting awww daemon");
-        Command::new("awww-daemon")
-            .spawn()
-            .context("starting awww-daemon")?;
+        crate::process::spawn("awww-daemon", &[]).context("starting awww-daemon")?;
     }
     token.active();
     Ok(())
@@ -128,17 +122,23 @@ fn start_daemon(token: &RunToken) -> anyhow::Result<()> {
 /// Set wallpaper using awww, waiting for it so the child is reaped and a
 /// failure is reported instead of assumed away.
 fn set_wallpaper_awww(path: &std::path::Path) -> anyhow::Result<()> {
-    let status = Command::new("awww")
-        .args([
+    let output = crate::process::output(
+        "awww",
+        &[
             "img",
             &path.to_string_lossy(),
             "--transition-type",
             "fade",
             "--transition-duration",
             "1",
-        ])
-        .status()?;
-    anyhow::ensure!(status.success(), "awww img exited with {status}");
+        ],
+    )?;
+    anyhow::ensure!(
+        output.status.success(),
+        "awww img exited with {}: {}",
+        output.status,
+        String::from_utf8_lossy(&output.stderr).trim()
+    );
     debug!("Wallpaper set to: {}", path.display());
     Ok(())
 }

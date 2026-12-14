@@ -434,3 +434,26 @@ impl AppState {
         service
     }
 }
+
+/// Start `target`; an app goes to the Recent apps, wherever it was launched from.
+pub(crate) fn launch(target: services::Target, cx: &mut App) {
+    match AppState::applications(cx).launch(&target) {
+        Ok(Some(id)) => State::record_launch(&id, cx),
+        Ok(None) => {}
+        Err(err) => tracing::warn!("Failed to launch {target:?}: {err}"),
+    }
+}
+
+/// Focus `window` when there is one, else launch `app`.
+pub(crate) fn focus_or_launch(
+    window: Option<&services::Window>,
+    app: Option<services::Target>,
+    cx: &mut App,
+) {
+    match (window, app) {
+        (Some(window), _) => AppState::compositor(cx)
+            .dispatch(services::CompositorCommand::FocusWindow(window.id.clone())),
+        (None, Some(app)) => launch(app, cx),
+        (None, None) => {}
+    }
+}

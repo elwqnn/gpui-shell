@@ -217,7 +217,6 @@ pub fn thickness(config: &DockConfig) -> f32 {
 /// The dock's own view, rendered in a standalone layer-shell window.
 pub(super) struct Dock {
     display_id: Option<DisplayId>,
-    compositor: services::CompositorSubscriber,
     state: Watched<services::CompositorState>,
     cycle_index: HashMap<String, usize>,
     revealed: bool,
@@ -265,7 +264,6 @@ impl Dock {
 
         let mut dock = Self {
             display_id,
-            compositor: AppState::compositor(cx).clone(),
             state,
             cycle_index: HashMap::new(),
             revealed: true,
@@ -431,43 +429,31 @@ impl Dock {
 
     /// Launch a pinned app, focus a single window, or cycle a window group.
     fn activate(&mut self, item: &DockItem, cx: &mut Context<Self>) {
-        if item.windows.is_empty() {
-            if let Some(exec) = &item.exec {
-                if motion::Transition::Bounce.runs(cx) {
-                    let key = item.key.clone();
-                    self.launching.insert(key.clone());
-                    cx.notify();
-                    crate::task::after(cx, launch_bounce(), move |this, cx| {
-                        this.launching.remove(&key);
-                        cx.notify();
-                    });
-                }
-                services::Application {
-                    name: item.name.clone(),
-                    exec: exec.clone(),
-                    icon: None,
-                    icon_path: item.icon_path.clone(),
-                    description: None,
-                    desktop_file: std::path::PathBuf::from(&item.key),
-                    startup_wm_class: None,
-                    categories: Vec::new(),
-                }
-                .launch();
-            }
+        let index = activation_index(&item.windows, self.cycle_index.get(&item.key).copied());
+        // Its one window already has focus.
+        if !item.windows.is_empty() && index.is_none() {
             return;
         }
-
-        let Some(index) = activation_index(&item.windows, self.cycle_index.get(&item.key).copied())
-        else {
-            return;
-        };
-        if item.windows.len() > 1 {
+        if let Some(index) = index
+            && item.windows.len() > 1
+        {
             self.cycle_index.insert(item.key.clone(), index);
         }
-
-        let window_id = item.windows[index].id.clone();
-        self.compositor
-            .dispatch(services::CompositorCommand::FocusWindow(window_id));
+        let window = index.map(|index| &item.windows[index]);
+        let app = item
+            .exec
+            .as_ref()
+            .map(|_| services::Target::App(item.key.clone()));
+        if window.is_none() && app.is_some() && motion::Transition::Bounce.runs(cx) {
+            let key = item.key.clone();
+            self.launching.insert(key.clone());
+            cx.notify();
+            crate::task::after(cx, launch_bounce(), move |this, cx| {
+                this.launching.remove(&key);
+                cx.notify();
+            });
+        }
+        crate::state::focus_or_launch(window, app, cx);
     }
 
     fn cell(&self, content: CellContent, windows: Vec<bool>, cx: &App) -> DockCell {

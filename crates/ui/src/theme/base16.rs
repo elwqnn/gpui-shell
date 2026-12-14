@@ -1,8 +1,5 @@
 //! Base16 palette → [`ThemeColors`] derivation.
 
-use std::path::Path;
-use std::process::{Command, Stdio};
-
 use gpui::Hsla;
 use serde::{Deserialize, Serialize};
 
@@ -248,44 +245,9 @@ impl Base16Palette {
         Theme::from_palette(name, self)
     }
 
-    /// The dark and light palettes matugen derives from a wallpaper, from
-    /// one run. Blocks for the length of that run.
-    pub fn generate_from_wallpaper(
-        wallpaper_path: impl AsRef<Path>,
-        scheme_type: &str,
-    ) -> anyhow::Result<WallpaperPalettes> {
-        let path = wallpaper_path.as_ref();
-
-        // --dry-run: skip the user's matugen templates, reload hooks and
-        // wallpaper setter. A closed stdin stops it prompting for a color.
-        let output = Command::new("matugen")
-            .args([
-                "image",
-                &path.to_string_lossy(),
-                "--dry-run",
-                "--type",
-                scheme_type,
-                "--base16-backend",
-                "wal",
-                "--source-color-index",
-                "0",
-                "--json",
-                "hex",
-            ])
-            .stdin(Stdio::null())
-            .output()
-            .map_err(|e| match e.kind() {
-                std::io::ErrorKind::NotFound => anyhow::anyhow!("matugen is not installed"),
-                _ => anyhow::anyhow!("Failed to run matugen: {e}"),
-            })?;
-
-        if !output.status.success() {
-            let stderr = String::from_utf8_lossy(&output.stderr);
-            let first = stderr.lines().find(|l| !l.trim().is_empty()).unwrap_or("");
-            return Err(anyhow::anyhow!("Matugen failed: {first}"));
-        }
-
-        let json: serde_json::Value = serde_json::from_slice(&output.stdout)
+    /// The dark and light palettes in one `matugen image --json hex` run's stdout.
+    pub fn from_matugen_json(stdout: &[u8]) -> anyhow::Result<WallpaperPalettes> {
+        let json: serde_json::Value = serde_json::from_slice(stdout)
             .map_err(|e| anyhow::anyhow!("Failed to parse matugen output: {e}"))?;
 
         // Matugen nests colors as base16.baseXX.{dark,light}.color

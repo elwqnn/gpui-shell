@@ -1353,7 +1353,7 @@ impl Render for Launcher {
 }
 
 pub fn init(cx: &mut App) {
-    ThumbnailCache::init(cx);
+    ThumbnailCache::init(cx, services::cache::dir("thumbs"));
 }
 
 fn launcher_size(cfg: &config::LauncherConfig, cx: &App) -> Size<gpui::Pixels> {

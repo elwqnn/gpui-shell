@@ -301,11 +301,6 @@ impl From<IconName> for IconSource {
     }
 }
 
-fn is_svg(path: &Path) -> bool {
-    path.extension()
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("svg"))
-}
-
 /// An icon resolved from an [`IconSource`].
 #[derive(IntoElement)]
 #[must_use = "Icon does nothing unless rendered"]
@@ -385,7 +380,7 @@ impl RenderOnce for Icon {
             }
             // An SVG on disk can't go through `img()` - that decodes raster
             // formats - so it takes gpui's direct-read path instead.
-            IconSource::External(path) if is_svg(&path) => tint(
+            IconSource::External(path) if crate::thumbnail::has_extension(&path, &["svg"]) => tint(
                 svg()
                     .size(size)
                     .flex_none()

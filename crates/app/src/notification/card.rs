@@ -3,7 +3,7 @@
 use std::rc::Rc;
 
 use gpui::{App, EntityId};
-use services::{CompositorCommand, Notification, NotificationCommand, NotificationSubscriber};
+use services::{Notification, NotificationCommand, NotificationSubscriber};
 use ui::patterns::notification::NotificationItem;
 use ui::patterns::{Handler, Lead};
 use ui::thumbnail;
@@ -15,13 +15,9 @@ use crate::windows::ShellWindows;
 /// A click on a card with a default action. Wayland apps can't raise their
 /// own window without an activation token, so the compositor focuses it.
 fn activate_notification(notification: &Notification, cx: &mut App) {
-    let compositor = AppState::compositor(cx);
-    if let Some(window) = compositor
-        .get()
-        .app_window(notification.sender_pid, &notification.app_ids())
-    {
-        compositor.dispatch(CompositorCommand::FocusWindow(window.id.clone()));
-    }
+    let compositor = AppState::compositor(cx).get();
+    let window = compositor.app_window(notification.sender_pid, &notification.app_ids());
+    crate::state::focus_or_launch(window, None, cx);
     AppState::notification(cx).dispatch(NotificationCommand::Activate(notification.id));
 }
 

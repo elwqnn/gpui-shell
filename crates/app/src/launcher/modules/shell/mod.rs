@@ -2,8 +2,6 @@
 
 pub mod config;
 
-use std::collections::VecDeque;
-use std::process::Command;
 use std::time::SystemTime;
 
 use gpui::{App, Context, Global};
@@ -54,15 +52,16 @@ pub fn descriptor(config: &ShellConfig) -> ModuleDescriptor {
 }
 
 #[derive(Default)]
-struct History(VecDeque<(String, SystemTime)>);
+struct History(services::Recent<(String, SystemTime), HISTORY>);
 
 impl Global for History {}
 
 fn remember(command: &str, cx: &mut App) {
-    let history = &mut cx.default_global::<History>().0;
-    history.retain(|(seen, _)| seen != command);
-    history.push_front((command.to_string(), SystemTime::now()));
-    history.truncate(HISTORY);
+    cx.default_global::<History>()
+        .0
+        .push_by((command.to_string(), SystemTime::now()), |old, new| {
+            old.0 == new.0
+        });
 }
 
 pub struct ShellModule {
@@ -96,11 +95,7 @@ impl ShellModule {
             .action(
                 Action::new("Run in Background", move |_, cx| {
                     remember(&in_background, cx);
-                    let mut sh = Command::new("sh");
-                    sh.args(["-c", &in_background]);
-                    if let Err(err) = services::spawn_reaped(sh, in_background.clone()) {
-                        tracing::warn!("Failed to run `{in_background}`: {err}");
-                    }
+                    crate::state::launch(services::Target::Command(in_background.clone()), cx);
                     Outcome::Close
                 })
                 .icon(IconName::Play),
@@ -108,7 +103,7 @@ impl ShellModule {
             .action(Action::copy(command.to_string()).title("Copy Command"))
     }
 
-    fn inspector(&self, command: &str, history: &VecDeque<(String, SystemTime)>) -> Inspector {
+    fn inspector(&self, command: &str, history: &[(String, SystemTime)]) -> Inspector {
         let last = history
             .iter()
             .find(|(seen, _)| seen == command)
@@ -206,9 +201,7 @@ fn run_in_terminal(command: String, preferred: String) {
         (!preferred.is_empty()).then(|| (preferred.as_str(), ["-e", "sh", "-c"].as_slice()));
 
     for (terminal, args) in preferred.into_iter().chain(TERMINALS.iter().copied()) {
-        let mut cmd = Command::new(terminal);
-        cmd.args(args).arg(&script);
-        if services::spawn_reaped(cmd, terminal).is_ok() {
+        if services::process::spawn(terminal, &[args, &[script.as_str()]].concat()).is_ok() {
             return;
         }
         tracing::debug!("Terminal '{terminal}' not available, trying the next");

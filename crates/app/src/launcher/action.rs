@@ -2,7 +2,6 @@
 //! after. Enter runs the first action, Shift+Enter the second, Tab opens them
 //! all.
 
-use std::process::Command;
 use std::rc::Rc;
 
 use gpui::{App, AppContext, ClipboardItem, Context, Keystroke, SharedString, Window};
@@ -96,9 +95,7 @@ impl Action {
     pub fn open(target: impl Into<SharedString>) -> Self {
         let target = target.into();
         Self::new("Open", move |_, _| {
-            let mut open = Command::new("xdg-open");
-            open.arg(target.as_ref());
-            if let Err(err) = services::spawn_reaped(open, "xdg-open") {
+            if let Err(err) = services::process::spawn("xdg-open", &[target.as_ref()]) {
                 tracing::warn!("Failed to open {target}: {err}");
             }
             Outcome::Close

@@ -1,8 +1,6 @@
 pub mod config;
 mod eval;
 
-use std::collections::VecDeque;
-
 use gpui::{App, ClipboardItem, Context, Global, SharedString};
 use ui::{IconName, Level};
 
@@ -35,15 +33,14 @@ pub fn descriptor(config: &CalculatorConfig) -> ModuleDescriptor {
 }
 
 #[derive(Default)]
-struct History(VecDeque<(String, String)>);
+struct History(services::Recent<(String, String), HISTORY>);
 
 impl Global for History {}
 
 fn remember(expression: String, result: String, cx: &mut App) {
-    let history = &mut cx.default_global::<History>().0;
-    history.retain(|(seen, _)| *seen != expression);
-    history.push_front((expression, result));
-    history.truncate(HISTORY);
+    cx.default_global::<History>()
+        .0
+        .push_by((expression, result), |old, new| old.0 == new.0);
 }
 
 pub struct CalculatorModule {
@@ -173,7 +170,7 @@ impl LauncherPage for CalculatorModule {
 
         let history = cx
             .try_global::<History>()
-            .map(|history| history.0.clone())
+            .map(|history| history.0.to_vec())
             .unwrap_or_default();
         let prefix = self.prefix.clone();
         list.section(

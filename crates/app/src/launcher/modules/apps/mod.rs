@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::time::SystemTime;
 
 use gpui::{App, AppContext, Context};
-use services::{Application, CompositorCommand, Window as CompositorWindow};
+use services::{Application, Target, Window as CompositorWindow};
 use ui::{IconName, format};
 
 use self::config::AppsConfig;
@@ -76,7 +76,7 @@ fn all(cx: &App) -> Section {
 fn item(app: &Application, launched: Option<SystemTime>) -> Item {
     let shown = app.clone();
     let item = Item::new(id(app), app.name.clone())
-        .icon(lead(app))
+        .icon(app_lead(app, GLYPH))
         .meta(launched.map_or_else(Meta::default, |at| Meta::text(format::relative(at))))
         .actions(actions(app))
         .inspect(move |cx| inspector(&shown, cx, false));
@@ -131,7 +131,9 @@ fn preview(meta: &ModuleMeta, cx: &App) -> Inspector {
     if recent.is_empty() {
         return inspector;
     }
-    inspector = inspector.hero(Hero::Strip(recent.iter().map(lead).collect()));
+    inspector = inspector.hero(Hero::Strip(
+        recent.iter().map(|app| app_lead(app, GLYPH)).collect(),
+    ));
     let tries = recent.iter().take(TRY).map(|app| {
         let word: String = app
             .name
@@ -164,19 +166,19 @@ fn launched(app: &Application, cx: &App) -> Option<SystemTime> {
 }
 
 fn open(app: &Application) -> Action {
-    let launch = app.clone();
+    let target = Target::Desktop(app.desktop_file.clone());
     Action::new("Open", move |_, cx| {
-        launch.launch();
-        State::record_launch(&launch.desktop_id(), cx);
+        crate::state::launch(target.clone(), cx);
         Outcome::Close
     })
     .icon(IconName::ExternalLink)
 }
 
-fn lead(app: &Application) -> Lead {
+/// The app's icon, else `glyph`.
+pub(crate) fn app_lead(app: &Application, glyph: IconName) -> Lead {
     match &app.icon_path {
         Some(path) => Lead::Image(path.clone().into()),
-        None => Lead::glyph(GLYPH),
+        None => Lead::glyph(glyph),
     }
 }
 
@@ -197,16 +199,16 @@ fn windows_of<'a>(app: &Application, windows: &'a [CompositorWindow]) -> Vec<&'a
 }
 
 fn window_row(app: &Application, window: &CompositorWindow) -> RelatedRow {
-    let id = window.id.clone();
     RelatedRow::new(window.title.clone())
-        .lead(lead(app))
+        .lead(app_lead(app, GLYPH))
         .meta(Meta::text(format!("ws {}", window.workspace_id)))
-        .action(focus_window(id))
+        .action(focus_window(window))
 }
 
-fn focus_window(id: String) -> Action {
+pub(crate) fn focus_window(window: &CompositorWindow) -> Action {
+    let window = window.clone();
     Action::new("Focus Window", move |_, cx| {
-        AppState::compositor(cx).dispatch(CompositorCommand::FocusWindow(id.clone()));
+        crate::state::focus_or_launch(Some(&window), None, cx);
         Outcome::Close
     })
     .icon(IconName::Maximize)
@@ -214,7 +216,7 @@ fn focus_window(id: String) -> Action {
 
 fn similar_row(app: &Application, cx: &App) -> RelatedRow {
     RelatedRow::new(app.name.clone())
-        .lead(lead(app))
+        .lead(app_lead(app, GLYPH))
         .meta(launched(app, cx).map_or_else(Meta::default, |at| Meta::text(format::relative(at))))
         .action(open(app))
 }
@@ -233,7 +235,7 @@ fn inspector(app: &Application, cx: &App, all: bool) -> Inspector {
         app.categories.join(", ")
     };
     let mut inspector = Inspector::new(app.name.clone())
-        .hero(Hero::App(lead(app)))
+        .hero(Hero::App(app_lead(app, GLYPH)))
         .fact("Command", command(app))
         .fact("Desktop file", app.desktop_id());
     if all {
@@ -336,9 +338,9 @@ impl LauncherPage for AppPage {
         });
         let window_items = windows_of(app, &windows).into_iter().map(|window| {
             Item::new(format!("window:{}", window.id), window.title.clone())
-                .icon(lead(app))
+                .icon(app_lead(app, GLYPH))
                 .meta(Meta::text(format!("ws {}", window.workspace_id)))
-                .action(focus_window(window.id.clone()))
+                .action(focus_window(window))
                 .inspector(inspector.clone())
         });
         List::new()

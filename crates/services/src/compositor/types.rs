@@ -115,11 +115,16 @@ impl CompositorState {
         self.windows.iter().find(|w| w.is_focused)
     }
 
-    /// Whether a window on this workspace asked for attention.
-    pub fn has_urgent(&self, workspace_id: i32) -> bool {
+    /// The windows on this workspace.
+    pub fn windows_on(&self, workspace_id: i32) -> impl Iterator<Item = &Window> {
         self.windows
             .iter()
-            .any(|w| w.is_urgent && w.workspace_id == workspace_id)
+            .filter(move |w| w.workspace_id == workspace_id)
+    }
+
+    /// Whether a window on this workspace asked for attention.
+    pub fn has_urgent(&self, workspace_id: i32) -> bool {
+        self.windows_on(workspace_id).any(|w| w.is_urgent)
     }
 
     /// Get workspaces for a specific monitor.

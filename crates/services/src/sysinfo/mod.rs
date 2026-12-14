@@ -3,16 +3,15 @@
 //! This module provides a reactive subscriber for monitoring system resources
 //! using the sysinfo crate.
 
-use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
-use futures_signals::signal::{Mutable, MutableSignalCloned};
+use futures_signals::signal::{Mutable, Signal};
 use sysinfo::{Components, Disks, Networks, System};
 use tracing::debug;
 
-use crate::Percent;
 use crate::lifecycle::{Lifecycle, ManagedService, RunToken};
 use crate::memory::heap_size;
+use crate::{Percent, Recent};
 
 heap_size!(Sample);
 heap_size!(NetworkInfo { ip });
@@ -93,8 +92,11 @@ pub struct SysInfoData {
 pub struct SysInfoSubscriber {
     core: crate::ServiceCore<SysInfoData, ()>,
     /// Apart from `data`, so a new sample alone does not redraw the bar.
-    history: Mutable<Vec<Sample>>,
+    history: Mutable<History>,
 }
+
+/// Newest first.
+type History = Recent<Sample, HISTORY_LEN>;
 
 impl std::ops::Deref for SysInfoSubscriber {
     type Target = crate::ServiceCore<SysInfoData, ()>;
@@ -111,12 +113,13 @@ impl SysInfoSubscriber {
         Self::default()
     }
 
+    /// Oldest first, as a graph draws it.
     pub fn history(&self) -> Vec<Sample> {
-        self.history.get_cloned()
+        oldest_first(&self.history.lock_ref())
     }
 
-    pub fn history_signal(&self) -> MutableSignalCloned<Vec<Sample>> {
-        self.history.signal_cloned()
+    pub fn history_signal(&self) -> impl Signal<Item = Vec<Sample>> + Unpin + use<> {
+        self.history.signal_ref(oldest_first)
     }
 }
 
@@ -147,17 +150,14 @@ const POLL_INTERVAL: Duration = Duration::from_secs(5);
 /// 60 s at the 5 s poll.
 const HISTORY_LEN: usize = 12;
 
-fn record(history: &mut VecDeque<Sample>, sample: Sample) {
-    history.push_back(sample);
-    while history.len() > HISTORY_LEN {
-        history.pop_front();
-    }
+fn oldest_first(history: &History) -> Vec<Sample> {
+    history.iter().rev().copied().collect()
 }
 
 /// Poll until the run ends. Reads cannot fail, so this never retries.
 fn poll(
     data: &Mutable<SysInfoData>,
-    history: &Mutable<Vec<Sample>>,
+    history: &Mutable<History>,
     token: &RunToken,
 ) -> anyhow::Result<()> {
     let mut system = System::new();
@@ -167,7 +167,8 @@ fn poll(
     let mut last_check: Option<Instant> = None;
     let mut last_received: u64 = 0;
     let mut last_transmitted: u64 = 0;
-    let mut samples = VecDeque::with_capacity(HISTORY_LEN + 1);
+    // A restart draws a fresh minute, as before.
+    token.write(history, |history| *history = History::default());
     token.active();
 
     loop {
@@ -180,9 +181,8 @@ fn poll(
             &mut last_received,
             &mut last_transmitted,
         );
-        record(&mut samples, Sample::of(&new_data));
         token.write(history, |history| {
-            *history = samples.iter().copied().collect();
+            history.push(Sample::of(&new_data));
         });
 
         // Through the token: a stop can land during the sleep, and this
@@ -323,18 +323,16 @@ mod tests {
 
     #[test]
     fn the_history_keeps_the_last_minute() {
-        let mut history = VecDeque::new();
+        let mut history = History::default();
         for cpu_usage in 0..100 {
-            record(
-                &mut history,
-                Sample {
-                    cpu_usage,
-                    ..Sample::default()
-                },
-            );
+            history.push(Sample {
+                cpu_usage,
+                ..Sample::default()
+            });
         }
-        assert_eq!(history.len(), HISTORY_LEN);
-        assert_eq!(history.back().map(|s| s.cpu_usage), Some(99));
+        let oldest_first = oldest_first(&history);
+        assert_eq!(oldest_first.len(), HISTORY_LEN);
+        assert_eq!(oldest_first.last().map(|s| s.cpu_usage), Some(99));
         assert_eq!(HISTORY_LEN, 12);
     }
 }

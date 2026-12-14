@@ -45,22 +45,6 @@ fn handler(item: &DockItem, action: impl Fn(&DockItem, &mut gpui::App) + 'static
     })
 }
 
-/// Start the app again, from what the dock knows of it.
-fn launch(item: &DockItem) {
-    let Some(exec) = &item.exec else { return };
-    services::Application {
-        name: item.name.clone(),
-        exec: exec.clone(),
-        icon: None,
-        icon_path: item.icon_path.clone(),
-        description: None,
-        desktop_file: std::path::PathBuf::from(&item.key),
-        startup_wm_class: None,
-        categories: Vec::new(),
-    }
-    .launch();
-}
-
 impl Focusable for DockContextMenu {
     fn focus_handle(&self, _cx: &gpui::App) -> FocusHandle {
         self.focus_handle.clone()
@@ -86,14 +70,13 @@ impl Render for DockContextMenu {
                 .collect(),
             launchable: item.exec.is_some(),
             pinned: dock_item_can_be_pinned(item).then_some(item.is_pinned),
-            on_launch: handler(item, |item, _| launch(item)),
+            on_launch: handler(item, |item, cx| {
+                crate::state::launch(services::Target::App(item.key.clone()), cx)
+            }),
             on_focus: {
                 let item = item.clone();
                 Rc::new(move |index, _, cx| {
-                    if let Some(window) = item.windows.get(index) {
-                        AppState::compositor(cx)
-                            .dispatch(services::CompositorCommand::FocusWindow(window.id.clone()));
-                    }
+                    crate::state::focus_or_launch(item.windows.get(index), None, cx);
                     ShellWindows::close_panel(cx);
                 })
             },

@@ -30,12 +30,7 @@ fn run_power_command(command: String) {
         return;
     }
 
-    std::thread::spawn(move || {
-        if let Err(err) = std::process::Command::new("sh")
-            .args(["-c", &command])
-            .spawn()
-        {
-            tracing::warn!("Failed to run power action '{}': {}", command, err);
-        }
-    });
+    if let Err(err) = services::process::spawn("sh", &["-c", &command]) {
+        tracing::warn!("Failed to run power action '{}': {}", command, err);
+    }
 }
