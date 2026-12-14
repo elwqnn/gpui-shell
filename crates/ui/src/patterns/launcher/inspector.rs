@@ -2,7 +2,8 @@ use crate::patterns::surface::well;
 use crate::theme::{border_width, dimension};
 use gpui::{AnyElement, App, IntoElement, Pixels, SharedString, Window, div, prelude::*};
 
-use super::{Hero, IndexRow, Lead, Meta, RowHandler, row_height};
+use super::{Hero, IndexRow, Lead, Meta, row_height};
+use crate::traits::UsizeHandler;
 use crate::{
     ActiveTheme, Chip, Color, Icon, IconName, IconSize, Label, LabelCommon, Level, LevelDot,
     SectionLabel, Spacing, StyledExt, TextRole, motion,
@@ -224,13 +225,13 @@ pub struct MenuView {
     pub filter: AnyElement,
     pub entries: Vec<MenuEntry>,
     pub selected: usize,
-    pub on_click: Option<RowHandler>,
+    pub on_click: Option<UsizeHandler>,
 }
 
 pub fn render_inspector<A>(
     inspector: &Inspector<A>,
     menu: Option<MenuView>,
-    on_related: Option<RowHandler>,
+    on_related: Option<UsizeHandler>,
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {

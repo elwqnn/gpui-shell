@@ -4,7 +4,7 @@
 use std::rc::Rc;
 
 use gpui::{Context, FocusHandle, Focusable, Render, Window, div, prelude::*};
-use ui::patterns::Handler;
+use ui::Handler;
 use ui::patterns::dock::{DockMenu, DockMenuWindow, menu_rows};
 
 use crate::keybinds::Cancel;

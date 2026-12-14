@@ -4,8 +4,9 @@ use std::rc::Rc;
 
 use gpui::{App, EntityId};
 use services::{Notification, NotificationCommand, NotificationSubscriber};
+use ui::Handler;
+use ui::patterns::Lead;
 use ui::patterns::notification::NotificationItem;
-use ui::patterns::{Handler, Lead};
 use ui::thumbnail;
 
 use crate::config::ActiveConfig;

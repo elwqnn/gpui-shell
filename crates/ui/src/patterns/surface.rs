@@ -10,7 +10,7 @@ use gpui::{
 use smallvec::SmallVec;
 
 use super::bar::BarEdge;
-use super::launcher::Handler;
+use crate::traits::Handler;
 
 use crate::{
     ActiveTheme, Level, Radius, Scrollbar, Spacing, StyledExt, Surface, Theme, motion,

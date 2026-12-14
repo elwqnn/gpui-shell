@@ -3,7 +3,7 @@ use std::time::SystemTime;
 
 use gpui::{App, AppContext, Context, SharedString, Window};
 pub use ui::patterns::{Fact, Hero, Lead, Meta};
-use ui::{Color, IconName};
+use ui::{Color, IconName, step_selection};
 
 use super::action::{Action, ActionPanel};
 
@@ -340,7 +340,13 @@ impl Item {
 }
 
 pub fn action_rows(actions: &ActionPanel) -> Related {
-    Related::new("Actions").rows(actions.iter().enumerate().map(|(ix, action)| {
+    action_rows_in(actions, 0..actions.iter().count())
+}
+
+/// [`action_rows`] in `order`; each row keeps the keys of its place in the panel.
+pub fn action_rows_in(actions: &ActionPanel, order: impl IntoIterator<Item = usize>) -> Related {
+    Related::new("Actions").rows(order.into_iter().filter_map(|ix| {
+        let action = actions.get(ix)?;
         let mut row = RelatedRow::new(action.title.clone()).action(action.clone());
         if let Some(icon) = action.icon {
             row = row.lead(icon);
@@ -348,7 +354,7 @@ pub fn action_rows(actions: &ActionPanel) -> Related {
         if let Some(keys) = action.keys(ix) {
             row = row.meta(Meta::text(keys));
         }
-        row
+        Some(row)
     }))
 }
 
@@ -369,6 +375,15 @@ impl EmptyView {
     pub fn description(mut self, description: impl Into<SharedString>) -> Self {
         self.description = Some(description.into());
         self
+    }
+
+    /// The inspector beside an empty list: the same title and description.
+    pub fn inspector(self) -> Inspector {
+        let inspector = Inspector::new(self.title);
+        match self.description {
+            Some(description) => inspector.subtitle(description),
+            None => inspector,
+        }
     }
 }
 
@@ -415,12 +430,8 @@ impl Facets {
             .unwrap_or(0)
     }
 
-    pub(super) fn step(&self, step: isize) -> Option<SharedString> {
-        let len = self.items.len() as isize;
-        if len == 0 {
-            return None;
-        }
-        let next = (self.selected() as isize + step).rem_euclid(len) as usize;
+    pub(super) fn step(&self, forward: bool) -> Option<SharedString> {
+        let next = step_selection(Some(self.selected()), self.items.len(), forward, |_| true)?;
         Some(self.items[next].value.clone())
     }
 }

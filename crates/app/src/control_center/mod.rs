@@ -159,12 +159,7 @@ impl Render for ControlCenter {
     }
 }
 
-fn header(
-    upower: &UPowerData,
-    power_open: bool,
-    on_power: ui::patterns::Handler,
-    cx: &App,
-) -> Header {
+fn header(upower: &UPowerData, power_open: bool, on_power: ui::Handler, cx: &App) -> Header {
     let battery = upower.battery.as_ref();
     let status = battery.map_or_else(
         || "No battery".to_string(),

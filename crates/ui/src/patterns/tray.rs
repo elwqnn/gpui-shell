@@ -2,8 +2,8 @@
 
 use gpui::{App, IntoElement, RenderOnce, ScrollHandle, SharedString, Window, div, prelude::*};
 
-use super::launcher::Handler;
 use super::surface::PanelFrame;
+use crate::traits::Handler;
 use crate::{Divider, EmptyState, MenuCheck, MenuRow, Spacing, dimension, menu_row_inset, v_flex};
 
 /// The tray menu window: its width and the height its content fits under.

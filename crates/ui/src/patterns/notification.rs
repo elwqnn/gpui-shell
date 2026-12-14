@@ -6,9 +6,10 @@ use gpui::{
     prelude::*, px, size,
 };
 
-use super::launcher::{Handler, Lead, render_picture};
+use super::launcher::{Lead, render_picture};
 use super::surface::{SurfaceChrome, artwork, card, on_click, panel_part, panel_since};
 use super::{PanelSurface, panel_scrollbar, surface_gap, surface_padding};
+use crate::traits::Handler;
 use crate::{
     ActiveTheme, Avatar, AvatarSize, Button, ButtonCommon, ButtonSize, ButtonStyle, Clickable,
     Color, EmptyState, IconButton, IconSource, Label, LabelCommon, Level, PanelHeader, ProgressBar,

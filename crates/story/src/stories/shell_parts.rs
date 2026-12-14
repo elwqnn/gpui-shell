@@ -151,7 +151,7 @@ pub fn menu_row(_: &mut Window, cx: &mut App) -> AnyView {
                             .child(
                                 MenuRow::new("shortcut", "New window")
                                     .check(MenuCheck::Check(ToggleState::Selected))
-                                    .shortcut("ctrl N"),
+                                    .shortcut(KeyBinding::new(["ctrl", "N"])),
                             ),
                     ),
                 )],

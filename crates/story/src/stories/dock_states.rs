@@ -2,12 +2,13 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use gpui::{Div, div};
+use ui::Handler;
 use ui::patterns::dock::{
     CellContent, ChromeStyle, DockAlign, DockCell, DockHoverEffect, DockMenu, DockMenuWindow,
     DockStyle, chrome_length, chrome_thickness, dock_padding, dock_row, edge_gap, hidden_strip,
     icon_size,
 };
-use ui::patterns::{BarEdge, Handler, surface_gap};
+use ui::patterns::{BarEdge, surface_gap};
 
 use crate::prelude::*;
 

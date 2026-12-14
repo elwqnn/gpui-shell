@@ -3,12 +3,13 @@ use std::rc::Rc;
 use gpui::{
     AnyElement, Bounds, Div, Entity, FocusHandle, Focusable, ScrollHandle, div, point, size,
 };
+use ui::Handler;
+use ui::patterns::PanelFrame;
 use ui::patterns::control_center::{
     BluetoothCard, DeviceRow, Header, LevelSlider, NetworkRow, NetworkState, PasswordPrompt,
     PowerActions, Tile, Toggles, VpnRow, WifiCard, bluetooth_card, levels_card, password_card,
     power_card, toggles, vpn_card, wifi_card,
 };
-use ui::patterns::{Handler, PanelFrame};
 
 use crate::prelude::*;
 
@@ -88,8 +89,7 @@ fn level(id: &str, icon: IconName, value: u8, muted: bool) -> LevelSlider {
         tooltip: "Mute".into(),
         on_icon: None,
         on_change: None,
-        on_decrease: None,
-        on_increase: None,
+        on_step: None,
     }
 }
 

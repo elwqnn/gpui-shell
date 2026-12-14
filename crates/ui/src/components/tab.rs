@@ -9,10 +9,11 @@ use gpui::{
 };
 use smallvec::SmallVec;
 
+use crate::components::button::close_button;
 use crate::components::icon::{Icon, IconName, IconSize};
 use crate::components::label::{Label, LabelCommon};
 use crate::components::stack::{h_flex, v_flex};
-use crate::traits::{ClickHandler, Disableable, ToggleState, Toggleable};
+use crate::traits::{ClickHandler, Clickable, Disableable, ToggleState, Toggleable};
 
 /// One selectable tab inside a [`TabBar`].
 #[derive(IntoElement)]
@@ -111,21 +112,14 @@ impl RenderOnce for Tab {
             .when_some(self.on_close.clone(), |this, close| {
                 let id = self.id.clone();
                 this.child(
-                    div()
-                        .id((id, "close"))
-                        .ml(Spacing::XSmall.pixels())
-                        .cursor_pointer()
-                        .hover(|s| s.bg(colors.ghost_element_active))
-                        .rounded(Radius::XSmall.pixels())
-                        .child(
-                            Icon::new(IconName::Close)
-                                .size(IconSize::XSmall)
-                                .color(Color::Muted),
-                        )
-                        .on_click(move |event, window, cx| {
-                            cx.stop_propagation();
-                            close(event, window, cx);
-                        }),
+                    div().ml(Spacing::XSmall.pixels()).child(
+                        close_button((id, "close"))
+                            .radius(Radius::XSmall.pixels())
+                            .on_click(move |event, window, cx| {
+                                cx.stop_propagation();
+                                close(event, window, cx);
+                            }),
+                    ),
                 )
             })
             .when_some(

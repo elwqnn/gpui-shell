@@ -1,6 +1,6 @@
 //! Minimal scrollbar indicator for [`gpui::ScrollHandle`]-driven content.
 
-use crate::components::scroll_metrics::{SCROLLBAR_MIN_THUMB_RATIO, scrollbar_thickness};
+use crate::components::scroll_metrics::{ThumbMetrics, scrollbar_thickness};
 use crate::theme::{ActiveTheme, Radius};
 use gpui::{
     App, IntoElement, MouseButton, ParentElement, Pixels, RenderOnce, ScrollHandle, Styled, Window,
@@ -57,20 +57,7 @@ impl RenderOnce for Scrollbar {
 
         match self.axis {
             ScrollbarAxis::Vertical => {
-                let viewport = bounds.size.height.as_f32();
-                let max = max_offset.y.as_f32();
-                // Content shorter than viewport - no thumb, zero-sized.
-                let content_fits = max <= 0.0 || viewport <= 0.0;
-                let (thumb_height, thumb_top) = if content_fits {
-                    (px(0.0), px(0.0))
-                } else {
-                    let content_height = viewport + max;
-                    let ratio = (viewport / content_height).clamp(SCROLLBAR_MIN_THUMB_RATIO, 1.0);
-                    let th = viewport * ratio;
-                    let scroll_ratio = ((-offset.y.as_f32()) / max).clamp(0.0, 1.0);
-                    let tt = (viewport - th) * scroll_ratio;
-                    (px(th), px(tt))
-                };
+                let (thumb_height, thumb_top) = thumb(bounds.size.height, max_offset.y, offset.y);
 
                 let click_handle = self.scroll_handle.clone();
                 div()
@@ -104,19 +91,7 @@ impl RenderOnce for Scrollbar {
                     )
             }
             ScrollbarAxis::Horizontal => {
-                let viewport = bounds.size.width.as_f32();
-                let max = max_offset.x.as_f32();
-                let content_fits = max <= 0.0 || viewport <= 0.0;
-                let (thumb_width, thumb_left) = if content_fits {
-                    (px(0.0), px(0.0))
-                } else {
-                    let content_width = viewport + max;
-                    let ratio = (viewport / content_width).clamp(SCROLLBAR_MIN_THUMB_RATIO, 1.0);
-                    let tw = viewport * ratio;
-                    let scroll_ratio = ((-offset.x.as_f32()) / max).clamp(0.0, 1.0);
-                    let tl = (viewport - tw) * scroll_ratio;
-                    (px(tw), px(tl))
-                };
+                let (thumb_width, thumb_left) = thumb(bounds.size.width, max_offset.x, offset.x);
 
                 let click_handle = self.scroll_handle.clone();
                 div()
@@ -151,4 +126,11 @@ impl RenderOnce for Scrollbar {
             }
         }
     }
+}
+
+/// Thumb length and start along one axis; zero when the content fits.
+fn thumb(viewport: Pixels, max_offset: Pixels, offset: Pixels) -> (Pixels, Pixels) {
+    ThumbMetrics::compute(viewport, viewport + max_offset).map_or((px(0.0), px(0.0)), |m| {
+        (px(m.thumb_h), px(m.thumb_top_for_scroll(-offset.as_f32())))
+    })
 }

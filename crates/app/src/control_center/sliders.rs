@@ -12,7 +12,7 @@ use crate::status::icons;
 
 pub fn levels(audio: &AudioData, brightness: &BrightnessData, cx: &App) -> Div {
     let sink = AppState::audio(cx).clone();
-    let (mute, set, down, up) = (sink.clone(), sink.clone(), sink.clone(), sink);
+    let (mute, set, step) = (sink.clone(), sink.clone(), sink);
     let volume = LevelSlider {
         id: "volume".into(),
         icon: icons::volume_icon(audio.sink_volume.round(), audio.sink_muted),
@@ -27,16 +27,13 @@ pub fn levels(audio: &AudioData, brightness: &BrightnessData, cx: &App) -> Div {
                 value.floor().into(),
             )))
         })),
-        on_decrease: Some(Rc::new(move |_, _| {
-            down.dispatch(AudioCommand::AdjustSinkVolume(-5))
-        })),
-        on_increase: Some(Rc::new(move |_, _| {
-            up.dispatch(AudioCommand::AdjustSinkVolume(5))
+        on_step: Some(Rc::new(move |delta, _, _| {
+            step.dispatch(AudioCommand::AdjustSinkVolume(delta as i8))
         })),
     };
 
     let backlight = AppState::brightness(cx).clone();
-    let (set, down, up) = (backlight.clone(), backlight.clone(), backlight);
+    let (set, step) = (backlight.clone(), backlight);
     let screen = (brightness.max != 0).then(|| {
         let percent = brightness.percentage().round();
         LevelSlider {
@@ -51,11 +48,13 @@ pub fn levels(audio: &AudioData, brightness: &BrightnessData, cx: &App) -> Div {
                     value.floor().into(),
                 )))
             })),
-            on_decrease: Some(Rc::new(move |_, _| {
-                down.dispatch(BrightnessCommand::Decrease(5))
-            })),
-            on_increase: Some(Rc::new(move |_, _| {
-                up.dispatch(BrightnessCommand::Increase(5))
+            on_step: Some(Rc::new(move |delta, _, _| {
+                let by = delta.abs() as u8;
+                step.dispatch(if delta < 0. {
+                    BrightnessCommand::Decrease(by)
+                } else {
+                    BrightnessCommand::Increase(by)
+                })
             })),
         }
     });

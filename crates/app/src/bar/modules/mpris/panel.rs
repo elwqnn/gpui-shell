@@ -7,8 +7,8 @@ use services::{
     MprisCommand, MprisData, MprisPlayerData, MprisSubscriber, Percent, PlaybackStatus,
     PlayerCommand,
 };
+use ui::Handler;
 use ui::image_source;
-use ui::patterns::Handler;
 use ui::patterns::media::{MediaPanel, MediaPlayer, PlayerControls};
 
 use crate::config::ActiveConfig;

@@ -6,8 +6,8 @@ use gpui::{
     SharedString, Window, div, img, prelude::*,
 };
 
-use super::launcher::Handler;
 use super::surface::{PanelFrame, artwork, card, on_click};
+use crate::traits::Handler;
 use crate::{
     ActiveTheme, ButtonCommon, ButtonSize, Clickable, Color, EmptyState, Icon, IconButton,
     IconName, IconSize, Label, LabelCommon, PanelHeader, ProgressBar, Spacing, StyledExt, TextRole,

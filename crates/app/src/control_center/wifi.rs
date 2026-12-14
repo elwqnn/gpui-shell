@@ -10,7 +10,7 @@ use gpui::{
     AnyElement, Context, Entity, FocusHandle, Focusable, Subscription, Window, div, prelude::*,
 };
 use services::{AccessPoint, NetworkCommand, NetworkData, WifiAttempt, WifiAttemptStatus};
-use ui::patterns::Handler;
+use ui::Handler;
 use ui::patterns::control_center::{
     NetworkRow, NetworkState, PasswordPrompt, WifiCard, password_card, wifi_card,
 };

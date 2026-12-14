@@ -11,7 +11,7 @@ use gpui::{App, Context, DisplayId, Global, Task, Window};
 use services::{
     ManagedService, NotificationCommand, NotificationSubscriber, ServiceCore, ServiceMode,
 };
-use ui::patterns::Handler;
+use ui::Handler;
 
 use crate::config::State;
 

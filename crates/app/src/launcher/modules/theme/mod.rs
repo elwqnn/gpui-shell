@@ -383,7 +383,7 @@ impl LauncherPage for ThemeModule {
             .unit("theme")
             .facets(facets)
             .empty(self.empty_view())
-            .inspector(self.empty_inspector(cx));
+            .inspector(self.empty_view().inspector().related(self.more(cx)));
         let more = self.more(cx);
         for source in Source::iter().filter(|s| self.filter.keeps(*s)) {
             let items: Vec<Item> = self
@@ -473,15 +473,6 @@ impl ThemeModule {
                     .meta(registries.meta())
                     .action(self.registry_action(cx)),
             )
-    }
-
-    fn empty_inspector(&self, cx: &Context<Self>) -> Inspector {
-        let empty = self.empty_view();
-        let mut inspector = Inspector::new(empty.title).related(self.more(cx));
-        if let Some(description) = empty.description {
-            inspector = inspector.subtitle(description);
-        }
-        inspector
     }
 
     fn empty_view(&self) -> EmptyView {

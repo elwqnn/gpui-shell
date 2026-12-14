@@ -1,4 +1,4 @@
-//! Overlay shell - shared scaffolding for popover/modal/sheet.
+//! Overlay shell - shared scaffolding for popover and modal.
 
 use std::rc::Rc;
 
@@ -7,12 +7,11 @@ use gpui::{
     anchored, deferred, div, prelude::*,
 };
 
-use crate::components::sheet::SheetSide;
-use crate::traits::DismissHandler;
+use crate::traits::Handler;
 
 /// Deferred-paint priority for anchored popovers.
 pub(crate) const OVERLAY_PRIORITY_POPOVER: usize = 1;
-/// Deferred-paint priority for modal + sheet overlays.
+/// Deferred-paint priority for modal overlays.
 pub(crate) const OVERLAY_PRIORITY_MODAL: usize = 2;
 
 /// How the overlay's content is positioned inside the full-window backdrop.
@@ -27,8 +26,6 @@ pub(crate) enum OverlayPlacement {
     },
     /// Center the content in the window (modal).
     Centered,
-    /// Pin the content to a window edge (sheet).
-    Edge(SheetSide),
 }
 
 /// Configuration for [`overlay_shell`] - grouped so call sites stay readable
@@ -60,7 +57,7 @@ pub(crate) fn overlay_shell(
         placement,
     } = config;
 
-    let on_dismiss: DismissHandler = Rc::new(on_dismiss);
+    let on_dismiss: Handler = Rc::new(on_dismiss);
     let click_dismiss = on_dismiss.clone();
     let key_dismiss = on_dismiss;
 
@@ -106,24 +103,6 @@ pub(crate) fn overlay_shell(
             .flex()
             .items_center()
             .justify_center()
-            .child(content_card),
-        OverlayPlacement::Edge(SheetSide::Right) => backdrop_div
-            .flex()
-            .flex_row()
-            .justify_end()
-            .items_stretch()
-            .child(content_card),
-        OverlayPlacement::Edge(SheetSide::Left) => backdrop_div
-            .flex()
-            .flex_row()
-            .justify_start()
-            .items_stretch()
-            .child(content_card),
-        OverlayPlacement::Edge(SheetSide::Bottom) => backdrop_div
-            .flex()
-            .flex_col()
-            .justify_end()
-            .items_stretch()
             .child(content_card),
     };
 

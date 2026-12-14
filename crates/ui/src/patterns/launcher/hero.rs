@@ -8,7 +8,8 @@ use gpui::{
     relative, size,
 };
 
-use super::{ElementBuilder, Handler, Lead, render_picture};
+use super::{ElementBuilder, Lead, render_picture};
+use crate::traits::Handler;
 use crate::{
     ActiveTheme, Base16Palette, CircularProgress, Color, Icon, IconName, IconSize, IconSource,
     Label, LabelCommon, Level, LevelDot, Profile, Radius, Spacing, StyledExt, TextRole, Theme,

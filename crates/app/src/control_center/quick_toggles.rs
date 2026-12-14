@@ -6,7 +6,7 @@ use gpui::{App, Div};
 use services::{
     AudioCommand, AudioData, BluetoothCommand, BluetoothData, NetworkCommand, NetworkData,
 };
-use ui::patterns::Handler;
+use ui::Handler;
 use ui::patterns::control_center::{Tile, Toggles, toggles};
 
 use crate::state::{AppState, Command};

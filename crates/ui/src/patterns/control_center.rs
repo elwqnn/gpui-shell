@@ -6,14 +6,14 @@ use gpui::{
     div, prelude::*,
 };
 
-use super::launcher::Handler;
 use super::surface::{card, on_click};
+use crate::traits::Handler;
 use crate::{
     ActiveTheme, Banner, Button, ButtonCommon, ButtonSize, ButtonStyle, Chip, Clickable, Color,
     Disableable, Divider, EmptyState, F32Handler, Icon, IconButton, IconName, IconSize, InputField,
     Label, LabelCommon, Level, LevelDot, ListItem, PanelHeader, Radius, SectionLabel, Slider,
-    Spacing, Spinner, TextRole, ToggleTile, Toggleable, dimension, h_flex, swap_on_row_hover,
-    tooltip_above, v_flex,
+    Spacing, Spinner, Stepper, TextRole, ToggleTile, Toggleable, dimension, h_flex,
+    swap_on_row_hover, tooltip_above, v_flex,
 };
 
 /// The control center window: its width and the height its content fits under.
@@ -173,14 +173,13 @@ pub struct LevelSlider {
     pub tooltip: SharedString,
     pub on_icon: Option<Handler>,
     pub on_change: Option<F32Handler>,
-    pub on_decrease: Option<Handler>,
-    pub on_increase: Option<Handler>,
+    /// The -/+ buttons, with the signed step of 5.
+    pub on_step: Option<F32Handler>,
 }
 
 impl RenderOnce for LevelSlider {
     fn render(self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
         let id = |part: &str| SharedString::from(format!("{}-{part}", self.id));
-        let sm = ButtonSize::Compact;
         h_flex()
             .w_full()
             .gap(Spacing::Medium.pixels())
@@ -206,7 +205,7 @@ impl RenderOnce for LevelSlider {
                                 .show_value(true)
                                 .unit("%")
                                 .muted(self.muted)
-                                .when_some(self.on_change, |slider, handler| {
+                                .when_some(self.on_change.clone(), |slider, handler| {
                                     slider.on_change(move |value, window, cx| {
                                         handler(value, window, cx)
                                     })
@@ -215,19 +214,15 @@ impl RenderOnce for LevelSlider {
                     ),
             )
             .child(
-                h_flex()
-                    .flex_none()
-                    .gap(Spacing::XXSmall.pixels())
-                    .child(
-                        IconButton::new(id("decrease"), IconName::Dash)
-                            .size(sm)
-                            .when_some(on_click(self.on_decrease), Clickable::on_click),
-                    )
-                    .child(
-                        IconButton::new(id("increase"), IconName::Plus)
-                            .size(sm)
-                            .when_some(on_click(self.on_increase), Clickable::on_click),
-                    ),
+                Stepper::new(id("step"), f64::from(self.value))
+                    .step(5.)
+                    .inline()
+                    .when_some(self.on_step, |stepper, handler| {
+                        let value = f64::from(self.value);
+                        stepper.on_change(move |next, window, cx| {
+                            handler((next - value) as f32, window, cx)
+                        })
+                    }),
             )
     }
 }

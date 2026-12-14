@@ -11,7 +11,8 @@ use gpui::{
 use crate::theme::{ActiveTheme, Color, Fade, Level, Opacity, Radius, Spacing, border_width};
 
 use super::button_like::{
-    ButtonCommon, ButtonLike, ButtonLikeRounding, ButtonSize, ButtonStyle, SelectableButton,
+    ButtonCommon, ButtonLike, ButtonLikeRounding, ButtonSize, ButtonStyle, GroupStyle,
+    SelectableButton,
 };
 use crate::components::icon::{Icon, IconName, IconSize};
 use crate::components::label::{Label, LabelCommon};
@@ -151,14 +152,6 @@ impl ButtonBuilder for ToggleButtonWithIcon {
     }
 }
 
-/// Visual style of the toggle button group container.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum ToggleButtonGroupStyle {
-    Transparent,
-    Filled,
-    Outlined,
-}
-
 /// A group of mutually exclusive toggle buttons, visually joined as a
 /// segmented control.
 #[derive(IntoElement)]
@@ -166,7 +159,7 @@ pub enum ToggleButtonGroupStyle {
 pub struct ToggleButtonGroup<T: ButtonBuilder, const N: usize> {
     group_name: SharedString,
     buttons: [T; N],
-    style: ToggleButtonGroupStyle,
+    style: GroupStyle,
     size: ButtonSize,
     label_size: TextRole,
     group_width: Option<DefiniteLength>,
@@ -179,7 +172,7 @@ impl<T: ButtonBuilder, const N: usize> ToggleButtonGroup<T, N> {
         Self {
             group_name: group_name.into(),
             buttons,
-            style: ToggleButtonGroupStyle::Transparent,
+            style: GroupStyle::Transparent,
             size: ButtonSize::Default,
             label_size: TextSize::Small.into(),
             group_width: None,
@@ -188,7 +181,7 @@ impl<T: ButtonBuilder, const N: usize> ToggleButtonGroup<T, N> {
         }
     }
 
-    pub fn style(mut self, style: ToggleButtonGroupStyle) -> Self {
+    pub fn style(mut self, style: GroupStyle) -> Self {
         self.style = style;
         self
     }
@@ -228,9 +221,7 @@ impl<T: ButtonBuilder, const N: usize> RenderOnce for ToggleButtonGroup<T, N> {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let colors = cx.theme().colors();
         let border_color = colors.border.fade(Opacity::Soft);
-        let is_outlined = self.style == ToggleButtonGroupStyle::Outlined;
-        let is_filled = self.style == ToggleButtonGroupStyle::Filled;
-        let is_transparent = self.style == ToggleButtonGroupStyle::Transparent;
+        let outlined = self.style == GroupStyle::Outlined;
         // Inner buttons are transparent in every group style - the group's
         // container paints the chrome (background, border).
         let inner_style = ButtonStyle::Transparent;
@@ -298,7 +289,7 @@ impl<T: ButtonBuilder, const N: usize> RenderOnce for ToggleButtonGroup<T, N> {
                 // them flush so the group reads as a single surface.
                 let last_item = i == N - 1;
                 div()
-                    .when(is_outlined && !last_item, |this| {
+                    .when(outlined && !last_item, |this| {
                         this.border_r(border_width()).border_color(border_color)
                     })
                     .when(!self.auto_width, |this| this.w(relative(1. / N as f32)))
@@ -320,13 +311,14 @@ impl<T: ButtonBuilder, const N: usize> RenderOnce for ToggleButtonGroup<T, N> {
             })
             .rounded(Radius::Large.pixels())
             .overflow_hidden()
-            .when(is_filled, |this| this.bg(colors.element_background))
-            .when(is_outlined, |this| {
-                this.border(border_width()).border_color(border_color)
+            .map(|this| match self.style {
+                GroupStyle::Filled => this.bg(colors.element_background),
+                GroupStyle::Outlined => this.border(border_width()).border_color(border_color),
+                GroupStyle::Transparent => this,
             })
             .child(
                 h_flex()
-                    .when(is_transparent || is_filled, |this| this.gap(border_width()))
+                    .when(!outlined, |this| this.gap(border_width()))
                     .children(entries),
             )
     }

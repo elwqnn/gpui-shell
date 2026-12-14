@@ -285,12 +285,8 @@ impl Render for TokenPanel {
                     .child(
                         ListItem::new(SharedString::from(format!("family-{family}")))
                             .start_slot(
-                                Icon::new(if open || !query.is_empty() {
-                                    IconName::ChevronDown
-                                } else {
-                                    IconName::ChevronRight
-                                })
-                                .size(IconSize::XSmall),
+                                Icon::new(Expands::Inline.chevron(open || !query.is_empty()))
+                                    .size(IconSize::XSmall),
                             )
                             .child(Label::new(title).color(if changed > 0 {
                                 Color::Accent

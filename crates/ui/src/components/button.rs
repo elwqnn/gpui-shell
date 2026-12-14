@@ -11,12 +11,13 @@ mod split_button;
 mod toggle_button;
 
 pub use button::Button;
-pub use button_like::{ButtonCommon, ButtonLike, ButtonSize, ButtonStyle, SelectableButton};
+pub use button_like::{
+    ButtonCommon, ButtonLike, ButtonSize, ButtonStyle, GroupStyle, SelectableButton, close_button,
+};
 pub use button_link::ButtonLink;
 pub use copy_button::CopyButton;
 pub use icon_button::IconButton;
-pub use split_button::{SplitButton, SplitButtonKind, SplitButtonStyle};
+pub use split_button::{SplitButton, SplitButtonKind};
 pub use toggle_button::{
-    ButtonBuilder, ToggleButtonGroup, ToggleButtonGroupStyle, ToggleButtonSimple,
-    ToggleButtonWithIcon,
+    ButtonBuilder, ToggleButtonGroup, ToggleButtonSimple, ToggleButtonWithIcon,
 };

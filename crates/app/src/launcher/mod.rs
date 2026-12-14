@@ -21,7 +21,7 @@ use ui::patterns::{
 };
 use ui::{
     ActiveTheme, IconName, SectionLabel, TextField, ThumbnailCache, VariableList,
-    VariableListScrollHandle, motion, text_field,
+    VariableListScrollHandle, motion, step_selection, text_field,
 };
 
 use self::action::{Action, ActionPanel, Outcome};
@@ -637,7 +637,7 @@ impl Launcher {
                     Sideways::Select(ix) => self.selected = ix,
                     Sideways::Facet(step) => {
                         if let Some(facets) = facets
-                            && let Some(value) = facets.step(step)
+                            && let Some(value) = facets.step(step > 0)
                         {
                             let on_change = facets.on_change.clone();
                             on_change(value, window, cx);
@@ -649,8 +649,11 @@ impl Launcher {
             }
             _ if count == 0 => {}
             // A list wraps; a grid stops at its edges.
-            NavKey::Up if !grid => self.selected = (self.selected + count - 1) % count,
-            NavKey::Down if !grid => self.selected = (self.selected + 1) % count,
+            NavKey::Up | NavKey::Down if !grid => {
+                let forward = key == NavKey::Down;
+                self.selected =
+                    step_selection(Some(self.selected), count, forward, |_| true).unwrap_or(0);
+            }
             NavKey::Up => self.move_row(false),
             NavKey::Down => self.move_row(true),
         }
@@ -811,8 +814,11 @@ impl Launcher {
             // The filter's caret.
             NavKey::Left | NavKey::Right => return false,
             _ if count == 0 => {}
-            NavKey::Up => menu.selected = (menu.selected + count - 1) % count,
-            NavKey::Down => menu.selected = (menu.selected + 1) % count,
+            NavKey::Up | NavKey::Down => {
+                let forward = key == NavKey::Down;
+                menu.selected =
+                    step_selection(Some(menu.selected), count, forward, |_| true).unwrap_or(0);
+            }
         }
         cx.notify();
         true
@@ -1145,12 +1151,9 @@ impl Launcher {
         } else {
             "No results"
         });
-        let empty = body.and_then(|body| body.empty.clone()).unwrap_or(fallback);
-        let inspector = Inspector::new(empty.title);
-        match empty.description {
-            Some(description) => inspector.subtitle(description),
-            None => inspector,
-        }
+        body.and_then(|body| body.empty.clone())
+            .unwrap_or(fallback)
+            .inspector()
     }
 
     fn render_inspector(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {

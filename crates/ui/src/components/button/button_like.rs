@@ -2,7 +2,11 @@
 
 use std::rc::Rc;
 
-use crate::theme::{ActiveTheme, Fade, Level, Opacity, Radius, border_width, motion};
+use crate::components::icon::{Icon, IconName, IconSize};
+use crate::theme::{
+    ActiveTheme, Color, Fade, Level, Opacity, Radius, Spacing, TextRole, border_width, dimension,
+    motion,
+};
 use gpui::{
     AnyElement, AnyView, App, ClickEvent, CursorStyle, DefiniteLength, Div, ElementId, FocusHandle,
     Hsla, IntoElement, MouseButton, ParentElement, Pixels, RenderOnce, StyleRefinement, Window,
@@ -223,6 +227,23 @@ impl ButtonStyle {
     }
 }
 
+/// Container of a joined group (segmented toggle, split button); its inner buttons go transparent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GroupStyle {
+    Transparent,
+    Filled,
+    Outlined,
+}
+
+/// The bare close X of a banner or a tab: no box at rest, a ghost tint on hover.
+pub fn close_button(id: impl Into<ElementId>) -> ButtonLike {
+    ButtonLike::new(id).style(ButtonStyle::Ghost).child(
+        Icon::new(IconName::Close)
+            .size(IconSize::XSmall)
+            .color(Color::Muted),
+    )
+}
+
 /// Button height presets.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum ButtonSize {
@@ -230,6 +251,49 @@ pub enum ButtonSize {
     #[default]
     Default,
     Large,
+}
+
+/// The one size table for text and icon buttons.
+impl ButtonSize {
+    pub fn height(self) -> Pixels {
+        match self {
+            Self::Compact => dimension(|s| s.control_small),
+            Self::Default => dimension(|s| s.control_medium),
+            Self::Large => dimension(|s| s.control_xlarge),
+        }
+    }
+
+    pub fn radius(self) -> Pixels {
+        match self {
+            Self::Compact => Radius::Small.pixels(),
+            Self::Default => Radius::Large.pixels(),
+            Self::Large => Radius::XLarge.pixels(),
+        }
+    }
+
+    pub fn padding_x(self) -> Pixels {
+        match self {
+            Self::Compact => Spacing::Medium.pixels(),
+            Self::Default => Spacing::Large.pixels(),
+            Self::Large => Spacing::XLarge.pixels(),
+        }
+    }
+
+    pub fn text_role(self) -> TextRole {
+        match self {
+            Self::Compact => TextRole::Tag,
+            Self::Default | Self::Large => TextRole::Action,
+        }
+    }
+
+    /// Glyph beside a label; an icon-only button fills its square with a bigger one at `Large`.
+    pub fn icon_size(self, icon_only: bool) -> IconSize {
+        match self {
+            Self::Compact => IconSize::XSmall,
+            Self::Large if icon_only => IconSize::Large,
+            Self::Default | Self::Large => IconSize::Medium,
+        }
+    }
 }
 
 /// Per-corner rounding control for buttons in segmented groups.
@@ -329,12 +393,18 @@ impl ButtonLike {
         self
     }
 
-    pub(super) fn radius(mut self, radius: Pixels) -> Self {
+    /// Grow past `width` for longer content (a page number).
+    pub fn min_width(mut self, width: Pixels) -> Self {
+        self.base = self.base.min_w(width).justify_center();
+        self
+    }
+
+    pub fn radius(mut self, radius: Pixels) -> Self {
         self.radius = Some(radius);
         self
     }
 
-    pub(super) fn height(mut self, height: Pixels) -> Self {
+    pub fn height(mut self, height: Pixels) -> Self {
         self.height = Some(height);
         self
     }

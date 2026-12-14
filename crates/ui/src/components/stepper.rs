@@ -2,17 +2,19 @@
 
 use std::rc::Rc;
 
-use crate::theme::{ActiveTheme, Color, Radius, Spacing, border_width, dimension};
+use crate::components::button::{ButtonCommon, ButtonLike, ButtonSize, ButtonStyle, IconButton};
+use crate::theme::{Color, Radius, Spacing, dimension};
 use gpui::{
-    App, ElementId, IntoElement, RenderOnce, SharedString, Styled, Window, div, prelude::*,
+    App, ClickEvent, ElementId, IntoElement, RenderOnce, SharedString, Styled, Window, div,
+    prelude::*,
 };
 
 use crate::components::icon::{Icon, IconName, IconSize};
 use crate::components::label::{Label, LabelCommon};
 use crate::components::stack::h_flex;
 use crate::theme::TextSize;
-use crate::traits::Disableable;
 use crate::traits::handlers::F64Handler;
+use crate::traits::{Clickable, Disableable};
 
 /// A compact numeric control with decrement/increment buttons.
 #[derive(IntoElement)]
@@ -25,6 +27,7 @@ pub struct Stepper {
     step: f64,
     disabled: bool,
     label: Option<SharedString>,
+    inline: bool,
     on_change: Option<F64Handler>,
 }
 
@@ -38,6 +41,7 @@ impl Stepper {
             step: 1.0,
             disabled: false,
             label: None,
+            inline: false,
             on_change: None,
         }
     }
@@ -62,6 +66,12 @@ impl Stepper {
         self
     }
 
+    /// Ghost buttons and no value, beside a slider that already shows it.
+    pub fn inline(mut self) -> Self {
+        self.inline = true;
+        self
+    }
+
     /// Register a change handler, invoked with the new value when +/- is clicked.
     pub fn on_change(mut self, handler: impl Fn(f64, &mut Window, &mut App) + 'static) -> Self {
         self.on_change = Some(Rc::new(handler));
@@ -77,8 +87,7 @@ impl Disableable for Stepper {
 }
 
 impl RenderOnce for Stepper {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let colors = cx.theme().colors();
+    fn render(self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
         let label_color = if self.disabled {
             Color::Disabled
         } else {
@@ -89,13 +98,6 @@ impl RenderOnce for Stepper {
         let at_max = self.value >= self.max;
 
         let btn_size = dimension(|s| s.control_small);
-        let icon_color = |suppressed: bool| {
-            if self.disabled || suppressed {
-                Color::Disabled
-            } else {
-                Color::Default
-            }
-        };
 
         let value_text = if self.step == self.step.round() {
             format!("{}", self.value as i64)
@@ -103,63 +105,35 @@ impl RenderOnce for Stepper {
             format!("{:.1}", self.value)
         };
 
-        // Decrement button
-        let dec_enabled = !self.disabled && !at_min;
-        let dec = div()
-            .id(SharedString::from(format!("{}-dec", self.id)))
-            .size(btn_size)
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded(Radius::XSmall.pixels())
-            .border(border_width())
-            .border_color(colors.border_variant)
-            .bg(colors.ghost_element_background)
-            .when(dec_enabled, |this| {
-                this.cursor_pointer()
-                    .hover(|s| s.bg(colors.ghost_element_hover))
-            })
-            .child(
-                Icon::new(IconName::Dash)
-                    .size(IconSize::XSmall)
-                    .color(icon_color(at_min)),
-            )
-            .when_some(
-                dec_enabled.then_some(self.on_change.clone()).flatten(),
-                |this, handler| {
-                    let next = step_value(self.value, -self.step, self.min, self.max);
-                    this.on_click(move |_, window, cx| handler(next, window, cx))
-                },
-            );
-
-        // Increment button
-        let inc_enabled = !self.disabled && !at_max;
-        let inc = div()
-            .id(SharedString::from(format!("{}-inc", self.id)))
-            .size(btn_size)
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded(Radius::XSmall.pixels())
-            .border(border_width())
-            .border_color(colors.border_variant)
-            .bg(colors.ghost_element_background)
-            .when(inc_enabled, |this| {
-                this.cursor_pointer()
-                    .hover(|s| s.bg(colors.ghost_element_hover))
-            })
-            .child(
-                Icon::new(IconName::Plus)
-                    .size(IconSize::XSmall)
-                    .color(icon_color(at_max)),
-            )
-            .when_some(
-                inc_enabled.then_some(self.on_change).flatten(),
-                |this, handler| {
-                    let next = step_value(self.value, self.step, self.min, self.max);
-                    this.on_click(move |_, window, cx| handler(next, window, cx))
-                },
-            );
+        let step = |suffix: &str, icon, delta: f64, enabled: bool| {
+            let next = step_value(self.value, delta, self.min, self.max);
+            let id = SharedString::from(format!("{}-{suffix}", self.id));
+            let on_click = self.on_change.clone().map(|handler| {
+                move |_: &ClickEvent, window: &mut Window, cx: &mut App| handler(next, window, cx)
+            });
+            if self.inline {
+                return IconButton::new(id, icon)
+                    .size(ButtonSize::Compact)
+                    .disabled(!enabled)
+                    .when_some(on_click, Clickable::on_click)
+                    .into_any_element();
+            }
+            ButtonLike::new(id)
+                .style(ButtonStyle::OutlinedGhost)
+                .width(btn_size)
+                .height(btn_size)
+                .radius(Radius::XSmall.pixels())
+                .disabled(!enabled)
+                .child(Icon::new(icon).size(IconSize::XSmall).color(if enabled {
+                    Color::Default
+                } else {
+                    Color::Disabled
+                }))
+                .when_some(on_click, Clickable::on_click)
+                .into_any_element()
+        };
+        let dec = step("dec", IconName::Dash, -self.step, !self.disabled && !at_min);
+        let inc = step("inc", IconName::Plus, self.step, !self.disabled && !at_max);
 
         h_flex()
             .gap(Spacing::Medium.pixels())
@@ -172,17 +146,19 @@ impl RenderOnce for Stepper {
                     .gap(Spacing::XXSmall.pixels())
                     .items_center()
                     .child(dec)
-                    .child(
-                        div()
-                            .min_w(dimension(|s| s.control_large))
-                            .flex()
-                            .justify_center()
-                            .child(
-                                Label::new(value_text)
-                                    .size(TextSize::Small)
-                                    .color(label_color),
-                            ),
-                    )
+                    .when(!self.inline, |this| {
+                        this.child(
+                            div()
+                                .min_w(dimension(|s| s.control_large))
+                                .flex()
+                                .justify_center()
+                                .child(
+                                    Label::new(value_text)
+                                        .size(TextSize::Small)
+                                        .color(label_color),
+                                ),
+                        )
+                    })
                     .child(inc),
             )
     }

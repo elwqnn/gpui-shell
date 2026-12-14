@@ -21,7 +21,7 @@ impl Render for SplitButtonStory {
                         IconButton::new("sb-left-2", IconName::Save),
                         IconButton::new("sb-right-2", IconName::ChevronDown),
                     )
-                    .style(SplitButtonStyle::Outlined)
+                    .style(GroupStyle::Outlined)
                     .into_any_element(),
                 ),
                 example(
@@ -30,7 +30,7 @@ impl Render for SplitButtonStory {
                         IconButton::new("sb-left-3", IconName::Settings),
                         IconButton::new("sb-right-3", IconName::ChevronDown),
                     )
-                    .style(SplitButtonStyle::Transparent)
+                    .style(GroupStyle::Transparent)
                     .into_any_element(),
                 ),
             ],

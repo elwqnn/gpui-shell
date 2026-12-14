@@ -1075,7 +1075,7 @@ pub fn system_info(_: &mut Window, cx: &mut App) -> AnyView {
     })
 }
 
-fn noop() -> ui::patterns::Handler {
+fn noop() -> ui::Handler {
     std::rc::Rc::new(|_, _| {})
 }
 

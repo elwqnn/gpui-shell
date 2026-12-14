@@ -9,10 +9,11 @@ use gpui::{
 };
 use smallvec::SmallVec;
 
+use crate::components::button::close_button;
 use crate::components::icon::{Icon, IconName, IconSize};
 use crate::components::label::{Label, LabelCommon};
 use crate::components::stack::{h_flex, v_flex};
-use crate::traits::ClickHandler;
+use crate::traits::{ClickHandler, Clickable};
 
 fn level_icon(level: Level) -> IconName {
     match level {
@@ -123,20 +124,11 @@ impl RenderOnce for Banner {
                             )
                             .children(self.actions)
                             .when_some(self.on_dismiss, |this, dismiss| {
-                                this.child(
-                                    div()
-                                        .id("banner-dismiss")
-                                        .cursor_pointer()
-                                        .ml(Spacing::Medium.pixels())
-                                        .child(
-                                            Icon::new(IconName::Close)
-                                                .size(IconSize::XSmall)
-                                                .color(Color::Muted),
-                                        )
-                                        .on_click(move |event, window, cx| {
-                                            dismiss(event, window, cx)
-                                        }),
-                                )
+                                this.child(div().ml(Spacing::Medium.pixels()).child(
+                                    close_button("banner-dismiss").on_click(
+                                        move |event, window, cx| dismiss(event, window, cx),
+                                    ),
+                                ))
                             }),
                     )
                     .when_some(self.description, |this, desc| {

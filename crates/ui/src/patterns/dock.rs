@@ -1,5 +1,4 @@
 use crate::theme::{IconFill, border_width, dimension};
-use std::rc::Rc;
 
 use gpui::{
     AnimationExt as _, AnyElement, App, Corners, Div, Edges, ElementId, ImageSource, IntoElement,
@@ -11,8 +10,9 @@ use serde::{Deserialize, Serialize};
 
 use super::bar::BarEdge;
 use super::surface::SurfaceChrome;
-use super::{Handler, PanelSurface, surface_gap, surface_padding, surface_radius};
+use super::{PanelSurface, surface_gap, surface_padding, surface_radius};
 use crate::motion::{self, Transition, bouncy, mix, smooth};
+use crate::traits::{Handler, UsizeHandler};
 use crate::{
     ActiveTheme, Avatar, AvatarSize, Color, Divider, Icon, IconName, IconSize, IconSource, Label,
     LabelCommon, MenuCheck, MenuRow, Radius, Spacing, Surface, TextRole, h_flex, nested_radius,
@@ -545,8 +545,6 @@ pub fn menu_size(rows: usize) -> Size<Pixels> {
     size(dimension(|s| s.dock_menu_width), px(height))
 }
 
-pub type IndexHandler = Rc<dyn Fn(usize, &mut Window, &mut App)>;
-
 pub struct DockMenuWindow {
     pub title: SharedString,
     pub focused: bool,
@@ -561,7 +559,7 @@ pub struct DockMenu {
     /// `None` when the app cannot be pinned.
     pub pinned: Option<bool>,
     pub on_launch: Handler,
-    pub on_focus: IndexHandler,
+    pub on_focus: UsizeHandler,
     pub on_pin: Handler,
     pub on_close: Handler,
 }

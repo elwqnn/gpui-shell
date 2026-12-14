@@ -16,6 +16,7 @@ pub use hero::{Hero, MediaControls, theme_thumbnail};
 pub use inspector::{Fact, Inspector, MenuEntry, MenuView, Related, RelatedRow, render_inspector};
 
 use super::PanelSurface;
+use crate::traits::{Handler, UsizeHandler};
 use crate::{
     ActiveTheme, Button, ButtonCommon, ButtonStyle, ClickHandler, Clickable, Color,
     HighlightedLabel, Icon, IconName, IconSize, IconSource, KeyBinding, Label, LabelCommon, Level,
@@ -65,8 +66,6 @@ fn thumb_height() -> Pixels {
 }
 
 pub type ElementBuilder = Rc<dyn Fn(&mut Window, &mut App) -> AnyElement>;
-pub type RowHandler = Rc<dyn Fn(usize, &mut Window, &mut App)>;
-pub type Handler = Rc<dyn Fn(&mut Window, &mut App)>;
 
 #[derive(Clone, Default)]
 pub enum Lead {
@@ -584,7 +583,7 @@ impl RenderOnce for ScopeChip {
 pub struct Facets {
     items: Vec<(SharedString, SharedString)>,
     selected: usize,
-    on_select: Option<RowHandler>,
+    on_select: Option<UsizeHandler>,
 }
 
 impl Facets {

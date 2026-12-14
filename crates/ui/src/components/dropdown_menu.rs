@@ -6,6 +6,7 @@ use gpui::{
 };
 
 use crate::components::button::{Button, ButtonCommon, ButtonSize, ButtonStyle};
+use crate::components::disclosure::Expands;
 use crate::components::icon::IconName;
 use crate::components::menu::Menu;
 use crate::components::popover::anchored_popover;
@@ -48,7 +49,7 @@ impl DropdownMenu {
             trigger_bounds: Default::default(),
             style: ButtonStyle::Outlined,
             size: ButtonSize::Default,
-            icon: Some(IconName::ChevronDown),
+            icon: Some(Expands::Below.chevron(false)),
             anchor: Anchor::TopLeft,
             full_width: false,
             disabled: false,
@@ -75,7 +76,7 @@ impl DropdownMenu {
             trigger_bounds: Default::default(),
             style: ButtonStyle::Outlined,
             size: ButtonSize::Default,
-            icon: Some(IconName::ChevronDown),
+            icon: Some(Expands::Below.chevron(false)),
             anchor: Anchor::TopLeft,
             full_width: false,
             disabled: false,

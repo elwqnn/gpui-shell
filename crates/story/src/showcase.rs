@@ -1229,14 +1229,14 @@ impl Render for Showcase {
                             IconButton::new("sb-save-l", IconName::Save),
                             IconButton::new("sb-save-r", IconName::ChevronDown),
                         )
-                        .style(SplitButtonStyle::Outlined),
+                        .style(GroupStyle::Outlined),
                     )
                     .child(
                         SplitButton::new(
                             IconButton::new("sb-set-l", IconName::Settings),
                             IconButton::new("sb-set-r", IconName::ChevronDown),
                         )
-                        .style(SplitButtonStyle::Transparent),
+                        .style(GroupStyle::Transparent),
                     ),
                 colors,
             )

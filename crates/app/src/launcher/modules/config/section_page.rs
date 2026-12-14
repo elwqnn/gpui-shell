@@ -114,7 +114,7 @@ pub fn file_actions(panel: ActionPanel) -> ActionPanel {
 }
 
 /// A "File" fact per file, unsaved `config.toml` edits counted.
-pub fn file_facts(files: &[&'static str]) -> Vec<Fact> {
+fn file_facts(files: &[&'static str]) -> Vec<Fact> {
     files
         .iter()
         .map(|&file| match store::pending() {
@@ -126,7 +126,41 @@ pub fn file_facts(files: &[&'static str]) -> Vec<Fact> {
         .collect()
 }
 
-pub fn pending_rows() -> Option<Related> {
+/// The facts block of a setting: Key, `facts`, its File(s), then the keys not
+/// saved yet.
+pub fn setting_facts(
+    inspector: Inspector,
+    key: impl Into<SharedString>,
+    facts: impl IntoIterator<Item = Fact>,
+    files: &[&'static str],
+) -> Inspector {
+    let inspector = inspector
+        .fact("Key", key)
+        .facts(facts)
+        .facts(file_facts(files));
+    match pending_rows() {
+        Some(pending) => inspector.related(pending),
+        None => inspector,
+    }
+}
+
+/// The hero of a field: its own, else its live preview. `option` is the
+/// choice the hero shows, `None` for the current value.
+pub fn field_hero<S: Editable>(
+    path: &ConfigPath<S>,
+    field: &Field<S>,
+    option: Option<usize>,
+    cx: &App,
+) -> Option<Hero> {
+    if let Some(hero) = &field.hero {
+        return Some(hero(path, option, cx));
+    }
+    let preview = field.preview.clone()?;
+    let path = path.clone();
+    Some(Hero::custom(move |_, cx| preview(&path, cx)))
+}
+
+fn pending_rows() -> Option<Related> {
     let keys = store::pending_keys();
     (!keys.is_empty()).then(|| {
         Related::new("Pending").rows(keys.into_iter().map(|key| {
@@ -447,18 +481,18 @@ fn field_inspector<S: Editable>(
 ) -> Inspector {
     let section = path.read(cx);
     let value = field.display(section);
-    let mut inspector = Inspector::new(field.label)
-        .fact("Key", key_path.to_string())
-        .fact("Value", format::truncate(&value, META_CHARS))
-        .fact(
-            "Default",
-            format::truncate(&field.display_default(), META_CHARS),
-        )
-        .facts(file_facts(&field.files()))
-        .related(value_rows(path, field, cx));
-    if let Some(pending) = pending_rows() {
-        inspector = inspector.related(pending);
-    }
+    let mut inspector = setting_facts(
+        Inspector::new(field.label).related(value_rows(path, field, cx)),
+        key_path.to_string(),
+        [
+            Fact::new("Value", format::truncate(&value, META_CHARS)),
+            Fact::new(
+                "Default",
+                format::truncate(&field.display_default(), META_CHARS),
+            ),
+        ],
+        &field.files(),
+    );
     if !field.description.is_empty() {
         inspector = inspector.subtitle(field.description);
     }
@@ -470,11 +504,8 @@ fn field_inspector<S: Editable>(
     {
         inspector = inspector.tag(format::truncate(&value, META_CHARS), Level::Muted);
     }
-    if let Some(hero) = &field.hero {
-        inspector = inspector.hero(hero(path, None, cx));
-    } else if let Some(preview) = field.preview.clone() {
-        let path = path.clone();
-        inspector = inspector.hero(Hero::custom(move |_, cx| preview(&path, cx)));
+    if let Some(hero) = field_hero(path, field, None, cx) {
+        inspector = inspector.hero(hero);
     }
     inspector
 }

@@ -1,6 +1,7 @@
 use gpui::{App, AppContext, Context, SharedString};
 use services::{MprisCommand, MprisData, MprisPlayerData, MprisSubscriber, PlayerCommand};
-use ui::patterns::{Handler, MediaControls};
+use ui::Handler;
+use ui::patterns::MediaControls;
 use ui::{IconName, Level, format, image_source};
 
 use crate::bar::modules::mpris::tick_while_playing;

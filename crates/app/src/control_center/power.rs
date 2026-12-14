@@ -3,7 +3,7 @@
 use std::rc::Rc;
 
 use gpui::{App, Div};
-use ui::patterns::Handler;
+use ui::Handler;
 use ui::patterns::control_center::{PowerActions, power_card};
 
 use crate::config::ActiveConfig;

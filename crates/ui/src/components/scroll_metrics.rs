@@ -1,20 +1,112 @@
-//! Scrollbar thumb geometry - shared by the list-like components that
-//! overlay a themed scrollbar ([`VirtualList`], [`VariableList`]).
-//!
-//! [`ThumbMetrics`] is the single source of truth for both components'
-//! decoration and drag paths; drift between them means a thumb that doesn't
-//! track the cursor.
+//! The one scrollbar: thumb geometry ([`ThumbMetrics`]) for every scroll
+//! indicator, and the track with its click and drag for the two lazy lists
+//! ([`VirtualList`], [`VariableList`]), which differ only in [`ScrollTarget`].
 
-use gpui::{Pixels, px};
+use std::cell::Cell;
 
-use crate::theme::dimension;
+use gpui::{
+    App, Bounds, Div, InteractiveElement, MouseButton, MouseMoveEvent, MouseUpEvent, ParentElement,
+    Pixels, Styled, Window, div, px,
+};
+
+use crate::theme::{ActiveTheme, Radius, dimension};
+
+/// What a list scrollbar drives: a list's scroll state.
+pub(crate) trait ScrollTarget: Clone + 'static {
+    /// Where the rows are drawn, this frame.
+    fn viewport(&self) -> Bounds<Pixels>;
+    fn content_height(&self) -> Pixels;
+    fn set_scroll(&self, scroll: Pixels);
+    /// `Some(offset_from_thumb_top)` while a drag is in progress.
+    fn drag(&self) -> &Cell<Option<Pixels>>;
+    fn drag_started(&self) {}
+    fn drag_ended(&self) {}
+
+    fn metrics(&self) -> Option<ThumbMetrics> {
+        ThumbMetrics::compute(self.viewport().size.height, self.content_height())
+    }
+}
+
+/// The wrapper's mouse move: the thumb follows the cursor while dragged.
+pub(crate) fn on_drag_move<T: ScrollTarget>(
+    target: T,
+) -> impl Fn(&MouseMoveEvent, &mut Window, &mut App) {
+    move |event, window, cx| {
+        let Some(grab) = target.drag().get() else {
+            return;
+        };
+        if event.pressed_button != Some(MouseButton::Left) {
+            end_drag(&target);
+            return;
+        }
+        let Some(m) = target.metrics() else {
+            return;
+        };
+        cx.stop_propagation();
+        let desired_top = event.position.y - target.viewport().top() - grab;
+        target.set_scroll(m.scroll_for_thumb_top(desired_top));
+        window.refresh();
+    }
+}
+
+/// The wrapper's mouse up.
+pub(crate) fn on_drag_end<T: ScrollTarget>(
+    target: T,
+) -> impl Fn(&MouseUpEvent, &mut Window, &mut App) {
+    move |_, _, _| end_drag(&target)
+}
+
+fn end_drag(target: &impl ScrollTarget) {
+    if target.drag().take().is_some() {
+        target.drag_ended();
+    }
+}
+
+/// The track and its thumb at the right edge, for content scrolled by `scroll`;
+/// the caller places its top and height. `None` when the content fits.
+pub(crate) fn track<T: ScrollTarget>(target: T, scroll: Pixels, cx: &App) -> Option<Div> {
+    let m = target.metrics()?;
+    let colors = cx.theme().colors();
+    let thumb_top = px(m.thumb_top_for_scroll(scroll.as_f32()));
+    let thumb_h = px(m.thumb_h);
+    Some(
+        div()
+            .absolute()
+            .right_0()
+            .w(scrollbar_thickness())
+            .bg(colors.element_background)
+            .rounded(Radius::Full.pixels())
+            .on_mouse_down(MouseButton::Left, move |event, window, cx| {
+                cx.stop_propagation();
+                let click_y = event.position.y - target.viewport().top();
+                target.drag_started();
+                if click_y >= thumb_top && click_y <= thumb_top + thumb_h {
+                    target.drag().set(Some(click_y - thumb_top));
+                    return;
+                }
+                target.set_scroll(m.scroll_for_thumb_top(click_y - thumb_h / 2.0));
+                target.drag().set(Some(thumb_h / 2.0));
+                window.refresh();
+            })
+            .child(
+                div()
+                    .absolute()
+                    .top(thumb_top)
+                    .left_0()
+                    .w_full()
+                    .h(thumb_h)
+                    .bg(colors.border)
+                    .rounded(Radius::Full.pixels()),
+            ),
+    )
+}
 
 pub(crate) fn scrollbar_thickness() -> Pixels {
     dimension(|s| s.scrollbar_thickness)
 }
 
 /// Minimum thumb length as a fraction of the track, so the thumb stays grabbable.
-pub(crate) const SCROLLBAR_MIN_THUMB_RATIO: f32 = 0.08;
+const SCROLLBAR_MIN_THUMB_RATIO: f32 = 0.08;
 
 /// Thumb sizing + bidirectional mapping between thumb-top and content scroll offset.
 #[derive(Clone, Copy)]

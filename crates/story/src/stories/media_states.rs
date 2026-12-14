@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use ui::patterns::Handler;
+use ui::Handler;
 use ui::patterns::media::{MediaPanel, MediaPlayer, PlayerControls};
 
 use crate::prelude::*;

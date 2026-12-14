@@ -11,7 +11,7 @@ use ui::{ActiveTheme, Base16Palette, IconName, Level, WallpaperPalettes};
 use crate::config::ActiveConfig;
 use crate::launcher::action::{Action, ActionPanel, Outcome};
 use crate::launcher::content::{
-    Content, EmptyView, Hero, Inspector, Item, Lead, List, Meta, Related, RelatedRow, Section,
+    Content, EmptyView, Hero, Inspector, Item, Lead, List, Meta, Section, action_rows_in,
 };
 use crate::launcher::modules::config::schema::Field;
 use crate::launcher::modules::theme::apply_palette;
@@ -214,21 +214,8 @@ impl WallpaperModule {
         if current {
             inspector = inspector.tag("current", Level::Accent);
         }
-        let row = |ix: usize| {
-            actions.get(ix).map(|action| {
-                let mut row = RelatedRow::new(action.title.clone()).action(action.clone());
-                if let Some(icon) = action.icon {
-                    row = row.lead(icon);
-                }
-                if let Some(keys) = action.keys(ix) {
-                    row = row.meta(Meta::text(keys));
-                }
-                row
-            })
-        };
         // Set, then the theme, then the viewer, as the design reads.
-        inspector
-            .related(Related::new("Actions").rows([row(0), row(2), row(1)].into_iter().flatten()))
+        inspector.related(action_rows_in(actions, [0, 2, 1]))
     }
 }
 

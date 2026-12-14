@@ -2,11 +2,12 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use gpui::div;
+use ui::Handler;
+use ui::patterns::Lead;
 use ui::patterns::notification::{
     NotificationCenterPanel, NotificationItem, NotificationPopup, PEEK_COUNT, popup_rest_height,
     popup_stack, popup_window_width,
 };
-use ui::patterns::{Handler, Lead};
 
 use crate::prelude::*;
 
