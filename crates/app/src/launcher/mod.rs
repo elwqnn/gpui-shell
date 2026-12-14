@@ -1413,7 +1413,7 @@ fn prepare_thumbs_dir(dir: &std::path::Path) {
     if let Err(err) = made {
         tracing::warn!("thumbnail cache {}: {err}", dir.display());
     }
-    services::cache::prune(dir, std::time::Duration::from_hours(30 * 24));
+    services::cache::prune(dir, std::time::Duration::from_hours(30 * 24), |_| false);
 }
 
 fn launcher_size(cfg: &config::LauncherConfig, cx: &App) -> Size<gpui::Pixels> {
