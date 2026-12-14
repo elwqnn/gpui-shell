@@ -8,7 +8,8 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::io::Cursor;
+use std::io::{Cursor, Write};
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -354,13 +355,22 @@ fn decode_and_shrink(path: &Path, max: (u32, u32)) -> Option<RgbaImage> {
 fn write_disk_entry(file: &Path, rgba: &RgbaImage) {
     let Some(dir) = file.parent() else { return };
     let mut png = Vec::new();
-    let result = std::fs::create_dir_all(dir)
+    let result = std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(dir)
         .map_err(image::ImageError::IoError)
         .and_then(|()| rgba.write_to(&mut Cursor::new(&mut png), ImageFormat::Png))
         .and_then(|()| {
             // Rename so a reader never sees a half-written file.
             let tmp = file.with_extension("png.tmp");
-            std::fs::write(&tmp, &png)
+            std::fs::OpenOptions::new()
+                .write(true)
+                .create(true)
+                .truncate(true)
+                .mode(0o600)
+                .open(&tmp)
+                .and_then(|mut out| out.write_all(&png))
                 .and_then(|()| std::fs::rename(&tmp, file))
                 .map_err(image::ImageError::IoError)
         });
@@ -380,6 +390,17 @@ mod tests {
             mtime: Some(UNIX_EPOCH + Duration::from_secs(mtime_secs)),
             size,
         }
+    }
+
+    #[test]
+    fn disk_entries_are_private() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("gpuishell-thumbs-{}", std::process::id()));
+        let file = dir.join("t.png");
+        write_disk_entry(&file, &RgbaImage::new(1, 1));
+        let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        assert_eq!((mode(&dir), mode(&file)), (0o700, 0o600));
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

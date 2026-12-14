@@ -283,7 +283,6 @@ fn actions(entry: &ClipEntry) -> ActionPanel {
                 Outcome::Stay
             })
             .icon(IconName::Trash)
-            .shortcut("ctrl-d")
             .destructive(),
         );
     match &entry.content {

@@ -218,6 +218,7 @@ pub struct MenuEntry {
     pub icon: Option<IconName>,
     pub title: SharedString,
     pub keys: Option<SharedString>,
+    pub destructive: bool,
 }
 
 pub struct MenuView {
@@ -441,6 +442,7 @@ fn render_menu(menu: MenuView, room: f32, cx: &App) -> AnyElement {
                     .lead(entry.icon.map(Lead::from).unwrap_or_default())
                     .meta(entry.keys.clone().map(Meta::text).unwrap_or_default())
                     .selected(ix == menu.selected)
+                    .when(entry.destructive, |row| row.level(Level::Error))
                     .when_some(on_click, |row, handler| {
                         row.on_click(move |_, window, cx| handler(ix, window, cx))
                     })

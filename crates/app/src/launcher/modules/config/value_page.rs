@@ -46,7 +46,8 @@ impl<S: Editable> ValuePage<S> {
                 if *integer && value.fract() != 0.0 {
                     return Err("Must be a whole number".into());
                 }
-                if value < *min || value > *max {
+                // False for NaN, which every comparison passes.
+                if !(*min..=*max).contains(&value) {
                     return Err(format!("Must be between {min} and {max}"));
                 }
                 let shown = match unit {

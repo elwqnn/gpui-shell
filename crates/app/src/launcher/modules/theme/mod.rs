@@ -125,6 +125,8 @@ impl ThemeModule {
         cx.default_global::<GeneratedTheme>();
         cx.observe_global::<GeneratedTheme>(|this, cx| this.rebuild(cx))
             .detach();
+        // Rows mark the active theme; Apply keeps the page open.
+        cx.observe_global::<Theme>(|_, cx| cx.notify()).detach();
 
         let mut module = Self {
             loaded: builtin_entries(),
