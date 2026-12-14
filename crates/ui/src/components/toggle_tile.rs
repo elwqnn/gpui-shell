@@ -115,14 +115,14 @@ impl RenderOnce for ToggleTile {
                                 .min_w_0()
                                 .child(
                                     Label::new(self.label)
-                                        .role(TextRole::Action)
+                                        .size(TextRole::Action)
                                         .color(ink(colors.text))
                                         .truncate(),
                                 )
                                 .when_some(self.status, |this, status| {
                                     this.child(
                                         Label::new(status)
-                                            .role(TextRole::Tag)
+                                            .size(TextRole::Tag)
                                             .color(ink(colors.text_muted))
                                             .truncate(),
                                     )

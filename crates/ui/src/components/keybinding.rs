@@ -39,7 +39,7 @@ impl RenderOnce for KeyBinding {
                     .rounded(Radius::Small.pixels())
                     .border(border_width())
                     .border_color(colors.border)
-                    .child(Label::new(key).role(TextRole::DataSm).color(Color::Muted))
+                    .child(Label::new(key).size(TextRole::DataSm).color(Color::Muted))
             }))
     }
 }

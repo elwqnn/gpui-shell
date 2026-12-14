@@ -78,13 +78,13 @@ impl Tooltip {
             .map(|chip| SurfaceChrome::card(cx).no_border().shadow(cx).paint(chip))
             .child(
                 Label::new(self.title.clone())
-                    .role(TextRole::Tag)
+                    .size(TextRole::Tag)
                     .single_line(),
             )
             .when_some(self.meta.clone(), |this, meta| {
                 this.child(
                     Label::new(meta)
-                        .role(TextRole::Tag)
+                        .size(TextRole::Tag)
                         .color(Color::Muted)
                         .single_line(),
                 )

@@ -43,11 +43,11 @@ impl RenderOnce for SectionLabel {
             .gap(Spacing::Medium.pixels())
             .child(
                 Label::new(self.name.to_uppercase())
-                    .role(TextRole::Label)
+                    .size(TextRole::Label)
                     .color(Color::Muted),
             )
             .when_some(self.count, |this, count| {
-                this.child(Label::new(count).role(TextRole::DataSm).color(Color::Muted))
+                this.child(Label::new(count).size(TextRole::DataSm).color(Color::Muted))
             })
     }
 }

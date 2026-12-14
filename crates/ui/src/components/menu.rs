@@ -518,7 +518,7 @@ impl RenderOnce for MenuRow {
             .child(
                 div().flex_1().min_w_0().child(
                     Label::new(self.label)
-                        .role(TextRole::Body)
+                        .size(TextRole::Body)
                         .color(tone(Color::Default))
                         .truncate(),
                 ),
@@ -526,7 +526,7 @@ impl RenderOnce for MenuRow {
             .when_some(self.shortcut, |this, shortcut| {
                 this.child(
                     Label::new(shortcut)
-                        .role(TextRole::DataSm)
+                        .size(TextRole::DataSm)
                         .color(tone(Color::Muted)),
                 )
             })

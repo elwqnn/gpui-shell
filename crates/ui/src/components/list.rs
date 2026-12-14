@@ -260,7 +260,7 @@ impl RenderOnce for ListItem {
                 .when_some(self.label, |this, label| {
                     this.child(
                         Label::new(label)
-                            .role(TextRole::Body)
+                            .size(TextRole::Body)
                             .color(label_color)
                             .truncate(),
                     )
@@ -268,7 +268,7 @@ impl RenderOnce for ListItem {
                 .when_some(self.sublabel, |this, sublabel| {
                     this.child(
                         Label::new(sublabel)
-                            .role(TextRole::Tag)
+                            .size(TextRole::Tag)
                             .color(sublabel_color)
                             .truncate(),
                     )

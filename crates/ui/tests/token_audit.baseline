@@ -92,11 +92,11 @@
 # floating.gap is a config.toml key, bounded like the island margin token
 1 crates/ui/src/patterns/bar/spec.rs
 # magnify, icon and glyph fill ratios, not dimensions
-3 crates/ui/src/patterns/dock.rs
+1 crates/ui/src/patterns/dock.rs
 # the 1 px minimum layer-shell length
 1 crates/ui/src/patterns/launcher.rs
 # preview miniatures drawn in grid units
-43 crates/ui/src/patterns/launcher/hero.rs
+30 crates/ui/src/patterns/launcher/hero.rs
 # the 1 px minimum layer-shell length
 2 crates/ui/src/patterns/osd.rs
 # the thumbnail screen and its scale

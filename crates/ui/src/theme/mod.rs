@@ -27,12 +27,12 @@ pub use level::{Level, LevelColors, Thresholds};
 pub use refinement::{StatusColorsRefinement, ThemeColorsRefinement};
 pub use schemes::{DEFAULT_SCHEME, ThemeScheme, builtin_schemes};
 pub use tokens::{
-    BarLook, BorderTokens, Clamped, Fade, GridTokens, IconSize, IconTokens, Leaf, MotionTokens,
-    Opacity, OpacityTokens, Profile, Radius, RadiusTokens, RoleSpec, RoleTokens, ShadowTokens,
-    SizeTokens, Slot, Spacing, SpacingTokens, SpringTokens, StateTokens, SurfaceTokens, TextSize,
-    TextTokens, Token, Tokens, TokensPartial, TransitionTokens, Weight, WeightTokens, border_width,
-    dimension, dimension_opt, edge_alpha, edge_shadow, glow_shadow, grid, inset_radius,
-    nested_radius, popover_shadow, profiles, radius_px, radius_scale, tokens,
+    BarLook, BorderTokens, Clamped, Fade, GridTokens, IconFill, IconSize, IconTokens, Leaf,
+    MotionTokens, Opacity, OpacityTokens, Profile, Radius, RadiusTokens, RoleSpec, RoleTokens,
+    ShadowTokens, SizeTokens, Slot, Spacing, SpacingTokens, SpringTokens, StateTokens,
+    SurfaceTokens, TextSize, TextTokens, Token, Tokens, TokensPartial, TransitionTokens, Weight,
+    WeightTokens, border_width, dimension, dimension_opt, edge_alpha, edge_shadow, glow_shadow,
+    grid, inset_radius, nested_radius, popover_shadow, profiles, radius_px, radius_scale, tokens,
 };
 pub use typography::{FontFamily, TextRole};
 
@@ -386,8 +386,10 @@ impl StoredTheme {
         file.text.base_size = file.text.base_size.or(self.font_size);
         file.radius.scale = file.radius.scale.or(self.radius_scale);
         file.surface.opacity = file.surface.opacity.or(self.opacity);
+        file.icon.tray = file.icon.tray.or(file.size.tray_icon);
         file.size.inspector_room = None;
         file.size.toast_min_width = None;
+        file.size.tray_icon = None;
         file
     }
 
@@ -404,7 +406,12 @@ impl StoredTheme {
              theme save: the toast is the notification popup, sized by its window"
                 .to_string()
         });
-        room.into_iter().chain(toast).collect()
+        let tray = size.tray_icon.map(|_| {
+            "tokens.size.tray_icon moved to tokens.icon.tray: still read, and written there \
+             on the next theme save"
+                .to_string()
+        });
+        room.into_iter().chain(toast).chain(tray).collect()
     }
 
     /// The token values out of range, for `--validate`.
@@ -556,6 +563,17 @@ mod tests {
                 .unwrap();
         assert_eq!(stored.retired().len(), 2);
         assert_eq!(stored.token_file(), TokensPartial::default());
+    }
+
+    #[test]
+    fn a_moved_token_loads_under_its_new_key() {
+        let stored: StoredTheme = toml::from_str("[tokens.size]\ntray_icon = 5.0\n").unwrap();
+        assert_eq!(stored.retired().len(), 1);
+        let file = stored.token_file();
+        assert_eq!((file.icon.tray, file.size.tray_icon), (Some(5.0), None));
+        let both: StoredTheme =
+            toml::from_str("[tokens.size]\ntray_icon = 5.0\n[tokens.icon]\ntray = 6.0\n").unwrap();
+        assert_eq!(both.token_file().icon.tray, Some(6.0));
     }
 
     #[test]

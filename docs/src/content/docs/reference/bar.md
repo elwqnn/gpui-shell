@@ -24,7 +24,7 @@ The bar's sizes are theme tokens in `theme.toml`, not `[bar]` keys:
 `[tokens.size] bar_thickness` (9 units, 36 px: the bar, or each island with
 `bubbles`), `bar_padding` (its two ends), `bar_island_gap`,
 `bar_island_margin`, `bar_segment_padding`, `bar_frame_thickness`,
-`tray_icon`, and `[tokens.radius] bar_floating` and `bar_frame`. The chips,
+`[tokens.icon] tray`, and `[tokens.radius] bar_floating` and `bar_frame`. The chips,
 islands and icons derive from `bar_thickness` on the grid. A theme hot
 reload resizes the bar and its exclusive zone, which never takes more than
 half the screen.
@@ -138,8 +138,9 @@ ignored with a warning.
 
 ### System Tray Module
 
-The tray has no options. Its icon size is `[tokens.size] tray_icon` in
-`theme.toml` (4 units, 16 px); `icon_size` here is deprecated.
+The tray has no options. Its icon size is `[tokens.icon] tray` in
+`theme.toml` (4 units, 16 px); `icon_size` here and `[tokens.size]
+tray_icon` are deprecated.
 
 ### Media Player Module (Mpris)
 

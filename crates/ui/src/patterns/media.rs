@@ -61,7 +61,7 @@ fn track_progress(position_us: i64, duration_us: i64) -> impl IntoElement {
     };
     let time = |us| {
         Label::new(format::track_time(us))
-            .role(TextRole::DataSm)
+            .size(TextRole::DataSm)
             .color(Color::Muted)
     };
     h_flex()
@@ -110,16 +110,16 @@ impl RenderOnce for MediaPlayer {
                     .flex_1()
                     .min_w_0()
                     .gap(Spacing::XXSmall.pixels())
-                    .child(Label::new(self.title).role(TextRole::Title).truncate())
+                    .child(Label::new(self.title).size(TextRole::Title).truncate())
                     .children(self.artist.map(|artist| {
                         Label::new(artist)
-                            .role(TextRole::Body)
+                            .size(TextRole::Body)
                             .color(Color::Muted)
                             .truncate()
                     }))
                     .child(
                         Label::new(source)
-                            .role(TextRole::Tag)
+                            .size(TextRole::Tag)
                             .color(Color::Muted)
                             .truncate(),
                     ),
@@ -166,7 +166,7 @@ impl RenderOnce for MediaPlayer {
                     h_flex()
                         .gap(Spacing::Medium.pixels())
                         .child(step("volume-down", IconName::Dash, controls.on_volume_down))
-                        .child(Label::new(volume_label(volume)).role(TextRole::DataSm))
+                        .child(Label::new(volume_label(volume)).size(TextRole::DataSm))
                         .child(step("volume-up", IconName::Plus, controls.on_volume_up))
                 }))
         });

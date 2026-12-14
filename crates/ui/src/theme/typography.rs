@@ -2,7 +2,7 @@
 
 use gpui::{FontFeatures, FontWeight, Pixels, Rems, px, rems};
 
-use super::tokens::{self, RoleSpec, Tokens, Weight};
+use super::tokens::{self, RoleSpec, TextSize, Tokens, Weight};
 
 /// Booton takes `ss02`, `ss05`, `ss06`, `ss12` and `ss15`.
 const SANS: (&str, &[&str]) = ("DM Sans", &[]);
@@ -38,6 +38,7 @@ impl FontFamily {
     }
 }
 
+/// The one text scale: a Figma text style, or a bare [`TextSize`] step.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, strum::EnumIter)]
 pub enum TextRole {
     Query,
@@ -66,6 +67,15 @@ pub enum TextRole {
     ClockStacked,
     MiniSm,
     MiniMd,
+    /// A step of the `[tokens.text]` scale: sets the size only, the rest inherits.
+    #[strum(disabled)]
+    Step(TextSize),
+}
+
+impl From<TextSize> for TextRole {
+    fn from(size: TextSize) -> Self {
+        Self::Step(size)
+    }
 }
 
 impl TextRole {
@@ -83,7 +93,8 @@ impl TextRole {
             | Self::Lead
             | Self::Preview
             | Self::Module
-            | Self::ModuleStrong => Sans,
+            | Self::ModuleStrong
+            | Self::Step(_) => Sans,
             Self::Prefix
             | Self::DataSm
             | Self::DataMd
@@ -101,9 +112,16 @@ impl TextRole {
         }
     }
 
-    pub fn spec(self, tokens: &Tokens) -> &RoleSpec {
+    pub fn spec(self, tokens: &Tokens) -> RoleSpec {
         let r = &tokens.roles;
-        match self {
+        let spec = match self {
+            Self::Step(size) => {
+                return RoleSpec {
+                    size: size.ratio_in(tokens),
+                    line_height: 0.0,
+                    weight: Weight::Medium,
+                };
+            }
             Self::Query => &r.query,
             Self::Prefix => &r.prefix,
             Self::Heading => &r.heading,
@@ -130,7 +148,8 @@ impl TextRole {
             Self::ClockStacked => &r.clock_stacked,
             Self::MiniSm => &r.mini_sm,
             Self::MiniMd => &r.mini_md,
-        }
+        };
+        spec.clone()
     }
 
     pub fn size(self) -> Rems {
@@ -193,5 +212,13 @@ mod tests {
         assert!((px(TextRole::MiniSm.size()) - 8.).abs() < 1e-4);
         assert_eq!(TextRole::Heading.weight(), FontWeight::SEMIBOLD);
         assert_eq!(TextRole::Body.weight(), FontWeight::MEDIUM);
+    }
+
+    #[test]
+    fn a_step_is_its_text_size() {
+        use strum::IntoEnumIterator;
+        for step in TextSize::iter() {
+            assert_eq!(TextRole::from(step).size(), step.rems());
+        }
     }
 }

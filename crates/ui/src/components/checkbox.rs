@@ -39,7 +39,7 @@ impl CheckboxSize {
         }
     }
 
-    const fn label_size(self) -> TextSize {
+    const fn text_size(self) -> TextSize {
         match self {
             Self::Small | Self::Default => TextSize::XSmall,
             Self::Large => TextSize::Small,
@@ -136,7 +136,7 @@ impl RenderOnce for Checkbox {
 
         let box_size = self.size.box_size();
         let icon_size = self.size.icon_size();
-        let label_size = self.size.label_size();
+        let label_size = self.size.text_size();
         let label_color = if disabled {
             Color::Disabled
         } else {

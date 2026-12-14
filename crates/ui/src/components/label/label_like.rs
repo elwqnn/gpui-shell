@@ -3,7 +3,7 @@
 use crate::theme::{ActiveTheme, Color, Fade, Opacity, TextRole, TextSize, border_width};
 use crate::traits::StyledExt;
 use gpui::{
-    AnyElement, App, Div, FontWeight, IntoElement, ParentElement, Rems, RenderOnce, UnderlineStyle,
+    AnyElement, App, Div, FontWeight, IntoElement, ParentElement, RenderOnce, UnderlineStyle,
     Window, div, prelude::*, relative,
 };
 use smallvec::SmallVec;
@@ -11,7 +11,7 @@ use smallvec::SmallVec;
 /// Sets the line height behavior of a label.
 #[derive(Debug, Default, PartialEq, Eq, Copy, Clone)]
 pub enum LineHeightStyle {
-    /// Natural line height for the resolved [`TextSize`].
+    /// Natural line height for the resolved [`TextRole`].
     #[default]
     TextLabel,
     /// Tight line height (1.0) for compact UI labels.
@@ -22,8 +22,8 @@ pub enum LineHeightStyle {
 ///
 /// Naming uniformity across label types, not a generic bound.
 pub trait LabelCommon {
-    /// Set the size of the label.
-    fn size(self, size: TextSize) -> Self;
+    /// Set the size of the label: a [`TextRole`] or a [`TextSize`] step.
+    fn size(self, size: impl Into<TextRole>) -> Self;
 
     /// Set the font weight of the label.
     fn weight(self, weight: FontWeight) -> Self;
@@ -60,9 +60,7 @@ pub trait LabelCommon {
 #[must_use = "LabelLike does nothing unless rendered"]
 pub struct LabelLike {
     pub(super) base: Div,
-    size: TextSize,
-    custom_size: Option<Rems>,
-    role: Option<TextRole>,
+    size: TextRole,
     weight: Option<FontWeight>,
     line_height_style: LineHeightStyle,
     pub(crate) color: Color,
@@ -85,9 +83,7 @@ impl LabelLike {
     pub fn new() -> Self {
         Self {
             base: div(),
-            size: TextSize::Small,
-            custom_size: None,
-            role: None,
+            size: TextSize::Small.into(),
             weight: None,
             line_height_style: LineHeightStyle::default(),
             color: Color::Default,
@@ -102,22 +98,9 @@ impl LabelLike {
     }
 }
 
-impl LabelLike {
-    /// Set an arbitrary size in rems, overriding the [`TextSize`] token.
-    pub fn size_rems(mut self, size: Rems) -> Self {
-        self.custom_size = Some(size);
-        self
-    }
-
-    pub fn role(mut self, role: TextRole) -> Self {
-        self.role = Some(role);
-        self
-    }
-}
-
 impl LabelCommon for LabelLike {
-    fn size(mut self, size: TextSize) -> Self {
-        self.size = size;
+    fn size(mut self, size: impl Into<TextRole>) -> Self {
+        self.size = size.into();
         self
     }
 
@@ -186,10 +169,7 @@ impl RenderOnce for LabelLike {
         let underline_color = colors.text_muted.fade(Opacity::Muted);
 
         self.base
-            .map(|this| match self.role {
-                Some(role) => this.text_role(role),
-                None => this.text_size(self.custom_size.unwrap_or_else(|| self.size.rems())),
-            })
+            .text_role(self.size)
             .when(self.line_height_style == LineHeightStyle::UiLabel, |this| {
                 this.line_height(relative(1.0))
             })

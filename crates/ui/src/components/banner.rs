@@ -86,7 +86,7 @@ impl RenderOnce for Banner {
                 )
                 .child(
                     Label::new(self.title)
-                        .role(TextRole::Body)
+                        .size(TextRole::Body)
                         .color(level_color),
                 )
                 .into_any_element();
@@ -119,7 +119,7 @@ impl RenderOnce for Banner {
                             .child(
                                 div()
                                     .flex_1()
-                                    .child(Label::new(self.title).role(TextRole::Body)),
+                                    .child(Label::new(self.title).size(TextRole::Body)),
                             )
                             .children(self.actions)
                             .when_some(self.on_dismiss, |this, dismiss| {
@@ -143,7 +143,7 @@ impl RenderOnce for Banner {
                         this.child(
                             div()
                                 .pl(description_indent)
-                                .child(Label::new(desc).role(TextRole::Tag).color(Color::Muted)),
+                                .child(Label::new(desc).size(TextRole::Tag).color(Color::Muted)),
                         )
                     }),
             )

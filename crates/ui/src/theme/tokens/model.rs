@@ -479,11 +479,14 @@ families! {
         large: f32 = 5.0, [0.0, 64.0];
         xlarge: f32 = 6.0, [0.0, 64.0];
         xxlarge: f32 = 12.0, [0.0, 64.0];
+        /// A tray icon in the bar. Was `size.tray_icon`, and before that
+        /// `bar.modules.tray.icon_size`.
+        tray: f32 = 4.0, [1.0, 50.0];
     }
 
     /// `[tokens.size]`: named component dimensions in grid units, 0..=500; a
     /// size that sets a window or an exclusive zone has a tighter range.
-    SizeTokens / SizeTokensPartial [retired inspector_room, toast_min_width] {
+    SizeTokens / SizeTokensPartial [retired inspector_room, toast_min_width, tray_icon] {
         /// The bar, or each island of a bubbles bar, across. Was `bar.size`.
         bar_thickness: f32 = 9.0, [1.0, 50.0];
         /// Padding at the bar's two ends; unset, the bar's rhythm decides.
@@ -521,8 +524,6 @@ families! {
         tray_width: f32 = 65.0, [0.0, 500.0];
         tray_max_height: f32 = 130.0, [0.0, 500.0];
         tray_submenu_indent: f32 = 3.0, [0.0, 500.0];
-        /// A tray icon in the bar. Was `bar.modules.tray.icon_size`.
-        tray_icon: f32 = 4.0, [1.0, 50.0];
         /// Was `notification.center_width` and `notification.center_height`.
         notification_center_width: f32 = 105.0, [1.0, 500.0];
         notification_center_height: f32 = 135.0, [1.0, 500.0];
@@ -617,6 +618,18 @@ families! {
         hint: Slot = Slot::Base0d;
         hidden: Slot = Slot::Base03;
         ignored: Slot = Slot::Base03;
+        /// The bar's launcher glyph.
+        bar_launcher: Slot = Slot::Base09;
+        /// A media cover with no artwork, and its glyph.
+        bar_cover: Slot = Slot::Base0e;
+        bar_cover_glyph: Slot = Slot::Base0c;
+        /// Workspace glyphs, by number; the seventh takes the first again.
+        bar_workspace_1: Slot = Slot::Base09;
+        bar_workspace_2: Slot = Slot::Base0c;
+        bar_workspace_3: Slot = Slot::Base0a;
+        bar_workspace_4: Slot = Slot::Base0b;
+        bar_workspace_5: Slot = Slot::Base05;
+        bar_workspace_6: Slot = Slot::Base04;
         /// Text alpha laid over `element_hover` on a hovered filled element.
         element_hover_alpha: f32 = 0.06, [0.0, 1.0];
         /// Accent alpha of a selected filled element.

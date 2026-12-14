@@ -253,7 +253,7 @@ impl Render for Showcase {
                             .size(IconSize::XLarge)
                             .color(Color::Accent),
                     )
-                    .child(Headline::new("gpui-shell showcase").size(HeadlineSize::Medium)),
+                    .child(Headline::new("gpui-shell showcase").size(TextSize::Medium)),
             )
             .child(
                 h_flex().gap(Spacing::Medium.pixels()).flex_wrap().child(
@@ -337,11 +337,11 @@ impl Render for Showcase {
                 "Headlines",
                 v_flex()
                     .gap(Spacing::XSmall.pixels())
-                    .child(Headline::new("XSmall").size(HeadlineSize::XSmall))
-                    .child(Headline::new("Small").size(HeadlineSize::Small))
+                    .child(Headline::new("Small").size(TextSize::Small))
+                    .child(Headline::new("Default").size(TextSize::Default))
                     .child(Headline::new("Medium"))
-                    .child(Headline::new("Large").size(HeadlineSize::Large))
-                    .child(Headline::new("XLarge").size(HeadlineSize::XLarge)),
+                    .child(Headline::new("Large").size(TextSize::Large))
+                    .child(Headline::new("XLarge").size(TextSize::XLarge)),
                 colors,
             )
             .into_any_element(),

@@ -223,6 +223,10 @@ Icon presets. Icons are grid dimensions: they do not follow
 | Key | Default | Range | Unit |
 |-----|---------|-------|------|
 | `xsmall`, `medium`, `large`, `xlarge`, `xxlarge` | `3`, `4`, `5`, `6`, `12` | 0-64 | units (12, 16, 20, 24 and 48 px) |
+| `tray` | `4` | 1-50 | units, a tray icon in the bar |
+
+`[tokens.size] tray_icon` moved here as `tray`: an old file still loads it,
+with a warning, and the next theme save writes `tray`.
 
 ### `[tokens.size]`
 
@@ -238,7 +242,6 @@ windows; a bar, dock or frame never reserves more than half the screen:
 | `bar_segment_padding` | unset | 0-50 | inside a segment's two ends; unset, each widget's own |
 | `bar_frame_thickness` | `1.5` | 0-50 | the screen frame (`[frame]` or `bar.style = "frame"`) on the edges nothing sits on |
 | `bar_title_width` | `140` | 0-500 | the active window title, at most |
-| `tray_icon` | `4` | 1-50 | a tray icon in the bar |
 | `dock_icon` | `10` | 1-100 | a dock icon at rest |
 | `launcher_width`, `launcher_height` | `275`, `180` | 1-500 | the launcher window |
 | `notification_center_width`, `notification_center_height` | `105`, `135` | 1-500 | the notification center panel |
@@ -281,9 +284,9 @@ The parts inside them:
 
 ### `[tokens.state]`
 
-Which base16 slot each semantic colour takes (`"base00"` to `"base0f"`),
-the overlay alphas, and the contrast floor. `[colors]` still overrides the
-result.
+Which base16 slot each semantic colour and each bar identity ink takes
+(`"base00"` to `"base0f"`), the overlay alphas, and the contrast floor.
+`[colors]` still overrides the semantic colours.
 
 | Key | Default |
 |-----|---------|
@@ -295,6 +298,9 @@ result.
 | `text`, `icon` | `base05` |
 | `accent` | `base0a` |
 | `info`, `success`, `warning`, `error`, `hint` | `base0c`, `base0b`, `base09`, `base08`, `base0d` |
+| `bar_launcher` | `base09` |
+| `bar_cover`, `bar_cover_glyph` | `base0e`, `base0c` |
+| `bar_workspace_1`, `bar_workspace_2`, `bar_workspace_3`, `bar_workspace_4`, `bar_workspace_5`, `bar_workspace_6` | `base09`, `base0c`, `base0a`, `base0b`, `base05`, `base04` |
 
 | Key | Default | Range | Unit |
 |-----|---------|-------|------|
@@ -391,7 +397,7 @@ back. `;cfg` edits these as tokens: its rows write `theme.toml`.
 | `frame.radius`, `bar.frame.radius` | `tokens.radius.bar_frame` | 16 px | 4 (16 px) |
 | `frame.thickness`, `bar.frame.thickness` | `tokens.size.bar_frame_thickness` | 6 px | 1.5 (6 px) |
 | `frame.opacity` | `tokens.surface.frame` | unset | unset |
-| `bar.modules.tray.icon_size` | `tokens.size.tray_icon` | 15 px | 4 (16 px) |
+| `bar.modules.tray.icon_size` | `tokens.icon.tray` | 15 px | 4 (16 px) |
 | `dock.icon_size` | `tokens.size.dock_icon` | 40 px | 10 (40 px) |
 | `launcher.width`, `launcher.height` | `tokens.size.launcher_width`, `launcher_height` | 1100, 720 px | 275, 180 |
 | `notification.center_width`, `center_height` | `tokens.size.notification_center_width`, `notification_center_height` | 420, 540 px | 105, 135 |

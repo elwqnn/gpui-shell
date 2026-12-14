@@ -12,7 +12,7 @@ use super::launcher_preview::launcher_preview;
 use super::layout_page::LayoutPage;
 use super::notification_preview::notification_preview;
 use super::osd_preview::osd_preview;
-use super::profile::{apply_profile, corners};
+use super::profile::apply_profile;
 use super::schema::{ConfigPath, Editable, Field, Group, TextHint, flatten, lens, token};
 use crate::bar::config::{BarConfig, BarFloatingConfig, BarStyle};
 use crate::bar::modules::{
@@ -175,14 +175,8 @@ pub(crate) fn profile_field<S: Editable>(get: fn(&S) -> &BarConfig) -> Field<S> 
     )
     .notes(|ix| ui::profiles().get(ix).map_or("", |p| p.description))
     .hero(move |path: &ConfigPath<S>, option, cx: &App| {
-        let mut spec = get(path.read(cx)).spec();
-        Hero::Bar(match option.and_then(|ix| ui::profiles().get(ix)) {
-            Some(profile) => {
-                spec.apply(&profile.bar);
-                corners(&spec, &(profile.tokens)())
-            }
-            None => corners(&spec, &ui::tokens()),
-        })
+        let profile = option.and_then(|ix| ui::profiles().get(ix));
+        Hero::Bar(get(path.read(cx)).spec(), profile)
     })
 }
 

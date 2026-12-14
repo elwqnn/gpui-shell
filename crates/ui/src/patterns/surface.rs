@@ -13,8 +13,8 @@ use super::bar::BarEdge;
 use super::launcher::Handler;
 
 use crate::{
-    ActiveTheme, Level, Radius, Scrollbar, Spacing, StyledExt, Surface, motion, nested_radius,
-    v_flex,
+    ActiveTheme, Level, Radius, Scrollbar, Spacing, StyledExt, Surface, Theme, motion,
+    nested_radius, v_flex,
 };
 
 /// The bar edge the open panel hangs from; the app sets it as a panel opens.
@@ -65,7 +65,11 @@ pub struct SurfaceChrome {
 impl SurfaceChrome {
     /// A top-level shell surface, filled as the shell fills `surface`.
     pub fn shell(surface: Surface, cx: &App) -> Self {
-        let theme = cx.theme();
+        Self::shell_for(surface, cx.theme())
+    }
+
+    /// [`Self::shell`] under `theme` rather than the live one.
+    pub fn shell_for(surface: Surface, theme: &Theme) -> Self {
         Self {
             fill: Some(theme.surface_for(surface)),
             corners: Corners::all(surface_radius()),

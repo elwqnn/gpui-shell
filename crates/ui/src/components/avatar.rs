@@ -115,7 +115,7 @@ impl RenderOnce for Avatar {
                     .bg(cx.theme().colors().elevated_surface_background)
                     .child(
                         Label::new(initials_of(&self.name))
-                            .role(self.size.role())
+                            .size(self.size.role())
                             .line_height_style(LineHeightStyle::UiLabel),
                     ),
             })
@@ -214,7 +214,7 @@ impl RenderOnce for Chip {
                 Level::Muted => this.bg(colors.elevated_surface_background),
                 _ => this.border(border_width()).border_color(color.hsla(colors)),
             })
-            .child(Label::new(self.label).role(TextRole::Tag).color(color))
+            .child(Label::new(self.label).size(TextRole::Tag).color(color))
     }
 }
 

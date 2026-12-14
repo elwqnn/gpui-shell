@@ -9,13 +9,13 @@ pub use parts::{Chrome, IslandMember, Shell};
 pub use spec::{BarSpec, BarStyle, island_radius};
 
 use gpui::{
-    AnyElement, App, Edges, ElementId, FontWeight, Hsla, IntoElement, Pixels, Point, RenderOnce,
-    Window, div, point, prelude::*, px,
+    AnyElement, App, Edges, ElementId, Hsla, IntoElement, Pixels, Point, RenderOnce, Window, div,
+    point, prelude::*, px,
 };
 
 use crate::motion::{self, mix};
 use crate::theme::border_width;
-use crate::{ActiveTheme, Spacing, StyledExt, Surface, TextSize};
+use crate::{ActiveTheme, Spacing, StyledExt, Surface, TextSize, Theme};
 
 use super::surface::SurfaceChrome;
 
@@ -138,6 +138,8 @@ pub struct BarSurface {
     padding: Pixels,
     inset: Pixels,
     segment_gap: Pixels,
+    /// A theme other than the live one, for a miniature of another palette.
+    theme: Option<Theme>,
     start: Vec<AnyElement>,
     center: Vec<AnyElement>,
     end: Vec<AnyElement>,
@@ -158,6 +160,7 @@ impl BarSurface {
             padding: px(0.),
             inset: px(0.),
             segment_gap: px(0.),
+            theme: None,
             start: Vec::new(),
             center: Vec::new(),
             end: Vec::new(),
@@ -193,6 +196,12 @@ impl BarSurface {
         self
     }
 
+    /// Paint under `theme` rather than the live one.
+    pub fn theme(mut self, theme: Theme) -> Self {
+        self.theme = Some(theme);
+        self
+    }
+
     pub fn start(mut self, widgets: impl IntoIterator<Item = AnyElement>) -> Self {
         self.start.extend(widgets);
         self
@@ -211,12 +220,13 @@ impl BarSurface {
 
 impl RenderOnce for BarSurface {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let colors = *cx.theme().colors();
+        let theme = self.theme.as_ref().unwrap_or_else(|| cx.theme());
+        let colors = *theme.colors();
         let vertical = self.edge.is_vertical();
         let edge = self.edge;
         let islands = self.shape == BarShape::Islands;
         // A floating bar's border runs all around; an attached one has an edge hairline.
-        let chrome = SurfaceChrome::shell(Surface::Bar, cx);
+        let chrome = SurfaceChrome::shell_for(Surface::Bar, theme);
         let chrome = match self.shape {
             BarShape::Floating { radius } => chrome.corner(radius).sides(Edges::all(self.border)),
             BarShape::Attached => chrome.corner(px(0.)).sides(if self.border {
@@ -232,8 +242,7 @@ impl RenderOnce for BarSurface {
             .size_full()
             .flex()
             .ui_font()
-            .text_size(TextSize::Small.rems())
-            .font_weight(FontWeight::MEDIUM)
+            .text_role(TextSize::Small)
             .text_color(colors.text);
 
         let root = if islands {

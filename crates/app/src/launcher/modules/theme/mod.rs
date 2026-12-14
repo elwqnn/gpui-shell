@@ -447,7 +447,7 @@ impl ThemeModule {
 
         Item::new(ix.to_string(), entry.title())
             .keywords(format!("{} {}", entry.source, entry.detail))
-            .icon(Lead::picture(move |_, _| theme_thumbnail(&palette)))
+            .icon(Lead::picture(move |_, cx| theme_thumbnail(&palette, cx)))
             .meta(if active {
                 Meta::text("Active").accent()
             } else {

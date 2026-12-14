@@ -57,7 +57,7 @@ const MOVED: &[Moved] = &[
     moved!(frame.opacity => surface.frame, raw),
     moved!(bar.frame.radius => radius.bar_frame, px),
     moved!(bar.frame.thickness => size.bar_frame_thickness, px),
-    moved!(bar.modules.tray.icon_size => size.tray_icon, px),
+    moved!(bar.modules.tray.icon_size => icon.tray, px),
     moved!(dock.icon_size => size.dock_icon, px),
     moved!(launcher.width => size.launcher_width, px),
     moved!(launcher.height => size.launcher_height, px),
@@ -270,7 +270,7 @@ mod tests {
         let tokens = ui::Tokens::default();
         let unit = tokens.grid.unit;
         let snap = |px: f32| (px / (unit / 2.)).round() * unit / 2.;
-        let (size, radius) = (&tokens.size, &tokens.radius);
+        let (size, radius, icon) = (&tokens.size, &tokens.radius, &tokens.icon);
         for (key, old, token) in [
             ("bar.size", 36., size.bar_thickness),
             ("bar.segments.gap", 8., size.bar_island_gap),
@@ -278,7 +278,7 @@ mod tests {
             ("bar.floating.radius", 12., radius.bar_floating),
             ("bar.frame.radius", 16., radius.bar_frame),
             ("bar.frame.thickness", 6., size.bar_frame_thickness),
-            ("bar.modules.tray.icon_size", 15., size.tray_icon),
+            ("bar.modules.tray.icon_size", 15., icon.tray),
             ("dock.icon_size", 40., size.dock_icon),
             (
                 "notification.popup_height",

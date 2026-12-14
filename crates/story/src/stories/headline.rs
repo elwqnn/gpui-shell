@@ -10,15 +10,15 @@ impl Render for HeadlineStory {
                 "Sizes",
                 vec![
                     example(
-                        "XSmall",
-                        Headline::new("XSmall headline")
-                            .size(HeadlineSize::XSmall)
+                        "Small",
+                        Headline::new("Small headline")
+                            .size(TextSize::Small)
                             .into_any_element(),
                     ),
                     example(
-                        "Small",
-                        Headline::new("Small headline")
-                            .size(HeadlineSize::Small)
+                        "Default",
+                        Headline::new("Default headline")
+                            .size(TextSize::Default)
                             .into_any_element(),
                     ),
                     example(
@@ -28,13 +28,13 @@ impl Render for HeadlineStory {
                     example(
                         "Large",
                         Headline::new("Large headline")
-                            .size(HeadlineSize::Large)
+                            .size(TextSize::Large)
                             .into_any_element(),
                     ),
                     example(
                         "XLarge",
                         Headline::new("XLarge headline")
-                            .size(HeadlineSize::XLarge)
+                            .size(TextSize::XLarge)
                             .into_any_element(),
                     ),
                 ],

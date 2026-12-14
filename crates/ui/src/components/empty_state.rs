@@ -45,7 +45,7 @@ impl RenderOnce for EmptyState {
             })
             .child(
                 Label::new(self.message)
-                    .role(TextRole::Body)
+                    .size(TextRole::Body)
                     .color(Color::Muted),
             )
     }

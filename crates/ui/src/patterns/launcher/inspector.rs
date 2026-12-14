@@ -249,7 +249,7 @@ pub fn render_inspector<A>(
                 .child(
                     div().min_w_0().child(
                         Label::new(inspector.title.clone())
-                            .role(TextRole::Heading)
+                            .size(TextRole::Heading)
                             .truncate(),
                     ),
                 )
@@ -262,7 +262,7 @@ pub fn render_inspector<A>(
         )
         .children(inspector.subtitle.clone().map(|subtitle| {
             Label::new(subtitle)
-                .role(TextRole::Body)
+                .size(TextRole::Body)
                 .color(Color::Muted)
                 .truncate()
         }));
@@ -360,7 +360,7 @@ fn render_fact(fact: &Fact) -> impl IntoElement {
                 .flex_none()
                 .child(
                     Label::new(fact.label.clone())
-                        .role(TextRole::Tag)
+                        .size(TextRole::Tag)
                         .color(Color::Muted)
                         .truncate(),
                 ),
@@ -376,7 +376,7 @@ fn render_fact(fact: &Fact) -> impl IntoElement {
                 .child(
                     div().min_w_0().child(
                         Label::new(fact.value.clone())
-                            .role(TextRole::DataMd)
+                            .size(TextRole::DataMd)
                             .truncate(),
                     ),
                 ),

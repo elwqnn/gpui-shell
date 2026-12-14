@@ -29,7 +29,8 @@ pub struct BarInk {
 impl BarInk {
     pub fn from_theme(theme: &Theme) -> Self {
         let colors = theme.colors();
-        let palette = &theme.palette;
+        let state = &theme.tokens().state;
+        let ink = |slot| theme.palette.slot(slot);
         Self {
             text: colors.text,
             muted: colors.text_muted,
@@ -39,18 +40,18 @@ impl BarInk {
             chip: colors.elevated_surface_background,
             hover: colors.element_hover,
             divider: colors.border,
-            // Identity colours with no token of their own: base09, base0E, base0C.
-            launcher: palette.base09,
-            cover: palette.base0e,
-            cover_glyph: palette.base0c,
+            launcher: ink(state.bar_launcher),
+            cover: ink(state.bar_cover),
+            cover_glyph: ink(state.bar_cover_glyph),
             workspaces: [
-                palette.base09,
-                palette.base0c,
-                palette.base0a,
-                palette.base0b,
-                palette.base05,
-                palette.base04,
-            ],
+                state.bar_workspace_1,
+                state.bar_workspace_2,
+                state.bar_workspace_3,
+                state.bar_workspace_4,
+                state.bar_workspace_5,
+                state.bar_workspace_6,
+            ]
+            .map(ink),
             success: colors.level(Level::Success).fg,
             warning: colors.level(Level::Warning).fg,
             error: colors.level(Level::Error).fg,
@@ -302,7 +303,7 @@ impl BarCtx {
                 fill: Some(colors.surface_background),
                 border: Some(colors.border),
                 radius: px(super::island_radius(
-                    &crate::theme::tokens(),
+                    theme.tokens(),
                     f32::from(Self::island()),
                 )),
                 thickness: Self::island(),

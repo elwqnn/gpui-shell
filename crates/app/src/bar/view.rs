@@ -111,7 +111,7 @@ impl Render for Bar {
         // The window keeps its edge until the layout signal reopens it.
         let edge = self.position;
         ui::patterns::BarSpec { edge, ..spec }
-            .surface(&ctx)
+            .surface(&ctx, cx.theme().tokens())
             .start(self.start.render(&ctx, false, cx))
             .center(self.center.render(&ctx, true, cx))
             .end(self.end.render(&ctx, false, cx))

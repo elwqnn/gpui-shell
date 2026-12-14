@@ -8,7 +8,9 @@ use gpui::{AnyElement, App, Div, Pixels, SharedString, div, prelude::*, px};
 use super::bar::parts;
 use super::frame::FrameSides;
 use super::{BarEdge, BarSpec, Chrome, IslandMember, ScreenFrame};
-use crate::{ActiveTheme, Color, Label, LabelCommon, Radius, Spacing, TextSize, border_width};
+use crate::{
+    ActiveTheme, Color, Label, LabelCommon, Radius, Spacing, TextSize, Theme, border_width,
+};
 
 pub const SCREEN_WIDTH: f32 = 200.;
 pub const SCREEN_HEIGHT: f32 = 120.;
@@ -97,15 +99,30 @@ fn bar_scale(spec: &BarSpec) -> f32 {
     (f32::from(legible(spec.size(), 4., 18.)) / spec.size().max(1.)).min(1.)
 }
 
-/// `spec`'s bar in its window, `band` in past a frame: the shell's surface,
-/// ctx and shape at miniature scale, with stand-ins for the widgets.
-pub fn bar(spec: BarSpec, band: Pixels, cx: &App) -> Div {
-    let k = bar_scale(&spec);
-    let ctx = spec.ctx(cx.theme()).scaled(k);
+/// `spec`'s bar along the top of a strip that holds it, `zoom` times the
+/// thumbnail scale: the launcher heroes' miniature bar.
+pub fn bar_strip(mut spec: BarSpec, theme: Theme, zoom: f32) -> Div {
+    spec.edge = BarEdge::Top;
+    let (gap, thickness) = spec.fit(f32::INFINITY);
+    let gap = if spec.framed { 0. } else { gap };
+    div()
+        .relative()
+        .flex_none()
+        .h(px((2. * gap + thickness) * bar_scale(&spec) * zoom))
+        .child(bar(spec, px(0.), theme, zoom))
+}
+
+/// `spec`'s bar in its window, `band` in past a frame: the shell's surface
+/// and ctx under `theme` at `zoom` times the miniature scale, with stand-ins
+/// for the widgets.
+pub fn bar(spec: BarSpec, band: Pixels, theme: Theme, zoom: f32) -> Div {
+    let k = bar_scale(&spec) * zoom;
+    let ctx = spec.ctx(&theme).scaled(k);
     let vertical = ctx.vertical;
+    let unit = unit() * zoom;
     // A widget's label, `units` long, in the bar's muted ink.
     let member = |units: f32, chrome: Chrome| {
-        let (along, across) = (unit() * units, unit() * 2.);
+        let (along, across) = (unit * units, unit * 2.);
         let label = div().flex_none().rounded_full().bg(ctx.ink.muted);
         let label = if vertical {
             label.w(across).h(along / 2.)
@@ -115,8 +132,8 @@ pub fn bar(spec: BarSpec, band: Pixels, cx: &App) -> Div {
         IslandMember::new(label, chrome)
     };
     let surface = spec
-        .surface(&ctx)
-        .shape(spec.shape().scaled(k))
+        .surface(&ctx, theme.tokens())
+        .theme(theme)
         .start(parts::section(
             &ctx,
             vec![

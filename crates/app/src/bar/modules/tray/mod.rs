@@ -32,7 +32,7 @@ pub const fn descriptor() -> BarWidgetDescriptor {
         },
         |cx| boxed(cx, Tray::new),
     )
-    .settings(|_| Field::token("Systray icon size", token!(size.tray_icon)))
+    .settings(|_| Field::token("Systray icon size", token!(icon.tray)))
 }
 
 /// A tray pixmap turned into an image GPUI can draw, kept across renders.
@@ -242,7 +242,7 @@ impl Tray {
 impl BarWidget for Tray {
     fn render(&mut self, ctx: &BarCtx, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let items: Vec<_> = self.data.items.clone();
-        let icon_size = f32::from(ui::dimension(|s| s.tray_icon));
+        let icon_size = f32::from(ui::grid(ui::tokens().icon.tray));
         // The hit target pads each icon; the gap shrinks so the icons stay `item_gap` apart.
         let pad = f32::from(ctx.rhythm.unit);
         let item_size = icon_size + pad * 2.;

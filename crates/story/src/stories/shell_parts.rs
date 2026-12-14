@@ -43,7 +43,7 @@ fn page(groups: Vec<AnyElement>) -> AnyElement {
 }
 
 fn value(text: &'static str, color: Color) -> Label {
-    Label::new(text).role(TextRole::DataSm).color(color)
+    Label::new(text).size(TextRole::DataSm).color(color)
 }
 
 pub fn list_row(_: &mut Window, cx: &mut App) -> AnyView {

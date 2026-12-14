@@ -2,6 +2,7 @@
 //! redrawn from the live config. Clicking an edge moves the bar there.
 
 use gpui::{AnyElement, App, prelude::*, px};
+use ui::ActiveTheme;
 use ui::patterns::preview;
 
 use super::preview::{Zone, hit_zones, set_field};
@@ -26,7 +27,7 @@ pub fn bar_preview(path: &ConfigPath<BarConfig>, cx: &App) -> AnyElement {
         band = sides.band();
         screen = screen.child(preview::frame(sides, spec.show_border));
     }
-    screen = screen.child(preview::bar(spec, band, cx));
+    screen = screen.child(preview::bar(spec, band, cx.theme().clone(), 1.));
 
     let setter = path.clone();
     screen = hit_zones(

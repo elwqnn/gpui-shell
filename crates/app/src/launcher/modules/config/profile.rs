@@ -1,12 +1,11 @@
-//! Applying a [`Profile`] from the editor and drawing it: its tokens that
+//! Applying a [`Profile`] from the editor: its tokens that
 //! differ from the defaults are written to `theme.toml` at once, like a
 //! scheme switch, and only then do the `[bar]` keys become pending edits
 //! like any other change (Save writes them).
 
 use gpui::App;
 use toml_edit::Value;
-use ui::patterns::{BarCorners, BarSpec};
-use ui::{ActiveTheme, Profile, Theme, Tokens};
+use ui::{ActiveTheme, Profile, Theme};
 
 use super::schema::{ConfigPath, to_value};
 use crate::bar::profile;
@@ -59,18 +58,6 @@ pub fn apply_profile(profile: &Profile, cx: &mut App) {
     }
 }
 
-/// The miniature bar's corners: those `spec` draws under `tokens`.
-pub fn corners(spec: &BarSpec, tokens: &Tokens) -> BarCorners {
-    let radius = spec.radius_in(tokens);
-    if radius <= 0. {
-        BarCorners::Square
-    } else if radius >= BarSpec::size_in(tokens) / 2. {
-        BarCorners::Pill
-    } else {
-        BarCorners::Round
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -93,27 +80,6 @@ mod tests {
             legacy::apply(&old, &mut theme);
             let found = profile::current(&config.bar, theme.tokens()).map(|p| p.name);
             assert_eq!(found, Some(p.name), "after a discard");
-        }
-    }
-
-    /// Each profile's preview has the corners the shell draws under its
-    /// tokens (`BarSpec::radius_in`, which the ctx tests tie to the drawn
-    /// radius): islands as round as the surface radius, Blocky square.
-    #[test]
-    fn previews_follow_the_shell_radius() {
-        let expected = [
-            ("Floating", BarCorners::Pill),
-            ("Blocky", BarCorners::Square),
-            ("Compact", BarCorners::Pill),
-            ("Comfortable", BarCorners::Pill),
-            ("Sharp", BarCorners::Round),
-            ("Calm", BarCorners::Pill),
-        ];
-        assert_eq!(ui::profiles().len(), expected.len());
-        for (p, expected) in ui::profiles().iter().zip(expected) {
-            let mut spec = BarSpec::default();
-            spec.apply(&p.bar);
-            assert_eq!((p.name, corners(&spec, &(p.tokens)())), expected);
         }
     }
 }

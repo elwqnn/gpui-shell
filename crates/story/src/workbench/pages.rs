@@ -122,7 +122,7 @@ fn scrolled() -> ScrollHandle {
 fn section(title: impl Into<SharedString>) -> impl IntoElement {
     v_flex()
         .gap(Spacing::XSmall.pixels())
-        .child(Headline::new(title).size(HeadlineSize::Small))
+        .child(Headline::new(title).size(TextSize::Default))
         .child(Divider::horizontal())
 }
 

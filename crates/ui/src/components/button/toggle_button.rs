@@ -16,7 +16,7 @@ use super::button_like::{
 use crate::components::icon::{Icon, IconName, IconSize};
 use crate::components::label::{Label, LabelCommon};
 use crate::components::stack::{h_flex, v_flex};
-use crate::theme::TextSize;
+use crate::theme::{TextRole, TextSize};
 use crate::traits::handlers::{ClickHandler, TooltipBuilder};
 use crate::traits::{Clickable, Toggleable};
 
@@ -168,7 +168,7 @@ pub struct ToggleButtonGroup<T: ButtonBuilder, const N: usize> {
     buttons: [T; N],
     style: ToggleButtonGroupStyle,
     size: ButtonSize,
-    label_size: TextSize,
+    label_size: TextRole,
     group_width: Option<DefiniteLength>,
     auto_width: bool,
     selected_index: usize,
@@ -181,7 +181,7 @@ impl<T: ButtonBuilder, const N: usize> ToggleButtonGroup<T, N> {
             buttons,
             style: ToggleButtonGroupStyle::Transparent,
             size: ButtonSize::Default,
-            label_size: TextSize::Small,
+            label_size: TextSize::Small.into(),
             group_width: None,
             auto_width: false,
             selected_index: 0,
@@ -208,8 +208,8 @@ impl<T: ButtonBuilder, const N: usize> ToggleButtonGroup<T, N> {
         self
     }
 
-    pub fn label_size(mut self, label_size: TextSize) -> Self {
-        self.label_size = label_size;
+    pub fn label_size(mut self, label_size: impl Into<TextRole>) -> Self {
+        self.label_size = label_size.into();
         self
     }
 

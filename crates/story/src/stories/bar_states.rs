@@ -148,7 +148,7 @@ fn bar(fixture: &Fixture, spec: BarSpec, cx: &App) -> BarSurface {
     };
     let bell = parts::bell(ctx, IconName::Bell, fixture.unread, 0);
 
-    spec.surface(ctx)
+    spec.surface(ctx, cx.theme().tokens())
         .start(parts::section(
             ctx,
             vec![

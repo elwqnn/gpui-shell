@@ -78,9 +78,7 @@ pub use indicator::Indicator;
 pub use input::InputField;
 pub use keybinding::KeyBinding;
 pub use keybinding_hint::KeybindingHint;
-pub use label::{
-    Headline, HeadlineSize, HighlightedLabel, Label, LabelCommon, LabelLike, LineHeightStyle,
-};
+pub use label::{Headline, HighlightedLabel, Label, LabelCommon, LabelLike, LineHeightStyle};
 pub use list::{EndSlotVisibility, List, ListItem, ListItemSpacing, swap_on_row_hover};
 pub use menu::{Menu, MenuCheck, MenuItem, MenuRow, menu_row_inset};
 pub use modal::{Modal, modal_overlay};

@@ -142,7 +142,7 @@ impl RenderOnce for Button {
                     .when_some(self.icon, |this, name| this.child(icon(name)))
                     .child(
                         Label::new(self.label)
-                            .role(metrics.role)
+                            .size(metrics.role)
                             .color(label_color)
                             .single_line(),
                     )

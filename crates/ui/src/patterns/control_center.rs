@@ -126,10 +126,10 @@ impl RenderOnce for Header {
                         v_flex()
                             .flex_1()
                             .min_w_0()
-                            .child(Label::new(self.level).role(TextRole::DataMd))
+                            .child(Label::new(self.level).size(TextRole::DataMd))
                             .child(
                                 Label::new(self.status)
-                                    .role(TextRole::Tag)
+                                    .size(TextRole::Tag)
                                     .color(Color::Muted)
                                     .truncate(),
                             ),
@@ -541,7 +541,7 @@ impl RenderOnce for DeviceRow {
                         .child(Icon::new(icon).size(IconSize::Medium).color(color))
                         .child(
                             Label::new(crate::format::percent(charge))
-                                .role(TextRole::DataSm)
+                                .size(TextRole::DataSm)
                                 .color(color),
                         )
                         .into_any_element(),
@@ -686,10 +686,10 @@ impl RenderOnce for PasswordPrompt {
                         v_flex()
                             .flex_1()
                             .min_w_0()
-                            .child(Label::new(self.ssid).role(TextRole::Title).truncate())
+                            .child(Label::new(self.ssid).size(TextRole::Title).truncate())
                             .child(
                                 Label::new(self.detail)
-                                    .role(TextRole::Tag)
+                                    .size(TextRole::Tag)
                                     .color(Color::Muted)
                                     .truncate(),
                             ),

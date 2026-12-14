@@ -112,7 +112,7 @@ impl Render for Gallery {
                         v_flex()
                             .p(Spacing::Medium.pixels())
                             .gap(Spacing::Medium.pixels())
-                            .child(Headline::new("gpui-shell components").size(HeadlineSize::Small))
+                            .child(Headline::new("gpui-shell components").size(TextSize::Default))
                             .child(self.render_theme_switcher(cx))
                             .child(self.render_shape_controls(cx))
                             .child(Divider::horizontal()),
@@ -145,7 +145,7 @@ impl Render for Gallery {
                             .gap(Spacing::Large.pixels())
                             .child(
                                 Headline::new(STORIES[self.selected_index].name)
-                                    .size(HeadlineSize::Medium),
+                                    .size(TextSize::Medium),
                             )
                             .child(Divider::horizontal())
                             .child(view),

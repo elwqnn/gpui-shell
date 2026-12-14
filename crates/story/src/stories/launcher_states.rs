@@ -1,8 +1,8 @@
 use gpui::{AnyElement, Hsla, div, rgb};
 use ui::patterns::{
-    ActionBar, ActionHint, BarCorners, Facets, Fact, Hero, IndexRow, Inspector, LauncherFrame,
-    Lead, MediaControls, MenuEntry, MenuView, Meta, Related, RelatedRow, ScopeChip, ThumbCell,
-    cell_gap, cell_height, render_inspector, scope_count, theme_thumbnail,
+    ActionBar, ActionHint, BarSpec, Facets, Fact, Hero, IndexRow, Inspector, LauncherFrame, Lead,
+    MediaControls, MenuEntry, MenuView, Meta, Related, RelatedRow, ScopeChip, ThumbCell, cell_gap,
+    cell_height, render_inspector, scope_count, theme_thumbnail,
 };
 
 use crate::prelude::*;
@@ -864,7 +864,7 @@ pub fn wallpaper_state(_: &mut Window, cx: &mut App) -> AnyView {
 fn theme_cell(scheme: &'static str, name: &'static str, active: bool) -> Cell {
     let p = palette(scheme);
     cell(
-        Lead::picture(move |_, _| theme_thumbnail(&p)),
+        Lead::picture(move |_, cx| theme_thumbnail(&p, cx)),
         name,
         active.then_some("Active"),
         active,
@@ -1232,9 +1232,15 @@ fn option(label: &'static str, current: bool) -> RelatedRow<()> {
     }
 }
 
+/// The default bar as profile `name` leaves it.
+fn profile_bar(name: &str) -> Hero {
+    let profile = ui::profiles().iter().find(|p| p.name == name);
+    Hero::Bar(BarSpec::default(), profile)
+}
+
 fn profile_inspector(key: &'static str) -> Inspector {
     Inspector::new("Profile")
-        .hero(Hero::Bar(BarCorners::Pill))
+        .hero(profile_bar("Floating"))
         .tag("Floating", Level::Muted)
         .subtitle(
             "A full set of sizes, corners and motion, plus the bar's style and chrome. \
@@ -1331,7 +1337,7 @@ pub fn config_choice(_: &mut Window, cx: &mut App) -> AnyView {
                 }))
                 .collect(),
             inspector: Inspector::new(calm.name)
-                .hero(Hero::Bar(BarCorners::Pill))
+                .hero(profile_bar(calm.name))
                 .subtitle(calm.description)
                 .fact("Key", "bar.profile")
                 .fact("Option", calm.name)
@@ -1377,7 +1383,8 @@ pub fn config_preview(_: &mut Window, cx: &mut App) -> AnyView {
                     ui::patterns::preview::screen(cx).child(ui::patterns::preview::bar(
                         spec,
                         px(0.),
-                        cx,
+                        cx.theme().clone(),
+                        1.,
                     )),
                     format!("{:?} · {}", spec.edge, spec.style),
                 )

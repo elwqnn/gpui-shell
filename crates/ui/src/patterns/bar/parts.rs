@@ -3,9 +3,8 @@
 use std::rc::Rc;
 
 use gpui::{
-    AnimationExt as _, AnyElement, App, ClickEvent, Div, ElementId, FontStyle, FontWeight, Hsla,
-    IntoElement, Pixels, RenderOnce, SharedString, StyledText, TextRun, Window, div, font,
-    prelude::*, px,
+    AnimationExt as _, AnyElement, App, ClickEvent, Div, ElementId, FontStyle, Hsla, IntoElement,
+    Pixels, RenderOnce, SharedString, StyledText, TextRun, Window, div, font, prelude::*, px,
 };
 
 use super::{BarChip, BarCtx, BarSegment, IslandEnds};
@@ -61,7 +60,7 @@ fn small_icon(ctx: &BarCtx, icon: impl Into<IconSource>, color: Hsla) -> Div {
 
 pub fn value(ctx: &BarCtx, text: impl Into<SharedString>, color: Hsla) -> Label {
     Label::new(text)
-        .role(ctx.metrics.value)
+        .size(ctx.metrics.value)
         .color(Color::Custom(color))
         .single_line()
 }
@@ -213,14 +212,14 @@ pub fn window_title(
     el.min_w_0()
         .children(app.map(|app| {
             Label::new(app)
-                .role(TextRole::ModuleStrong)
+                .size(TextRole::ModuleStrong)
                 .color(Color::Custom(ctx.ink.text))
                 .single_line()
         }))
         .children(title.map(|title| {
             div().min_w_0().max_w(ctx.metrics.title_width).child(
                 Label::new(title)
-                    .role(TextRole::Module)
+                    .size(TextRole::Module)
                     .color(Color::Custom(ctx.ink.muted))
                     .truncate(),
             )
@@ -264,13 +263,13 @@ pub fn media(
             .gap(ctx.metrics.media_gap)
             .children(title.map(|title| {
                 Label::new(title)
-                    .role(TextRole::ModuleStrong)
+                    .size(TextRole::ModuleStrong)
                     .color(Color::Custom(ctx.ink.text))
                     .truncate()
             }))
             .children(artist.map(|artist| {
                 Label::new(artist)
-                    .role(TextRole::Module)
+                    .size(TextRole::Module)
                     .color(Color::Custom(ctx.ink.muted))
                     .truncate()
             }))
@@ -288,7 +287,7 @@ pub fn icon_row(ctx: &BarCtx) -> Div {
 
 pub fn layout_code(ctx: &BarCtx, code: impl Into<SharedString>) -> Label {
     Label::new(code)
-        .role(ctx.metrics.small_value)
+        .size(ctx.metrics.small_value)
         .color(Color::Custom(ctx.ink.text))
         .single_line()
 }
@@ -353,7 +352,7 @@ pub fn battery(
         .children(name.map(|name| icon(ctx, name, icons)))
         .children(charge.map(|charge| {
             Label::new(charge)
-                .role(role)
+                .size(role)
                 .color(Color::Custom(text))
                 .single_line()
         }))
@@ -372,7 +371,7 @@ pub fn bell(ctx: &BarCtx, name: impl Into<IconSource>, unread: usize, pops: usiz
                 .relative()
                 .child(
                     Label::new(unread_count(unread))
-                        .role(ctx.metrics.small_value)
+                        .size(ctx.metrics.small_value)
                         .color(Color::Custom(ctx.ink.text))
                         .single_line(),
                 )
@@ -443,7 +442,7 @@ fn mono_digits(text: &str, color: Hsla) -> StyledText {
         };
         gpui::Font {
             features: family.features(),
-            weight: FontWeight::MEDIUM,
+            weight: TextRole::Module.weight(),
             style: FontStyle::Normal,
             ..font(family.name())
         }

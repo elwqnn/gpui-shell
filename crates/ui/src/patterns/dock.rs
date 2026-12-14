@@ -1,10 +1,10 @@
-use crate::theme::{border_width, dimension};
+use crate::theme::{IconFill, border_width, dimension};
 use std::rc::Rc;
 
 use gpui::{
     AnimationExt as _, AnyElement, App, Corners, Div, Edges, ElementId, ImageSource, IntoElement,
     Pixels, RenderOnce, SharedString, Size, Stateful, Styled, Window, div, img, prelude::*, px,
-    relative, size,
+    size,
 };
 
 use serde::{Deserialize, Serialize};
@@ -22,10 +22,6 @@ use crate::{
 const MAX_SEGMENTS: usize = 5;
 /// Share of the icon a magnified cell grows by.
 const MAGNIFY: f32 = 0.3;
-/// Share of the cell an app image fills.
-const ICON_FILL: f32 = 0.75;
-/// Share of the cell a glyph fills.
-const GLYPH_FILL: f32 = 0.6;
 
 /// Hover effect applied to a dock item under the cursor.
 #[derive(
@@ -278,16 +274,18 @@ impl DockCell {
         let radius = nested_radius(surface_radius(), dock_padding());
 
         let lead: AnyElement = match self.content {
-            CellContent::Image(source) => img(source).size(relative(ICON_FILL)).into_any_element(),
+            CellContent::Image(source) => img(source)
+                .size(IconFill::Image.relative())
+                .into_any_element(),
             CellContent::Letter(letter) => h_flex()
-                .size(relative(ICON_FILL))
+                .size(IconFill::Image.relative())
                 .justify_center()
                 .rounded(Radius::Large.pixels())
                 .bg(colors.elevated_surface_background)
-                .child(Label::new(letter).role(TextRole::Title))
+                .child(Label::new(letter).size(TextRole::Title))
                 .into_any_element(),
             CellContent::Glyph(icon) => div()
-                .size(relative(GLYPH_FILL))
+                .size(IconFill::Glyph.relative())
                 .child(Icon::new(icon).size(IconSize::Fill).color(Color::Accent))
                 .into_any_element(),
         };
@@ -596,9 +594,9 @@ impl RenderOnce for DockMenu {
                 v_flex()
                     .flex_1()
                     .min_w_0()
-                    .child(Label::new(self.name).role(TextRole::Action).truncate())
+                    .child(Label::new(self.name).size(TextRole::Action).truncate())
                     .children(subtitle.map(|subtitle| {
-                        Label::new(subtitle).role(TextRole::Tag).color(Color::Muted)
+                        Label::new(subtitle).size(TextRole::Tag).color(Color::Muted)
                     })),
             );
 

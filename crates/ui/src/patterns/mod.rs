@@ -26,10 +26,10 @@ pub use bar::{
 };
 pub use frame::ScreenFrame;
 pub use launcher::{
-    ActionBar, ActionHint, BarCorners, ElementBuilder, Facets, Fact, Handler, Hero, IndexRow,
-    Inspector, LauncherFrame, Lead, MediaControls, MenuEntry, MenuView, Meta, Related, RelatedRow,
-    RowHandler, ScopeChip, ThumbCell, cell_gap, cell_height, index_width, mini_bar,
-    render_inspector, render_lead, render_picture, row_height, scope_count, theme_thumbnail,
+    ActionBar, ActionHint, ElementBuilder, Facets, Fact, Handler, Hero, IndexRow, Inspector,
+    LauncherFrame, Lead, MediaControls, MenuEntry, MenuView, Meta, Related, RelatedRow, RowHandler,
+    ScopeChip, ThumbCell, cell_gap, cell_height, index_width, render_inspector, render_lead,
+    render_picture, row_height, scope_count, theme_thumbnail,
 };
 pub use osd::OsdIndicator;
 pub use surface::{

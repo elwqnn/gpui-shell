@@ -6,8 +6,8 @@ use crate::components::button::button_like::{ButtonCommon, ButtonLike, ButtonSty
 use crate::components::icon::{Icon, IconName, IconSize};
 use crate::components::label::{Label, LabelCommon};
 use crate::components::stack::h_flex;
-use crate::theme::TextSize;
 use crate::theme::{Color, Spacing};
+use crate::theme::{TextRole, TextSize};
 use crate::traits::Clickable;
 
 /// A button that looks like a web link and opens a URL on click.
@@ -15,7 +15,7 @@ use crate::traits::Clickable;
 #[must_use = "ButtonLink does nothing unless rendered"]
 pub struct ButtonLink {
     label: SharedString,
-    label_size: TextSize,
+    label_size: TextRole,
     label_color: Color,
     link: String,
     show_icon: bool,
@@ -26,7 +26,7 @@ impl ButtonLink {
         Self {
             label: label.into(),
             link: link.into(),
-            label_size: TextSize::Small,
+            label_size: TextSize::Small.into(),
             label_color: Color::Default,
             show_icon: true,
         }
@@ -37,8 +37,8 @@ impl ButtonLink {
         self
     }
 
-    pub fn label_size(mut self, label_size: TextSize) -> Self {
-        self.label_size = label_size;
+    pub fn label_size(mut self, label_size: impl Into<TextRole>) -> Self {
+        self.label_size = label_size.into();
         self
     }
 

@@ -1,69 +1,32 @@
 //! [`Headline`] - a typographic step above [`Label`](super::label::Label).
 
-use crate::theme::{Color, TextSize};
-use gpui::{App, FontWeight, IntoElement, ParentElement, Rems, RenderOnce, SharedString, Window};
+use crate::theme::{Color, TextRole, TextSize};
+use gpui::{App, FontWeight, IntoElement, ParentElement, RenderOnce, SharedString, Window};
 
 use crate::components::label::label_like::{LabelCommon, LabelLike, LineHeightStyle};
-
-/// The size of a [`Headline`] element.
-#[derive(Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Clone, Copy, Default)]
-pub enum HeadlineSize {
-    /// [`TextSize::Small`].
-    XSmall,
-    /// [`TextSize::Default`].
-    Small,
-    /// [`TextSize::Medium`]. The default.
-    #[default]
-    Medium,
-    /// [`TextSize::Large`].
-    Large,
-    /// [`TextSize::XLarge`].
-    XLarge,
-}
-
-impl HeadlineSize {
-    /// Returns the headline size as rems.
-    pub fn rems(self) -> Rems {
-        match self {
-            Self::XSmall => TextSize::Small,
-            Self::Small => TextSize::Default,
-            Self::Medium => TextSize::Medium,
-            Self::Large => TextSize::Large,
-            Self::XLarge => TextSize::XLarge,
-        }
-        .rems()
-    }
-}
 
 /// A headline element used to emphasize text and create visual hierarchy.
 #[derive(IntoElement)]
 #[must_use = "Headline does nothing unless rendered"]
 pub struct Headline {
     base: LabelLike,
-    size: HeadlineSize,
     text: SharedString,
 }
 
 impl Headline {
     pub fn new(text: impl Into<SharedString>) -> Self {
         Self {
-            base: LabelLike::new().weight(FontWeight::SEMIBOLD),
-            size: HeadlineSize::default(),
+            base: LabelLike::new()
+                .weight(FontWeight::SEMIBOLD)
+                .size(TextSize::Medium),
             text: text.into(),
         }
-    }
-
-    /// Set the size of the headline.
-    pub fn size(mut self, size: HeadlineSize) -> Self {
-        self.size = size;
-        self
     }
 }
 
 impl LabelCommon for Headline {
-    fn size(self, _size: TextSize) -> Self {
-        // `Headline` is parameterised by its own `HeadlineSize` scale, not by
-        // `TextSize`. Use the inherent [`Headline::size`] instead.
+    fn size(mut self, size: impl Into<TextRole>) -> Self {
+        self.base = self.base.size(size);
         self
     }
 
@@ -116,9 +79,6 @@ impl LabelCommon for Headline {
 
 impl RenderOnce for Headline {
     fn render(self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
-        // Apply the headline-scale font size via `LabelLike::size_rems` so
-        // all the other LabelLike modifiers (weight, italic, color, truncate,
-        // etc) compose without needing a parallel render path.
-        self.base.size_rems(self.size.rems()).child(self.text)
+        self.base.child(self.text)
     }
 }

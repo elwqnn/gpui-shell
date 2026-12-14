@@ -48,7 +48,7 @@ fn body(item: NotificationItem, compact: bool, window: &mut Window, cx: &mut App
         .child(
             div().flex_1().min_w_0().child(
                 Label::new(item.app_name)
-                    .role(TextRole::Tag)
+                    .size(TextRole::Tag)
                     .color(match item.level {
                         Level::Neutral => Color::Muted,
                         level => Color::Level(level),
@@ -58,7 +58,7 @@ fn body(item: NotificationItem, compact: bool, window: &mut Window, cx: &mut App
         )
         .child(
             Label::new(item.time)
-                .role(TextRole::DataSm)
+                .size(TextRole::DataSm)
                 .color(Color::Muted),
         )
         .child(
