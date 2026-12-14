@@ -114,12 +114,18 @@ impl From<IconSource> for Lead {
     }
 }
 
-pub fn render_lead(lead: &Lead, selected: bool, window: &mut Window, cx: &mut App) -> AnyElement {
-    let ink = if selected {
+pub fn render_lead(
+    lead: &Lead,
+    selected: bool,
+    tint: Option<Color>,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyElement {
+    let ink = tint.unwrap_or(if selected {
         Color::Default
     } else {
         Color::Muted
-    };
+    });
     let slot = div()
         .flex_none()
         .size(IconSize::Large.pixels())
@@ -305,6 +311,7 @@ pub struct IndexRow {
     detail_highlights: Vec<usize>,
     meta: Meta,
     selected: bool,
+    level: Option<Level>,
     flush: bool,
     on_click: Option<ClickHandler>,
 }
@@ -320,6 +327,7 @@ impl IndexRow {
             detail_highlights: Vec::new(),
             meta: Meta::default(),
             selected: false,
+            level: None,
             flush: false,
             on_click: None,
         }
@@ -355,6 +363,12 @@ impl IndexRow {
         self
     }
 
+    /// Tints the title and lead, `Level::Error` for a destructive action.
+    pub fn level(mut self, level: Level) -> Self {
+        self.level = Some(level);
+        self
+    }
+
     pub fn flush(mut self) -> Self {
         self.flush = true;
         self
@@ -371,11 +385,13 @@ impl IndexRow {
 
 impl RenderOnce for IndexRow {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let lead =
-            (!self.lead.is_none()).then(|| render_lead(&self.lead, self.selected, window, cx));
+        let tint = self.level.map(Color::Level);
+        let lead = (!self.lead.is_none())
+            .then(|| render_lead(&self.lead, self.selected, tint, window, cx));
         let title = div().max_w_full().flex_shrink_0().min_w_0().child(
             HighlightedLabel::new(self.title, self.highlights)
                 .size(TextRole::Body)
+                .color(tint.unwrap_or_default())
                 .truncate(),
         );
         let detail_highlights = self.detail_highlights;

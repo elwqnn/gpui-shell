@@ -97,8 +97,9 @@ impl RenderOnce for CopyButton {
             .disabled(self.disabled)
             .tooltip(Tooltip::text(tooltip))
             .on_click(move |_, _window: &mut Window, cx: &mut App| {
-                state.update(cx, |state, _cx| {
+                state.update(cx, |state, cx| {
                     state.mark_copied();
+                    cx.notify();
                 });
 
                 cx.stop_propagation();

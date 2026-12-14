@@ -1175,6 +1175,7 @@ impl Launcher {
                     icon: action.icon,
                     title: action.title.clone(),
                     keys: action.menu_keys(*ix),
+                    destructive: action.destructive,
                 })
                 .collect();
             let runs: Vec<Action> = actions.into_iter().map(|(_, _, action)| action).collect();
@@ -1392,7 +1393,27 @@ impl Render for Launcher {
 }
 
 pub fn init(cx: &mut App) {
-    ThumbnailCache::init(cx, services::cache::dir("thumbs"));
+    let dir = services::cache::dir("thumbs");
+    if let Some(dir) = dir.clone() {
+        cx.background_spawn(async move { prepare_thumbs_dir(&dir) })
+            .detach();
+    }
+    ThumbnailCache::init(cx, dir);
+}
+
+/// Thumbnails show the user's files, so the dir is 0700. A key holds the
+/// source mtime, so entries of changed or removed files are never read again.
+fn prepare_thumbs_dir(dir: &std::path::Path) {
+    use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+    let made = std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(dir)
+        .and_then(|()| std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700)));
+    if let Err(err) = made {
+        tracing::warn!("thumbnail cache {}: {err}", dir.display());
+    }
+    services::cache::prune(dir, std::time::Duration::from_hours(30 * 24));
 }
 
 fn launcher_size(cfg: &config::LauncherConfig, cx: &App) -> Size<gpui::Pixels> {

@@ -456,24 +456,28 @@ pub fn action_menu(_: &mut Window, cx: &mut App) -> AnyView {
                 icon: Some(IconName::ExternalLink),
                 title: "Open".into(),
                 keys: Some("enter".into()),
+                destructive: false,
             },
             MenuEntry {
                 section: None,
                 icon: Some(IconName::Info),
                 title: "Show Details".into(),
                 keys: Some("ctrl I".into()),
+                destructive: false,
             },
             MenuEntry {
                 section: Some("Copy".into()),
                 icon: Some(IconName::Copy),
                 title: "Copy Command".into(),
                 keys: Some("ctrl shift C".into()),
+                destructive: false,
             },
             MenuEntry {
                 section: Some("Copy".into()),
                 icon: Some(IconName::Copy),
                 title: "Copy Desktop File Path".into(),
                 keys: None,
+                destructive: false,
             },
         ]),
         act: ActionBar::new(vec!["Home".into(), "Actions".into()])
