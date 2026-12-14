@@ -36,19 +36,7 @@ pub enum NotificationPopupPosition {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct NotificationConfig {
-    /// Deprecated: `[tokens.size] notification_center_width` in theme.toml.
-    #[serde(skip_serializing)]
-    pub center_width: Option<f32>,
-    /// Deprecated: `[tokens.size] notification_center_height` in theme.toml.
-    #[serde(skip_serializing)]
-    pub center_height: Option<f32>,
     pub popup_position: NotificationPopupPosition,
-    /// Deprecated: `[tokens.size] toast_width` in theme.toml.
-    #[serde(skip_serializing)]
-    pub popup_width: Option<f32>,
-    /// Deprecated: `[tokens.size] notification_popup_height` in theme.toml.
-    #[serde(skip_serializing)]
-    pub popup_height: Option<f32>,
     /// Margins past the gap the popups keep from the bar and the screen
     /// edges. Only the margins on the anchored sides apply.
     pub popup_margin_top: f32,
@@ -61,20 +49,13 @@ pub struct NotificationConfig {
     pub popup_card_collapsed_height: Option<()>,
     #[serde(skip_serializing, deserialize_with = "removed_expanded")]
     pub popup_card_expanded_height: Option<()>,
-    /// Deprecated: `[tokens.surface] notification` in theme.toml.
-    #[serde(skip_serializing)]
-    pub opacity: Option<f32>,
     pub icons: NotificationIcons,
 }
 
 impl Default for NotificationConfig {
     fn default() -> Self {
         Self {
-            center_width: None,
-            center_height: None,
             popup_position: NotificationPopupPosition::TopRight,
-            popup_width: None,
-            popup_height: None,
             popup_margin_top: 0.0,
             popup_margin_right: 0.0,
             popup_margin_bottom: 0.0,
@@ -82,7 +63,6 @@ impl Default for NotificationConfig {
             popup_stack_limit: 16,
             popup_card_collapsed_height: None,
             popup_card_expanded_height: None,
-            opacity: None,
             icons: NotificationIcons::default(),
         }
     }

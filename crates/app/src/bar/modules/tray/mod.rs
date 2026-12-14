@@ -1,8 +1,5 @@
 //! System tray widget displaying StatusNotifierItem icons.
 
-mod config;
-pub use config::TrayConfig;
-
 use crate::windows::{PanelConfig, PanelSize, ShellWindows, panel_placement_from_event};
 use gpui::{
     AnyElement, App, ClickEvent, Context, ElementId, Hsla, Pixels, Point, Render, RenderImage,

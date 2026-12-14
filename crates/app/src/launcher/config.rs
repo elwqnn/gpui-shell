@@ -13,19 +13,10 @@ use super::page::Module;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct LauncherConfig {
-    /// Deprecated: `[tokens.size] launcher_width` in theme.toml.
-    #[serde(skip_serializing)]
-    pub width: Option<f32>,
-    /// Deprecated: `[tokens.size] launcher_height` in theme.toml.
-    #[serde(skip_serializing)]
-    pub height: Option<f32>,
     pub margin_top: f32,
     pub margin_right: f32,
     pub margin_bottom: f32,
     pub margin_left: f32,
-    /// Deprecated: `[tokens.surface] launcher` in theme.toml.
-    #[serde(skip_serializing)]
-    pub opacity: Option<f32>,
     /// Per-module settings, `[launcher.modules.<id>]`.
     #[serde(alias = "views")]
     pub modules: ModulesConfig,
@@ -34,13 +25,10 @@ pub struct LauncherConfig {
 impl Default for LauncherConfig {
     fn default() -> Self {
         Self {
-            width: None,
-            height: None,
             margin_top: 100.0,
             margin_right: 0.0,
             margin_bottom: 0.0,
             margin_left: 0.0,
-            opacity: None,
             modules: ModulesConfig::default(),
         }
     }

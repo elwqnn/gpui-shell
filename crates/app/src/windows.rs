@@ -25,16 +25,12 @@ pub struct PanelsConfig {
     /// Close the open panel when you click anywhere outside it. That click
     /// is not passed on to what is underneath.
     pub close_on_click_outside: bool,
-    /// Deprecated: `[tokens.surface] panel` in theme.toml.
-    #[serde(skip_serializing)]
-    pub opacity: Option<f32>,
 }
 
 impl Default for PanelsConfig {
     fn default() -> Self {
         Self {
             close_on_click_outside: true,
-            opacity: None,
         }
     }
 }

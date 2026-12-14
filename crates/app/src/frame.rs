@@ -34,15 +34,6 @@ use ui::patterns::bar::BarSpec;
 #[serde(default)]
 pub struct FrameConfig {
     pub enabled: bool,
-    /// Deprecated: `[tokens.size] bar_frame_thickness` in theme.toml.
-    #[serde(skip_serializing)]
-    pub thickness: Option<f32>,
-    /// Deprecated: `[tokens.radius] bar_frame` in theme.toml.
-    #[serde(skip_serializing)]
-    pub radius: Option<f32>,
-    /// Deprecated: `[tokens.surface] frame` in theme.toml.
-    #[serde(skip_serializing)]
-    pub opacity: Option<f32>,
 }
 
 /// Width in px of the band on the edges no shell surface sits on, within
@@ -386,17 +377,13 @@ mod tests {
             frame,
             panels: PanelsConfig {
                 close_on_click_outside: false,
-                ..Default::default()
             },
             ..Default::default()
         }
     }
 
     fn frame() -> FrameConfig {
-        FrameConfig {
-            enabled: true,
-            ..Default::default()
-        }
+        FrameConfig { enabled: true }
     }
 
     fn taskbar() -> DockConfig {

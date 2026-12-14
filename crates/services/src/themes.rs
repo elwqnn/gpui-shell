@@ -24,8 +24,9 @@ pub struct Base16Scheme {
     pub palette: Base16Palette,
 }
 
-/// The 16-color palette from a Base16 scheme. Values are hex strings like "#1e1e2e".
-#[derive(Debug, Clone)]
+/// The 16-color palette from a Base16 scheme, as the YAML schemes and Stylix's
+/// `palette.json` both spell it. Values are hex strings like "#1e1e2e".
+#[derive(Debug, Clone, Deserialize)]
 pub struct Base16Palette {
     pub base00: String,
     pub base01: String,
@@ -37,42 +38,26 @@ pub struct Base16Palette {
     pub base07: String,
     pub base08: String,
     pub base09: String,
+    #[serde(alias = "base0A")]
     pub base0a: String,
+    #[serde(alias = "base0B")]
     pub base0b: String,
+    #[serde(alias = "base0C")]
     pub base0c: String,
+    #[serde(alias = "base0D")]
     pub base0d: String,
+    #[serde(alias = "base0E")]
     pub base0e: String,
+    #[serde(alias = "base0F")]
     pub base0f: String,
 }
 
-// Serde types for YAML parsing
 #[derive(Deserialize)]
 struct Base16Yaml {
     name: Option<String>,
     author: Option<String>,
     variant: Option<String>,
-    palette: Base16PaletteYaml,
-}
-
-#[derive(Deserialize)]
-#[allow(non_snake_case)]
-struct Base16PaletteYaml {
-    base00: String,
-    base01: String,
-    base02: String,
-    base03: String,
-    base04: String,
-    base05: String,
-    base06: String,
-    base07: String,
-    base08: String,
-    base09: String,
-    base0A: String,
-    base0B: String,
-    base0C: String,
-    base0D: String,
-    base0E: String,
-    base0F: String,
+    palette: Base16Palette,
 }
 
 // =============================================================================
@@ -240,29 +225,14 @@ impl ThemeRepository {
 
 const STYLIX_PALETTE_PATH: &str = "/etc/stylix/palette.json";
 
-/// Serde type for the Stylix palette.json flat format.
+/// Stylix's flat `palette.json`: the scheme facts beside the palette.
 #[derive(Deserialize)]
-#[allow(non_snake_case)]
-struct StylixPalette {
-    base00: String,
-    base01: String,
-    base02: String,
-    base03: String,
-    base04: String,
-    base05: String,
-    base06: String,
-    base07: String,
-    base08: String,
-    base09: String,
-    base0A: String,
-    base0B: String,
-    base0C: String,
-    base0D: String,
-    base0E: String,
-    base0F: String,
+struct StylixMeta {
     scheme: Option<String>,
     author: Option<String>,
     slug: Option<String>,
+    #[serde(flatten)]
+    palette: Base16Palette,
 }
 
 /// Load the active Stylix theme from `/etc/stylix/palette.json`, if present.
@@ -280,40 +250,24 @@ pub fn load_stylix_scheme() -> Option<Base16Scheme> {
         }
     };
 
-    let palette: StylixPalette = match serde_json::from_str(&content) {
-        Ok(p) => p,
+    match parse_stylix(&content) {
+        Ok(scheme) => Some(scheme),
         Err(e) => {
             warn!("Failed to parse Stylix palette: {}", e);
-            return None;
+            None
         }
-    };
+    }
+}
 
-    let slug = palette.slug.unwrap_or_else(|| "stylix".to_string());
-    let name = palette.scheme.unwrap_or_else(|| slug.clone());
-
-    Some(Base16Scheme {
-        name,
-        author: palette.author.unwrap_or_default(),
+fn parse_stylix(content: &str) -> Result<Base16Scheme> {
+    let meta: StylixMeta = serde_json::from_str(content)?;
+    let slug = meta.slug.unwrap_or_else(|| "stylix".to_string());
+    Ok(Base16Scheme {
+        name: meta.scheme.unwrap_or_else(|| slug.clone()),
+        author: meta.author.unwrap_or_default(),
         variant: "dark".to_string(),
         slug,
-        palette: Base16Palette {
-            base00: palette.base00,
-            base01: palette.base01,
-            base02: palette.base02,
-            base03: palette.base03,
-            base04: palette.base04,
-            base05: palette.base05,
-            base06: palette.base06,
-            base07: palette.base07,
-            base08: palette.base08,
-            base09: palette.base09,
-            base0a: palette.base0A,
-            base0b: palette.base0B,
-            base0c: palette.base0C,
-            base0d: palette.base0D,
-            base0e: palette.base0E,
-            base0f: palette.base0F,
-        },
+        palette: meta.palette,
     })
 }
 
@@ -322,39 +276,66 @@ pub fn load_stylix_scheme() -> Option<Base16Scheme> {
 // =============================================================================
 
 fn parse_scheme_file(path: &std::path::Path) -> Result<Base16Scheme> {
-    let content = fs::read_to_string(path)?;
-    let yaml: Base16Yaml = serde_saphyr::from_str(&content)?;
-
     let slug = path
         .file_stem()
         .and_then(|s| s.to_str())
         .unwrap_or("unknown")
         .to_string();
+    parse_scheme(&fs::read_to_string(path)?, slug)
+}
 
-    let name = yaml.name.unwrap_or_else(|| slug.clone());
-
+fn parse_scheme(content: &str, slug: String) -> Result<Base16Scheme> {
+    let yaml: Base16Yaml = serde_saphyr::from_str(content)?;
     Ok(Base16Scheme {
-        name,
+        name: yaml.name.unwrap_or_else(|| slug.clone()),
         author: yaml.author.unwrap_or_default(),
         variant: yaml.variant.unwrap_or_else(|| "dark".to_string()),
         slug,
-        palette: Base16Palette {
-            base00: yaml.palette.base00,
-            base01: yaml.palette.base01,
-            base02: yaml.palette.base02,
-            base03: yaml.palette.base03,
-            base04: yaml.palette.base04,
-            base05: yaml.palette.base05,
-            base06: yaml.palette.base06,
-            base07: yaml.palette.base07,
-            base08: yaml.palette.base08,
-            base09: yaml.palette.base09,
-            base0a: yaml.palette.base0A,
-            base0b: yaml.palette.base0B,
-            base0c: yaml.palette.base0C,
-            base0d: yaml.palette.base0D,
-            base0e: yaml.palette.base0E,
-            base0f: yaml.palette.base0F,
-        },
+        palette: yaml.palette,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SLOTS: [&str; 16] = [
+        "00", "01", "02", "03", "04", "05", "06", "07", "08", "09", "0A", "0B", "0C", "0D", "0E",
+        "0F",
+    ];
+
+    #[test]
+    fn a_yaml_scheme_and_a_stylix_palette_read_the_same_slots() {
+        let yaml: String = SLOTS
+            .iter()
+            .map(|n| format!("  base{n}: \"#0000{n}\"\n"))
+            .collect();
+        let yaml =
+            format!("system: \"base16\"\nname: \"Mine\"\nvariant: \"light\"\npalette:\n{yaml}");
+        let scheme = parse_scheme(&yaml, "mine".into()).unwrap();
+        assert_eq!(
+            (scheme.name.as_str(), scheme.variant.as_str()),
+            ("Mine", "light")
+        );
+
+        let json: Vec<String> = SLOTS
+            .iter()
+            .map(|n| format!("\"base{n}\": \"#0000{n}\""))
+            .collect();
+        let json = format!(
+            "{{{}, \"scheme\": \"Mine\", \"slug\": \"mine\"}}",
+            json.join(", ")
+        );
+        let stylix = parse_stylix(&json).unwrap();
+        assert_eq!(
+            (stylix.name.as_str(), stylix.slug.as_str()),
+            ("Mine", "mine")
+        );
+
+        for p in [&scheme.palette, &stylix.palette] {
+            assert_eq!(p.base00, "#000000");
+            assert_eq!(p.base0a, "#00000A");
+            assert_eq!(p.base0f, "#00000F");
+        }
+    }
 }

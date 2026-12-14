@@ -331,6 +331,7 @@ pub enum Weight {
     Bold,
 }
 
+/// The base font size in px: `text.base_size`'s default and the roles' reference.
 const BASE: f32 = 13.0;
 
 /// A text role at `size` px with a `line` px line height (`None` auto),
@@ -413,7 +414,7 @@ families! {
     /// `[tokens.text]`: [`TextSize`](super::TextSize) ratios over the base size.
     TextTokens / TextTokensPartial {
         /// px, the window rem, 6..=32. Also read from the old top-level `font_size`.
-        base_size: f32 = 13.0, [6.0, 32.0];
+        base_size: f32 = BASE, [6.0, 32.0];
         xsmall: f32 = 0.77, [0.25, 4.0];
         small: f32 = 0.85, [0.25, 4.0];
         medium: f32 = 1.08, [0.25, 4.0];

@@ -61,6 +61,9 @@ pub struct Config {
     pub watch_config: bool,
     /// Watch theme.toml for changes and hot-reload (requires restart to change).
     pub watch_theme: bool,
+    /// The moved keys the file still sets; see [`Config::parse`].
+    #[serde(skip)]
+    pub(crate) legacy: legacy::Old,
 }
 
 impl Default for Config {
@@ -77,6 +80,7 @@ impl Default for Config {
             services: BTreeMap::new(),
             watch_config: true,
             watch_theme: true,
+            legacy: legacy::Old::new(),
         }
     }
 }
@@ -84,6 +88,14 @@ impl Default for Config {
 impl Global for Config {}
 
 impl Config {
+    /// Parse `config.toml`'s text, with the moved keys it still sets. Two
+    /// parses: a `toml::Table` has no spans, so errors from it lose their line.
+    pub(crate) fn parse(text: &str) -> Result<Self, toml::de::Error> {
+        let mut config: Self = toml::from_str(text)?;
+        config.legacy = legacy::read(&toml::from_str(text)?);
+        Ok(config)
+    }
+
     /// Initialize the global config.
     ///
     /// A file we can't parse costs the session its settings, but never the
@@ -189,8 +201,7 @@ impl Config {
 
             cx.spawn(async move |cx| {
                 while rx.recv().await.is_some() {
-                    // A reload would throw away edits the user has not saved
-                    // or discarded yet.
+                    // A reload would throw away edits the user has not saved or discarded yet.
                     if store::has_pending() {
                         continue;
                     }
@@ -247,12 +258,13 @@ impl ActiveConfig for App {
 /// non-zero - the point is to check a file before the shell reloads it.
 pub fn validate() -> bool {
     /// `notes` lists what parsed but is not used as written.
-    fn check<T: serde::de::DeserializeOwned>(
+    fn check<T>(
         path: anyhow::Result<PathBuf>,
+        parse: impl FnOnce(&str) -> Result<T, toml::de::Error>,
         notes: impl Fn(&T) -> Vec<String>,
     ) -> bool {
         let verdict = path.and_then(|path| {
-            let parsed = persistence::parse_toml::<T>(&path)?;
+            let parsed = persistence::parse_toml_with(&path, parse)?;
             let verdict = if parsed.is_some() {
                 "ok"
             } else {
@@ -277,7 +289,7 @@ pub fn validate() -> bool {
     // `&`, not `&&`: report every file rather than stopping at the first bad one.
     // The old keys' notes depend on what theme.toml already sets.
     let theme = theme::persistence::load_theme().unwrap_or_default();
-    check::<Config>(persistence::config_path(), |config| {
+    check(persistence::config_path(), Config::parse, |config| {
         let mut notes = legacy::fold(config, &theme).1;
         let max = ui::patterns::BarSpec::MAX_FLOATING_GAP * theme.tokens().grid.unit;
         if let Some(gap) = config.bar.floating.gap
@@ -289,10 +301,18 @@ pub fn validate() -> bool {
             ));
         }
         notes
-    }) & check::<StoredTheme>(theme::persistence::theme_path(), |theme| {
-        let clamped = theme.clamped().into_iter().map(|c| format!("clamped: {c}"));
-        clamped.chain(theme.retired()).collect()
-    }) & check::<State>(state::state_path(), |_| Vec::new())
+    }) & check(
+        theme::persistence::theme_path(),
+        |text| toml::from_str::<StoredTheme>(text),
+        |theme: &StoredTheme| {
+            let clamped = theme.clamped().into_iter().map(|c| format!("clamped: {c}"));
+            clamped.chain(theme.retired()).collect()
+        },
+    ) & check(
+        state::state_path(),
+        |text| toml::from_str::<State>(text),
+        |_| Vec::new(),
+    )
 }
 
 /// Notify about anything [`Config::init`] could not parse. Called once the

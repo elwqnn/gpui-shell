@@ -22,7 +22,6 @@ pub use launcher_btn::LauncherBtnConfig;
 pub use mpris::MprisConfig;
 pub use settings::SettingsConfig;
 pub use sysinfo::SysInfoConfig;
-pub use tray::TrayConfig;
 pub(crate) use ui::patterns::BarCtx;
 pub(crate) use widget::{BarWidget, boxed};
 pub use widget::{BarWidgetDescriptor, BarWidgetMeta, Widget};

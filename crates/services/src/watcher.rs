@@ -1,7 +1,9 @@
 //! File watcher service using inotify.
 
+use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use futures_util::stream::{BoxStream, select_all};
@@ -22,7 +24,31 @@ pub(crate) fn watch_path(path: &Path, mask: WatchMask) -> std::io::Result<EventS
 pub struct FileWatcher;
 
 impl FileWatcher {
-    /// Watch until the receiver drops. Call from within the tokio runtime.
+    /// Record that `path` holds `text`, as the shell just read it.
+    pub fn read(path: &Path, text: &str) {
+        known().insert(resolved(path), text.to_string());
+    }
+
+    /// Record the shell's write of `text` to `path`, before it lands, so its
+    /// event is skipped. Not when the file changed since the shell last read
+    /// or wrote it: that edit is in `text` but not live, so the event reloads.
+    pub fn writing(path: &Path, text: &str) {
+        let path = resolved(path);
+        let mut known = known();
+        if std::fs::read_to_string(&path).ok().as_ref() == known.get(&path) {
+            known.insert(path, text.to_string());
+        } else {
+            known.remove(&path);
+        }
+    }
+
+    /// Forget a write that failed.
+    pub fn forget(path: &Path) {
+        known().remove(&resolved(path));
+    }
+
+    /// Watch until the receiver drops, skipping events while the file holds
+    /// what the shell last read or wrote. Call from within the tokio runtime.
     pub fn watch(path: PathBuf) -> mpsc::UnboundedReceiver<()> {
         let (tx, rx) = mpsc::unbounded_channel();
         // Watches go up before this returns, so no early edit slips by.
@@ -42,6 +68,40 @@ impl FileWatcher {
         }
         rx
     }
+}
+
+/// The text the shell last read from or wrote to each file.
+fn known() -> MutexGuard<'static, HashMap<PathBuf, String>> {
+    static KNOWN: LazyLock<Mutex<HashMap<PathBuf, String>>> = LazyLock::new(Default::default);
+    KNOWN.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// `path` with every symlink resolved, its directory's if the file is not there yet.
+fn resolved(path: &Path) -> PathBuf {
+    std::fs::canonicalize(path).unwrap_or_else(|_| {
+        let dir = path
+            .parent()
+            .and_then(|dir| std::fs::canonicalize(dir).ok());
+        match (dir, path.file_name()) {
+            (Some(dir), Some(name)) => dir.join(name),
+            _ => path.to_path_buf(),
+        }
+    })
+}
+
+/// Whether `path` holds what the shell last read or wrote. Other text is
+/// forgotten: a hand edit back to it reloads.
+fn unchanged(path: &Path) -> bool {
+    let path = resolved(path);
+    let mut known = known();
+    let Some(text) = known.get(&path) else {
+        return false;
+    };
+    if std::fs::read_to_string(&path).is_ok_and(|now| now == *text) {
+        return true;
+    }
+    known.remove(&path);
+    false
 }
 
 /// Events that touch one file, from its own folder and, when it is a symlink
@@ -108,7 +168,7 @@ async fn watch_file(
 
         // The link may point elsewhere now. Re-watch before the reload reads.
         let rewatched = edits(path);
-        if tx.send(()).is_err() {
+        if !unchanged(path) && tx.send(()).is_err() {
             break;
         }
         events = rewatched?;
@@ -168,5 +228,53 @@ mod tests {
         assert!(changed(&mut rx).await, "edit of the new target");
 
         let _ = fs::remove_dir_all(&root);
+    }
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("gpuishell-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// Only the shell's own bytes are skipped; a hand edit reloads, even
+    /// one back to what the shell wrote.
+    #[test]
+    fn the_watcher_skips_only_the_shells_own_write() {
+        let dir = scratch("echo");
+        let path = dir.join("config.toml");
+        assert!(!unchanged(&path));
+
+        FileWatcher::writing(&path, "a = 1");
+        fs::write(&path, "a = 1").unwrap();
+        assert!(unchanged(&path));
+
+        fs::write(&path, "a = 2").unwrap();
+        assert!(!unchanged(&path));
+        fs::write(&path, "a = 1").unwrap();
+        assert!(!unchanged(&path));
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A hand edit the shell's write read and kept is not live yet, so the
+    /// write's event must reload.
+    #[test]
+    fn a_write_over_a_hand_edit_reloads() {
+        let dir = scratch("race");
+        let path = dir.join("config.toml");
+        fs::write(&path, "a = 1").unwrap();
+        FileWatcher::read(&path, "a = 1");
+
+        fs::write(&path, "a = 2").unwrap();
+        FileWatcher::writing(&path, "a = 2\nb = 1");
+        fs::write(&path, "a = 2\nb = 1").unwrap();
+        assert!(!unchanged(&path));
+
+        // The reload reads it, so the next write is the shell's own again.
+        FileWatcher::read(&path, "a = 2\nb = 1");
+        FileWatcher::writing(&path, "a = 3");
+        fs::write(&path, "a = 3").unwrap();
+        assert!(unchanged(&path));
+        fs::remove_dir_all(&dir).unwrap();
     }
 }

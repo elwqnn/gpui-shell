@@ -30,16 +30,12 @@ pub enum OsdPosition {
 #[serde(default)]
 pub struct OsdConfig {
     pub position: OsdPosition,
-    /// Deprecated: `[tokens.surface] osd` in theme.toml.
-    #[serde(skip_serializing)]
-    pub opacity: Option<f32>,
 }
 
 impl Default for OsdConfig {
     fn default() -> Self {
         Self {
             position: OsdPosition::Right,
-            opacity: None,
         }
     }
 }

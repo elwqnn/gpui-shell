@@ -40,13 +40,13 @@ pub fn current(bar: &BarConfig, tokens: &Tokens) -> Option<&'static Profile> {
 mod tests {
     use super::*;
     use crate::bar::config::{BarPosition, BarStyle};
+    use ui::motion::Transition;
     use ui::patterns::bar::BarSpec;
-    use ui::{Token, motion::Transition};
 
     fn applied(profile: &Profile, bar: &mut BarConfig) -> Tokens {
         apply(&profile.bar, bar);
         let mut theme = ui::Theme::default();
-        theme.set_token_file((profile.tokens)().fill());
+        theme.set_token_file((profile.tokens)().to_partial());
         theme.tokens().clone()
     }
 

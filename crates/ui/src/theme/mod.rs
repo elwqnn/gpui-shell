@@ -123,9 +123,6 @@ pub struct Theme {
 impl Global for Theme {}
 
 impl Theme {
-    /// Default base font size, matching what the shell shipped before sizes
-    /// became configurable tokens.
-    pub const DEFAULT_FONT_SIZE: Pixels = px(13.0);
     pub const DEFAULT_RADIUS_SCALE: f32 = 1.0;
     pub const DEFAULT_OPACITY: f32 = 1.0;
     /// The least OSD fill alpha that keeps its label and gauge legible over

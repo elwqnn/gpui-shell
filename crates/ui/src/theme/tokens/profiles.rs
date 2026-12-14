@@ -20,7 +20,7 @@ pub struct BarLook {
 pub struct Profile {
     pub name: &'static str,
     pub description: &'static str,
-    /// The full token set it writes.
+    /// Its token set; applying writes only what differs from the defaults.
     pub tokens: fn() -> Tokens,
     pub bar: BarLook,
 }
