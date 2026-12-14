@@ -313,11 +313,7 @@ impl LauncherPage for WallpaperModule {
             )
             .keywords(entry.extension.clone())
             .icon(lead.clone())
-            .meta(if current {
-                Meta::text("current").accent()
-            } else {
-                Meta::default()
-            })
+            .meta(Meta::chosen(current, "current"))
             .inspect({
                 let (page, actions) = (page.clone(), actions.clone());
                 move |cx| {

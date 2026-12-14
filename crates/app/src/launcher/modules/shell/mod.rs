@@ -146,7 +146,7 @@ impl ShellModule {
             .related(Related::new("Similar").rows(similar.map(|(seen, at)| {
                 RelatedRow::new(seen.clone())
                     .lead(Lead::glyph(GLYPH))
-                    .meta(Meta::text(format::relative(*at)))
+                    .meta(Meta::since(*at))
                     .action(self.run(seen))
             })))
     }
@@ -195,11 +195,14 @@ impl LauncherPage for ShellModule {
             .iter()
             .filter(|(seen, _)| command.is_empty() || seen.contains(command.as_str()));
         list.section(Section::new("History").items(matching.map(|(seen, at)| {
-            Item::new(format!("history:{seen}"), seen.clone())
-                .icon(Lead::glyph(GLYPH))
-                .meta(Meta::text(format::relative(*at)))
-                .actions(self.actions(seen))
-                .inspector(self.inspector(seen, &history))
+            Item::recent(
+                format!("history:{seen}"),
+                seen.clone(),
+                Lead::glyph(GLYPH),
+                Some(*at),
+            )
+            .actions(self.actions(seen))
+            .inspector(self.inspector(seen, &history))
         })))
     }
 }

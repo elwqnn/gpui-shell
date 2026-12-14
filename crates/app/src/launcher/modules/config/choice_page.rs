@@ -4,7 +4,7 @@ use ui::format;
 use super::schema::{ConfigPath, Editable, Editor, Field};
 use super::section_page::{file_actions, file_facts, pending_rows, watch_revision};
 use crate::launcher::action::{Action, ActionPanel, Outcome};
-use crate::launcher::content::{Content, Hero, Inspector, Item, List, Section, option_mark};
+use crate::launcher::content::{Content, Hero, Inspector, Item, List, Section};
 use crate::launcher::page::LauncherPage;
 
 pub struct ChoicePage<S: Editable> {
@@ -62,9 +62,8 @@ impl<S: Editable> LauncherPage for ChoicePage<S> {
                     }
                 }
             }
-            let (lead, meta) = option_mark(is_current);
             let mut item = Item::new(option.label, option.label)
-                .icon(lead)
+                .option(is_current)
                 .inspector(inspector)
                 .actions(file_actions(ActionPanel::new().action(Action::new(
                     "Select",
@@ -75,9 +74,6 @@ impl<S: Editable> LauncherPage for ChoicePage<S> {
                 ))));
             if let Some(notes) = self.field.notes {
                 item = item.subtitle(notes(ix));
-            }
-            if let Some(meta) = meta {
-                item = item.meta(meta);
             }
             item
         });

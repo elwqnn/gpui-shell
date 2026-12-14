@@ -4,7 +4,7 @@ use gpui::{AnyElement, App, IntoElement, Pixels, SharedString, Window, div, prel
 
 use super::{Hero, IndexRow, Lead, Meta, RowHandler, row_height};
 use crate::{
-    ActiveTheme, Chip, Color, Icon, IconName, IconSize, Indicator, Label, LabelCommon, Level,
+    ActiveTheme, Chip, Color, Icon, IconName, IconSize, Label, LabelCommon, Level, LevelDot,
     SectionLabel, Spacing, StyledExt, TextRole, motion,
 };
 
@@ -16,7 +16,7 @@ fn gap() -> Pixels {
 pub struct Fact {
     pub label: SharedString,
     pub value: SharedString,
-    pub dot: Option<Color>,
+    pub dot: Option<Level>,
 }
 
 impl Fact {
@@ -28,8 +28,8 @@ impl Fact {
         }
     }
 
-    pub fn dot(mut self, color: Color) -> Self {
-        self.dot = Some(color);
+    pub fn dot(mut self, level: Level) -> Self {
+        self.dot = Some(level);
         self
     }
 }
@@ -372,7 +372,7 @@ fn render_fact(fact: &Fact) -> impl IntoElement {
                 .flex()
                 .items_center()
                 .gap(Spacing::XSmall.pixels())
-                .children(fact.dot.map(|dot| Indicator::dot().color(dot)))
+                .children(fact.dot.map(LevelDot))
                 .child(
                     div().min_w_0().child(
                         Label::new(fact.value.clone())

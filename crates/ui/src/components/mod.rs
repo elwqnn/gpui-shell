@@ -74,7 +74,7 @@ pub use gradient_fade::GradientFade;
 pub use group::{h_group, h_group_lg, v_group, v_group_lg};
 pub use hover_card::HoverCard;
 pub use icon::{Icon, IconName, IconSize, IconSource};
-pub use indicator::Indicator;
+pub use indicator::{Indicator, LevelDot};
 pub use input::InputField;
 pub use keybinding::KeyBinding;
 pub use keybinding_hint::KeybindingHint;

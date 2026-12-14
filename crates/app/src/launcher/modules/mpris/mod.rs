@@ -6,13 +6,13 @@ use ui::{IconName, Level, format, image_source};
 use crate::bar::modules::mpris::tick_while_playing;
 use crate::launcher::action::{Action, ActionPanel, Outcome};
 use crate::launcher::content::{
-    Content, EmptyView, Fact, Hero, Inspector, Item, Lead, List, Meta, Section, action_rows,
+    Content, EmptyView, Hero, Inspector, Item, Lead, List, Meta, Section, action_rows,
 };
 use crate::launcher::modules::config::schema::Field;
 use crate::launcher::page::{Descriptor, LauncherPage, Module, ModuleMeta, Page};
 use crate::state::{AppState, Command, Watched};
+use crate::status::Status;
 use crate::status::media::NowPlaying;
-use crate::status::{self, Status};
 
 const GLYPH: IconName = IconName::GlyphCapsule;
 
@@ -44,12 +44,7 @@ fn preview(meta: &ModuleMeta, cx: &App) -> Inspector {
     inspector
         .hero(hero(&now, None))
         .fact("Player", now.player.name())
-        .facts([status_fact(&now)])
-}
-
-fn status_fact(now: &NowPlaying) -> Fact {
-    let state = now.player.state;
-    Fact::new("Status", state.label()).dot(status::dot(state.level()))
+        .facts([now.player.state.fact()])
 }
 
 fn hero(now: &NowPlaying, controls: Option<MediaControls>) -> Hero {
@@ -188,7 +183,7 @@ impl MprisModule {
         let mut inspector = Inspector::new(now.heading())
             .hero(hero)
             .fact("Player", name)
-            .facts([status_fact(now)]);
+            .facts([now.player.state.fact()]);
         if let Some(artist) = now.artist.clone() {
             inspector = inspector.subtitle(artist);
         }
@@ -219,7 +214,8 @@ impl MprisModule {
                 state.label(),
                 now.artist.clone().unwrap_or_default()
             ))
-            .meta(Meta::text(state.label().to_lowercase()).dot(status::dot(state.level())))
+            // Lowercase like the other row metas; `Status::meta` keeps the label's case.
+            .meta(Meta::text(state.label().to_lowercase()).dot(state.level()))
             .inspector(self.inspector(&now, &actions))
             .actions(actions);
         if let Some(title) = now.title {

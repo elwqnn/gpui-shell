@@ -78,9 +78,7 @@ fn all(cx: &App) -> Section {
 
 fn item(app: &Application, launched: Option<SystemTime>) -> Item {
     let shown = app.clone();
-    let item = Item::new(id(app), app.name.clone())
-        .icon(app_lead(app, GLYPH))
-        .meta(launched.map_or_else(Meta::default, |at| Meta::text(format::relative(at))))
+    let item = Item::recent(id(app), app.name.clone(), app_lead(app, GLYPH), launched)
         .actions(actions(app))
         .inspect(move |cx| inspector(&shown, cx, false));
     match &app.description {
@@ -219,7 +217,7 @@ pub(crate) fn focus_window(window: &CompositorWindow) -> Action {
 fn similar_row(app: &Application, cx: &App) -> RelatedRow {
     RelatedRow::new(app.name.clone())
         .lead(app_lead(app, GLYPH))
-        .meta(launched(app, cx).map_or_else(Meta::default, |at| Meta::text(format::relative(at))))
+        .meta(Meta::since(launched(app, cx)))
         .action(open(app))
 }
 

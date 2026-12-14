@@ -39,9 +39,10 @@ impl ProgressBar {
         }
     }
 
-    pub fn meter(value: f32, max_value: f32) -> Self {
+    /// A meter: the fill's level comes from `thresholds` over its ratio.
+    pub fn meter(value: f32, max_value: f32, thresholds: &Thresholds) -> Self {
         Self::new(value, max_value)
-            .level(Level::from_ratio(value / max_value, &Thresholds::METER))
+            .level(Level::from_ratio(value / max_value, thresholds))
             .length(dimension(|s| s.meter_length))
     }
 
@@ -152,9 +153,10 @@ mod tests {
 
     #[test]
     fn meter_level_follows_the_fill() {
-        assert_eq!(ProgressBar::meter(30., 100.).level, Level::Success);
-        assert_eq!(ProgressBar::meter(60., 100.).level, Level::Accent);
-        assert_eq!(ProgressBar::meter(90., 100.).level, Level::Error);
+        let meter = |v| ProgressBar::meter(v, 100., &Thresholds::METER).level;
+        assert_eq!(meter(30.), Level::Success);
+        assert_eq!(meter(60.), Level::Accent);
+        assert_eq!(meter(90.), Level::Error);
     }
 }
 

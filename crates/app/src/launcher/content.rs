@@ -1,4 +1,5 @@
 use std::rc::Rc;
+use std::time::SystemTime;
 
 use gpui::{App, AppContext, Context, SharedString, Window};
 pub use ui::patterns::{Fact, Hero, Lead, Meta};
@@ -12,16 +13,23 @@ pub type Related = ui::patterns::Related<Action>;
 pub type RelatedRow = ui::patterns::RelatedRow<Action>;
 
 /// The radio mark of an option: filled and "current" while chosen, a ring
-/// otherwise. Every "current option" list draws it.
-pub fn option_mark(current: bool) -> (Lead, Option<Meta>) {
-    if current {
-        (
-            Lead::Glyph(IconName::GlyphCircle, Some(Color::Accent)),
-            Some(Meta::text("current").accent()),
-        )
+/// otherwise. [`Item::option`] and [`option_row`] draw every option list with it.
+fn option_mark(current: bool) -> (Lead, Meta) {
+    let lead = if current {
+        Lead::Glyph(IconName::GlyphCircle, Some(Color::Accent))
     } else {
-        (Lead::glyph(IconName::GlyphRing), None)
-    }
+        Lead::glyph(IconName::GlyphRing)
+    };
+    (lead, Meta::chosen(current, "current"))
+}
+
+/// An option as an inspector row: "Use" picks it while not chosen.
+pub fn option_row(label: &str, current: bool, action: Action) -> RelatedRow {
+    let (lead, meta) = option_mark(current);
+    RelatedRow::new(label.to_string())
+        .lead(lead)
+        .meta(if current { meta } else { Meta::text("Use") })
+        .action(action)
 }
 
 #[derive(Clone, Default)]
@@ -254,6 +262,23 @@ impl Item {
             actions: ActionPanel::default(),
             inspect: None,
         }
+    }
+
+    /// Draws the row as an option of a "current option" list.
+    pub fn option(self, current: bool) -> Self {
+        let (lead, meta) = option_mark(current);
+        self.icon(lead).meta(meta)
+    }
+
+    /// The one row of every history list: the entry, its lead and when it
+    /// was last seen.
+    pub fn recent(
+        id: impl Into<SharedString>,
+        title: impl Into<SharedString>,
+        lead: impl Into<Lead>,
+        at: Option<SystemTime>,
+    ) -> Self {
+        Self::new(id, title).icon(lead).meta(Meta::since(at))
     }
 
     pub fn subtitle(mut self, subtitle: impl Into<SharedString>) -> Self {

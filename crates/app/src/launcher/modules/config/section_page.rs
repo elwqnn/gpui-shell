@@ -1,5 +1,5 @@
 use gpui::{App, AppContext, Context, SharedString};
-use ui::{Color, IconName, Level, format};
+use ui::{IconName, Level, format};
 
 use super::choice_page::ChoicePage;
 use super::schema::{ConfigPath, Editable, Editor, Field, Group};
@@ -8,7 +8,7 @@ use crate::config::{ConfigSignals, store};
 use crate::launcher::action::{Action, ActionPanel, Outcome};
 use crate::launcher::content::{
     Content, Fact, Hero, Inspector, Item, Lead, List, Meta, Related, RelatedRow, Section,
-    option_mark,
+    option_row,
 };
 use crate::launcher::page::LauncherPage;
 use crate::state::watch;
@@ -166,7 +166,7 @@ pub fn field_item<S: Editable>(path: &ConfigPath<S>, field: &Field<S>, cx: &App)
         Meta::text(value)
     };
     if modified {
-        meta = meta.dot(Color::Accent);
+        meta = meta.dot(Level::Accent);
     }
     let (shown, shown_field, shown_key) = (path.clone(), field.clone(), key_path.clone());
     Item::new(key_path.clone(), field.label)
@@ -333,14 +333,6 @@ fn field_actions<S: Editable>(
     }
     panel = panel.action(Action::copy(key_path.to_string()).title("Copy key"));
     file_actions(panel)
-}
-
-pub fn option_row(label: &str, current: bool, action: Action) -> RelatedRow {
-    let (lead, meta) = option_mark(current);
-    RelatedRow::new(label.to_string())
-        .lead(lead)
-        .meta(meta.unwrap_or_else(|| Meta::text("Use")))
-        .action(action)
 }
 
 fn presets<S: Editable>(field: &Field<S>) -> &'static [(&'static str, f64)] {

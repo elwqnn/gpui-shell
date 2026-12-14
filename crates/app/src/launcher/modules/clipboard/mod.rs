@@ -56,7 +56,7 @@ fn preview(meta: &ModuleMeta, cx: &App) -> Inspector {
         };
         let row = RelatedRow::new(title(entry))
             .lead(Lead::glyph(lead))
-            .meta(Meta::text(format::relative(entry.copied_at)));
+            .meta(Meta::since(entry.copied_at));
         match actions(entry).iter().next() {
             Some(copy) => row.action(copy.clone()),
             None => row,
@@ -200,13 +200,17 @@ impl LauncherPage for ClipboardModule {
 fn item(entry: &ClipEntry, owner: gpui::EntityId, grid: bool, searched: usize) -> Item {
     let actions = actions(entry);
     let shown = entry.clone();
-    let item = Item::new(entry.id.to_string(), title(entry))
-        .meta(Meta::text(format::relative(entry.copied_at)))
-        .inspect({
-            let actions = actions.clone();
-            move |_| inspector(&shown, owner, &actions)
-        })
-        .actions(actions);
+    let item = Item::recent(
+        entry.id.to_string(),
+        title(entry),
+        Lead::glyph(GLYPH),
+        Some(entry.copied_at),
+    )
+    .inspect({
+        let actions = actions.clone();
+        move |_| inspector(&shown, owner, &actions)
+    })
+    .actions(actions);
     match &entry.content {
         ClipContent::Text(text) => {
             let lead = Rgba::try_from(text.trim())
@@ -217,8 +221,7 @@ fn item(entry: &ClipEntry, owner: gpui::EntityId, grid: bool, searched: usize) -
         }
         ClipContent::Files(uris) => {
             let paths: Vec<_> = uris.iter().map(|uri| file_path(uri)).collect();
-            item.icon(Lead::glyph(GLYPH))
-                .keywords(format::truncate(&paths.join(" "), searched))
+            item.keywords(format::truncate(&paths.join(" "), searched))
         }
         ClipContent::Image {
             path,

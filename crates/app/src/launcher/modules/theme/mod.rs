@@ -11,7 +11,7 @@ use services::{
     Latest, LocalSlot, THEME_PROVIDERS, ThemeProvider, ThemeRepository, load_stylix_scheme,
 };
 use ui::patterns::theme_thumbnail;
-use ui::{ActiveTheme, Base16Palette, Color, IconName, Level, Theme, builtin_schemes};
+use ui::{ActiveTheme, Base16Palette, IconName, Level, Theme, builtin_schemes};
 
 use self::registry::RegistryPage;
 use crate::config::{Config, one_line};
@@ -448,11 +448,7 @@ impl ThemeModule {
         Item::new(ix.to_string(), entry.title())
             .keywords(format!("{} {}", entry.source, entry.detail))
             .icon(Lead::picture(move |_, cx| theme_thumbnail(&palette, cx)))
-            .meta(if active {
-                Meta::text("Active").accent()
-            } else {
-                Meta::default()
-            })
+            .meta(Meta::chosen(active, "Active"))
             .inspect(move |cx| inspector(&shown, more.clone(), cx))
             .actions(actions)
     }
@@ -474,7 +470,7 @@ impl ThemeModule {
             .row(
                 RelatedRow::new("Registries")
                     .lead(IconName::Download)
-                    .meta(Meta::text(registries.label()).dot(Color::Level(registries.level())))
+                    .meta(registries.meta())
                     .action(self.registry_action(cx)),
             )
     }

@@ -1,12 +1,12 @@
 //! DecoratedIcon - an icon with an optional overlay decoration (badge dot).
 
-use crate::theme::{Color, Level, Spacing};
+use crate::theme::{Level, Spacing};
 use gpui::{App, IntoElement, ParentElement, RenderOnce, Styled, Window, div};
 
 use crate::components::icon::{Icon, IconSize};
-use crate::components::indicator::Indicator;
+use crate::components::indicator::LevelDot;
 
-/// An [`Indicator::dot`] pinned to the icon's bottom-right corner.
+/// A [`LevelDot`] pinned to the icon's bottom-right corner.
 #[derive(IntoElement)]
 #[must_use = "IconDecoration does nothing unless rendered"]
 pub struct IconDecoration {
@@ -26,7 +26,7 @@ impl RenderOnce for IconDecoration {
             .absolute()
             .bottom(inset)
             .right(inset)
-            .child(Indicator::dot().color(Color::Level(self.level)))
+            .child(LevelDot(self.level))
     }
 }
 

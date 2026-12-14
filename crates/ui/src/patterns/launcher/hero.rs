@@ -11,8 +11,8 @@ use gpui::{
 use super::{ElementBuilder, Handler, Lead, render_picture};
 use crate::{
     ActiveTheme, Base16Palette, CircularProgress, Color, Icon, IconName, IconSize, IconSource,
-    Label, LabelCommon, Level, Profile, Radius, Spacing, StyledExt, TextRole, Theme, Thresholds,
-    radius_px,
+    Label, LabelCommon, Level, LevelDot, Profile, Radius, Spacing, StyledExt, TextRole, Theme,
+    Thresholds, radius_px,
 };
 
 fn hero_width() -> Pixels {
@@ -81,7 +81,7 @@ pub enum Hero {
     },
     Status {
         glyph: IconName,
-        color: Color,
+        level: Level,
         label: SharedString,
         lines: Vec<SharedString>,
     },
@@ -579,47 +579,49 @@ impl Hero {
                 .into_any_element(),
             Hero::Status {
                 glyph,
-                color,
+                level,
                 label,
                 lines,
-            } => well
-                .flex()
-                .items_center()
-                .gap(Spacing::XXXLarge.pixels())
-                .px(grid(7.))
-                .child(
-                    div()
-                        .size(grid(22.))
-                        .flex_none()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .rounded_full()
-                        .border(border_width() * 3.)
-                        .border_color(color.hsla(&colors))
-                        .child(icon_box(grid(8.), Icon::new(*glyph).color(*color))),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap(Spacing::XSmall.pixels())
-                        .child(
-                            Label::new(label.clone())
-                                .size(TextRole::Heading)
-                                .color(*color),
-                        )
-                        .children(lines.iter().enumerate().map(|(ix, line)| {
-                            Label::new(line.clone())
-                                .size(TextRole::DataSm)
-                                .color(if ix == 0 {
-                                    Color::Muted
-                                } else {
-                                    Color::Placeholder
-                                })
-                        })),
-                )
-                .into_any_element(),
+            } => {
+                let color = LevelDot::color(*level);
+                well.flex()
+                    .items_center()
+                    .gap(Spacing::XXXLarge.pixels())
+                    .px(grid(7.))
+                    .child(
+                        div()
+                            .size(grid(22.))
+                            .flex_none()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .rounded_full()
+                            .border(border_width() * 3.)
+                            .border_color(color.hsla(&colors))
+                            .child(icon_box(grid(8.), Icon::new(*glyph).color(color))),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(Spacing::XSmall.pixels())
+                            .child(
+                                Label::new(label.clone())
+                                    .size(TextRole::Heading)
+                                    .color(color),
+                            )
+                            .children(lines.iter().enumerate().map(|(ix, line)| {
+                                Label::new(line.clone())
+                                    .size(TextRole::DataSm)
+                                    .color(if ix == 0 {
+                                        Color::Muted
+                                    } else {
+                                        Color::Placeholder
+                                    })
+                            })),
+                    )
+                    .into_any_element()
+            }
             Hero::Custom(build) => well
                 .flex()
                 .items_center()

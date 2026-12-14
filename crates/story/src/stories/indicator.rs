@@ -21,6 +21,27 @@ impl Render for IndicatorStory {
                 )],
             ))
             .child(example_group(
+                "Level dot",
+                vec![example(
+                    "Every level; muted reads disabled",
+                    h_flex()
+                        .gap(Spacing::Large.pixels())
+                        .items_center()
+                        .children(
+                            [
+                                Level::Neutral,
+                                Level::Accent,
+                                Level::Success,
+                                Level::Warning,
+                                Level::Error,
+                                Level::Muted,
+                            ]
+                            .map(LevelDot),
+                        )
+                        .into_any_element(),
+                )],
+            ))
+            .child(example_group(
                 "Bar",
                 vec![example(
                     "Accent bar",

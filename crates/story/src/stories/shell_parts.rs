@@ -443,9 +443,9 @@ pub fn meter(_: &mut Window, cx: &mut App) -> AnyView {
                     cx,
                     h_flex()
                         .gap(Spacing::XXXLarge.pixels())
-                        .child(ProgressBar::meter(30., 100.))
-                        .child(ProgressBar::meter(60., 100.))
-                        .child(ProgressBar::meter(90., 100.)),
+                        .child(ProgressBar::meter(30., 100., &Thresholds::METER))
+                        .child(ProgressBar::meter(60., 100., &Thresholds::METER))
+                        .child(ProgressBar::meter(90., 100., &Thresholds::METER)),
                 ),
             )],
         )])

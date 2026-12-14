@@ -10,12 +10,11 @@ use crate::config::State;
 use crate::launcher::action::{Action, ActionPanel, Outcome};
 use crate::launcher::content::{
     Content, EmptyView, Fact, Hero, Inspector, Item, Lead, List, Meta, Section, action_rows,
-    option_mark,
 };
 use crate::launcher::modules::config::schema::Field;
 use crate::launcher::page::{Descriptor, LauncherPage, Module, ModuleMeta, Page};
 use crate::state::{SERVICES, watch};
-use crate::status::{self, Status};
+use crate::status::Status;
 
 const GLYPH: IconName = IconName::GlyphDots;
 
@@ -180,7 +179,7 @@ fn service_action<V: 'static>(
 fn status_hero(service: &ServiceInfo) -> Hero {
     Hero::Status {
         glyph: GLYPH,
-        color: status::dot(service.status.level()),
+        level: service.status.level(),
         label: service.status.label(),
         lines: vec![
             format!("{} retained", format::bytes(service.memory)).into(),
@@ -255,8 +254,7 @@ impl ServicesModule {
             .hero(status_hero(service))
             .tag(service.status.label(), service.status.level())
             .facts([
-                Fact::new("Status", service.status.label())
-                    .dot(status::dot(service.status.level())),
+                service.status.fact(),
                 Fact::new("Start mode", service.mode.label()),
                 Fact::new("Retained", format::bytes(service.memory)),
                 Fact::new("Controllable", format::yes_no(service.controllable)),
@@ -278,7 +276,7 @@ impl ServicesModule {
                 service.status.label(),
                 service.mode.label()
             ))
-            .meta(Meta::text(service.mode.label()).dot(status::dot(service.status.level())))
+            .meta(Meta::text(service.mode.label()).dot(service.status.level()))
             .inspector(inspector)
             .actions(actions)
     }
@@ -326,12 +324,7 @@ impl ServicePage {
     }
 
     fn row(&self, service: &ServiceInfo, action: ServiceAction, cx: &Context<Self>) -> Item {
-        let (lead, meta) = match action {
-            ServiceAction::SetMode(mode) => option_mark(mode == service.mode),
-            _ => (Lead::from(action.icon()), None),
-        };
-        let mut item = Item::new(action.label(), action.label())
-            .icon(lead)
+        let item = Item::new(action.label(), action.label())
             .action(service_action(action, self.id, "Run", cx))
             .inspector(
                 Inspector::new(match action {
@@ -342,19 +335,17 @@ impl ServicePage {
                 .subtitle(action.description(self.name))
                 .facts([
                     Fact::new("Service", self.name),
-                    Fact::new("Status", service.status.label())
-                        .dot(status::dot(service.status.level())),
+                    service.status.fact(),
                     Fact::new("Start mode", service.mode.label()),
                     Fact::new("Retained", format::bytes(service.memory)),
                 ]),
             );
-        if let ServiceAction::SetMode(_) = action {
-            item = item.subtitle(action.description(self.name));
+        match action {
+            ServiceAction::SetMode(mode) => item
+                .option(mode == service.mode)
+                .subtitle(action.description(self.name)),
+            _ => item.icon(action.icon()),
         }
-        if let Some(meta) = meta {
-            item = item.meta(meta);
-        }
-        item
     }
 }
 

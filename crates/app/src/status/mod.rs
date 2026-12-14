@@ -10,14 +10,25 @@ use std::time::SystemTime;
 
 use gpui::SharedString;
 use services::{BatteryLevel, ServiceStatus, Urgency};
-use ui::{Color, IconName, Level, format};
+use ui::{IconName, Level, format};
 
+use crate::launcher::content::{Fact, Meta};
 use crate::launcher::modules::wallpaper::Generation;
 
 pub trait Status {
     fn label(&self) -> SharedString;
     fn icon(&self) -> IconName;
     fn level(&self) -> Level;
+
+    /// The state as a row's meta: its word beside its dot.
+    fn meta(&self) -> Meta {
+        Meta::text(self.label()).dot(self.level())
+    }
+
+    /// The state as the inspector's "Status" fact.
+    fn fact(&self) -> Fact {
+        Fact::new("Status", self.label()).dot(self.level())
+    }
 }
 
 /// A queued command that acts on one object: its path and busy word.
@@ -31,14 +42,6 @@ pub fn busy<C: Busy>(pending: &[C], path: &str) -> Option<SharedString> {
         let (on, word) = command.busy()?;
         (on == path).then(|| word.into())
     })
-}
-
-/// A state's dot or hero colour: an idle one dims past its muted tag.
-pub fn dot(level: Level) -> Color {
-    match level {
-        Level::Muted => Color::Disabled,
-        level => Color::Level(level),
-    }
 }
 
 /// Charging shows in the icon, never in the colour.

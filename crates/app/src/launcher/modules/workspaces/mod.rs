@@ -2,7 +2,7 @@ use gpui::{App, AppContext, Context};
 use services::{
     Application, CompositorCommand, CompositorState, Window as CompositorWindow, Workspace,
 };
-use ui::{Color, IconName, format};
+use ui::{IconName, Level, format};
 
 use crate::launcher::action::{Action, Outcome};
 use crate::launcher::content::{
@@ -98,7 +98,7 @@ fn item(ws: &Workspace, urgent: bool) -> Item {
     };
     let mut meta = Meta::text(format::plural(usize::from(ws.windows), "window"));
     if urgent {
-        meta = meta.dot(Color::Accent);
+        meta = meta.dot(Level::Accent);
     }
     let shown = (ws.clone(), title.clone());
     let id = ws.id;

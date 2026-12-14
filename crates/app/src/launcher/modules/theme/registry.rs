@@ -3,11 +3,11 @@
 //! module; this page observes it.
 
 use gpui::{Context, Entity, SharedString};
-use ui::{Color, IconName, format};
+use ui::{IconName, format};
 
 use super::{Registry, Source, ThemeModule};
 use crate::launcher::action::{Action, ActionPanel, Outcome};
-use crate::launcher::content::{Content, EmptyView, Inspector, Item, List, Meta, Section};
+use crate::launcher::content::{Content, EmptyView, Inspector, Item, List, Section};
 use crate::launcher::page::LauncherPage;
 use crate::status::{RegistryState, Status};
 
@@ -53,7 +53,7 @@ impl RegistryPage {
         Item::new(provider.id, provider.name)
             .icon(Source::Registry.icon())
             .keywords(provider.repo)
-            .meta(Meta::text(state.label()).dot(Color::Level(state.level())))
+            .meta(state.meta())
             .inspector(inspector(registry, &state))
             .actions(actions)
     }

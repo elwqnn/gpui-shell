@@ -18,9 +18,9 @@ pub use inspector::{Fact, Inspector, MenuEntry, MenuView, Related, RelatedRow, r
 use super::PanelSurface;
 use crate::{
     ActiveTheme, Button, ButtonCommon, ButtonStyle, ClickHandler, Clickable, Color,
-    HighlightedLabel, Icon, IconName, IconSize, IconSource, Indicator, KeyBinding, Label,
-    LabelCommon, ListItem, ProgressBar, Radius, Spacing, StyledExt, Surface, TextRole, Toggleable,
-    motion, thumbnail,
+    HighlightedLabel, Icon, IconName, IconSize, IconSource, KeyBinding, Label, LabelCommon, Level,
+    LevelDot, ListItem, ProgressBar, Radius, Spacing, StyledExt, Surface, TextRole, Thresholds,
+    Toggleable, motion, thumbnail,
 };
 use motion::mix;
 
@@ -221,7 +221,7 @@ pub fn render_picture(
 #[derive(Clone, Default)]
 pub struct Meta {
     pub text: Option<SharedString>,
-    pub dot: Option<Color>,
+    pub dot: Option<Level>,
     pub meter: Option<f32>,
     pub accent: bool,
 }
@@ -234,8 +234,23 @@ impl Meta {
         }
     }
 
-    pub fn dot(mut self, color: Color) -> Self {
-        self.dot = Some(color);
+    /// The accent word of the chosen entry of a picker; empty otherwise.
+    pub fn chosen(on: bool, word: impl Into<SharedString>) -> Self {
+        if on {
+            Self::text(word).accent()
+        } else {
+            Self::default()
+        }
+    }
+
+    /// When a history entry was last seen ("3 min"); empty if never.
+    pub fn since(at: impl Into<Option<SystemTime>>) -> Self {
+        at.into()
+            .map_or_else(Self::default, |at| Self::text(crate::format::relative(at)))
+    }
+
+    pub fn dot(mut self, level: Level) -> Self {
+        self.dot = Some(level);
         self
     }
 
@@ -267,11 +282,10 @@ impl Meta {
             .flex_none()
             .items_center()
             .gap(Spacing::XSmall.pixels())
-            .children(self.dot.map(|dot| Indicator::dot().color(dot)))
-            .children(
-                self.meter
-                    .map(|level| ProgressBar::meter(level.clamp(0., 1.) * 100., 100.).id(id)),
-            )
+            .children(self.dot.map(LevelDot))
+            .children(self.meter.map(|level| {
+                ProgressBar::meter(level.clamp(0., 1.) * 100., 100., &Thresholds::METER).id(id)
+            }))
             .children(
                 self.text
                     .clone()
