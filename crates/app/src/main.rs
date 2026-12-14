@@ -7,6 +7,7 @@
 //!   gpuishell              - Start the shell or open launcher if already running
 //!   gpuishell --input "x"  - Open launcher with prefilled input
 //!   gpuishell --validate   - Check the config files and exit
+//!   gpuishell --toggle control-center - Open or close a panel, or show an OSD
 
 use crate::ipc::IpcSubscriber;
 use assets::Assets;

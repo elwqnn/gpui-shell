@@ -154,13 +154,30 @@ clipboard = "lazy"
 
 A mode set from `;svc` is saved to `state.toml` and overrides the one here.
 
+## Command line
+
+`gpuishell` starts the shell. While it runs, another call talks to it:
+
+| Command | Effect |
+| ------- | ------ |
+| `gpuishell` | Open or close the launcher |
+| `gpuishell --input "text"` | Open the launcher with `text` typed in |
+| `gpuishell --toggle <name>` | Open or close a panel, or show an OSD with the current level. `<name>` is `control-center`, `notification-center`, `osd-volume` or `osd-brightness` |
+| `gpuishell --validate` | Check the config files and exit |
+
+A panel opened with `--toggle` sits in the corner at the end of the bar's edge, on the output the compositor picks. Bind it like the launcher:
+
+```ini
+bind = $mainMod, N, exec, gpuishell --toggle notification-center
+```
+
 ## Cache
 
 Thumbnails, theme previews, clipboard images and notification images go to
 `$XDG_CACHE_HOME/gpuishell/`, else `~/.cache/gpuishell/`, else
 `$XDG_RUNTIME_DIR/gpuishell-cache/`. With none of the three the shell keeps
-no disk cache; it never falls back to `/tmp`. Clipboard and notification
-files are readable by you only (folders `0700`, files `0600`).
+no disk cache; it never falls back to `/tmp`. Thumbnail, clipboard and
+notification files are readable by you only (folders `0700`, files `0600`).
 
 ## Removed keys
 

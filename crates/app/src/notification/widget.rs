@@ -73,6 +73,16 @@ impl NotificationWidget {
     }
 }
 
+/// Toggle the center from outside the bar (`gpuishell --toggle`).
+pub fn toggle_center(cx: &mut App) {
+    ShellWindows::toggle_panel_at_end(
+        cx,
+        PanelId::NotificationCenter,
+        ui::patterns::notification::center_size,
+        NotificationCenter::new,
+    );
+}
+
 impl BarWidget for NotificationWidget {
     fn render(&mut self, ctx: &BarCtx, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let config = &cx.config().notification;

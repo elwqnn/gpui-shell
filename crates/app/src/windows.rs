@@ -797,6 +797,23 @@ impl ShellWindows {
         Self::toggle_panel_on_display(cx, display_id, id, size, placement, build)
     }
 
+    /// [`Self::toggle_panel`] without a click (`gpuishell --toggle`): on the
+    /// compositor's output, in the corner at the end of the bar's edge.
+    pub fn toggle_panel_at_end<V: Render + 'static>(
+        cx: &mut App,
+        id: PanelId,
+        cap: fn() -> Size<Pixels>,
+        build: impl FnOnce(&mut Context<V>) -> V + 'static,
+    ) {
+        let edge = crate::config::Config::global(cx).bar.position;
+        let display = Bounds::new(Point::default(), crate::state::display_extent(None, cx));
+        let usable = ui::patterns::frame::frame_hole(display, panel_gaps(cx));
+        let size = PanelSize::fit_height(cap);
+        let end = display.bottom_right();
+        let placement = place_panel(edge, end, None, size.initial(), display, usable);
+        Self::toggle_panel_on_display(cx, None, id, size, placement, build)
+    }
+
     /// [`Self::toggle_panel`] on an explicitly selected output, at `placement`.
     pub fn toggle_panel_on_display<V: Render + 'static>(
         cx: &mut App,
