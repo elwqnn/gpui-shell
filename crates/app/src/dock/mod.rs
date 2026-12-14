@@ -26,7 +26,7 @@ use ui::patterns::dock::{
 use ui::{ActiveTheme, IconName, StyledExt, motion};
 
 use crate::config::{ActiveConfig, ConfigSignals, State};
-use crate::state::{AppState, display_id_for_window, watch};
+use crate::state::{AppState, Watched, display_id_for_window, watch};
 use item::{DockItem, build_dock_items};
 use placement::*;
 use visibility::*;
@@ -218,7 +218,7 @@ pub fn thickness(config: &DockConfig) -> f32 {
 pub(super) struct Dock {
     display_id: Option<DisplayId>,
     compositor: services::CompositorSubscriber,
-    state: services::CompositorState,
+    state: Watched<services::CompositorState>,
     cycle_index: HashMap<String, usize>,
     revealed: bool,
     hidden_by_rule: bool,
@@ -246,14 +246,12 @@ fn launch_bounce() -> Duration {
 
 impl Dock {
     pub(super) fn new(display_id: Option<DisplayId>, cx: &mut Context<Self>) -> Self {
-        let compositor = AppState::compositor(cx).clone();
-        let state = compositor.get();
-
-        watch(cx, compositor.subscribe(), |this, new_state, cx| {
-            this.state = new_state;
-            this.update_visibility(cx);
-            cx.notify();
-        });
+        let state = Watched::new_with(
+            cx,
+            AppState::compositor,
+            |this| &mut this.state,
+            |this, _, cx| this.update_visibility(cx),
+        );
         let signals = ConfigSignals::global(cx);
         let (dock, pinned) = (signals.dock.signal_cloned(), signals.pinned.signal_cloned());
         watch(cx, dock, |this, _, cx| {
@@ -267,7 +265,7 @@ impl Dock {
 
         let mut dock = Self {
             display_id,
-            compositor,
+            compositor: AppState::compositor(cx).clone(),
             state,
             cycle_index: HashMap::new(),
             revealed: true,

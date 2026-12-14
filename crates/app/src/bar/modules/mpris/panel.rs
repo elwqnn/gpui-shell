@@ -13,28 +13,21 @@ use ui::patterns::Handler;
 use ui::patterns::media::{MediaPanel, MediaPlayer, PlayerControls, PlayerStatus};
 
 use crate::config::ActiveConfig;
-use crate::state::watch;
+use crate::state::{AppState, Watched};
 
 /// Panel content for controlling media players exposed via MPRIS.
 pub struct MprisPanel {
     subscriber: MprisSubscriber,
-    data: MprisData,
+    data: Watched<MprisData>,
     scroll: ScrollHandle,
 }
 
 impl MprisPanel {
-    pub fn new(subscriber: MprisSubscriber, cx: &mut Context<Self>) -> Self {
-        let data = subscriber.get();
-
-        watch(cx, subscriber.subscribe(), |this, data, cx| {
-            this.data = data;
-            cx.notify();
-        });
+    pub fn new(cx: &mut Context<Self>) -> Self {
         tick_while_playing(cx, |this| &this.data);
-
         Self {
-            subscriber,
-            data,
+            subscriber: AppState::mpris(cx).clone(),
+            data: Watched::new(cx, AppState::mpris, |this| &mut this.data),
             scroll: ScrollHandle::new(),
         }
     }

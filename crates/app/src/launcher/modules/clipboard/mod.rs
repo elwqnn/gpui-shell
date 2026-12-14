@@ -4,7 +4,8 @@ use std::time::{Duration, SystemTime};
 
 use gpui::{App, Context, Rgba, SharedString};
 use services::{
-    ClipContent, ClipEntry, ClipboardCommand, ManagedService, ServiceMode, ServiceStatus,
+    ClipContent, ClipEntry, ClipboardCommand, ClipboardData, ManagedService, ServiceMode,
+    ServiceStatus,
 };
 use ui::{IconName, format};
 
@@ -15,7 +16,7 @@ use crate::launcher::content::{
     RelatedRow, Section, action_rows,
 };
 use crate::launcher::page::{LauncherPage, ModuleDescriptor, ModuleMeta};
-use crate::state::{AppState, watch};
+use crate::state::{AppState, Watched, watch};
 
 const GLYPH: IconName = IconName::GlyphDash;
 /// Characters of an entry the search sees and the preview shows.
@@ -98,7 +99,7 @@ impl Filter {
 }
 
 pub struct ClipboardModule {
-    entries: Vec<ClipEntry>,
+    clips: Watched<ClipboardData>,
     status: ServiceStatus,
     filter: Filter,
 }
@@ -106,18 +107,13 @@ pub struct ClipboardModule {
 impl ClipboardModule {
     fn new(cx: &mut Context<Self>) -> Self {
         let service = AppState::clipboard(cx);
-        let (entries, status) = (service.get().entries, service.status());
-        let (data, status_signal) = (service.subscribe(), service.status_signal());
-        watch(cx, data, |this, data, cx| {
-            this.entries = data.entries;
-            cx.notify();
-        });
+        let (status, status_signal) = (service.status(), service.status_signal());
         watch(cx, status_signal, |this, status, cx| {
             this.status = status;
             cx.notify();
         });
         Self {
-            entries,
+            clips: Watched::new(cx, AppState::clipboard, |this| &mut this.clips),
             status,
             filter: Filter::All,
         }
@@ -131,7 +127,7 @@ impl ClipboardModule {
                 EmptyView::new("Clipboard service is off")
                     .description("Start it from the services module")
             }
-            _ if self.entries.is_empty() => EmptyView::new("Nothing copied yet")
+            _ if self.clips.entries.is_empty() => EmptyView::new("Nothing copied yet")
                 .description("Text and images you copy show up here"),
             _ => EmptyView::new("No matching entries"),
         }
@@ -148,7 +144,12 @@ impl ClipboardModule {
             }
         })
         .items(Filter::ALL.into_iter().map(|filter| {
-            let count = self.entries.iter().filter(|e| filter.keeps(e)).count();
+            let count = self
+                .clips
+                .entries
+                .iter()
+                .filter(|e| filter.keeps(e))
+                .count();
             Facet::new(filter.value(), filter.title(), count)
         }))
     }
@@ -174,7 +175,8 @@ impl LauncherPage for ClipboardModule {
         let owner = cx.entity_id();
         Some(
             Section::new("Clipboard").items(
-                self.entries
+                self.clips
+                    .entries
                     .iter()
                     .map(|entry| item(entry, owner, false, UNIVERSAL_CHARS)),
             ),
@@ -182,7 +184,7 @@ impl LauncherPage for ClipboardModule {
     }
 
     fn content(&mut self, _query: &str, cx: &mut Context<Self>) -> Content {
-        let view_actions = if self.entries.is_empty() {
+        let view_actions = if self.clips.entries.is_empty() {
             ActionPanel::new()
         } else {
             ActionPanel::new().action(clear_action())
@@ -198,6 +200,7 @@ impl LauncherPage for ClipboardModule {
             .actions(view_actions);
         for section in ["Today", "Yesterday", "Earlier"] {
             let items = self
+                .clips
                 .entries
                 .iter()
                 .filter(|entry| self.filter.keeps(entry) && day(entry.copied_at) == section)

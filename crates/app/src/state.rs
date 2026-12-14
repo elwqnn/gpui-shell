@@ -1,11 +1,12 @@
 //! Application-wide runtime state stored as a GPUI global.
 
+use std::ops::Deref;
 use std::time::Instant;
 
 use futures_signals::signal::{Signal, SignalExt};
 use futures_util::StreamExt;
 use gpui::{AnyWindowHandle, App, Context, DisplayId, Global, Task, Window};
-use services::{ManagedService, ServiceMode};
+use services::{ManagedService, ServiceCore, ServiceMode};
 
 use crate::config::State;
 
@@ -215,6 +216,52 @@ where
             }
         }
     })
+}
+
+/// A view's copy of a service's state, stored on each change before the view redraws.
+pub(crate) struct Watched<T>(T);
+
+impl<T: Clone + PartialEq + 'static> Watched<T> {
+    /// Snapshot of `service`, kept current in the field `field` points at,
+    /// e.g. `Watched::new(cx, AppState::upower, |this| &mut this.upower)`.
+    pub(crate) fn new<V: 'static, S, C>(
+        cx: &mut Context<V>,
+        service: impl FnOnce(&App) -> &S,
+        field: fn(&mut V) -> &mut Self,
+    ) -> Self
+    where
+        S: Deref<Target = ServiceCore<T, C>>,
+    {
+        Self::new_with(cx, service, field, |_, _, _| {})
+    }
+
+    /// [`Self::new`] that also runs `changed` with the previous value after each store.
+    pub(crate) fn new_with<V: 'static, S, C>(
+        cx: &mut Context<V>,
+        service: impl FnOnce(&App) -> &S,
+        field: fn(&mut V) -> &mut Self,
+        changed: impl Fn(&mut V, &T, &mut Context<V>) + 'static,
+    ) -> Self
+    where
+        S: Deref<Target = ServiceCore<T, C>>,
+    {
+        let service = service(cx);
+        let value = service.get();
+        watch(cx, service.subscribe(), move |this, data, cx| {
+            let previous = std::mem::replace(&mut field(this).0, data);
+            changed(this, &previous, cx);
+            cx.notify();
+        });
+        Self(value)
+    }
+}
+
+impl<T> Deref for Watched<T> {
+    type Target = T;
+
+    fn deref(&self) -> &T {
+        &self.0
+    }
 }
 
 /// Global runtime state shared across views/widgets.

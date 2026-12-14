@@ -3,27 +3,21 @@ use services::{NotificationCommand, NotificationData, NotificationSubscriber};
 use ui::patterns::notification::NotificationCenterPanel;
 
 use crate::config::ActiveConfig;
-use crate::state::watch;
+use crate::state::{AppState, Watched};
 
 use super::card::{notification_item, send};
 
 pub(super) struct NotificationCenter {
     subscriber: NotificationSubscriber,
-    data: NotificationData,
+    data: Watched<NotificationData>,
     scroll_handle: ScrollHandle,
 }
 
 impl NotificationCenter {
-    pub(super) fn new(subscriber: NotificationSubscriber, cx: &mut Context<Self>) -> Self {
-        let data = subscriber.get();
-        watch(cx, subscriber.subscribe(), |this, data, cx| {
-            this.data = data;
-            cx.notify();
-        });
-
+    pub(super) fn new(cx: &mut Context<Self>) -> Self {
         Self {
-            subscriber,
-            data,
+            subscriber: AppState::notification(cx).clone(),
+            data: Watched::new(cx, AppState::notification, |this| &mut this.data),
             scroll_handle: ScrollHandle::new(),
         }
     }

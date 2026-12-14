@@ -1,7 +1,9 @@
 pub mod config;
 
 use gpui::{App, Context};
-use services::{Application, CompositorCommand, Window as CompositorWindow, Workspace};
+use services::{
+    Application, CompositorCommand, CompositorState, Window as CompositorWindow, Workspace,
+};
 use ui::{Color, IconName, format};
 
 use self::config::WorkspacesConfig;
@@ -10,7 +12,7 @@ use crate::launcher::content::{
     Content, Hero, Inspector, Item, Lead, List, Meta, Related, RelatedRow, Section,
 };
 use crate::launcher::page::{LauncherPage, ModuleDescriptor, ModuleMeta};
-use crate::state::{AppState, watch};
+use crate::state::{AppState, Watched};
 
 const GLYPH: IconName = IconName::GlyphPills;
 
@@ -28,13 +30,15 @@ pub fn descriptor(config: &WorkspacesConfig) -> ModuleDescriptor {
     )
 }
 
-pub struct WorkspacesModule;
+pub struct WorkspacesModule {
+    compositor: Watched<CompositorState>,
+}
 
 impl WorkspacesModule {
     fn new(cx: &mut Context<Self>) -> Self {
-        let compositor = AppState::compositor(cx).subscribe();
-        watch(cx, compositor, |_, _, cx| cx.notify());
-        Self
+        Self {
+            compositor: Watched::new(cx, AppState::compositor, |this| &mut this.compositor),
+        }
     }
 }
 
@@ -125,8 +129,8 @@ fn item(ws: &Workspace, urgent: bool) -> Item {
 }
 
 impl LauncherPage for WorkspacesModule {
-    fn search(&mut self, _query: &str, cx: &mut Context<Self>) -> Option<Section> {
-        let compositor = AppState::compositor(cx).get();
+    fn search(&mut self, _query: &str, _cx: &mut Context<Self>) -> Option<Section> {
+        let compositor = &self.compositor;
         let items = compositor
             .workspaces
             .iter()
@@ -149,8 +153,8 @@ impl LauncherPage for WorkspacesModule {
         Some(Section::new("Workspaces").items(items.collect::<Vec<_>>()))
     }
 
-    fn content(&mut self, _query: &str, cx: &mut Context<Self>) -> Content {
-        let compositor = AppState::compositor(cx).get();
+    fn content(&mut self, _query: &str, _cx: &mut Context<Self>) -> Content {
+        let compositor = &self.compositor;
         let mut monitors: Vec<String> = Vec::new();
         for ws in compositor.workspaces.iter().filter(|ws| !ws.is_special) {
             if !monitors.contains(&ws.monitor) {

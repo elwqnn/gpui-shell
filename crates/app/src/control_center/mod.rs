@@ -17,7 +17,9 @@ use std::rc::Rc;
 use gpui::{
     App, Context, Entity, FocusHandle, Focusable, ScrollHandle, Task, Window, div, prelude::*,
 };
-use services::{ChargeLimit, UPowerCommand, UPowerData};
+use services::{
+    AudioData, BluetoothData, BrightnessData, ChargeLimit, NetworkData, UPowerCommand, UPowerData,
+};
 use ui::Color;
 use ui::patterns::PanelFrame;
 use ui::patterns::control_center::Header;
@@ -25,7 +27,7 @@ use ui::patterns::control_center::Header;
 use crate::config::ActiveConfig;
 use crate::icons;
 use crate::launcher;
-use crate::state::{AppState, watch, watch_task};
+use crate::state::{AppState, Watched, watch_task};
 use crate::windows::ShellWindows;
 
 pub use quick_toggles::ExpandedSection;
@@ -33,6 +35,12 @@ use quick_toggles::ToggleSection;
 use wifi::WifiSection;
 
 pub struct ControlCenter {
+    // Service state behind the header, sliders, tiles and sections.
+    audio: Watched<AudioData>,
+    bluetooth: Watched<BluetoothData>,
+    brightness: Watched<BrightnessData>,
+    network: Watched<NetworkData>,
+    upower: Watched<UPowerData>,
     expanded: ExpandedSection,
     focus_handle: FocusHandle,
     /// Present while the WiFi section is expanded.
@@ -46,20 +54,12 @@ pub struct ControlCenter {
 
 impl ControlCenter {
     pub fn new(cx: &mut Context<Self>) -> Self {
-        // Each of these feeds a row shown while every section is collapsed.
-        watch(cx, AppState::audio(cx).subscribe(), |_, _, cx| cx.notify());
-        watch(cx, AppState::bluetooth(cx).subscribe(), |_, _, cx| {
-            cx.notify()
-        });
-        watch(cx, AppState::brightness(cx).subscribe(), |_, _, cx| {
-            cx.notify()
-        });
-        watch(cx, AppState::network(cx).subscribe(), |_, _, cx| {
-            cx.notify()
-        });
-        watch(cx, AppState::upower(cx).subscribe(), |_, _, cx| cx.notify());
-
         ControlCenter {
+            audio: Watched::new(cx, AppState::audio, |this| &mut this.audio),
+            bluetooth: Watched::new(cx, AppState::bluetooth, |this| &mut this.bluetooth),
+            brightness: Watched::new(cx, AppState::brightness, |this| &mut this.brightness),
+            network: Watched::new(cx, AppState::network, |this| &mut this.network),
+            upower: Watched::new(cx, AppState::upower, |this| &mut this.upower),
             expanded: ExpandedSection::None,
             focus_handle: cx.focus_handle(),
             wifi: None,
@@ -125,8 +125,10 @@ impl Render for ControlCenter {
         let section = match expanded {
             ExpandedSection::None => None,
             ExpandedSection::WiFi => self.wifi.clone().map(|wifi| wifi.into_any_element()),
-            ExpandedSection::Bluetooth => Some(bluetooth::section(cx).into_any_element()),
-            ExpandedSection::Vpn => Some(vpn::section(cx).into_any_element()),
+            ExpandedSection::Bluetooth => {
+                Some(bluetooth::section(&self.bluetooth, cx).into_any_element())
+            }
+            ExpandedSection::Vpn => Some(vpn::section(&self.network, cx).into_any_element()),
             ExpandedSection::Power => Some(power::section(cx).into_any_element()),
         };
 
@@ -138,13 +140,20 @@ impl Render for ControlCenter {
             .child(
                 PanelFrame::new(&self.scroll)
                     .child(header(
-                        &AppState::upower(cx).get(),
+                        &self.upower,
                         expanded == ExpandedSection::Power,
                         Rc::new(move |_, cx| power(ExpandedSection::Power, cx)),
                         cx,
                     ))
-                    .child(sliders::levels(cx))
-                    .child(quick_toggles::tiles(expanded, toggle, cx))
+                    .child(sliders::levels(&self.audio, &self.brightness, cx))
+                    .child(quick_toggles::tiles(
+                        expanded,
+                        toggle,
+                        &self.network,
+                        &self.bluetooth,
+                        &self.audio,
+                        cx,
+                    ))
                     .children(section),
             )
     }

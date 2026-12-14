@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use gpui::{App, AppContext, Context, Global, SharedString};
-use services::{Latest, WallpaperCommand};
+use services::{Latest, WallpaperCommand, WallpaperData};
 use ui::{ActiveTheme, Base16Palette, IconName, Level, WallpaperPalettes};
 
 use self::config::WallpaperConfig;
@@ -14,7 +14,7 @@ use crate::launcher::content::{
 };
 use crate::launcher::modules::theme::apply_palette;
 use crate::launcher::page::{LauncherPage, ModuleDescriptor, ModuleMeta};
-use crate::state::{AppState, watch};
+use crate::state::{AppState, Watched};
 
 const IMAGE_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "gif", "bmp", "webp"];
 
@@ -85,7 +85,7 @@ struct WallpaperEntry {
 pub struct WallpaperModule {
     directory: PathBuf,
     entries: Vec<WallpaperEntry>,
-    current: Option<PathBuf>,
+    wallpaper: Watched<WallpaperData>,
     scanning: bool,
     matugen: bool,
     matugen_scheme: String,
@@ -108,17 +108,11 @@ impl WallpaperModule {
         cx.default_global::<GeneratedTheme>();
         cx.observe_global::<GeneratedTheme>(|_, cx| cx.notify())
             .detach();
-        let wallpaper = AppState::wallpaper(cx);
-        let current = wallpaper.get().current;
-        watch(cx, wallpaper.subscribe(), |this, data, cx| {
-            this.current = data.current;
-            cx.notify();
-        });
 
         Self {
             directory,
             entries: Vec::new(),
-            current,
+            wallpaper: Watched::new(cx, AppState::wallpaper, |this| &mut this.wallpaper),
             scanning: true,
             matugen: config.matugen,
             matugen_scheme: config.matugen_scheme.clone(),
@@ -198,7 +192,7 @@ impl WallpaperModule {
                 .collect::<Vec<_>>()
                 .join(", "),
         };
-        let current = self.current.as_deref() == Some(entry.path.as_path());
+        let current = self.wallpaper.current.as_deref() == Some(entry.path.as_path());
         let file_name = file_name(&entry.path);
         let mut inspector = Inspector::new(file_name)
             .hero(Hero::Image(lead))
@@ -283,7 +277,7 @@ impl LauncherPage for WallpaperModule {
                 owner,
             };
             let actions = self.actions(entry, cx);
-            let current = self.current.as_deref() == Some(entry.path.as_path());
+            let current = self.wallpaper.current.as_deref() == Some(entry.path.as_path());
             Item::new(
                 entry.path.to_string_lossy().to_string(),
                 file_name(&entry.path),

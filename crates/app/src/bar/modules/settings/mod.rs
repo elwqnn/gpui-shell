@@ -20,7 +20,7 @@ pub use config::SettingsConfig;
 use super::{BarCtx, BarWidget, BarWidgetDescriptor, BarWidgetMeta, boxed, style};
 use crate::config::Config;
 use crate::control_center::ControlCenter;
-use crate::state::{AppState, watch};
+use crate::state::{AppState, Watched};
 use crate::windows::{PanelConfig, PanelSize, ShellWindows, panel_placement_from_event};
 
 use crate::icons;
@@ -40,11 +40,11 @@ pub const fn descriptor() -> BarWidgetDescriptor {
 
 /// Settings widget for the bar that shows system status icons.
 pub struct Settings {
-    audio: AudioData,
-    bluetooth: BluetoothData,
-    network: NetworkData,
-    privacy: PrivacyData,
-    upower: UPowerData,
+    audio: Watched<AudioData>,
+    bluetooth: Watched<BluetoothData>,
+    network: Watched<NetworkData>,
+    privacy: Watched<PrivacyData>,
+    upower: Watched<UPowerData>,
     /// The island content, so the panel opens centred on it.
     bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
 }
@@ -52,39 +52,12 @@ pub struct Settings {
 impl Settings {
     /// Create a new settings widget.
     pub fn new(cx: &mut Context<Self>) -> Self {
-        let audio = AppState::audio(cx).get();
-        let bluetooth = AppState::bluetooth(cx).get();
-        let network = AppState::network(cx).get();
-        let privacy = AppState::privacy(cx).get();
-        let upower = AppState::upower(cx).get();
-
-        watch(cx, AppState::audio(cx).subscribe(), |this, data, cx| {
-            this.audio = data;
-            cx.notify();
-        });
-        watch(cx, AppState::bluetooth(cx).subscribe(), |this, data, cx| {
-            this.bluetooth = data;
-            cx.notify();
-        });
-        watch(cx, AppState::network(cx).subscribe(), |this, data, cx| {
-            this.network = data;
-            cx.notify();
-        });
-        watch(cx, AppState::privacy(cx).subscribe(), |this, data, cx| {
-            this.privacy = data;
-            cx.notify();
-        });
-        watch(cx, AppState::upower(cx).subscribe(), |this, data, cx| {
-            this.upower = data;
-            cx.notify();
-        });
-
         Settings {
-            audio,
-            bluetooth,
-            network,
-            privacy,
-            upower,
+            audio: Watched::new(cx, AppState::audio, |this| &mut this.audio),
+            bluetooth: Watched::new(cx, AppState::bluetooth, |this| &mut this.bluetooth),
+            network: Watched::new(cx, AppState::network, |this| &mut this.network),
+            privacy: Watched::new(cx, AppState::privacy, |this| &mut this.privacy),
+            upower: Watched::new(cx, AppState::upower, |this| &mut this.upower),
             bounds: Rc::default(),
         }
     }

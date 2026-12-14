@@ -19,9 +19,10 @@ use crate::keybinds::{
     Backspace, Cancel, Confirm, CursorLeft, CursorRight, DeleteWordBack, SelectAll, SelectLeft,
     SelectRight, SelectWordLeft, SelectWordRight, WordLeft, WordRight,
 };
-use crate::state::{AppState, watch};
+use crate::state::{AppState, Watched};
 
 pub struct WifiSection {
+    network: Watched<NetworkData>,
     focus_handle: FocusHandle,
     /// Gets focus back when the prompt closes.
     parent_focus: FocusHandle,
@@ -44,21 +45,26 @@ enum PendingFocus {
 
 impl WifiSection {
     pub fn new(parent_focus: FocusHandle, cx: &mut Context<Self>) -> Self {
-        let network = AppState::network(cx);
-        let attempt = network.get().wifi_attempt;
+        let network = Watched::new_with(
+            cx,
+            AppState::network,
+            |this| &mut this.network,
+            |this, _, _| {
+                let data = NetworkData::clone(&this.network);
+                this.on_network(&data);
+            },
+        );
+        let attempt = network.wifi_attempt.clone();
         // An outcome left from an earlier visit; a running attempt keeps going.
         if attempt
             .as_ref()
             .is_some_and(|a| a.status != WifiAttemptStatus::Connecting)
         {
-            network.dispatch(NetworkCommand::DismissWifiAttempt);
+            AppState::network(cx).dispatch(NetworkCommand::DismissWifiAttempt);
         }
-        watch(cx, network.subscribe(), |this, data, cx| {
-            this.on_network(&data);
-            cx.notify();
-        });
 
         Self {
+            network,
             focus_handle: cx.focus_handle(),
             parent_focus,
             prompt: None,
@@ -129,14 +135,13 @@ impl WifiSection {
     }
 
     fn submit(&mut self, cx: &mut Context<Self>) {
-        let network = AppState::network(cx);
         let Some(prompt) = &self.prompt else {
             return;
         };
-        if prompt.input.is_empty() || is_connecting(&network.get(), &prompt.ssid) {
+        if prompt.input.is_empty() || is_connecting(&self.network, &prompt.ssid) {
             return;
         }
-        network.dispatch(NetworkCommand::Connect {
+        AppState::network(cx).dispatch(NetworkCommand::Connect {
             ssid: prompt.ssid.clone(),
             password: Some(prompt.input.text().to_string()),
         });
@@ -176,14 +181,14 @@ impl Render for WifiSection {
             None => {}
         }
 
-        let network = AppState::network(cx).get();
+        let network = &*self.network;
         // The prompt takes the whole section, so the list cannot reorder
         // under it.
         if self.prompt.is_some() {
-            return self.render_prompt(&network, cx);
+            return self.render_prompt(network, cx);
         }
 
-        let connected = connected_ssid(&network);
+        let connected = connected_ssid(network);
         let service = AppState::network(cx).clone();
         let command = |command: NetworkCommand| -> Handler {
             let service = service.clone();

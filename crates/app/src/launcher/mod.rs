@@ -120,6 +120,8 @@ pub struct Launcher {
     modules_first: bool,
     /// Each module's ranked search group, kept until the module notifies.
     searched: Vec<Option<Section>>,
+    /// Modules with a group in the home body; only their notifies rebuild it.
+    home_groups: Vec<usize>,
     /// Only the rows of an `alone` section show: nothing matched.
     unmatched: bool,
     /// Bumped with each new body, so its rows cascade in once.
@@ -148,6 +150,7 @@ impl Launcher {
             list: VariableListScrollHandle::new(0),
             modules: registry.iter().map(|_| None).collect(),
             searched: registry.iter().map(|_| None).collect(),
+            home_groups: Vec::new(),
             unmatched: false,
             registry,
             metas,
@@ -268,8 +271,16 @@ impl Launcher {
         {
             self.searched[ix] = None;
         }
-        if self.at_home() || self.current_page().map(Page::entity_id) == Some(page) {
+        let rebuilds_home = self.at_home()
+            && self
+                .home_groups
+                .iter()
+                .any(|&ix| self.modules[ix].as_ref().map(Page::entity_id) == Some(page));
+        if rebuilds_home || self.current_page().map(Page::entity_id) == Some(page) {
             self.dirty = true;
+            cx.notify();
+        } else if self.at_home() {
+            // Module previews in the inspector read live state.
             cx.notify();
         }
     }
@@ -790,12 +801,18 @@ impl Launcher {
     }
 
     fn home_content(&mut self, query: &str, cx: &mut Context<Self>) -> Content {
+        self.home_groups.clear();
         let list = List::new().placeholder(PLACEHOLDER);
         let all = 0..self.metas.len();
         if query.is_empty() && self.modules_first {
             return list.unit("module").section(self.module_section(all));
         }
         if query.is_empty() {
+            // Recent is the apps module's group; build it so its notifies arrive.
+            if let Some(ix) = self.metas.iter().position(|meta| meta.id == "apps") {
+                self.ensure_module(ix, cx);
+                self.home_groups.push(ix);
+            }
             let recent = Section::new("Recent")
                 .exact()
                 .items(apps::recent_items(apps::RECENT, cx));
@@ -834,6 +851,7 @@ impl Launcher {
 
     fn group(&mut self, id: &str, query: &str, cx: &mut Context<Self>) -> Option<Section> {
         let ix = self.metas.iter().position(|meta| meta.id == id)?;
+        self.home_groups.push(ix);
         if let Some(section) = self.searched[ix].clone() {
             return Some(section);
         }

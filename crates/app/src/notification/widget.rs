@@ -14,7 +14,7 @@ use ui::{ButtonCommon, ButtonLike, ButtonStyle, Clickable, IconName};
 
 use crate::bar::modules::{BarCtx, BarWidget, BarWidgetDescriptor, BarWidgetMeta, boxed};
 use crate::config::{ActiveConfig, Config};
-use crate::state::{AppState, watch};
+use crate::state::{AppState, Watched};
 use crate::windows::{PanelConfig, PanelSize, ShellWindows, panel_placement_under};
 
 use super::panel::NotificationCenter;
@@ -35,7 +35,7 @@ pub const fn descriptor() -> BarWidgetDescriptor {
 /// Notification widget for the bar.
 pub struct NotificationWidget {
     subscriber: NotificationSubscriber,
-    data: NotificationData,
+    data: Watched<NotificationData>,
     /// Times the unread count went up; each one pops the count.
     pops: usize,
     bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
@@ -43,20 +43,18 @@ pub struct NotificationWidget {
 
 impl NotificationWidget {
     pub fn new(cx: &mut Context<Self>) -> Self {
-        let subscriber = AppState::notification(cx).clone();
-        let data = subscriber.get();
-
-        watch(cx, subscriber.subscribe(), |this, data, cx| {
-            if data.unread_count > this.data.unread_count {
-                this.pops += 1;
-            }
-            this.data = data;
-            cx.notify();
-        });
-
         Self {
-            subscriber,
-            data,
+            subscriber: AppState::notification(cx).clone(),
+            data: Watched::new_with(
+                cx,
+                AppState::notification,
+                |this| &mut this.data,
+                |this, previous, _| {
+                    if this.data.unread_count > previous.unread_count {
+                        this.pops += 1;
+                    }
+                },
+            ),
             pops: 0,
             bounds: Rc::default(),
         }
@@ -77,8 +75,7 @@ impl NotificationWidget {
             .map(|bounds| bounds.dilate(IslandEnds::CHIP.get(false).1));
         let (anchor, margin) =
             panel_placement_under(config.bar.position, at, island, window, cx, size.initial());
-        let subscriber = self.subscriber.clone();
-        subscriber.dispatch(NotificationCommand::MarkAllRead);
+        self.subscriber.dispatch(NotificationCommand::MarkAllRead);
 
         let panel_config = PanelConfig {
             size,
@@ -88,7 +85,7 @@ impl NotificationWidget {
         };
 
         ShellWindows::toggle_panel(cx, window, super::popup::CENTER, panel_config, move |cx| {
-            NotificationCenter::new(subscriber, cx)
+            NotificationCenter::new(cx)
         });
     }
 

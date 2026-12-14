@@ -16,7 +16,7 @@ use crate::launcher::content::{
     Content, EmptyView, Fact, Hero, Inspector, Item, Lead, List, Meta, Section, action_rows,
 };
 use crate::launcher::page::{LauncherPage, ModuleDescriptor, ModuleMeta};
-use crate::state::{AppState, watch};
+use crate::state::{AppState, Watched};
 
 const GLYPH: IconName = IconName::GlyphCapsule;
 /// Volume change per keypress, in percent.
@@ -79,19 +79,16 @@ fn hero(player: &MprisPlayerData, controls: Option<MediaControls>) -> Hero {
 
 pub struct MprisModule {
     subscriber: MprisSubscriber,
-    data: MprisData,
+    data: Watched<MprisData>,
 }
 
 impl MprisModule {
     fn new(cx: &mut Context<Self>) -> Self {
-        let subscriber = AppState::mpris(cx).clone();
-        let data = subscriber.get();
-        watch(cx, subscriber.subscribe(), |this, data, cx| {
-            this.data = data;
-            cx.notify();
-        });
         tick_while_playing(cx, |this| &this.data);
-        Self { subscriber, data }
+        Self {
+            subscriber: AppState::mpris(cx).clone(),
+            data: Watched::new(cx, AppState::mpris, |this| &mut this.data),
+        }
     }
 
     fn dispatch(&self, player: &MprisPlayerData, command: PlayerCommand) -> impl Fn() + 'static {

@@ -10,7 +10,7 @@ use crate::launcher::content::{
     Content, Hero, Inspector, Item, Lead, List, Meta, Section, action_rows,
 };
 use crate::launcher::page::{LauncherPage, ModuleDescriptor, ModuleMeta};
-use crate::state::{AppState, watch};
+use crate::state::{AppState, Watched, watch};
 
 const GLYPH: IconName = IconName::GlyphPie;
 
@@ -44,23 +44,19 @@ fn preview(meta: &ModuleMeta, cx: &App) -> Inspector {
 }
 
 pub struct SysInfoModule {
-    data: SysInfoData,
+    data: Watched<SysInfoData>,
     history: Vec<SysInfoSample>,
 }
 
 impl SysInfoModule {
     fn new(cx: &mut Context<Self>) -> Self {
         let subscriber = AppState::sysinfo(cx).clone();
-        watch(cx, subscriber.subscribe(), |this, data, cx| {
-            this.data = data;
-            cx.notify();
-        });
         watch(cx, subscriber.history_signal(), |this, history, cx| {
             this.history = history;
             cx.notify();
         });
         Self {
-            data: subscriber.get(),
+            data: Watched::new(cx, AppState::sysinfo, |this| &mut this.data),
             history: subscriber.history(),
         }
     }

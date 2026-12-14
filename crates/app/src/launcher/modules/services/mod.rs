@@ -2,10 +2,10 @@
 
 pub mod config;
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gpui::{App, Context};
-use services::{Latest, ServiceMode, ServiceStatus};
+use services::{ServiceMode, ServiceStatus};
 use ui::{Color, IconName, Level, format};
 
 use self::config::ServicesConfig;
@@ -207,29 +207,42 @@ fn status_hero(service: &ServiceInfo) -> Hero {
 
 pub struct ServicesModule {
     rss: Option<u64>,
-    /// The RSS read in flight; only the newest lands.
-    rss_read: Latest,
+    rss_at: Option<Instant>,
+    /// Set while a read is scheduled, so a rebuild does not start another.
+    rss_pending: bool,
 }
 
 impl ServicesModule {
     fn new(cx: &mut Context<Self>) -> Self {
         watch_statuses(cx);
-        let module = Self {
+        Self {
             rss: None,
-            rss_read: Latest::new(),
-        };
-        module.read_rss(cx);
-        crate::task::every(cx, || RSS_INTERVAL, |this, cx| this.read_rss(cx));
-        module
+            rss_at: None,
+            rss_pending: false,
+        }
     }
 
-    fn read_rss(&self, cx: &mut Context<Self>) {
-        Content::load(
+    /// Reads RSS one interval after the last read. Called from `content`, so
+    /// the refresh runs only while this page is shown: each read notifies,
+    /// which rebuilds the page, which schedules the next.
+    fn read_rss(&mut self, cx: &mut Context<Self>) {
+        if std::mem::replace(&mut self.rss_pending, true) {
+            return;
+        }
+        let delay = self.rss_at.map_or(Duration::ZERO, |at| {
+            RSS_INTERVAL.saturating_sub(at.elapsed())
+        });
+        let timer = cx.background_executor().timer(delay);
+        Content::load_once(
             cx,
-            &self.rss_read,
-            async { process_rss_bytes() },
+            async move {
+                timer.await;
+                process_rss_bytes()
+            },
             |this, rss, cx| {
                 this.rss = rss;
+                this.rss_at = Some(Instant::now());
+                this.rss_pending = false;
                 cx.notify();
             },
         );
@@ -288,6 +301,7 @@ impl ServicesModule {
 
 impl LauncherPage for ServicesModule {
     fn content(&mut self, _query: &str, cx: &mut Context<Self>) -> Content {
+        self.read_rss(cx);
         let services = snapshot(cx);
         let running = services
             .iter()

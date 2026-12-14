@@ -14,8 +14,7 @@ pub use config::SysInfoConfig;
 use super::{BarCtx, BarWidget, BarWidgetDescriptor, BarWidgetMeta, boxed, style};
 use crate::config::ActiveConfig;
 use crate::launcher;
-use crate::state::AppState;
-use crate::state::watch;
+use crate::state::{AppState, Watched};
 
 pub const fn descriptor() -> BarWidgetDescriptor {
     BarWidgetDescriptor::new(
@@ -32,7 +31,7 @@ pub const fn descriptor() -> BarWidgetDescriptor {
 
 /// SysInfo widget showing CPU and memory usage in the bar.
 pub struct SysInfo {
-    data: SysInfoData,
+    data: Watched<SysInfoData>,
 }
 
 struct SysInfoStat {
@@ -44,15 +43,9 @@ struct SysInfoStat {
 impl SysInfo {
     /// Create a new SysInfo widget.
     pub fn new(cx: &mut Context<Self>) -> Self {
-        let subscriber = AppState::sysinfo(cx).clone();
-        let initial_data = subscriber.get();
-
-        watch(cx, subscriber.subscribe(), |this, data, cx| {
-            this.data = data;
-            cx.notify();
-        });
-
-        SysInfo { data: initial_data }
+        SysInfo {
+            data: Watched::new(cx, AppState::sysinfo, |this| &mut this.data),
+        }
     }
 
     fn cpu_icon(&self) -> IconName {

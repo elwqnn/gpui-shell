@@ -13,8 +13,7 @@ use ui::{
 
 use super::{BarCtx, BarWidget, BarWidgetDescriptor, BarWidgetMeta, boxed};
 use crate::config::ActiveConfig;
-use crate::state::AppState;
-use crate::state::watch;
+use crate::state::{AppState, Watched};
 
 pub const fn descriptor() -> BarWidgetDescriptor {
     BarWidgetDescriptor::new(
@@ -31,32 +30,15 @@ pub const fn descriptor() -> BarWidgetDescriptor {
 
 /// Keyboard layout widget that displays the current keyboard layout.
 pub struct KeyboardLayout {
-    compositor: services::CompositorSubscriber,
-    state: CompositorState,
+    state: Watched<CompositorState>,
 }
 
 impl KeyboardLayout {
     /// Create a new KeyboardLayout widget.
     pub fn new(cx: &mut Context<Self>) -> Self {
-        let compositor = AppState::compositor(cx).clone();
-        let state = compositor.get();
-
-        watch(
-            cx,
-            AppState::compositor(cx).subscribe(),
-            |this, new_state, cx| {
-                this.state = new_state;
-                cx.notify();
-            },
-        );
-
-        Self { compositor, state }
-    }
-
-    /// Cycle to the next keyboard layout.
-    fn next_layout(&self) {
-        self.compositor
-            .dispatch(CompositorCommand::NextKeyboardLayout);
+        Self {
+            state: Watched::new(cx, AppState::compositor, |this| &mut this.state),
+        }
     }
 
     /// Get a short display name for the keyboard layout.
@@ -156,9 +138,9 @@ impl KeyboardLayout {
 
         ButtonLike::new("keyboard-layout")
             .style(ButtonStyle::Transparent)
-            .on_click(cx.listener(|this, _, _, _| {
-                this.next_layout();
-            }))
+            .on_click(|_, _, cx| {
+                AppState::compositor(cx).dispatch(CompositorCommand::NextKeyboardLayout)
+            })
             .child(
                 parts::stack(ctx)
                     .gap(ctx.metrics.stat_gap)

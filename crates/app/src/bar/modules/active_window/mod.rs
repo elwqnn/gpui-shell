@@ -11,8 +11,7 @@ use ui::patterns::bar::parts;
 
 use super::{BarCtx, BarWidget, BarWidgetDescriptor, BarWidgetMeta, boxed, style};
 use crate::config::ActiveConfig;
-use crate::state::AppState;
-use crate::state::watch;
+use crate::state::{AppState, Watched};
 
 pub const fn descriptor() -> BarWidgetDescriptor {
     BarWidgetDescriptor::new(
@@ -29,24 +28,14 @@ pub const fn descriptor() -> BarWidgetDescriptor {
 
 /// Widget that displays the currently focused window's title.
 pub struct ActiveWindow {
-    _compositor: services::CompositorSubscriber,
-    state: CompositorState,
+    state: Watched<CompositorState>,
 }
 
 impl ActiveWindow {
     /// Create a new active window widget.
     pub fn new(cx: &mut Context<Self>) -> Self {
-        let compositor = AppState::compositor(cx).clone();
-        let state = compositor.get();
-
-        watch(cx, compositor.subscribe(), |this, new_state, cx| {
-            this.state = new_state;
-            cx.notify();
-        });
-
         Self {
-            _compositor: compositor,
-            state,
+            state: Watched::new(cx, AppState::compositor, |this| &mut this.state),
         }
     }
 

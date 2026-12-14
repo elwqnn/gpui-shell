@@ -4,7 +4,8 @@ use std::rc::Rc;
 
 use gpui::{App, Div};
 use services::{
-    ActiveConnectionInfo, AudioCommand, BluetoothCommand, BluetoothState, NetworkCommand,
+    ActiveConnectionInfo, AudioCommand, AudioData, BluetoothCommand, BluetoothData, BluetoothState,
+    NetworkCommand, NetworkData,
 };
 use ui::patterns::Handler;
 use ui::patterns::control_center::{Tile, Toggles, toggles};
@@ -23,10 +24,14 @@ pub enum ExpandedSection {
 
 pub type ToggleSection = Rc<dyn Fn(ExpandedSection, &mut App)>;
 
-pub fn tiles(expanded: ExpandedSection, toggle: ToggleSection, cx: &App) -> Div {
-    let network = AppState::network(cx).get();
-    let bluetooth = AppState::bluetooth(cx).get();
-    let audio = AppState::audio(cx).get();
+pub fn tiles(
+    expanded: ExpandedSection,
+    toggle: ToggleSection,
+    network: &NetworkData,
+    bluetooth: &BluetoothData,
+    audio: &AudioData,
+    cx: &App,
+) -> Div {
     let open = |section: ExpandedSection| -> Option<Handler> {
         let toggle = toggle.clone();
         Some(Rc::new(move |_, cx| toggle(section, cx)))

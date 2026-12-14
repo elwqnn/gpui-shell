@@ -3,30 +3,29 @@
 use std::rc::Rc;
 
 use gpui::{App, Div};
-use services::NetworkCommand;
+use services::{NetworkCommand, NetworkData};
 use ui::patterns::Handler;
 use ui::patterns::control_center::{VpnRow, vpn_card};
 use zbus::zvariant::OwnedObjectPath;
 
 use crate::state::AppState;
 
-pub fn section(cx: &App) -> Div {
+pub fn section(network: &NetworkData, cx: &App) -> Div {
     let service = AppState::network(cx);
     let pending = service.pending();
     let command = |command: NetworkCommand| -> Handler {
         let service = service.clone();
         Rc::new(move |_, _| service.dispatch(command.clone()))
     };
-    let profiles = service
-        .get()
+    let profiles = network
         .vpn_profiles
-        .into_iter()
+        .iter()
         .map(|vpn| {
             let busy = activity(&pending, &vpn.path);
             let idle = busy.is_none();
             VpnRow {
                 id: format!("vpn-{}", vpn.path.as_str()).into(),
-                name: vpn.name.into(),
+                name: vpn.name.clone().into(),
                 active: vpn.active,
                 busy: busy.map(Into::into),
                 on_click: (idle && !vpn.active)

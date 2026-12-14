@@ -3,7 +3,7 @@
 use std::rc::Rc;
 
 use gpui::{App, Div};
-use services::{BatteryLevel, BluetoothCommand, BluetoothDevice};
+use services::{BatteryLevel, BluetoothCommand, BluetoothData, BluetoothDevice};
 use ui::IconName;
 use ui::patterns::Handler;
 use ui::patterns::control_center::{BluetoothCard, DeviceRow, bluetooth_card};
@@ -12,9 +12,8 @@ use zbus::zvariant::OwnedObjectPath;
 use crate::icons;
 use crate::state::AppState;
 
-pub fn section(cx: &App) -> Div {
+pub fn section(bluetooth: &BluetoothData, cx: &App) -> Div {
     let service = AppState::bluetooth(cx);
-    let bluetooth = service.get();
     let pending = service.pending();
     let discovering = bluetooth.discovering;
     let command = |command: BluetoothCommand| -> Handler {
@@ -22,7 +21,7 @@ pub fn section(cx: &App) -> Div {
         Rc::new(move |_, _| service.dispatch(command.clone()))
     };
 
-    let mut devices = bluetooth.devices;
+    let mut devices = bluetooth.devices.clone();
     devices.sort_by(|a, b| rank(a).cmp(&rank(b)).then_with(|| a.name.cmp(&b.name)));
     let (paired, nearby): (Vec<_>, Vec<_>) = devices.into_iter().partition(|d| rank(d) < 2);
 

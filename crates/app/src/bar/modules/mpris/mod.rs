@@ -11,8 +11,7 @@ use ui::{ButtonCommon, ButtonLike, ButtonStyle, Clickable, IconName};
 
 use super::{BarCtx, BarWidget, BarWidgetDescriptor, BarWidgetMeta, boxed};
 use crate::config::{ActiveConfig, Config};
-use crate::state::AppState;
-use crate::state::watch;
+use crate::state::{AppState, Watched};
 use crate::windows::{PanelConfig, PanelSize, ShellWindows, panel_placement_from_event};
 
 mod panel;
@@ -34,25 +33,17 @@ pub const fn descriptor() -> BarWidgetDescriptor {
 
 /// Bar widget for media status and controls.
 pub struct Mpris {
-    subscriber: services::MprisSubscriber,
-    data: MprisData,
+    data: Watched<MprisData>,
 }
 
 impl Mpris {
     pub fn new(cx: &mut Context<Self>) -> Self {
-        let subscriber = AppState::mpris(cx).clone();
-        let data = subscriber.get();
-
-        watch(cx, subscriber.subscribe(), |this, data, cx| {
-            this.data = data;
-            cx.notify();
-        });
-
-        Self { subscriber, data }
+        Self {
+            data: Watched::new(cx, AppState::mpris, |this| &mut this.data),
+        }
     }
 
     fn toggle_panel(&self, at: Point<Pixels>, window: &Window, cx: &mut App) {
-        let subscriber = self.subscriber.clone();
         let config = Config::global(cx);
         let size = PanelSize::fit_height(|| {
             gpui::size(
@@ -69,9 +60,7 @@ impl Mpris {
             namespace: "mpris-panel".to_string(),
         };
 
-        ShellWindows::toggle_panel(cx, window, "mpris", config, move |cx| {
-            MprisPanel::new(subscriber, cx)
-        });
+        ShellWindows::toggle_panel(cx, window, "mpris", config, MprisPanel::new);
     }
 
     fn primary_player(&self) -> Option<&services::MprisPlayerData> {

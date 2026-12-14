@@ -21,8 +21,7 @@ use ui::patterns::tray::{TrayMenu, TrayMenuItem, TrayRow, menu_check};
 
 use super::{BarCtx, BarWidget, BarWidgetDescriptor, BarWidgetMeta, boxed};
 use crate::config::Config;
-use crate::state::AppState;
-use crate::state::watch;
+use crate::state::{AppState, Watched};
 
 pub const fn descriptor() -> BarWidgetDescriptor {
     BarWidgetDescriptor::new(
@@ -47,7 +46,7 @@ struct CachedIcon {
 /// System tray widget that displays tray icons.
 pub struct Tray {
     subscriber: services::TraySubscriber,
-    data: TrayData,
+    data: Watched<TrayData>,
     /// One image per item. GPUI uploads a `RenderImage` into the window's
     /// sprite atlas keyed by the image's id, and every `RenderImage::new` takes
     /// a fresh id - so building one per render (the bar repaints every time the
@@ -59,15 +58,12 @@ pub struct Tray {
 impl Tray {
     /// Create a new system tray widget.
     pub fn new(cx: &mut Context<Self>) -> Self {
-        let subscriber = AppState::tray(cx).clone();
-        let data = subscriber.get();
-
-        // Subscribe to tray data changes
-        watch(cx, subscriber.subscribe(), |this, new_data, cx| {
-            this.release_stale_icons(&new_data, cx);
-            this.data = new_data;
-            cx.notify();
-        });
+        let data = Watched::new_with(
+            cx,
+            AppState::tray,
+            |this| &mut this.data,
+            |this, _, cx| this.release_stale_icons(cx),
+        );
 
         // The bar rebuilds its modules on a config reload, so hand back what
         // this one is still holding rather than stranding it in the atlas.
@@ -79,7 +75,7 @@ impl Tray {
         .detach();
 
         Self {
-            subscriber,
+            subscriber: AppState::tray(cx).clone(),
             data,
             icons: HashMap::new(),
         }
@@ -91,9 +87,10 @@ impl Tray {
     /// [`App::drop_image`] does - so an item that vanished and an icon the app
     /// swapped out both have to be released here, or their tile stays for the
     /// rest of the session.
-    fn release_stale_icons(&mut self, new_data: &TrayData, cx: &mut App) {
+    fn release_stale_icons(&mut self, cx: &mut App) {
+        let items = &self.data.items;
         self.icons.retain(|name, cached| {
-            let still_drawn = new_data.items.iter().any(|item| {
+            let still_drawn = items.iter().any(|item| {
                 item.name == *name
                     && matches!(
                         &item.icon,
@@ -153,11 +150,10 @@ impl Tray {
     fn on_item_click(&self, item: &TrayItem, at: Point<Pixels>, window: &Window, cx: &mut App) {
         if let Some(menu) = item.menu.clone() {
             let panel_id = format!("systray-{}", item.name);
-            let subscriber = self.subscriber.clone();
             let item_name = item.name.clone();
             // Apps may build the menu only on AboutToShow; the panel picks up
             // the new layout through its subscription.
-            subscriber.dispatch(TrayCommand::AboutToShow {
+            self.subscriber.dispatch(TrayCommand::AboutToShow {
                 item_name: item_name.clone(),
                 menu_id: 0,
             });
@@ -179,7 +175,7 @@ impl Tray {
             };
 
             ShellWindows::toggle_panel(cx, window, &panel_id, config, move |cx| {
-                TrayMenuPanel::new(menu, item_name, subscriber, cx)
+                TrayMenuPanel::new(menu, item_name, cx)
             });
         } else {
             // No menu — activate the item directly (e.g. show window)
@@ -305,6 +301,8 @@ impl BarWidget for Tray {
 
 /// Panel content for displaying a tray item's menu.
 struct TrayMenuPanel {
+    tray: Watched<TrayData>,
+    /// The item's last published menu, kept if the item drops it.
     menu: Arc<MenuLayout>,
     item_name: String,
     subscriber: services::TraySubscriber,
@@ -314,28 +312,26 @@ struct TrayMenuPanel {
 }
 
 impl TrayMenuPanel {
-    fn new(
-        menu: Arc<MenuLayout>,
-        item_name: String,
-        subscriber: services::TraySubscriber,
-        cx: &mut Context<Self>,
-    ) -> Self {
-        // Subscribe to tray data updates so the menu refreshes live
-        // (e.g. after about_to_show triggers a layout_updated signal)
-        let name = item_name.clone();
-        watch(cx, subscriber.subscribe(), move |this, data, cx| {
-            if let Some(item) = data.items.iter().find(|i| i.name == name)
-                && let Some(menu) = &item.menu
-            {
-                this.menu = menu.clone();
-                cx.notify();
-            }
-        });
+    fn new(menu: Arc<MenuLayout>, item_name: String, cx: &mut Context<Self>) -> Self {
+        // Live, e.g. after about_to_show triggers a layout_updated signal.
+        let tray = Watched::new_with(
+            cx,
+            AppState::tray,
+            |this| &mut this.tray,
+            |this, _, _| {
+                if let Some(item) = this.tray.items.iter().find(|i| i.name == this.item_name)
+                    && let Some(menu) = &item.menu
+                {
+                    this.menu = menu.clone();
+                }
+            },
+        );
 
         Self {
+            tray,
             menu,
             item_name,
-            subscriber,
+            subscriber: AppState::tray(cx).clone(),
             expanded_submenus: Vec::new(),
             scroll: ScrollHandle::new(),
         }

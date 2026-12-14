@@ -10,8 +10,7 @@ use ui::patterns::Chrome;
 
 use super::{BarCtx, BarWidget, BarWidgetDescriptor, BarWidgetMeta, boxed, style};
 use crate::config::ActiveConfig;
-use crate::state::AppState;
-use crate::state::watch;
+use crate::state::{AppState, Watched};
 
 pub const fn descriptor() -> BarWidgetDescriptor {
     BarWidgetDescriptor::new(
@@ -28,21 +27,15 @@ pub const fn descriptor() -> BarWidgetDescriptor {
 
 /// A battery widget that displays the current battery percentage and status.
 pub struct Battery {
-    data: UPowerData,
+    data: Watched<UPowerData>,
 }
 
 impl Battery {
     /// Create a new battery widget.
     pub fn new(cx: &mut Context<Self>) -> Self {
-        let subscriber = AppState::upower(cx).clone();
-        let initial_data = subscriber.get();
-
-        watch(cx, subscriber.subscribe(), |this, data, cx| {
-            this.data = data;
-            cx.notify();
-        });
-
-        Battery { data: initial_data }
+        Battery {
+            data: Watched::new(cx, AppState::upower, |this| &mut this.data),
+        }
     }
 
     fn render(&self, ctx: &BarCtx, config: &BatteryConfig) -> AnyElement {

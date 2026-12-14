@@ -3,15 +3,14 @@
 use std::rc::Rc;
 
 use gpui::{App, Div};
-use services::{AudioCommand, BrightnessCommand, Percent};
+use services::{AudioCommand, AudioData, BrightnessCommand, BrightnessData, Percent};
 use ui::IconName;
 use ui::patterns::control_center::{LevelSlider, levels_card};
 
 use crate::icons;
 use crate::state::AppState;
 
-pub fn levels(cx: &App) -> Div {
-    let audio = AppState::audio(cx).get();
+pub fn levels(audio: &AudioData, brightness: &BrightnessData, cx: &App) -> Div {
     let sink = AppState::audio(cx).clone();
     let (mute, set, down, up) = (sink.clone(), sink.clone(), sink.clone(), sink);
     let volume = LevelSlider {
@@ -36,7 +35,6 @@ pub fn levels(cx: &App) -> Div {
         })),
     };
 
-    let brightness = AppState::brightness(cx).get();
     let backlight = AppState::brightness(cx).clone();
     let (set, down, up) = (backlight.clone(), backlight.clone(), backlight);
     let screen = (brightness.max != 0).then(|| {
