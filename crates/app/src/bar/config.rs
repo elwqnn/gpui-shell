@@ -7,51 +7,8 @@ use super::modules::{
     MprisConfig, SettingsConfig, SysInfoConfig, WorkspacesConfig,
 };
 
-/// Bar screen position.
-#[derive(
-    Debug,
-    Clone,
-    Copy,
-    PartialEq,
-    Eq,
-    Default,
-    Serialize,
-    Deserialize,
-    strum::Display,
-    strum::EnumIter,
-    strum::IntoStaticStr,
-)]
-#[serde(rename_all = "lowercase")]
-pub enum BarPosition {
-    /// Left edge of the screen.
-    Left,
-    /// Right edge of the screen.
-    Right,
-    /// Top edge of the screen.
-    #[default]
-    Top,
-    /// Bottom edge of the screen.
-    Bottom,
-}
-
-impl BarPosition {
-    #[inline(always)]
-    pub fn is_vertical(self) -> bool {
-        matches!(self, Self::Left | Self::Right)
-    }
-
-    /// The same edge, as the UI layer names it. Config keeps its own enum
-    /// because it carries the serde spelling.
-    pub fn edge(self) -> ui::patterns::BarEdge {
-        use ui::patterns::BarEdge;
-        match self {
-            Self::Left => BarEdge::Left,
-            Self::Right => BarEdge::Right,
-            Self::Top => BarEdge::Top,
-            Self::Bottom => BarEdge::Bottom,
-        }
-    }
-}
+/// Bar screen position: the UI layer's edge, with its config spelling.
+use ui::patterns::BarEdge;
 
 /// The retired Rounded look was a bubbles bar, so `rounded` still loads as one.
 fn style_or_rounded<'de, D: serde::Deserializer<'de>>(d: D) -> Result<BarStyle, D::Error> {
@@ -102,7 +59,7 @@ impl From<&str> for BarItem {
 #[serde(default)]
 pub struct BarConfig {
     /// Screen edge where the bar is placed.
-    pub position: BarPosition,
+    pub position: BarEdge,
     /// `bubbles`, `attached`, `floating` or `frame`.
     #[serde(deserialize_with = "style_or_rounded")]
     pub style: BarStyle,
@@ -149,7 +106,7 @@ pub struct ModulesConfig {
 impl Default for BarConfig {
     fn default() -> Self {
         Self {
-            position: BarPosition::default(),
+            position: BarEdge::default(),
             style: BarStyle::default(),
             floating: BarFloatingConfig::default(),
             show_border: true,
@@ -178,7 +135,7 @@ impl BarConfig {
     /// The bar's look, as the shell and the stories render it.
     pub fn spec(&self) -> BarSpec {
         BarSpec {
-            edge: self.position.edge(),
+            edge: self.position,
             style: self.style,
             // The old spelling always drew a frame.
             framed: self.style == BarStyle::Frame,

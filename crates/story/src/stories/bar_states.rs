@@ -120,8 +120,7 @@ fn bar(fixture: &Fixture, spec: BarSpec, cx: &App) -> BarSurface {
         Some(track.into()),
         Some(artist.into()),
         IconName::Play,
-        // The mpris widget's `max_width` default.
-        px(220.),
+        px(parts::MEDIA_MAX_WIDTH),
     );
     let tray = fixture.tray.iter().fold(parts::icon_row(ctx), |row, name| {
         row.child(parts::icon(ctx, *name, ctx.ink.muted))

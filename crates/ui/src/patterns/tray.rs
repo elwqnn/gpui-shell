@@ -6,6 +6,14 @@ use super::launcher::Handler;
 use super::surface::PanelFrame;
 use crate::{Divider, EmptyState, MenuCheck, MenuRow, Spacing, dimension, menu_row_inset, v_flex};
 
+/// The tray menu window: its width and the height its content fits under.
+pub fn menu_size() -> gpui::Size<gpui::Pixels> {
+    gpui::size(
+        dimension(|s| s.tray_width),
+        dimension(|s| s.tray_max_height),
+    )
+}
+
 /// The mark of a DBusMenu `toggle-type` and `toggle-state`.
 pub fn menu_check(toggle_type: Option<&str>, toggle_state: Option<i32>) -> MenuCheck {
     let state = (toggle_state == Some(1)).into();

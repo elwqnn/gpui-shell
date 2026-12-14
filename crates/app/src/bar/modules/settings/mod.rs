@@ -1,13 +1,9 @@
 //! The status island: privacy chips, network, volume, Bluetooth and the
 //! battery. Clicking opens the Control Center panel.
 
-use std::cell::Cell;
-use std::rc::Rc;
-
-use gpui::{AnyElement, Bounds, Context, Pixels, Point, Window, canvas, prelude::*};
+use gpui::{AnyElement, Context, Pixels, Point, Window, prelude::*};
 use services::{AudioData, BatteryLevel, BluetoothData, NetworkData, PrivacyData, UPowerData};
 use ui::IconName;
-use ui::dimension;
 use ui::patterns::Chrome;
 use ui::patterns::bar::parts;
 
@@ -15,12 +11,11 @@ mod config;
 pub use config::SettingsConfig;
 
 use super::{BarCtx, BarWidget, BarWidgetDescriptor, BarWidgetMeta, boxed, style};
-use crate::config::Config;
 use crate::control_center::ControlCenter;
 use crate::state::{AppState, Watched};
 use crate::status::connection::{self, Bluetooth};
 use crate::status::{Status, icons};
-use crate::windows::{PanelConfig, PanelSize, ShellWindows, panel_placement_from_event};
+use crate::windows::{PanelAnchor, PanelId, ShellWindows};
 
 pub const fn descriptor() -> BarWidgetDescriptor {
     BarWidgetDescriptor::new(
@@ -43,7 +38,7 @@ pub struct Settings {
     privacy: Watched<PrivacyData>,
     upower: Watched<UPowerData>,
     /// The island content, so the panel opens centred on it.
-    bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
+    bounds: ui::BoundsSlot,
 }
 
 impl Settings {
@@ -55,32 +50,21 @@ impl Settings {
             network: Watched::new(cx, AppState::network, |this| &mut this.network),
             privacy: Watched::new(cx, AppState::privacy, |this| &mut this.privacy),
             upower: Watched::new(cx, AppState::upower, |this| &mut this.upower),
-            bounds: Rc::default(),
+            bounds: Default::default(),
         }
     }
 
     /// Toggle the control center panel.
     fn toggle_panel(&self, at: Point<Pixels>, window: &Window, cx: &mut gpui::App) {
         let at = self.bounds.get().map_or(at, |bounds| bounds.center());
-        let config = Config::global(cx);
-        let size = PanelSize::fit_height(|| {
-            gpui::size(
-                dimension(|s| s.control_center_width),
-                dimension(|s| s.control_center_max_height),
-            )
-        });
-        let (anchor, margin) =
-            panel_placement_from_event(config.bar.position, at, window, cx, size.initial());
-        let config = PanelConfig {
-            size,
-            anchor,
-            margin,
-            namespace: "control-center".to_string(),
-        };
-
-        ShellWindows::toggle_panel(cx, window, "control-center", config, move |cx| {
-            ControlCenter::new(cx)
-        });
+        ShellWindows::toggle_panel(
+            cx,
+            window,
+            PanelId::ControlCenter,
+            PanelAnchor::Click(at),
+            ui::patterns::control_center::panel_size,
+            ControlCenter::new,
+        );
     }
 
     /// One chip per source in use: screen, camera, microphone.
@@ -123,12 +107,7 @@ impl BarWidget for Settings {
             }),
         )
         .child(parts::status(ctx, &self.privacy_icons(), &icons, battery))
-        .child({
-            let bounds = self.bounds.clone();
-            canvas(move |b, _, _| bounds.set(Some(b)), |_, _, _, _| {})
-                .absolute()
-                .size_full()
-        })
+        .child(ui::bounds_of(&self.bounds))
         .into_any_element()
     }
 

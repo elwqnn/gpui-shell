@@ -8,31 +8,26 @@ use chrono::Utc;
 use futures_signals::signal::SignalExt;
 use futures_util::StreamExt;
 use gpui::{
-    AnyElement, AnyWindowHandle, App, Bounds, Context, DisplayId, Entity, Pixels, Point, Render,
-    Size, Window, WindowBackgroundAppearance, WindowBounds, WindowKind, WindowOptions, div,
-    layer_shell::*, point, prelude::*, px, size,
+    AnyElement, App, Bounds, Context, DisplayId, Pixels, Render, Size, Window, div,
+    layer_shell::Anchor, point, prelude::*, px, size,
 };
 use services::{Notification, NotificationCommand, NotificationSubscriber};
 use ui::patterns::notification::{
     NotificationPopup, PEEK_COUNT, popup_leave, popup_rest_height, popup_stack, popup_window_width,
 };
-use ui::patterns::surface_padding;
+use ui::patterns::{BarEdge, surface_padding};
 use ui::{ActiveTheme, dimension};
 
 use crate::config::ActiveConfig;
+use crate::dock::config::DockAlign;
 use crate::state::AppState;
-use crate::windows::{ShellWindows, SingleWindow, WindowFit, panel_gaps};
+use crate::windows::{
+    InputRegion, PanelId, Placement, ShellWindows, SurfaceKind, WindowFit, edge_anchor, panel_gaps,
+    track_pointer,
+};
 
 use super::card::notification_item;
 use super::config::{NotificationConfig, NotificationPopupPosition};
-
-/// The notification center's panel ID.
-pub(super) const CENTER: &str = "notification-center";
-
-pub(crate) struct PopupWindowState {
-    handle: AnyWindowHandle,
-    view: Entity<NotificationPopupStack>,
-}
 
 struct NotificationPopupStack {
     subscriber: NotificationSubscriber,
@@ -43,8 +38,7 @@ struct NotificationPopupStack {
     /// Where the countdowns stand still while the popups are held.
     held_since_ms: Option<i64>,
     fit: WindowFit,
-    /// Window size the input region was last set for.
-    input_region_for: Option<Size<Pixels>>,
+    input_region: InputRegion,
 }
 
 impl NotificationPopupStack {
@@ -56,7 +50,7 @@ impl NotificationPopupStack {
             hovered: false,
             held_since_ms: None,
             fit: WindowFit::default(),
-            input_region_for: None,
+            input_region: InputRegion::default(),
         }
     }
 
@@ -131,16 +125,7 @@ impl NotificationPopupStack {
             })
             .collect();
 
-        popup_stack(popups, peeks, cx)
-            // gpui reports a hover at the window origin on first paint, before any
-            // pointer entered; only a real pointer counts, and a move fills in the enter.
-            .on_hover(cx.listener(|this, hovered: &bool, window, cx| {
-                this.set_hovered(*hovered && window.is_window_hovered(), cx);
-            }))
-            .on_mouse_move(cx.listener(|this, _event, _window, cx| {
-                this.set_hovered(true, cx);
-            }))
-            .into_any_element()
+        track_pointer(popup_stack(popups, peeks, cx), cx, Self::set_hovered).into_any_element()
     }
 }
 
@@ -178,9 +163,7 @@ impl Render for NotificationPopupStack {
         );
 
         // Clicks outside the popups pass through to the desktop.
-        if let Some(window_size) = self.fit.requested()
-            && self.input_region_for != Some(window_size)
-        {
+        if let Some(window_size) = self.fit.requested() {
             let pad = surface_padding();
             let region = Bounds {
                 origin: point(pad, pad),
@@ -189,8 +172,7 @@ impl Render for NotificationPopupStack {
                     (window_size.height - pad * 2.).max(px(0.)),
                 ),
             };
-            window.set_input_region(Some(&[region]));
-            self.input_region_for = Some(window_size);
+            self.input_region.set(window, vec![region]);
         }
 
         div()
@@ -214,108 +196,76 @@ fn expiry_fraction(notification: &Notification, held_since_ms: Option<i64>) -> O
     Some((remaining / notification.timeout_ms as f32).clamp(0.0, 1.0))
 }
 
-fn popup_window_options(
-    config: &NotificationConfig,
-    display_id: Option<DisplayId>,
-    cx: &App,
-) -> WindowOptions {
-    let margin = popup_margin(config, display_id, cx);
-    WindowOptions {
-        display_id,
-        titlebar: None,
-        window_bounds: Some(WindowBounds::Windowed(Bounds {
-            origin: Point::new(px(0.), px(0.)),
-            size: Size::new(
-                popup_window_width(),
-                dimension(|s| s.notification_popup_height),
-            ),
-        })),
-        app_id: Some("gpuishell-notification-popup".to_string()),
-        window_background: WindowBackgroundAppearance::Transparent,
-        kind: WindowKind::LayerShell(LayerShellOptions {
-            namespace: "notification-popup".to_string(),
-            layer: Layer::Overlay,
-            anchor: popup_anchor(config.popup_position),
-            // Placed from the screen edges, past the shell's own zones, so the
-            // transparent edge can reach into the bar's inset.
-            exclusive_zone: Some(px(-1.)),
-            margin: Some((px(margin.0), px(margin.1), px(margin.2), px(margin.3))),
-            keyboard_interactivity: KeyboardInteractivity::None,
-            ..Default::default()
-        }),
-        focus: false,
-        ..Default::default()
-    }
-}
-
-fn popup_anchor(position: NotificationPopupPosition) -> Anchor {
+/// The edge the popups sit on, and their end of it.
+fn popup_corner(position: NotificationPopupPosition) -> (BarEdge, DockAlign) {
     match position {
-        NotificationPopupPosition::TopLeft => Anchor::TOP | Anchor::LEFT,
-        NotificationPopupPosition::TopRight => Anchor::TOP | Anchor::RIGHT,
-        NotificationPopupPosition::BottomLeft => Anchor::BOTTOM | Anchor::LEFT,
-        NotificationPopupPosition::BottomRight => Anchor::BOTTOM | Anchor::RIGHT,
+        NotificationPopupPosition::TopLeft => (BarEdge::Top, DockAlign::Start),
+        NotificationPopupPosition::TopRight => (BarEdge::Top, DockAlign::End),
+        NotificationPopupPosition::BottomLeft => (BarEdge::Bottom, DockAlign::Start),
+        NotificationPopupPosition::BottomRight => (BarEdge::Bottom, DockAlign::End),
     }
 }
 
-/// Window margins from the screen edges: the popups keep the panel gap from
-/// the bar and the screen edges, plus the configured margin.
-fn popup_margin(
+/// In the configured corner, keeping the panel gap from the bar and the
+/// screen edges, plus the configured margin.
+fn popup_placement(
     config: &NotificationConfig,
     display_id: Option<DisplayId>,
     cx: &App,
-) -> (f32, f32, f32, f32) {
+) -> Placement {
+    let (edge, along) = popup_corner(config.popup_position);
+    let anchor = edge_anchor(edge, Some(along));
     let reserved = ShellWindows::reserved_edges(display_id, cx, true);
     let gap = panel_gaps(cx);
     let pad = surface_padding();
-    let edge = |reserved: Pixels, gap: Pixels, margin: f32| {
-        f32::from(reserved + gap - pad).max(0.) + margin
+    let side = |held: Anchor, reserved: Pixels, gap: Pixels, margin: f32| {
+        if anchor.contains(held) {
+            (reserved + gap - pad).max(px(0.)) + px(margin)
+        } else {
+            px(0.)
+        }
     };
-    let top = edge(reserved.top, gap.top, config.popup_margin_top);
-    let right = edge(reserved.right, gap.right, config.popup_margin_right);
-    let bottom = edge(reserved.bottom, gap.bottom, config.popup_margin_bottom);
-    let left = edge(reserved.left, gap.left, config.popup_margin_left);
-    match config.popup_position {
-        NotificationPopupPosition::TopLeft => (top, 0.0, 0.0, left),
-        NotificationPopupPosition::TopRight => (top, right, 0.0, 0.0),
-        NotificationPopupPosition::BottomLeft => (0.0, 0.0, bottom, left),
-        NotificationPopupPosition::BottomRight => (0.0, right, bottom, 0.0),
+    Placement {
+        size: Size::new(
+            popup_window_width(),
+            dimension(|s| s.notification_popup_height),
+        ),
+        anchor,
+        margin: Some((
+            side(Anchor::TOP, reserved.top, gap.top, config.popup_margin_top),
+            side(
+                Anchor::RIGHT,
+                reserved.right,
+                gap.right,
+                config.popup_margin_right,
+            ),
+            side(
+                Anchor::BOTTOM,
+                reserved.bottom,
+                gap.bottom,
+                config.popup_margin_bottom,
+            ),
+            side(
+                Anchor::LEFT,
+                reserved.left,
+                gap.left,
+                config.popup_margin_left,
+            ),
+        )),
+        // Placed from the screen edges, past the shell's own zones, so the
+        // transparent edge can reach into the bar's inset.
+        exclusive_zone: Some(px(-1.)),
     }
 }
 
 /// The visible area already leaves out the bar and the dock.
 fn fit_margin(config: &NotificationConfig, cx: &App) -> Pixels {
     let gap = panel_gaps(cx);
-    let (gap, margin) = match config.popup_position {
-        NotificationPopupPosition::TopLeft | NotificationPopupPosition::TopRight => {
-            (gap.top, config.popup_margin_top)
-        }
-        NotificationPopupPosition::BottomLeft | NotificationPopupPosition::BottomRight => {
-            (gap.bottom, config.popup_margin_bottom)
-        }
+    let (gap, margin) = match popup_corner(config.popup_position).0 {
+        BarEdge::Bottom => (gap.bottom, config.popup_margin_bottom),
+        _ => (gap.top, config.popup_margin_top),
     };
     gap - surface_padding() + px(margin)
-}
-
-fn popup_targets(cx: &App) -> Vec<Option<DisplayId>> {
-    let displays = cx.displays();
-    if displays.is_empty() {
-        vec![None]
-    } else {
-        displays
-            .into_iter()
-            .map(|display| Some(display.id()))
-            .collect()
-    }
-}
-
-fn close_popups(subscriber: &NotificationSubscriber, cx: &mut App) {
-    for (_, state) in ShellWindows::take_popups(cx) {
-        let _ = cx.update_window(state.handle, |_, window, _cx| {
-            window.remove_window();
-        });
-    }
-    // A window closed under the pointer never saw it leave.
-    subscriber.dispatch(NotificationCommand::HoldPopups(false));
 }
 
 /// No popups while the notification center shows the same list.
@@ -328,67 +278,39 @@ fn shown_popups(
 
 fn sync_popup(subscriber: &NotificationSubscriber, cx: &mut App) {
     let config = cx.config().notification.clone();
-    let notifications = shown_popups(ShellWindows::is_panel_open(cx, CENTER), || {
+    let center_open = ShellWindows::active_panel(cx) == Some(PanelId::NotificationCenter);
+    let notifications = shown_popups(center_open, || {
         subscriber.popup_notifications(config.popup_stack_limit)
     });
+    let kind = SurfaceKind::POPUP;
     if notifications.is_empty() {
-        close_popups(subscriber, cx);
+        ShellWindows::close_singles(cx, kind, &[]);
+        // A window closed under the pointer never saw it leave.
+        subscriber.dispatch(NotificationCommand::HoldPopups(false));
         return;
     }
 
-    let targets = popup_targets(cx);
-    let mut popups = ShellWindows::take_popups(cx);
-
-    popups.retain(|display_id, state| {
-        if targets.contains(display_id) {
-            true
-        } else {
-            let _ = cx.update_window(state.handle, |_, window, _cx| {
-                window.remove_window();
-            });
-            false
-        }
-    });
-
+    let targets = ShellWindows::targets(cx, kind.displays);
+    ShellWindows::close_singles(cx, kind, &targets);
     for display_id in targets {
-        if let Some(existing) = popups.get(&display_id) {
-            let view = existing.view.clone();
-            let handle = existing.handle;
-            let updated = cx
-                .update_window(handle, |_, _window, cx| {
-                    view.update(cx, |popup, cx| {
-                        popup.set_notifications(notifications.clone(), cx);
-                    });
-                })
-                .is_ok();
-            if updated {
-                continue;
-            }
-        }
-
-        popups.remove(&display_id);
         let sub = subscriber.clone();
-        let notifications = notifications.clone();
-        ShellWindows::open_single(
+        let shown = notifications.clone();
+        ShellWindows::update_or_open(
             cx,
-            SingleWindow::Popup(display_id),
-            popup_window_options(&config, display_id, cx),
-            move |window, cx| {
-                let view = cx.new(|_| NotificationPopupStack::new(sub.clone(), notifications));
-                let state = PopupWindowState {
-                    handle: window.window_handle(),
-                    view: view.clone(),
-                };
-                let mut popups = ShellWindows::take_popups(cx);
-                popups.insert(display_id, state);
-                ShellWindows::set_popups(cx, popups);
+            kind,
+            display_id,
+            |cx| popup_placement(&config, display_id, cx),
+            |popup: &mut NotificationPopupStack, cx| {
+                popup.set_notifications(notifications.clone(), cx);
+            },
+            move |_, cx| {
+                let view = cx.new(|_| NotificationPopupStack::new(sub.clone(), shown));
                 // Catch up with what changed while it opened, once it exists.
                 cx.defer(move |cx| sync_popup(&sub, cx));
                 view
             },
         );
     }
-    ShellWindows::set_popups(cx, popups);
 }
 
 pub fn init(cx: &mut App) {

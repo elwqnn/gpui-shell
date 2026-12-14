@@ -342,7 +342,7 @@ impl Render for ControlCenterState {
 
         div()
             .relative()
-            .w(ui::dimension(|s| s.control_center_width))
+            .w(ui::patterns::control_center::panel_size().width)
             .h_full()
             .child(
                 PanelFrame::new(&self.scroll)
@@ -361,7 +361,7 @@ fn forget_tooltip() -> Tooltip {
     let forget = Bounds::new(point(px(x), px(y)), size(px(side), px(side)));
     let panel = Bounds::new(
         point(px(0.), px(0.)),
-        size(ui::dimension(|s| s.control_center_width), px(482.)),
+        size(ui::patterns::control_center::panel_size().width, px(482.)),
     );
     Tooltip::new("Forget network")
         .above(forget, forget.center())

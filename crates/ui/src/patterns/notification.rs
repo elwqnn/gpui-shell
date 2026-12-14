@@ -230,6 +230,14 @@ pub fn peek(depth: usize, cx: &App) -> Div {
         .rounded_b(PEEK_RADIUS.pixels())
 }
 
+/// The notification center window.
+pub fn center_size() -> gpui::Size<Pixels> {
+    size(
+        dimension(|s| s.notification_center_width),
+        dimension(|s| s.notification_center_height),
+    )
+}
+
 /// The popup window: the popups and a transparent edge of
 /// [`surface_padding`] on each side.
 pub fn popup_window_width() -> Pixels {

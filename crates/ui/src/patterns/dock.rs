@@ -226,15 +226,6 @@ pub struct DockCell {
     pub bounce: bool,
 }
 
-fn edge_offset<S: Styled>(style: S, edge: BarEdge, distance: Pixels) -> S {
-    match edge {
-        BarEdge::Bottom => style.bottom(distance),
-        BarEdge::Top => style.top(distance),
-        BarEdge::Left => style.left(distance),
-        BarEdge::Right => style.right(distance),
-    }
-}
-
 /// The hover effect at `t`, 0 at rest to 1 hovered; a lift follows `t` past 1.
 fn hover_style<S: Styled>(
     style: S,
@@ -244,7 +235,7 @@ fn hover_style<S: Styled>(
     t: f32,
 ) -> S {
     let style = if hover.lifts() {
-        edge_offset(style, edge, dimension(|s| s.dock_lift) * t.max(0.))
+        edge.offset(style, dimension(|s| s.dock_lift) * t.max(0.))
     } else {
         style
     };
@@ -301,7 +292,8 @@ impl DockCell {
         };
 
         let glow = hover == DockHoverEffect::Glow;
-        let cell = edge_offset(div().absolute(), edge, px(0.))
+        let cell = edge
+            .offset(div().absolute(), px(0.))
             .map(|cell| {
                 if edge.is_vertical() {
                     cell.top_0()
@@ -352,7 +344,7 @@ impl DockCell {
                     if bounce { bouncy() } else { smooth() },
                     bounce,
                 ),
-                move |area, phase| edge_offset(area, edge, dimension(|s| s.dock_lift) * phase.0),
+                move |area, phase| edge.offset(area, dimension(|s| s.dock_lift) * phase.0),
             );
 
         let vertical = edge.is_vertical();
@@ -439,12 +431,7 @@ impl ChromeStyle {
         if self.style == DockStyle::Floating && !self.stretch {
             return style.border(border_width());
         }
-        let style = match self.edge {
-            BarEdge::Top => style.border_b(border_width()),
-            BarEdge::Bottom => style.border_t(border_width()),
-            BarEdge::Left => style.border_r(border_width()),
-            BarEdge::Right => style.border_l(border_width()),
-        };
+        let style = self.edge.inner_border(style);
         if self.stretch {
             return style;
         }

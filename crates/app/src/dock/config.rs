@@ -1,8 +1,9 @@
 //! Dock configuration.
 
+use gpui::{Bounds, Pixels, Size, point, px};
 use serde::{Deserialize, Serialize};
 
-use crate::bar::config::BarPosition;
+use ui::patterns::BarEdge;
 
 /// Which monitors show a dock.
 #[derive(
@@ -67,7 +68,7 @@ pub use ui::patterns::dock::{DockAlign, DockHoverEffect, DockStyle};
 /// menus all work from.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct DockGeometry {
-    pub position: BarPosition,
+    pub position: BarEdge,
     /// Inset from the edge, and from the ends when aligned to one.
     pub gap: f32,
     pub align: DockAlign,
@@ -83,6 +84,25 @@ impl DockGeometry {
             DockAlign::End => (edge_length - dock_length - self.gap).max(0.0),
         }
     }
+
+    /// Where a `dock` sized dock sits in `area`.
+    pub fn place(&self, area: Bounds<Pixels>, dock: Size<Pixels>) -> Bounds<Pixels> {
+        let (width, height) = (f32::from(area.size.width), f32::from(area.size.height));
+        let (dock_width, dock_height) = (f32::from(dock.width), f32::from(dock.height));
+        let (x, y) = match self.position {
+            BarEdge::Top => (self.along(width, dock_width), self.gap),
+            BarEdge::Bottom => (
+                self.along(width, dock_width),
+                height - dock_height - self.gap,
+            ),
+            BarEdge::Left => (self.gap, self.along(height, dock_height)),
+            BarEdge::Right => (
+                width - dock_width - self.gap,
+                self.along(height, dock_height),
+            ),
+        };
+        Bounds::new(area.origin + point(px(x), px(y)), dock)
+    }
 }
 
 /// Dock configuration.
@@ -90,7 +110,7 @@ impl DockGeometry {
 #[serde(default)]
 pub struct DockConfig {
     /// Screen edge the dock is anchored to. Independent of `bar.position`.
-    pub position: BarPosition,
+    pub position: BarEdge,
     /// Floating off the edge, or attached to it.
     pub style: DockStyle,
     /// Span the whole edge instead of fitting the icons.
@@ -118,7 +138,7 @@ pub struct DockConfig {
 impl Default for DockConfig {
     fn default() -> Self {
         Self {
-            position: BarPosition::Bottom,
+            position: BarEdge::Bottom,
             style: DockStyle::default(),
             stretch: false,
             align: DockAlign::default(),
@@ -142,7 +162,7 @@ impl DockConfig {
     /// The chrome the dock and its `;cfg` preview draw.
     pub fn chrome_style(&self) -> ui::patterns::dock::ChromeStyle {
         ui::patterns::dock::ChromeStyle {
-            edge: self.position.edge(),
+            edge: self.position,
             style: self.style,
             stretch: self.stretch,
             align: self.align,
@@ -171,7 +191,7 @@ impl DockConfig {
 #[cfg(test)]
 mod tests {
     use super::{DockAlign, DockConfig, DockGeometry, DockHoverEffect, DockStyle, DockVisibility};
-    use crate::bar::config::BarPosition;
+    use ui::patterns::BarEdge;
 
     #[test]
     fn layout_keys_default_to_the_floating_fitted_dock() {
@@ -196,7 +216,7 @@ mod tests {
     #[test]
     fn alignment_places_the_dock_along_its_edge() {
         let geometry = |align| DockGeometry {
-            position: BarPosition::Bottom,
+            position: BarEdge::Bottom,
             gap: 8.0,
             align,
         };

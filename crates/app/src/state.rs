@@ -7,7 +7,7 @@ use std::time::Instant;
 
 use futures_signals::signal::{Signal, SignalExt};
 use futures_util::StreamExt;
-use gpui::{AnyWindowHandle, App, Context, DisplayId, Global, Task, Window};
+use gpui::{App, Context, DisplayId, Global, Task, Window};
 use services::{
     ManagedService, NotificationCommand, NotificationSubscriber, ServiceCore, ServiceMode,
 };
@@ -101,14 +101,6 @@ pub(crate) fn max_zone(display_id: Option<DisplayId>, vertical: bool, cx: &App) 
     } else {
         extent.height
     }) * 0.5
-}
-
-pub(crate) fn record_window_display(
-    handle: AnyWindowHandle,
-    display_id: Option<DisplayId>,
-    cx: &mut App,
-) {
-    crate::windows::ShellWindows::record_display(cx, handle, display_id);
 }
 
 /// A service the shell can inspect and control.

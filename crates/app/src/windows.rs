@@ -1,22 +1,22 @@
-//! The shell's transient windows: panels (one at a time), the launcher and
-//! the notification popups. [`ShellWindows`] tracks what is open; [`PanelHost`]
-//! sizes a [`PanelSize`] panel to its content before painting it.
+//! Every shell window: what kind it is ([`SurfaceKind`]), where it goes
+//! ([`Placement`]) and what is open ([`ShellWindows`]). [`PanelHost`] sizes a
+//! [`PanelSize`] panel to its content before painting it.
 
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use futures_signals::signal::{Mutable, Signal};
 use gpui::{
-    AnyElement, AnyWindowHandle, App, AsyncApp, AvailableSpace, Bounds, Context, DisplayId, Entity,
-    Global, Pixels, PlatformDisplay, Point, Render, Size, Task, Window, WindowBackgroundAppearance,
-    WindowBounds, WindowHandle, WindowKind, WindowOptions, div, layer_shell::*, prelude::*, px,
-    size,
+    AnyElement, AnyWindowHandle, App, AvailableSpace, Bounds, Context, DisplayId, Entity, Global,
+    Pixels, PlatformDisplay, Point, Render, Size, Task, Window, WindowBackgroundAppearance,
+    WindowBounds, WindowHandle, WindowKind, WindowOptions, div, layer_shell::*, point, prelude::*,
+    px, size,
 };
 use serde::{Deserialize, Serialize};
 use ui::ActiveTheme;
+use ui::patterns::BarEdge;
 
-use crate::config::BarPosition;
-use crate::launcher::Launcher;
+use crate::dock::config::DockAlign;
 
 /// Behaviour shared by every panel.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -36,8 +36,212 @@ impl Default for PanelsConfig {
 }
 
 // ============================================================================
+// Kinds of window
+// ============================================================================
+
+/// The outputs a kind of window opens on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Displays {
+    All,
+    Primary,
+    /// The one the compositor picks, or the one it is asked for.
+    Focused,
+}
+
+/// What every window of one kind shares.
+#[derive(Debug, Clone, Copy)]
+pub struct SurfaceKind {
+    /// For logs, and the key a singleton is tracked by.
+    pub name: &'static str,
+    /// Layer-shell namespace; the app id is `gpuishell-` and this, but for
+    /// panels (see [`PanelId::app_id`]).
+    pub namespace: &'static str,
+    pub layer: Layer,
+    pub keyboard: KeyboardInteractivity,
+    pub displays: Displays,
+    /// One window at a time, per display when on all of them.
+    pub singleton: bool,
+    /// Display only: clicks go to the window below.
+    pub click_through: bool,
+}
+
+impl SurfaceKind {
+    pub const BAR: Self = Self {
+        name: "bar",
+        namespace: "bar",
+        layer: Layer::Top,
+        keyboard: KeyboardInteractivity::None,
+        displays: Displays::All,
+        singleton: false,
+        click_through: false,
+    };
+    pub const DOCK: Self = Self {
+        name: "dock",
+        namespace: "dock",
+        ..Self::BAR
+    };
+    pub const FRAME: Self = Self {
+        name: "frame",
+        namespace: "frame",
+        ..Self::BAR
+    };
+    /// Hyprland lays out exclusive zones by layer, niri by creation order:
+    /// Bottom, opened first, puts the strips before the bar and the dock
+    /// either way, so those sit inside the bands.
+    pub const FRAME_STRIP: Self = Self {
+        name: "frame exclusion strip",
+        namespace: "frame-exclusion",
+        layer: Layer::Bottom,
+        click_through: true,
+        ..Self::BAR
+    };
+    pub const OSD: Self = Self {
+        name: "OSD",
+        namespace: "osd",
+        layer: Layer::Overlay,
+        displays: Displays::Focused,
+        singleton: true,
+        click_through: true,
+        ..Self::BAR
+    };
+    pub const POPUP: Self = Self {
+        name: "notification popup",
+        namespace: "notification-popup",
+        layer: Layer::Overlay,
+        singleton: true,
+        ..Self::BAR
+    };
+    pub const LAUNCHER: Self = Self {
+        name: "launcher",
+        namespace: "launcher",
+        layer: Layer::Overlay,
+        keyboard: KeyboardInteractivity::Exclusive,
+        displays: Displays::Focused,
+        singleton: true,
+        click_through: false,
+    };
+    pub const PANEL: Self = Self {
+        name: "panel",
+        namespace: "panel",
+        keyboard: KeyboardInteractivity::OnDemand,
+        ..Self::LAUNCHER
+    };
+
+    fn single_key(&self, display_id: Option<DisplayId>) -> Option<SingleKey> {
+        let display_id = display_id.filter(|_| self.displays != Displays::Focused);
+        self.singleton.then_some((self.name, display_id))
+    }
+}
+
+type SingleKey = (&'static str, Option<DisplayId>);
+
+/// Where one window goes on its output.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Placement {
+    pub size: Size<Pixels>,
+    pub anchor: Anchor,
+    /// Top, right, bottom, left.
+    pub margin: Option<(Pixels, Pixels, Pixels, Pixels)>,
+    pub exclusive_zone: Option<Pixels>,
+}
+
+/// The anchor that puts a window on `edge`: along it at `align`, or across
+/// all of it without one.
+pub fn edge_anchor(edge: BarEdge, align: Option<DockAlign>) -> Anchor {
+    let (edge, start, end) = match edge {
+        BarEdge::Left => (Anchor::LEFT, Anchor::TOP, Anchor::BOTTOM),
+        BarEdge::Right => (Anchor::RIGHT, Anchor::TOP, Anchor::BOTTOM),
+        BarEdge::Top => (Anchor::TOP, Anchor::LEFT, Anchor::RIGHT),
+        BarEdge::Bottom => (Anchor::BOTTOM, Anchor::LEFT, Anchor::RIGHT),
+    };
+    match align {
+        None => edge | start | end,
+        Some(DockAlign::Start) => edge | start,
+        Some(DockAlign::Center) => edge,
+        Some(DockAlign::End) => edge | end,
+    }
+}
+
+/// The options every shell window opens with.
+pub fn window_options(
+    kind: &SurfaceKind,
+    display_id: Option<DisplayId>,
+    placement: Placement,
+) -> WindowOptions {
+    WindowOptions {
+        display_id,
+        titlebar: None,
+        window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+            Point::default(),
+            placement.size,
+        ))),
+        app_id: Some(format!("gpuishell-{}", kind.namespace)),
+        window_background: WindowBackgroundAppearance::Transparent,
+        kind: WindowKind::LayerShell(LayerShellOptions {
+            namespace: kind.namespace.to_string(),
+            layer: kind.layer,
+            anchor: placement.anchor,
+            exclusive_zone: placement.exclusive_zone,
+            margin: placement.margin,
+            keyboard_interactivity: kind.keyboard,
+            ..Default::default()
+        }),
+        focus: kind.keyboard != KeyboardInteractivity::None,
+        ..Default::default()
+    }
+}
+
+// ============================================================================
 // Panel sizing and placement
 // ============================================================================
+
+/// The panels; only one is open at a time.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PanelId {
+    ControlCenter,
+    Mpris,
+    NotificationCenter,
+    /// The menu of the tray item with this name.
+    Tray(String),
+    /// The right-click menu of the dock item with this key.
+    DockMenu(String),
+}
+
+impl PanelId {
+    fn kind(&self) -> SurfaceKind {
+        let namespace = match self {
+            Self::ControlCenter => "control-center",
+            Self::Mpris => "mpris-panel",
+            Self::NotificationCenter => "notification-center",
+            Self::Tray(_) => "systray-menu",
+            Self::DockMenu(_) => "dock-context-menu",
+        };
+        SurfaceKind {
+            namespace,
+            ..SurfaceKind::PANEL
+        }
+    }
+
+    /// The app id panels had before [`SurfaceKind`], which compositor rules match.
+    fn app_id(&self) -> String {
+        let id = match self {
+            Self::ControlCenter => "control-center".into(),
+            Self::Mpris => "mpris".into(),
+            Self::NotificationCenter => "notification-center".into(),
+            Self::Tray(name) => format!("systray-{name}"),
+            Self::DockMenu(key) => format!("dock-context-{key}"),
+        };
+        format!("gpuishell-panel-{id}")
+    }
+}
+
+/// What a bar panel opens under: a click, or a widget's island.
+#[derive(Debug, Clone, Copy)]
+pub enum PanelAnchor {
+    Click(Point<Pixels>),
+    /// Near a screen edge, the panel lines up with the island.
+    Island(Bounds<Pixels>),
+}
 
 /// How a panel window is sized: its width and a height cap the content
 /// fits under. Read again on every render, so a theme reload that changes
@@ -62,201 +266,110 @@ impl std::fmt::Debug for PanelSize {
     }
 }
 
-/// Panel configuration for positioning and sizing.
-#[derive(Clone, Debug)]
-pub struct PanelConfig {
-    pub size: PanelSize,
-    pub anchor: Anchor,
-    pub margin: (f32, f32, f32, f32), // top, right, bottom, left
-    pub namespace: String,
-}
-
 /// How far a panel or popup keeps from the bar and from the screen edges,
 /// so it reads as part of the bar's layout rather than stuck to a corner.
 pub fn panel_gaps(cx: &App) -> gpui::Edges<Pixels> {
     let bar = &crate::config::Config::global(cx).bar;
     let mut gap = gpui::Edges::all(px(bar.panel_gap()));
-    *ui::patterns::frame::edge_mut(&mut gap, bar.position.edge()) = px(bar.panel_drop());
+    *bar.position.of(&mut gap) = px(bar.panel_drop());
     gap
 }
 
-/// Resolve panel anchor/margin from a click position, in window coordinates.
-pub fn panel_placement_from_event(
-    bar_position: BarPosition,
-    position: Point<Pixels>,
-    window: &Window,
-    cx: &App,
-    panel_size: Size<Pixels>,
-) -> (Anchor, (f32, f32, f32, f32)) {
-    panel_placement_under(bar_position, position, None, window, cx, panel_size)
-}
-
-/// [`panel_placement_from_event`] under a widget's island, `island` in
-/// window coordinates: near a screen edge, the panel lines up with it.
-pub fn panel_placement_under(
-    bar_position: BarPosition,
-    at: Point<Pixels>,
-    island: Option<Bounds<Pixels>>,
-    window: &Window,
-    cx: &App,
-    panel_size: Size<Pixels>,
-) -> (Anchor, (f32, f32, f32, f32)) {
-    // gpui's Wayland displays have no visible bounds of their own.
-    let display_bounds =
-        ShellWindows::display_bounds(cx, window).unwrap_or_else(|| window.bounds());
-    let usable_bounds = ui::patterns::frame::frame_hole(display_bounds, panel_gaps(cx));
-    let click = island.map_or(at, |island| island.center());
-    panel_placement_from_click(
-        bar_position,
-        click,
-        island,
-        panel_size,
-        display_bounds,
-        usable_bounds,
+/// Margins (top, right, bottom, left) that put `placed` where it is inside
+/// `area`, counted from the sides `anchor` holds.
+pub fn margins(
+    anchor: Anchor,
+    placed: Bounds<Pixels>,
+    area: Bounds<Pixels>,
+) -> (Pixels, Pixels, Pixels, Pixels) {
+    let side = |held: Anchor, distance: Pixels| {
+        if anchor.contains(held) {
+            distance
+        } else {
+            px(0.)
+        }
+    };
+    (
+        side(Anchor::TOP, placed.top() - area.top()),
+        side(Anchor::RIGHT, area.right() - placed.right()),
+        side(Anchor::BOTTOM, area.bottom() - placed.bottom()),
+        side(Anchor::LEFT, placed.left() - area.left()),
     )
 }
 
-/// Resolve panel anchor/margin from a click position, or from the bounds
-/// of the island it opens under.
-pub fn panel_placement_from_click(
-    bar_position: BarPosition,
+/// Place a `panel` sized window against the bar on `edge`, centred on `click` (or on its
+/// island) within `usable`, and anchored to the display corner nearest it.
+pub fn place_panel(
+    edge: BarEdge,
     click: Point<Pixels>,
     island: Option<Bounds<Pixels>>,
-    panel_size: Size<Pixels>,
-    display_bounds: Bounds<Pixels>,
-    usable_bounds: Bounds<Pixels>,
-) -> (Anchor, (f32, f32, f32, f32)) {
-    let anchor_horizontal = match bar_position {
-        BarPosition::Left => Anchor::LEFT,
-        BarPosition::Right => Anchor::RIGHT,
-        BarPosition::Top | BarPosition::Bottom => {
-            if click.x < display_bounds.center().x {
-                Anchor::LEFT
-            } else {
-                Anchor::RIGHT
-            }
+    panel: Size<Pixels>,
+    display: Bounds<Pixels>,
+    usable: Bounds<Pixels>,
+) -> Placement {
+    let horizontal = match edge {
+        BarEdge::Left => Anchor::LEFT,
+        BarEdge::Right => Anchor::RIGHT,
+        _ if click.x < display.center().x => Anchor::LEFT,
+        _ => Anchor::RIGHT,
+    };
+    let vertical = match edge {
+        BarEdge::Top => Anchor::TOP,
+        BarEdge::Bottom => Anchor::BOTTOM,
+        _ if click.y < display.center().y => Anchor::TOP,
+        _ => Anchor::BOTTOM,
+    };
+    let anchor = horizontal | vertical;
+
+    // Within the usable area, or anywhere on the display when it does not fit.
+    let range = |start: Pixels, end: Pixels, display_start: Pixels, display_end: Pixels| {
+        let (min, max) = (f32::from(start), f32::from(end));
+        if max < min {
+            let (start, end) = (f32::from(display_start), f32::from(display_end));
+            (start, end.max(start))
+        } else {
+            (min, max)
         }
     };
-
-    let anchor_vertical = match bar_position {
-        BarPosition::Top => Anchor::TOP,
-        BarPosition::Bottom => Anchor::BOTTOM,
-        BarPosition::Left | BarPosition::Right => {
-            if click.y < display_bounds.center().y {
-                Anchor::TOP
-            } else {
-                Anchor::BOTTOM
-            }
-        }
-    };
-
-    let anchor = anchor_horizontal | anchor_vertical;
-    let margin = margin_from_click(
-        bar_position,
-        anchor,
-        click,
-        island,
-        panel_size,
-        display_bounds,
-        usable_bounds,
+    let x = range(
+        usable.left(),
+        usable.right() - panel.width,
+        display.left(),
+        display.right() - panel.width,
     );
-
-    (anchor, margin)
-}
-
-fn margin_from_click(
-    bar_position: BarPosition,
-    anchor: Anchor,
-    click: Point<Pixels>,
-    island: Option<Bounds<Pixels>>,
-    panel_size: Size<Pixels>,
-    display_bounds: Bounds<Pixels>,
-    usable_bounds: Bounds<Pixels>,
-) -> (f32, f32, f32, f32) {
-    let display_origin = display_bounds.origin;
-    let display_size = display_bounds.size;
-    let usable_origin = usable_bounds.origin;
-    let usable_size = usable_bounds.size;
-
-    let click_x: f32 = (click.x - display_origin.x).into();
-    let click_y: f32 = (click.y - display_origin.y).into();
-    let panel_w: f32 = panel_size.width.into();
-    let panel_h: f32 = panel_size.height.into();
-    let disp_w: f32 = display_size.width.into();
-    let disp_h: f32 = display_size.height.into();
-
-    let avail_x = (disp_w - panel_w).max(0.0);
-    let avail_y = (disp_h - panel_h).max(0.0);
-
-    let inset_left: f32 = (usable_origin.x - display_origin.x).into();
-    let inset_top: f32 = (usable_origin.y - display_origin.y).into();
-    let inset_right: f32 =
-        (display_origin.x + display_size.width - (usable_origin.x + usable_size.width)).into();
-    let inset_bottom: f32 =
-        (display_origin.y + display_size.height - (usable_origin.y + usable_size.height)).into();
-
-    let mut min_x = inset_left;
-    let mut max_x = disp_w - inset_right - panel_w;
-    if max_x < min_x {
-        min_x = 0.0;
-        max_x = avail_x;
-    }
-
-    let mut min_y = inset_top;
-    let mut max_y = disp_h - inset_bottom - panel_h;
-    if max_y < min_y {
-        min_y = 0.0;
-        max_y = avail_y;
-    }
-
-    let island = island.map(|island| Bounds::new(island.origin - display_origin, island.size));
+    let y = range(
+        usable.top(),
+        usable.bottom() - panel.height,
+        display.top(),
+        display.bottom() - panel.height,
+    );
+    let (w, h) = (f32::from(panel.width), f32::from(panel.height));
     let mut origin_x = align_to_island(
-        click_x - panel_w / 2.0,
+        f32::from(click.x) - w / 2.0,
         island.map(|island| (island.left().into(), island.right().into())),
-        panel_w,
-        (min_x, max_x),
+        w,
+        x,
     );
     let mut origin_y = align_to_island(
-        click_y - panel_h / 2.0,
+        f32::from(click.y) - h / 2.0,
         island.map(|island| (island.top().into(), island.bottom().into())),
-        panel_h,
-        (min_y, max_y),
+        h,
+        y,
     );
-
-    match bar_position {
-        BarPosition::Top => {
-            origin_y = min_y;
-        }
-        BarPosition::Bottom => {
-            origin_y = max_y;
-        }
-        BarPosition::Left => {
-            origin_x = min_x;
-        }
-        BarPosition::Right => {
-            origin_x = max_x;
-        }
+    match edge {
+        BarEdge::Top => origin_y = y.0,
+        BarEdge::Bottom => origin_y = y.1,
+        BarEdge::Left => origin_x = x.0,
+        BarEdge::Right => origin_x = x.1,
     }
 
-    let mut top = 0.0;
-    let mut right = 0.0;
-    let mut bottom = 0.0;
-    let mut left = 0.0;
-
-    if anchor.contains(Anchor::TOP) {
-        top = origin_y;
+    let placed = Bounds::new(point(px(origin_x), px(origin_y)), panel);
+    Placement {
+        size: panel,
+        anchor,
+        margin: Some(margins(anchor, placed, display)),
+        exclusive_zone: None,
     }
-    if anchor.contains(Anchor::BOTTOM) {
-        bottom = disp_h - (origin_y + panel_h);
-    }
-    if anchor.contains(Anchor::LEFT) {
-        left = origin_x;
-    }
-    if anchor.contains(Anchor::RIGHT) {
-        right = disp_w - (origin_x + panel_w);
-    }
-
-    (top, right, bottom, left)
 }
 
 /// Centred on the island, unless that runs past a screen edge: then the
@@ -274,58 +387,6 @@ fn align_to_island(
         _ => centred,
     };
     origin.clamp(min, max)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{align_to_island, panel_placement_from_click};
-    use crate::config::BarPosition;
-    use gpui::{Bounds, Edges, point, px, size};
-    use ui::patterns::frame::frame_hole;
-
-    #[test]
-    fn a_panel_centres_on_its_click_wherever_the_output_sits() {
-        let place = |origin: f32| {
-            let display = Bounds::new(point(px(origin), px(0.)), size(px(1920.), px(1280.)));
-            panel_placement_from_click(
-                BarPosition::Top,
-                point(px(origin + 1416.), px(20.)),
-                None,
-                size(px(380.), px(600.)),
-                display,
-                frame_hole(display, Edges::all(px(12.))),
-            )
-        };
-        assert_eq!(place(0.), place(1920.));
-        assert_eq!(place(0.).1, (12., 314., 0., 0.));
-    }
-
-    #[test]
-    fn a_panel_near_a_screen_edge_lines_up_with_its_island() {
-        let range = (12., 1920. - 12. - 420.);
-        let island = |start, end| Some((start, end));
-        assert_eq!(
-            align_to_island(1600., island(1700., 1840.), 420., range),
-            1420.
-        );
-        assert_eq!(align_to_island(-100., island(40., 200.), 420., range), 40.);
-        assert_eq!(align_to_island(700., island(800., 900.), 420., range), 700.);
-        assert_eq!(align_to_island(1600., None, 420., range), range.1);
-        assert_eq!(
-            align_to_island(range.1, island(1700., 1840.), 420., range),
-            range.1
-        );
-        assert_eq!(
-            align_to_island(range.0, island(40., 200.), 420., range),
-            range.0
-        );
-
-        let vertical = (12., 1080. - 12. - 540.);
-        assert_eq!(
-            align_to_island(680., island(900., 1000.), 540., vertical),
-            460.
-        );
-    }
 }
 
 // ============================================================================
@@ -437,89 +498,49 @@ impl<V: Render> Render for PanelHost<V> {
     }
 }
 
+/// The input region a window last set, so it is only sent when it changes.
+#[derive(Debug, Default)]
+pub struct InputRegion(Option<Vec<Bounds<Pixels>>>);
+
+impl InputRegion {
+    pub fn set(&mut self, window: &mut Window, region: Vec<Bounds<Pixels>>) {
+        if self.0.as_ref() != Some(&region) {
+            window.set_input_region(Some(&region));
+            self.0 = Some(region);
+        }
+    }
+}
+
+/// Call `set` with whether the pointer is in `element`. gpui reports a hover
+/// at the window origin on first paint, before any pointer entered; only a
+/// real pointer counts, and a move fills in the enter.
+pub fn track_pointer<V: 'static, E: StatefulInteractiveElement>(
+    element: E,
+    cx: &mut Context<V>,
+    set: fn(&mut V, bool, &mut Context<V>),
+) -> E {
+    element
+        .on_hover(cx.listener(move |this, hovered: &bool, window, cx| {
+            set(this, *hovered && window.is_window_hovered(), cx);
+        }))
+        .on_mouse_move(cx.listener(move |this, _event, _window, cx| set(this, true, cx)))
+}
+
 // ============================================================================
 // Registry
 // ============================================================================
 
-/// Open a window. gpui opens it on a later tick and cancels the request if the
-/// task is dropped, so detach or await it; it logs a failure.
-pub fn open_window<V: Render + 'static>(
-    cx: &mut App,
-    what: &'static str,
-    options: WindowOptions,
-    build: impl FnOnce(&mut Window, &mut App) -> Entity<V> + 'static,
-) -> Task<Option<WindowHandle<V>>> {
-    let open = cx.open_window(options, build);
-    cx.spawn(async move |_| {
-        open.await
-            .inspect_err(|err| tracing::warn!("Failed to open {what} window: {err:#}"))
-            .ok()
-    })
-}
-
-/// Once `opening` resolves, close every other `V` window. If none opened, the
-/// old ones stay and this returns false.
-pub async fn replace_windows<V: 'static>(
-    opening: Vec<Task<Option<WindowHandle<V>>>>,
-    cx: &mut AsyncApp,
-) -> bool {
-    let opened: Vec<AnyWindowHandle> = futures::future::join_all(opening)
-        .await
-        .into_iter()
-        .flatten()
-        .map(Into::into)
-        .collect();
-    if opened.is_empty() {
-        return false;
-    }
-    cx.update(|cx| {
-        for handle in cx.windows() {
-            if handle.downcast::<V>().is_some() && !opened.contains(&handle) {
-                let _ = handle.update(cx, |_, window, _| window.remove_window());
-            }
-        }
-    });
-    true
-}
-
-/// A window that must not open twice.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(crate) enum SingleWindow {
-    Launcher,
-    Panel,
-    Osd,
-    Popup(Option<DisplayId>),
-}
-
-impl SingleWindow {
-    fn name(self) -> &'static str {
-        match self {
-            Self::Launcher => "launcher",
-            Self::Panel => "panel",
-            Self::Osd => "OSD",
-            Self::Popup(_) => "notification popup",
-        }
-    }
-}
-
-struct OpenPanel {
-    id: String,
-    handle: AnyWindowHandle,
-}
-
-/// What the shell has open besides its bar, dock and OSD.
+/// What the shell has open.
 #[derive(Default)]
 pub struct ShellWindows {
     /// Only one panel is open at a time.
-    panel: Option<OpenPanel>,
+    panel: Option<(PanelId, AnyWindowHandle)>,
     /// Whether `panel` is set, for the frame windows that catch clicks outside it.
     panel_open: Mutable<bool>,
-    launcher: Option<WindowHandle<Launcher>>,
     displays: HashMap<AnyWindowHandle, DisplayId>,
-    osd: Option<crate::osd::OsdWindowState>,
-    popups: HashMap<Option<DisplayId>, crate::notification::popup::PopupWindowState>,
-    /// Requested but not built yet.
-    opening: HashSet<SingleWindow>,
+    singles: HashMap<SingleKey, AnyWindowHandle>,
+    /// Singletons requested but not built yet.
+    opening: HashSet<SingleKey>,
 }
 
 impl Global for ShellWindows {}
@@ -529,23 +550,147 @@ impl ShellWindows {
         cx.set_global(Self::default());
     }
 
-    /// Open `window` unless it is already opening. Its state is only known once
-    /// it exists, so `build` records it.
-    pub(crate) fn open_single<V: Render + 'static>(
+    /// Open a `kind` window. A singleton already opening is not opened
+    /// again. gpui opens it on a later tick and cancels the request if the
+    /// task is dropped, so detach or await it; it logs a failure.
+    pub fn open<V: Render + 'static>(
         cx: &mut App,
-        window: SingleWindow,
+        kind: SurfaceKind,
+        display_id: Option<DisplayId>,
+        placement: Placement,
+        build: impl FnOnce(&mut Window, &mut App) -> Entity<V> + 'static,
+    ) -> Task<Option<WindowHandle<V>>> {
+        let options = window_options(&kind, display_id, placement);
+        Self::open_with(cx, kind, display_id, options, build)
+    }
+
+    fn open_with<V: Render + 'static>(
+        cx: &mut App,
+        kind: SurfaceKind,
+        display_id: Option<DisplayId>,
         options: WindowOptions,
         build: impl FnOnce(&mut Window, &mut App) -> Entity<V> + 'static,
+    ) -> Task<Option<WindowHandle<V>>> {
+        let key = kind.single_key(display_id);
+        if let Some(key) = key
+            && !cx.default_global::<Self>().opening.insert(key)
+        {
+            return Task::ready(None);
+        }
+        let open = cx.open_window(options, move |window, cx| {
+            let handle = window.window_handle();
+            Self::record_display(cx, handle, display_id);
+            if kind.click_through {
+                window.set_input_region(Some(&[]));
+            }
+            if let Some(key) = key {
+                cx.default_global::<Self>().singles.insert(key, handle);
+            }
+            build(window, cx)
+        });
+        cx.spawn(async move |cx| {
+            let opened = open
+                .await
+                .inspect_err(|err| tracing::warn!("Failed to open {} window: {err:#}", kind.name))
+                .ok();
+            if let Some(key) = key {
+                cx.update(|cx| cx.default_global::<Self>().opening.remove(&key));
+            }
+            opened
+        })
+    }
+
+    /// Open a `kind` window on each output of `displays` and, once one is
+    /// open, close every other `V`. If none opened, the old ones stay and
+    /// this returns false.
+    pub fn sync<V: Render + 'static>(
+        cx: &mut App,
+        kind: SurfaceKind,
+        displays: Displays,
+        place: impl Fn(Option<DisplayId>, &App) -> Placement,
+        build: impl Fn(Option<DisplayId>, &mut Context<V>) -> V + Clone + 'static,
+    ) -> Task<bool> {
+        let opening: Vec<_> = Self::targets(cx, displays)
+            .into_iter()
+            .map(|display_id| {
+                let build = build.clone();
+                let placement = place(display_id, cx);
+                Self::open(cx, kind, display_id, placement, move |_, cx| {
+                    cx.new(|cx| build(display_id, cx))
+                })
+            })
+            .collect();
+        cx.spawn(async move |cx| {
+            let opened: Vec<AnyWindowHandle> = futures::future::join_all(opening)
+                .await
+                .into_iter()
+                .flatten()
+                .map(Into::into)
+                .collect();
+            if opened.is_empty() {
+                tracing::warn!("No {} window opened; keeping the old ones", kind.name);
+                return false;
+            }
+            cx.update(|cx| {
+                for handle in cx.windows() {
+                    if handle.downcast::<V>().is_some() && !opened.contains(&handle) {
+                        let _ = handle.update(cx, |_, window, _| window.remove_window());
+                    }
+                }
+            });
+            true
+        })
+    }
+
+    /// Update the open `kind` singleton on `display_id`, or open it.
+    pub fn update_or_open<V: Render + 'static>(
+        cx: &mut App,
+        kind: SurfaceKind,
+        display_id: Option<DisplayId>,
+        placement: impl FnOnce(&App) -> Placement,
+        update: impl FnOnce(&mut V, &mut Context<V>),
+        build: impl FnOnce(&mut Window, &mut App) -> Entity<V> + 'static,
     ) {
-        if !cx.default_global::<Self>().opening.insert(window) {
+        if let Some(handle) = Self::single::<V>(cx, kind, display_id)
+            && handle.update(cx, |view, _, cx| update(view, cx)).is_ok()
+        {
             return;
         }
-        let open = open_window(cx, window.name(), options, build);
-        cx.spawn(async move |cx| {
-            open.await;
-            cx.update(|cx| cx.default_global::<Self>().opening.remove(&window));
-        })
-        .detach();
+        let placement = placement(cx);
+        Self::open(cx, kind, display_id, placement, build).detach();
+    }
+
+    /// The outputs to open on, or the compositor's choice when none is known.
+    pub fn targets(cx: &App, displays: Displays) -> Vec<Option<DisplayId>> {
+        let all: Vec<_> = match displays {
+            Displays::All => cx.displays().iter().map(|d| Some(d.id())).collect(),
+            Displays::Primary => vec![cx.primary_display().map(|d| d.id())],
+            Displays::Focused => Vec::new(),
+        };
+        if all.is_empty() { vec![None] } else { all }
+    }
+
+    /// The open `kind` singleton on `display_id`.
+    pub fn single<V: 'static>(
+        cx: &App,
+        kind: SurfaceKind,
+        display_id: Option<DisplayId>,
+    ) -> Option<WindowHandle<V>> {
+        let key = kind.single_key(display_id)?;
+        let handle = *cx.try_global::<Self>()?.singles.get(&key)?;
+        Self::is_alive(cx, handle).then(|| handle.downcast())?
+    }
+
+    /// Close the `kind` singletons on every output but `keep`.
+    pub fn close_singles(cx: &mut App, kind: SurfaceKind, keep: &[Option<DisplayId>]) {
+        let singles = &mut cx.default_global::<Self>().singles;
+        let closing: Vec<_> = singles
+            .extract_if(|(name, display_id), _| *name == kind.name && !keep.contains(display_id))
+            .map(|(_, handle)| handle)
+            .collect();
+        for handle in closing {
+            let _ = handle.update(cx, |_, window, _| window.remove_window());
+        }
     }
 
     fn is_alive(cx: &App, handle: AnyWindowHandle) -> bool {
@@ -555,27 +700,11 @@ impl ShellWindows {
     /// A panel or the launcher is open and holds the keyboard, so the
     /// compositor reports no focused toplevel.
     pub fn holds_keyboard_focus(cx: &App) -> bool {
-        let Some(this) = cx.try_global::<Self>() else {
-            return false;
-        };
-        this.panel
-            .as_ref()
-            .is_some_and(|panel| Self::is_alive(cx, panel.handle))
-            || this
-                .launcher
-                .is_some_and(|handle| Self::is_alive(cx, handle.into()))
+        Self::active_panel(cx).is_some()
+            || Self::single::<crate::launcher::Launcher>(cx, SurfaceKind::LAUNCHER, None).is_some()
     }
 
-    /// Remember the launcher window. Liveness is checked on use.
-    pub fn set_launcher(cx: &mut App, handle: Option<WindowHandle<Launcher>>) {
-        cx.default_global::<Self>().launcher = handle;
-    }
-
-    pub fn take_launcher(cx: &mut App) -> Option<WindowHandle<Launcher>> {
-        cx.default_global::<Self>().launcher.take()
-    }
-
-    pub fn record_display(cx: &mut App, handle: AnyWindowHandle, display_id: Option<DisplayId>) {
+    fn record_display(cx: &mut App, handle: AnyWindowHandle, display_id: Option<DisplayId>) {
         if let Some(display_id) = display_id {
             let open = cx.windows();
             let displays = &mut cx.default_global::<Self>().displays;
@@ -621,157 +750,105 @@ impl ShellWindows {
         cx: &App,
         with_dock: bool,
     ) -> gpui::Edges<Pixels> {
-        use ui::patterns::frame::edge_mut;
         let config = crate::config::Config::global(cx);
         let mut edges = gpui::Edges::all(px(0.));
-        let add = |edges: &mut gpui::Edges<Pixels>, edge: BarPosition, depth: f32| {
-            let slot = edge_mut(edges, edge.edge());
-            *slot += px(depth);
-        };
         let half = |vertical| f32::from(crate::state::max_zone(display_id, vertical, cx));
         let (gap, thickness) = config.bar.fit(half(config.bar.is_vertical()));
-        add(&mut edges, config.bar.position, gap + thickness);
+        *config.bar.position.of(&mut edges) += px(gap + thickness);
         for (edge, _) in crate::frame::strips(config) {
-            add(&mut edges, edge, crate::frame::thickness(half));
+            *edge.of(&mut edges) += px(crate::frame::thickness(half));
         }
         if with_dock && config.dock.reserve_space {
             let dock = &config.dock;
-            add(
-                &mut edges,
-                dock.position,
-                crate::dock::thickness(dock).min(half(dock.position.is_vertical()))
-                    + dock.edge_gap(),
-            );
+            *dock.position.of(&mut edges) += px(crate::dock::thickness(dock)
+                .min(half(dock.position.is_vertical()))
+                + dock.edge_gap());
         }
         edges
     }
 
-    pub(crate) fn osd(cx: &App) -> Option<crate::osd::OsdWindowState> {
-        cx.try_global::<Self>()?.osd.clone()
+    /// The open panel, if any.
+    pub fn active_panel(cx: &App) -> Option<PanelId> {
+        let (id, handle) = cx.try_global::<Self>()?.panel.as_ref()?;
+        Self::is_alive(cx, *handle).then(|| id.clone())
     }
 
-    pub(crate) fn set_osd(cx: &mut App, state: Option<crate::osd::OsdWindowState>) {
-        cx.default_global::<Self>().osd = state;
-    }
-
-    pub(crate) fn take_popups(
-        cx: &mut App,
-    ) -> HashMap<Option<DisplayId>, crate::notification::popup::PopupWindowState> {
-        std::mem::take(&mut cx.default_global::<Self>().popups)
-    }
-
-    pub(crate) fn set_popups(
-        cx: &mut App,
-        popups: HashMap<Option<DisplayId>, crate::notification::popup::PopupWindowState>,
-    ) {
-        cx.default_global::<Self>().popups = popups;
-    }
-
-    /// The ID of the open panel, if any.
-    pub fn active_panel_id(cx: &App) -> Option<String> {
-        let this = cx.try_global::<Self>()?;
-        let panel = this.panel.as_ref()?;
-        Self::is_alive(cx, panel.handle).then(|| panel.id.clone())
-    }
-
-    /// Whether the panel with this ID is open.
-    pub fn is_panel_open(cx: &App, panel_id: &str) -> bool {
-        Self::active_panel_id(cx).as_deref() == Some(panel_id)
-    }
-
-    /// Open this panel on `window`'s output, or close it if it is the one
-    /// open. Any other panel closes first.
+    /// Open this bar panel on `window`'s output, under `at` and sized by
+    /// `cap`, or close it if it is the one open. Any other panel closes first.
     pub fn toggle_panel<V: Render + 'static>(
         cx: &mut App,
         window: &Window,
-        panel_id: &str,
-        config: PanelConfig,
+        id: PanelId,
+        at: PanelAnchor,
+        cap: fn() -> Size<Pixels>,
         build: impl FnOnce(&mut Context<V>) -> V + 'static,
     ) {
+        let edge = crate::config::Config::global(cx).bar.position;
+        // gpui's Wayland displays have no visible bounds of their own.
+        let display = Self::display_bounds(cx, window).unwrap_or_else(|| window.bounds());
+        let usable = ui::patterns::frame::frame_hole(display, panel_gaps(cx));
+        let (click, island) = match at {
+            PanelAnchor::Click(click) => (click, None),
+            PanelAnchor::Island(island) => (island.center(), Some(island)),
+        };
+        let size = PanelSize::fit_height(cap);
+        let placement = place_panel(edge, click, island, size.initial(), display, usable);
         let display_id = Self::display_for_window(cx, window);
-        Self::toggle_panel_on_display(cx, panel_id, config, display_id, build)
+        Self::toggle_panel_on_display(cx, display_id, id, size, placement, build)
     }
 
-    /// [`Self::toggle_panel`] on an explicitly selected output.
+    /// [`Self::toggle_panel`] on an explicitly selected output, at `placement`.
     pub fn toggle_panel_on_display<V: Render + 'static>(
         cx: &mut App,
-        panel_id: &str,
-        config: PanelConfig,
         display_id: Option<DisplayId>,
+        id: PanelId,
+        size: PanelSize,
+        placement: Placement,
         build: impl FnOnce(&mut Context<V>) -> V + 'static,
     ) {
-        if let Some(open) = Self::set_panel(cx, None) {
+        if let Some((open, handle)) = Self::set_panel(cx, None) {
             // A panel that already closed itself does not count as a toggle.
             let was_open = cx
-                .update_window(open.handle, |_, window, _cx| {
-                    window.remove_window();
-                })
+                .update_window(handle, |_, window, _cx| window.remove_window())
                 .is_ok();
-            if was_open && open.id == panel_id {
+            if was_open && open == id {
                 return;
             }
         }
 
-        let edge = crate::config::Config::global(cx).bar.position.edge();
+        let edge = crate::config::Config::global(cx).bar.position;
         cx.set_global(ui::patterns::PanelEdge(edge));
 
-        let initial = config.size.initial();
-        let vertical_margin = px(config.margin.0 + config.margin.2);
-        let window_options = WindowOptions {
-            display_id,
-            titlebar: None,
-            window_bounds: Some(WindowBounds::Windowed(Bounds {
-                origin: Point::new(px(0.), px(0.)),
-                size: initial,
-            })),
-            app_id: Some(format!("gpuishell-panel-{}", panel_id)),
-            window_background: WindowBackgroundAppearance::Transparent,
-            kind: WindowKind::LayerShell(LayerShellOptions {
-                namespace: config.namespace,
-                layer: Layer::Overlay,
-                anchor: config.anchor,
-                exclusive_zone: None,
-                margin: Some((
-                    px(config.margin.0),
-                    px(config.margin.1),
-                    px(config.margin.2),
-                    px(config.margin.3),
-                )),
-                keyboard_interactivity: KeyboardInteractivity::OnDemand,
-                ..Default::default()
-            }),
-            focus: true,
-            ..Default::default()
-        };
-
-        let size = config.size;
-        let id = panel_id.to_string();
-        Self::open_single(
-            cx,
-            SingleWindow::Panel,
-            window_options,
-            move |window, cx| {
-                window.set_rem_size(cx.theme().font_size());
-                let handle = window.window_handle();
-                Self::record_display(cx, handle, display_id);
-                Self::set_panel(cx, Some(OpenPanel { id, handle }));
-                cx.new(|cx| {
-                    // Panels also close themselves (Escape, picking an entry).
-                    cx.on_release(move |_, cx| Self::forget_panel(cx, handle))
-                        .detach();
-                    PanelHost {
-                        content: cx.new(build),
-                        size,
-                        vertical_margin,
-                        fit: WindowFit::default(),
-                    }
-                })
-            },
-        );
+        let vertical_margin = placement
+            .margin
+            .map_or(px(0.), |(top, _, bottom, _)| top + bottom);
+        let kind = id.kind();
+        let mut options = window_options(&kind, display_id, placement);
+        options.app_id = Some(id.app_id());
+        Self::open_with(cx, kind, display_id, options, move |window, cx| {
+            window.set_rem_size(cx.theme().font_size());
+            let handle = window.window_handle();
+            Self::set_panel(cx, Some((id, handle)));
+            cx.new(|cx| {
+                // Panels also close themselves (Escape, picking an entry).
+                cx.on_release(move |_, cx| Self::forget_panel(cx, handle))
+                    .detach();
+                PanelHost {
+                    content: cx.new(build),
+                    size,
+                    vertical_margin,
+                    fit: WindowFit::default(),
+                }
+            })
+        })
+        .detach();
     }
 
     /// Replace the tracked panel, returning the previous one.
-    fn set_panel(cx: &mut App, panel: Option<OpenPanel>) -> Option<OpenPanel> {
+    fn set_panel(
+        cx: &mut App,
+        panel: Option<(PanelId, AnyWindowHandle)>,
+    ) -> Option<(PanelId, AnyWindowHandle)> {
         let this = cx.default_global::<Self>();
         this.panel_open.set_neq(panel.is_some());
         std::mem::replace(&mut this.panel, panel)
@@ -780,11 +857,7 @@ impl ShellWindows {
     /// Stop tracking `handle` once its window is gone.
     fn forget_panel(cx: &mut App, handle: AnyWindowHandle) {
         let this = cx.default_global::<Self>();
-        if this
-            .panel
-            .as_ref()
-            .is_some_and(|open| open.handle == handle)
-        {
+        if this.panel.as_ref().is_some_and(|(_, open)| *open == handle) {
             Self::set_panel(cx, None);
         }
     }
@@ -796,14 +869,94 @@ impl ShellWindows {
 
     /// Close the open panel, if any.
     pub fn close_panel(cx: &mut App) {
-        if let Some(open) = Self::set_panel(cx, None) {
+        if let Some((_, handle)) = Self::set_panel(cx, None) {
             // A panel closing itself is mid-update and `update_window` would
             // fail, leaving it open but untracked; remove it once that ends.
             cx.defer(move |cx| {
-                let _ = cx.update_window(open.handle, |_, window, _cx| {
+                let _ = cx.update_window(handle, |_, window, _cx| {
                     window.remove_window();
                 });
             });
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{PanelId, SurfaceKind, align_to_island, place_panel};
+    use gpui::{Bounds, DisplayId, Edges, point, px, size};
+    use ui::patterns::BarEdge;
+    use ui::patterns::frame::frame_hole;
+
+    #[test]
+    fn singletons_are_one_per_output_or_one_in_all() {
+        let output = Some(DisplayId::from(7));
+        assert_eq!(SurfaceKind::BAR.single_key(output), None);
+        assert_eq!(
+            SurfaceKind::POPUP.single_key(output),
+            Some(("notification popup", output))
+        );
+        assert_eq!(
+            SurfaceKind::LAUNCHER.single_key(output),
+            Some(("launcher", None))
+        );
+        assert_eq!(SurfaceKind::OSD.single_key(None), Some(("OSD", None)));
+    }
+
+    #[test]
+    fn panels_keep_their_old_app_ids() {
+        assert_eq!(PanelId::Mpris.app_id(), "gpuishell-panel-mpris");
+        assert_eq!(
+            PanelId::Tray("nm".into()).app_id(),
+            "gpuishell-panel-systray-nm"
+        );
+        assert_eq!(
+            PanelId::DockMenu("firefox".into()).app_id(),
+            "gpuishell-panel-dock-context-firefox"
+        );
+    }
+
+    #[test]
+    fn a_panel_centres_on_its_click_wherever_the_output_sits() {
+        let place = |origin: f32| {
+            let display = Bounds::new(point(px(origin), px(0.)), size(px(1920.), px(1280.)));
+            place_panel(
+                BarEdge::Top,
+                point(px(origin + 1416.), px(20.)),
+                None,
+                size(px(380.), px(600.)),
+                display,
+                frame_hole(display, Edges::all(px(12.))),
+            )
+        };
+        assert_eq!(place(0.), place(1920.));
+        assert_eq!(place(0.).margin, Some((px(12.), px(314.), px(0.), px(0.))));
+    }
+
+    #[test]
+    fn a_panel_near_a_screen_edge_lines_up_with_its_island() {
+        let range = (12., 1920. - 12. - 420.);
+        let island = |start, end| Some((start, end));
+        assert_eq!(
+            align_to_island(1600., island(1700., 1840.), 420., range),
+            1420.
+        );
+        assert_eq!(align_to_island(-100., island(40., 200.), 420., range), 40.);
+        assert_eq!(align_to_island(700., island(800., 900.), 420., range), 700.);
+        assert_eq!(align_to_island(1600., None, 420., range), range.1);
+        assert_eq!(
+            align_to_island(range.1, island(1700., 1840.), 420., range),
+            range.1
+        );
+        assert_eq!(
+            align_to_island(range.0, island(40., 200.), 420., range),
+            range.0
+        );
+
+        let vertical = (12., 1080. - 12. - 540.);
+        assert_eq!(
+            align_to_island(680., island(900., 1000.), 540., vertical),
+            460.
+        );
     }
 }

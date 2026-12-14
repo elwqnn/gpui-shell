@@ -9,26 +9,76 @@ pub use parts::{Chrome, IslandMember, Shell};
 pub use spec::{BarSpec, BarStyle, island_radius};
 
 use gpui::{
-    AnyElement, App, ElementId, FontWeight, Hsla, IntoElement, Pixels, Point, RenderOnce, Window,
-    div, point, prelude::*, px,
+    AnyElement, App, Edges, ElementId, FontWeight, Hsla, IntoElement, Pixels, Point, RenderOnce,
+    Window, div, point, prelude::*, px,
 };
 
 use crate::motion::{self, mix};
 use crate::theme::border_width;
 use crate::{ActiveTheme, Spacing, StyledExt, Surface, TextSize};
 
-/// Which screen edge the bar is anchored to.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// A screen edge: where the bar, the dock or a panel sits. Config spells it
+/// in lowercase (`bar.position`, `dock.position`).
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Eq,
+    Hash,
+    Default,
+    serde::Serialize,
+    serde::Deserialize,
+    strum::Display,
+    strum::EnumIter,
+    strum::IntoStaticStr,
+)]
+#[serde(rename_all = "lowercase")]
 pub enum BarEdge {
-    Top,
-    Bottom,
+    /// Left edge of the screen.
     Left,
+    /// Right edge of the screen.
     Right,
+    /// Top edge of the screen.
+    #[default]
+    Top,
+    /// Bottom edge of the screen.
+    Bottom,
 }
 
 impl BarEdge {
     pub fn is_vertical(self) -> bool {
         matches!(self, BarEdge::Left | BarEdge::Right)
+    }
+
+    /// This edge's side of `edges`.
+    pub fn of(self, edges: &mut Edges<Pixels>) -> &mut Pixels {
+        match self {
+            BarEdge::Top => &mut edges.top,
+            BarEdge::Right => &mut edges.right,
+            BarEdge::Bottom => &mut edges.bottom,
+            BarEdge::Left => &mut edges.left,
+        }
+    }
+
+    /// `style` offset `distance` from this edge.
+    pub fn offset<S: Styled>(self, style: S, distance: Pixels) -> S {
+        match self {
+            BarEdge::Bottom => style.bottom(distance),
+            BarEdge::Top => style.top(distance),
+            BarEdge::Left => style.left(distance),
+            BarEdge::Right => style.right(distance),
+        }
+    }
+
+    /// `style` with a hairline on its side away from this edge.
+    pub fn inner_border<S: Styled>(self, style: S) -> S {
+        match self {
+            BarEdge::Top => style.border_b(border_width()),
+            BarEdge::Bottom => style.border_t(border_width()),
+            BarEdge::Left => style.border_r(border_width()),
+            BarEdge::Right => style.border_l(border_width()),
+        }
     }
 
     /// `distance` toward this edge of the screen.
@@ -202,22 +252,12 @@ impl RenderOnce for BarSurface {
                 .items_center()
                 .px(Self::vertical_edge_padding() + self.inset)
                 .py(Spacing::Medium.pixels())
-                .when(border && edge == BarEdge::Left, |el| {
-                    el.border_r(border_width())
-                })
-                .when(border && edge == BarEdge::Right, |el| {
-                    el.border_l(border_width())
-                })
+                .when(border, |el| edge.inner_border(el))
         } else {
             root.items_center()
                 .px(self.padding)
                 .py(self.inset)
-                .when(border && edge == BarEdge::Top, |el| {
-                    el.border_b(border_width())
-                })
-                .when(border && edge == BarEdge::Bottom, |el| {
-                    el.border_t(border_width())
-                })
+                .when(border, |el| edge.inner_border(el))
         };
 
         let gap = self.segment_gap;

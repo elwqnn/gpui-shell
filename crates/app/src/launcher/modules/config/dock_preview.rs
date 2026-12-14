@@ -8,8 +8,8 @@ use ui::{ActiveTheme, Fade, Opacity, Radius, border_width, dimension, glow_shado
 use super::bar_preview::bar_zone;
 use super::preview::{hit_zones, set_field};
 use super::schema::ConfigPath;
-use crate::bar::config::BarPosition;
 use crate::dock::config::{DockConfig, DockHoverEffect, DockVisibility};
+use ui::patterns::BarEdge;
 use ui::patterns::dock::{dock_padding, dock_row_at, magnify_growth};
 use ui::patterns::preview::{
     SCALE, captioned, legible, screen, stand_in_dot, stand_in_window, unit,
@@ -63,12 +63,7 @@ pub fn dock_preview(path: &ConfigPath<DockConfig>, cx: &App) -> AnyElement {
             if matches!(effect, DockHoverEffect::Lift | DockHoverEffect::MagnifyLift) {
                 // Twice the scaled lift: a quarter of the real one is invisible.
                 let lift = dimension(|s| s.dock_lift) * (SCALE * 2.);
-                dot = dot.relative().map(|dot| match position {
-                    BarPosition::Left => dot.left(lift),
-                    BarPosition::Right => dot.right(lift),
-                    BarPosition::Top => dot.top(lift),
-                    BarPosition::Bottom => dot.bottom(lift),
-                });
+                dot = position.offset(dot.relative(), lift);
             }
             if effect == DockHoverEffect::Glow {
                 dot = dot.shadow(glow_shadow(colors.accent.fade(Opacity::Soft)));
@@ -118,24 +113,24 @@ pub fn dock_preview(path: &ConfigPath<DockConfig>, cx: &App) -> AnyElement {
 
 /// Stretch `layer` along `position`'s edge, `offset` in from it, so its
 /// children sit along the edge as justified.
-fn along_edge(layer: Div, position: BarPosition, offset: Pixels) -> Div {
+fn along_edge(layer: Div, position: BarEdge, offset: Pixels) -> Div {
     match position {
-        BarPosition::Left => layer.top_0().bottom_0().left(offset).flex_col(),
-        BarPosition::Right => layer.top_0().bottom_0().right(offset).flex_col(),
-        BarPosition::Top => layer.left_0().right_0().top(offset),
-        BarPosition::Bottom => layer.left_0().right_0().bottom(offset),
+        BarEdge::Left => layer.top_0().bottom_0().left(offset).flex_col(),
+        BarEdge::Right => layer.top_0().bottom_0().right(offset).flex_col(),
+        BarEdge::Top => layer.left_0().right_0().top(offset),
+        BarEdge::Bottom => layer.left_0().right_0().bottom(offset),
     }
 }
 
 /// A window whose side towards the dock's edge stops `near` from it: over
 /// the dock, it is the reason a dodging dock hides; short of it, what a
 /// reserved dock keeps windows to.
-fn window_near_edge(position: BarPosition, near: Pixels, cx: &App) -> impl IntoElement {
+fn window_near_edge(position: BarEdge, near: Pixels, cx: &App) -> impl IntoElement {
     let far = unit() * 22.;
     stand_in_window(cx).absolute().map(|window| match position {
-        BarPosition::Left => window.top(far).bottom(far).right(far).left(near),
-        BarPosition::Right => window.top(far).bottom(far).left(far).right(near),
-        BarPosition::Top => window.left(far).right(far).bottom(far).top(near),
-        BarPosition::Bottom => window.left(far).right(far).top(far).bottom(near),
+        BarEdge::Left => window.top(far).bottom(far).right(far).left(near),
+        BarEdge::Right => window.top(far).bottom(far).left(far).right(near),
+        BarEdge::Top => window.left(far).right(far).bottom(far).top(near),
+        BarEdge::Bottom => window.left(far).right(far).top(far).bottom(near),
     })
 }

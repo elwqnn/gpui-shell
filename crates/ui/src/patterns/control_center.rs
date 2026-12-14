@@ -16,6 +16,14 @@ use crate::{
     tooltip_above, v_flex,
 };
 
+/// The control center window: its width and the height its content fits under.
+pub fn panel_size() -> gpui::Size<gpui::Pixels> {
+    gpui::size(
+        dimension(|s| s.control_center_width),
+        dimension(|s| s.control_center_max_height),
+    )
+}
+
 pub fn icon_button(
     id: impl Into<SharedString>,
     icon: IconName,

@@ -10,12 +10,12 @@ use ui::patterns::Chrome;
 use ui::patterns::bar::parts;
 
 use super::{BarCtx, BarWidget, BarWidgetDescriptor, BarWidgetMeta, boxed, style};
-use crate::config::{ActiveConfig, Config};
+use crate::config::ActiveConfig;
 use crate::launcher::modules::config::schema::Field;
 use crate::state::{AppState, Watched};
 use crate::status::Status;
 use crate::status::media::NowPlaying;
-use crate::windows::{PanelConfig, PanelSize, ShellWindows, panel_placement_from_event};
+use crate::windows::{PanelAnchor, PanelId, ShellWindows};
 
 mod panel;
 pub use panel::MprisPanel;
@@ -48,23 +48,14 @@ impl Mpris {
     }
 
     fn toggle_panel(&self, at: Point<Pixels>, window: &Window, cx: &mut App) {
-        let config = Config::global(cx);
-        let size = PanelSize::fit_height(|| {
-            gpui::size(
-                ui::dimension(|s| s.media_width),
-                ui::dimension(|s| s.media_max_height),
-            )
-        });
-        let (anchor, margin) =
-            panel_placement_from_event(config.bar.position, at, window, cx, size.initial());
-        let config = PanelConfig {
-            size,
-            anchor,
-            margin,
-            namespace: "mpris-panel".to_string(),
-        };
-
-        ShellWindows::toggle_panel(cx, window, "mpris", config, MprisPanel::new);
+        ShellWindows::toggle_panel(
+            cx,
+            window,
+            PanelId::Mpris,
+            PanelAnchor::Click(at),
+            ui::patterns::media::panel_size,
+            MprisPanel::new,
+        );
     }
 }
 

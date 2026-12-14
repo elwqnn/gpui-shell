@@ -1,13 +1,10 @@
 //! Tooltip - a small chip shown when hovering an interactive element.
 
-use std::cell::Cell;
-use std::rc::Rc;
-
 use crate::theme::{ActiveTheme, Color, Radius, Spacing, TextRole, dimension, popover_shadow};
 use gpui::{
     AnyElement, AnyView, App, Bounds, Context, Div, ElementId, FontStyle, Hsla, IntoElement,
     ParentElement, Pixels, Point, Render, SharedString, Size, Stateful, Styled, TextRun, Window,
-    canvas, div, font, point, prelude::*, px, size,
+    div, font, point, prelude::*, px, size,
 };
 
 use crate::components::label::{Label, LabelCommon};
@@ -159,21 +156,13 @@ pub fn tooltip_above(
     title: impl Into<SharedString>,
     child: impl IntoElement,
 ) -> Stateful<Div> {
-    let control = Rc::new(Cell::new(None));
-    let record = control.clone();
+    let control = crate::BoundsSlot::default();
     let title = title.into();
     h_flex()
         .id(id)
         .flex_none()
         .child(child)
-        .child(
-            canvas(
-                move |bounds, _, _| record.set(Some(bounds)),
-                |_, _, _, _| {},
-            )
-            .absolute()
-            .size_full(),
-        )
+        .child(crate::bounds_of(&control))
         .tooltip(move |window, cx| {
             let tooltip = Tooltip::new(title.clone());
             let tooltip = match control.get() {

@@ -14,7 +14,7 @@ impl Default for MprisConfig {
     fn default() -> Self {
         Self {
             show_cover: true,
-            max_width: 220.0,
+            max_width: ui::patterns::bar::parts::MEDIA_MAX_WIDTH,
         }
     }
 }

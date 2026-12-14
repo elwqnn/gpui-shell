@@ -86,9 +86,8 @@ async fn main() {
         // Register keybindings
         keybinds::register(cx);
 
+        // The frame, bar and dock, in that order.
         bar::init(cx);
-        frame::init(cx);
-        dock::init(cx);
         notification::init(cx);
         osd::init(cx);
         launcher::init(cx);

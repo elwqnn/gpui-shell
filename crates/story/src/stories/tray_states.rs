@@ -71,8 +71,8 @@ fn submenu() -> Vec<TrayRow> {
 
 fn tray(rows: fn() -> Vec<TrayRow>, cx: &mut App) -> AnyView {
     panel_story(
-        |s| s.tray_width,
-        None,
+        ui::patterns::tray::menu_size,
+        false,
         move |scroll| TrayMenu {
             scroll: scroll.clone(),
             rows: rows(),

@@ -1,4 +1,4 @@
-use gpui::{App, Bounds, DisplayId, Size, point, px};
+use gpui::{App, Bounds, DisplayId, Size, point, px, size};
 
 use super::config::DockGeometry;
 
@@ -49,35 +49,18 @@ pub(super) fn dock_bounds_in_compositor_space(
     } else {
         1.0
     };
-    let monitor_width = monitor.width as f32 / scale;
-    let monitor_height = monitor.height as f32 / scale;
-    let dock_width: f32 = dock_size.width.into();
-    let dock_height: f32 = dock_size.height.into();
-    let gap = geometry.gap;
-    let (x, y) = match geometry.position {
-        crate::bar::config::BarPosition::Top => (
-            monitor.x as f32 + geometry.along(monitor_width, dock_width),
-            monitor.y as f32 + gap,
+    let monitor = Bounds::new(
+        point(px(monitor.x as f32), px(monitor.y as f32)),
+        size(
+            px(monitor.width as f32 / scale),
+            px(monitor.height as f32 / scale),
         ),
-        crate::bar::config::BarPosition::Bottom => (
-            monitor.x as f32 + geometry.along(monitor_width, dock_width),
-            monitor.y as f32 + monitor_height - dock_height - gap,
-        ),
-        crate::bar::config::BarPosition::Left => (
-            monitor.x as f32 + gap,
-            monitor.y as f32 + geometry.along(monitor_height, dock_height),
-        ),
-        crate::bar::config::BarPosition::Right => (
-            monitor.x as f32 + monitor_width - dock_width - gap,
-            monitor.y as f32 + geometry.along(monitor_height, dock_height),
-        ),
-    };
-
-    Bounds::new(point(px(x), px(y)), dock_size)
+    );
+    geometry.place(monitor, dock_size)
 }
 
 pub(super) fn hidden_strip_size(
-    position: crate::bar::config::BarPosition,
+    position: ui::patterns::BarEdge,
     dock_size: Size<gpui::Pixels>,
 ) -> Size<gpui::Pixels> {
     if position.is_vertical() {

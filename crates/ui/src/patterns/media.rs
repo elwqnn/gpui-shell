@@ -14,6 +14,14 @@ use crate::{
     Toggleable, dimension, format, h_flex, v_flex,
 };
 
+/// The media panel window: its width and the height its content fits under.
+pub fn panel_size() -> gpui::Size<gpui::Pixels> {
+    gpui::size(
+        dimension(|s| s.media_width),
+        dimension(|s| s.media_max_height),
+    )
+}
+
 /// `volume` is 0 to 100.
 fn volume_label(volume: f64) -> String {
     crate::format::percent(volume.clamp(0., 100.))

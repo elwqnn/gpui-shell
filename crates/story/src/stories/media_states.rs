@@ -82,8 +82,8 @@ fn no_controls() -> Vec<MediaPlayer> {
 
 fn media(players: fn() -> Vec<MediaPlayer>, cx: &mut App) -> AnyView {
     panel_story(
-        |s| s.media_width,
-        None,
+        ui::patterns::media::panel_size,
+        false,
         move |scroll| MediaPanel {
             scroll: scroll.clone(),
             players: players(),

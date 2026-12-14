@@ -11,10 +11,9 @@ use std::rc::Rc;
 use std::time::Instant;
 
 use gpui::{
-    AnimationExt as _, AnyElement, App, Bounds, ClickEvent, Context, ElementId, Entity, EntityId,
-    FocusHandle, Focusable, MouseButton, Point, SharedString, Size, Subscription, Window,
-    WindowBackgroundAppearance, WindowBounds, WindowKind, WindowOptions, div, layer_shell::*,
-    point, prelude::*, px,
+    AnimationExt as _, AnyElement, App, ClickEvent, Context, ElementId, Entity, EntityId,
+    FocusHandle, Focusable, MouseButton, SharedString, Size, Subscription, Window, div,
+    layer_shell::Anchor, point, prelude::*, px,
 };
 use ui::patterns::{
     ActionBar, ActionHint, Facets as FacetsView, IndexRow, LauncherFrame, MenuEntry, MenuView,
@@ -34,6 +33,7 @@ use crate::config::Config;
 use crate::keybinds::{
     Cancel, Confirm, CursorDown, CursorUp, PageDown, PageUp, SecondaryConfirm, ToggleActions,
 };
+use crate::windows::{Placement, ShellWindows, SurfaceKind};
 
 /// Rows to jump on Page Up/Down.
 const ROWS_PER_PAGE: usize = 7;
@@ -1293,8 +1293,7 @@ enum NavKey {
     Enter,
 }
 
-fn close(window: &mut Window, cx: &mut App) {
-    crate::windows::ShellWindows::set_launcher(cx, None);
+fn close(window: &mut Window, _cx: &mut App) {
     window.remove_window();
 }
 
@@ -1418,55 +1417,35 @@ pub fn toggle(input: Option<String>, cx: &mut App) {
 }
 
 fn show(start: Option<Start>, cx: &mut App) {
-    if let Some(handle) = crate::windows::ShellWindows::take_launcher(cx) {
-        if let Some(start) = start {
-            let update_result = handle.update(cx, |launcher, _, cx| launcher.apply(start, cx));
-            if update_result.is_ok() {
-                crate::windows::ShellWindows::set_launcher(cx, Some(handle));
-                return;
-            }
+    let kind = SurfaceKind::LAUNCHER;
+    if let Some(handle) = ShellWindows::single::<Launcher>(cx, kind, None) {
+        if let Some(start) = start
+            && handle
+                .update(cx, |launcher, _, cx| launcher.apply(start, cx))
+                .is_ok()
+        {
+            return;
         }
-        let _ = handle.update(cx, |_, window, _| {
-            window.remove_window();
-        });
+        let _ = handle.update(cx, |_, window, _| window.remove_window());
         return;
     }
 
-    let cfg = Config::global(cx).launcher.clone();
-    crate::windows::ShellWindows::open_single(
-        cx,
-        crate::windows::SingleWindow::Launcher,
-        WindowOptions {
-            titlebar: None,
-            window_bounds: Some(WindowBounds::Windowed(Bounds {
-                origin: Point::new(px(0.), px(0.)),
-                size: launcher_size(&cfg, cx),
-            })),
-            app_id: Some("gpuishell-launcher".to_string()),
-            window_background: WindowBackgroundAppearance::Transparent,
-            kind: WindowKind::LayerShell(LayerShellOptions {
-                namespace: "launcher".to_string(),
-                layer: Layer::Overlay,
-                anchor: Anchor::TOP,
-                exclusive_zone: None,
-                margin: Some((
-                    px(cfg.margin_top),
-                    px(cfg.margin_right),
-                    px(cfg.margin_bottom),
-                    px(cfg.margin_left),
-                )),
-                keyboard_interactivity: KeyboardInteractivity::Exclusive,
-                ..Default::default()
-            }),
-            focus: true,
-            ..Default::default()
-        },
-        move |window, cx| {
-            let handle = window.window_handle().downcast();
-            crate::windows::ShellWindows::set_launcher(cx, handle);
-            cx.new(|cx| Launcher::new(start, cx))
-        },
-    );
+    let cfg = &Config::global(cx).launcher;
+    let placement = Placement {
+        size: launcher_size(cfg, cx),
+        anchor: Anchor::TOP,
+        margin: Some((
+            px(cfg.margin_top),
+            px(cfg.margin_right),
+            px(cfg.margin_bottom),
+            px(cfg.margin_left),
+        )),
+        exclusive_zone: None,
+    };
+    ShellWindows::open(cx, kind, None, placement, move |_, cx| {
+        cx.new(|cx| Launcher::new(start, cx))
+    })
+    .detach();
 }
 
 #[cfg(test)]

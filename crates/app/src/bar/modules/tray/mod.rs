@@ -1,6 +1,6 @@
 //! System tray widget displaying StatusNotifierItem icons.
 
-use crate::windows::{PanelConfig, PanelSize, ShellWindows, panel_placement_from_event};
+use crate::windows::{PanelAnchor, PanelId, ShellWindows};
 use gpui::{
     AnyElement, App, ClickEvent, Context, ElementId, Hsla, Pixels, Point, Render, RenderImage,
     ScrollHandle, SharedString, Window, div, img, prelude::*, px,
@@ -17,7 +17,6 @@ use ui::patterns::bar::parts;
 use ui::patterns::tray::{TrayMenu, TrayMenuItem, TrayRow, menu_check};
 
 use super::{BarCtx, BarWidget, BarWidgetDescriptor, BarWidgetMeta, boxed};
-use crate::config::Config;
 use crate::launcher::modules::config::schema::{Field, token};
 use crate::state::{AppState, Watched};
 use crate::status::identity::{self, Kind};
@@ -149,7 +148,6 @@ impl Tray {
     /// Opens menu panel if the item has a menu, otherwise calls Activate.
     fn on_item_click(&self, item: &TrayItem, at: Point<Pixels>, window: &Window, cx: &mut App) {
         if let Some(menu) = item.menu.clone() {
-            let panel_id = format!("systray-{}", item.name);
             let item_name = item.name.clone();
             // Apps may build the menu only on AboutToShow; the panel picks up
             // the new layout through its subscription.
@@ -157,26 +155,14 @@ impl Tray {
                 item_name: item_name.clone(),
                 menu_id: 0,
             });
-            let config = Config::global(cx);
-            let size = PanelSize::fit_height(|| {
-                gpui::size(
-                    ui::dimension(|s| s.tray_width),
-                    ui::dimension(|s| s.tray_max_height),
-                )
-            });
-            let (anchor, margin) =
-                panel_placement_from_event(config.bar.position, at, window, cx, size.initial());
-
-            let config = PanelConfig {
-                size,
-                anchor,
-                margin,
-                namespace: "systray-menu".to_string(),
-            };
-
-            ShellWindows::toggle_panel(cx, window, &panel_id, config, move |cx| {
-                TrayMenuPanel::new(menu, item_name, cx)
-            });
+            ShellWindows::toggle_panel(
+                cx,
+                window,
+                PanelId::Tray(item.name.clone()),
+                PanelAnchor::Click(at),
+                ui::patterns::tray::menu_size,
+                move |cx| TrayMenuPanel::new(menu, item_name, cx),
+            );
         } else {
             // No menu — activate the item directly (e.g. show window)
             self.subscriber.dispatch(TrayCommand::Activate {

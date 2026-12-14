@@ -9,8 +9,6 @@
 2 crates/app/src/bar/view.rs
 # reveal and first-hide delays, behaviour not motion; the 1 px minimum layer-shell length
 3 crates/app/src/dock/mod.rs
-# the startup retry timer, not motion
-1 crates/app/src/dock/window.rs
 # exclusive_zone -1 is the layer-shell "ignore other zones" value
 1 crates/app/src/frame.rs
 # socket timeouts and poll interval, not design
@@ -27,12 +25,14 @@
 1 crates/app/src/notification/popup.rs
 # the 1920x1080 fallback when no display is known
 2 crates/app/src/state.rs
+# the 1 px minimum layer-shell size of a fitted panel; counted since the tests moved below it
+3 crates/app/src/windows.rs
 # story chrome: the example rule and scroll fade, not a shell surface
 3 crates/story/src/layout.rs
 # demo layout of the component showcase, not a shell surface
 33 crates/story/src/showcase.rs
-# fixture data: the mpris widget's max_width config default, and the fixture screen
-3 crates/story/src/stories/bar_states.rs
+# fixture data: the fixture screen
+2 crates/story/src/stories/bar_states.rs
 # fixture data: the panel height the tooltip clamp is shown against
 1 crates/story/src/stories/control_center_states.rs
 # demo layout of a component story
@@ -87,6 +87,8 @@
 1 crates/ui/src/components/scroll_metrics.rs
 # undoes the 1 px pointer offset gpui adds to a tooltip
 2 crates/ui/src/components/tooltip.rs
+# the mpris widget's max_width config default, shared with the story
+1 crates/ui/src/patterns/bar/parts.rs
 # floating.gap is a config.toml key, bounded like the island margin token
 1 crates/ui/src/patterns/bar/spec.rs
 # magnify, icon and glyph fill ratios, not dimensions

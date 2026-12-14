@@ -45,5 +45,19 @@ pub fn init(cx: &mut gpui::App) {
     cx.set_global(UiInitialized);
 }
 
+/// Where something was painted, for a click handler or a popover that
+/// anchors to it.
+pub type BoundsSlot = std::rc::Rc<std::cell::Cell<Option<gpui::Bounds<gpui::Pixels>>>>;
+
+/// An invisible child that records its `relative()` parent's bounds into
+/// `slot` on each paint.
+pub fn bounds_of(slot: &BoundsSlot) -> impl gpui::IntoElement {
+    use gpui::Styled;
+    let slot = slot.clone();
+    gpui::canvas(move |bounds, _, _| slot.set(Some(bounds)), |_, _, _, _| {})
+        .absolute()
+        .size_full()
+}
+
 struct UiInitialized;
 impl gpui::Global for UiInitialized {}

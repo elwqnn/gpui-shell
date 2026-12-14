@@ -4,8 +4,8 @@
 //! `component` crate, adapted to the shell's theme tokens.
 
 use gpui::{
-    AnyElement, AnyView, App, AppContext, Context, IntoElement, ParentElement, Render, RenderOnce,
-    ScrollHandle, SharedString, Styled, Window, div, prelude::FluentBuilder, px,
+    AnyElement, AnyView, App, AppContext, Context, IntoElement, ParentElement, Pixels, Render,
+    RenderOnce, ScrollHandle, SharedString, Size, Styled, Window, div, prelude::FluentBuilder, px,
 };
 use ui::*;
 
@@ -111,32 +111,34 @@ pub fn example_group(
 
 struct PanelStory {
     scroll: ScrollHandle,
-    width: fn(&SizeTokens) -> f32,
-    height: Option<fn(&SizeTokens) -> f32>,
+    size: fn() -> Size<Pixels>,
+    fill_height: bool,
     panel: Box<dyn Fn(&ScrollHandle) -> AnyElement>,
 }
 
 impl Render for PanelStory {
     fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        let size = (self.size)();
         div()
-            .w(dimension(self.width))
-            .when_some(self.height, |this, height| this.h(dimension(height)))
+            .w(size.width)
+            .when(self.fill_height, |this| this.h(size.height))
             .child((self.panel)(&self.scroll))
     }
 }
 
-/// A shell panel at its window size tokens, rebuilt from fixtures on each
-/// render so a token edit resizes it.
+/// A shell panel at its window size, rebuilt from fixtures on each render
+/// so a token edit resizes it. Its height is a cap the content fits under,
+/// unless it `fill_height`s.
 pub fn panel_story<E: IntoElement>(
-    width: fn(&SizeTokens) -> f32,
-    height: Option<fn(&SizeTokens) -> f32>,
+    size: fn() -> Size<Pixels>,
+    fill_height: bool,
     panel: impl Fn(&ScrollHandle) -> E + 'static,
     cx: &mut App,
 ) -> AnyView {
     cx.new(|_| PanelStory {
         scroll: ScrollHandle::new(),
-        width,
-        height,
+        size,
+        fill_height,
         panel: Box::new(move |scroll| panel(scroll).into_any_element()),
     })
     .into()

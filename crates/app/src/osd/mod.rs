@@ -15,44 +15,44 @@ use std::sync::LazyLock;
 use futures_signals::map_ref;
 use futures_signals::signal::SignalExt;
 use futures_util::{Stream, StreamExt};
-use gpui::{
-    AnyWindowHandle, App, Bounds, Context, Entity, Pixels, Point, Render, Size, Window,
-    WindowBackgroundAppearance, WindowBounds, WindowKind, WindowOptions, layer_shell::*,
-    prelude::*, px,
-};
+use gpui::{App, Context, Edges, Pixels, Render, Size, Window, prelude::*, px};
 use services::{Latest, ManagedService};
-use ui::patterns::OsdIndicator;
+use ui::patterns::{BarEdge, OsdIndicator};
 use ui::{ActiveTheme, Spacing};
 
 use crate::config::Config;
+use crate::dock::config::DockAlign;
 use crate::state::AppState;
 use crate::status::icons;
+use crate::windows::{Placement, ShellWindows, SurfaceKind, edge_anchor};
 
 impl OsdPosition {
+    fn edge(self) -> BarEdge {
+        match self {
+            OsdPosition::Top => BarEdge::Top,
+            OsdPosition::Bottom => BarEdge::Bottom,
+            OsdPosition::Left => BarEdge::Left,
+            OsdPosition::Right => BarEdge::Right,
+        }
+    }
+
     fn is_vertical(self) -> bool {
-        matches!(self, OsdPosition::Left | OsdPosition::Right)
+        self.edge().is_vertical()
     }
 
     fn window_size(self) -> Size<Pixels> {
         ui::patterns::osd::window_size(self.is_vertical())
     }
 
-    fn anchor(self) -> Anchor {
-        match self {
-            OsdPosition::Top => Anchor::TOP,
-            OsdPosition::Bottom => Anchor::BOTTOM,
-            OsdPosition::Left => Anchor::LEFT,
-            OsdPosition::Right => Anchor::RIGHT,
-        }
-    }
-
-    fn margin(self) -> (Pixels, Pixels, Pixels, Pixels) {
-        let (edge, none) = (Spacing::XXXLarge.pixels(), px(0.));
-        match self {
-            OsdPosition::Top => (edge, none, none, none),
-            OsdPosition::Bottom => (none, none, edge, none),
-            OsdPosition::Left => (none, none, none, edge),
-            OsdPosition::Right => (none, edge, none, none),
+    /// Centred on its edge, a spacing step off it.
+    fn placement(self) -> Placement {
+        let mut margin = Edges::all(px(0.));
+        *self.edge().of(&mut margin) = Spacing::XXXLarge.pixels();
+        Placement {
+            size: self.window_size(),
+            anchor: edge_anchor(self.edge(), Some(DockAlign::Center)),
+            margin: Some((margin.top, margin.right, margin.bottom, margin.left)),
+            exclusive_zone: None,
         }
     }
 }
@@ -69,7 +69,6 @@ struct OsdView {
     kind: OsdKind,
     position: OsdPosition,
     fit: crate::windows::WindowFit,
-    input_cleared: bool,
 }
 
 impl OsdView {
@@ -78,7 +77,6 @@ impl OsdView {
             kind,
             position,
             fit: Default::default(),
-            input_cleared: false,
         }
     }
 
@@ -93,11 +91,6 @@ impl OsdView {
 impl Render for OsdView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         window.set_rem_size(cx.theme().font_size());
-        // Display only: clicks on the strip go to the window below.
-        if !self.input_cleared {
-            window.set_input_region(Some(&[]));
-            self.input_cleared = true;
-        }
         // A theme reload that changes the OSD tokens resizes it in place.
         self.fit.request(window, self.position.window_size());
 
@@ -109,86 +102,26 @@ impl Render for OsdView {
     }
 }
 
-#[derive(Clone)]
-pub(crate) struct OsdWindowState {
-    handle: AnyWindowHandle,
-    view: Entity<OsdView>,
-}
-
-fn window_options(position: OsdPosition) -> WindowOptions {
-    let margin = position.margin();
-
-    WindowOptions {
-        titlebar: None,
-        window_bounds: Some(WindowBounds::Windowed(Bounds {
-            origin: Point::new(px(0.), px(0.)),
-            size: position.window_size(),
-        })),
-        app_id: Some("gpuishell-osd".to_string()),
-        window_background: WindowBackgroundAppearance::Transparent,
-        kind: WindowKind::LayerShell(LayerShellOptions {
-            namespace: "osd".to_string(),
-            layer: Layer::Overlay,
-            anchor: position.anchor(),
-            exclusive_zone: None,
-            margin: Some(margin),
-            keyboard_interactivity: KeyboardInteractivity::None,
-            ..Default::default()
-        }),
-        focus: false,
-        ..Default::default()
-    }
-}
-
 /// Show or update the OSD with new content, resetting the dismiss timer.
 fn show_osd(kind: OsdKind, cx: &mut App) {
     let position = Config::global(cx).osd.position;
-
-    // If OSD window already exists, update it
-    if let Some(state) = crate::windows::ShellWindows::osd(cx) {
-        let view = state.view.clone();
-        let handle = state.handle;
-        let ok = cx
-            .update_window(handle, |_, _, cx| {
-                view.update(cx, |osd, cx| {
-                    osd.kind = kind;
-                    cx.notify();
-                });
-            })
-            .is_ok();
-
-        if ok {
-            schedule_dismiss(cx);
-            return;
-        }
-        // Window was closed externally, fall through to create new one
-    }
-
-    crate::windows::ShellWindows::open_single(
+    ShellWindows::update_or_open(
         cx,
-        crate::windows::SingleWindow::Osd,
-        window_options(position),
-        move |window, cx| {
-            let view = cx.new(|_| OsdView::new(kind, position));
-            let state = OsdWindowState {
-                handle: window.window_handle(),
-                view: view.clone(),
-            };
-            crate::windows::ShellWindows::set_osd(cx, Some(state));
-            view
+        SurfaceKind::OSD,
+        None,
+        |_| position.placement(),
+        |osd: &mut OsdView, cx| {
+            osd.kind = kind;
+            cx.notify();
         },
+        move |_, cx| cx.new(|_| OsdView::new(kind, position)),
     );
     schedule_dismiss(cx);
 }
 
 /// Close the OSD window.
 fn close_osd(cx: &mut App) {
-    if let Some(state) = crate::windows::ShellWindows::osd(cx) {
-        crate::windows::ShellWindows::set_osd(cx, None);
-        let _ = cx.update_window(state.handle, |_, window, _cx| {
-            window.remove_window();
-        });
-    }
+    ShellWindows::close_singles(cx, SurfaceKind::OSD, &[]);
 }
 
 /// The newest show owns the dismiss timer.

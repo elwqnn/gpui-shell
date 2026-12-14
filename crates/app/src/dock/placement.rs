@@ -1,111 +1,68 @@
-use gpui::{App, Bounds, Size, Window, layer_shell::Anchor, point, px};
+use gpui::{App, Bounds, Pixels, Point, Size, Window, layer_shell::Anchor, point, px};
+use ui::patterns::BarEdge;
 use ui::patterns::frame::frame_hole;
 use ui::patterns::surface_gap;
 
-use crate::windows::ShellWindows;
+use crate::windows::{Placement, ShellWindows, margins};
 
 use super::config::DockGeometry;
 
-pub(super) struct DockPanelPlacement {
-    pub(super) anchor: Anchor,
-    pub(super) margin: (f32, f32, f32, f32),
-}
-
 /// `anchor` is relative to the dock: a layer surface does not know where it is on the display.
+/// The menu hangs from the dock's edge, not from a click as bar panels do.
 pub(super) fn dock_panel_placement(
     geometry: DockGeometry,
-    anchor: gpui::Point<gpui::Pixels>,
-    dock_size: Size<gpui::Pixels>,
-    menu_size: Size<gpui::Pixels>,
-    display_bounds: Bounds<gpui::Pixels>,
-    usable_bounds: Bounds<gpui::Pixels>,
-) -> DockPanelPlacement {
-    let display_width: f32 = display_bounds.size.width.into();
-    let display_height: f32 = display_bounds.size.height.into();
-    let dock_width: f32 = dock_size.width.into();
-    let dock_height: f32 = dock_size.height.into();
-    let menu_width: f32 = menu_size.width.into();
-    let menu_height: f32 = menu_size.height.into();
-
-    let usable_left: f32 = (usable_bounds.origin.x - display_bounds.origin.x).into();
-    let usable_top: f32 = (usable_bounds.origin.y - display_bounds.origin.y).into();
-    let usable_right: f32 =
-        (usable_bounds.origin.x + usable_bounds.size.width - display_bounds.origin.x).into();
-    let usable_bottom: f32 =
-        (usable_bounds.origin.y + usable_bounds.size.height - display_bounds.origin.y).into();
-
-    let min_x = usable_left;
-    let max_x = (usable_right - menu_width).max(min_x);
-    let min_y = usable_top;
-    let max_y = (usable_bottom - menu_height).max(min_y);
-
-    let dock_position = geometry.position;
-    let inset = geometry.gap;
-    let (dock_x, dock_y) = match dock_position {
-        crate::bar::config::BarPosition::Top => (geometry.along(display_width, dock_width), inset),
-        crate::bar::config::BarPosition::Bottom => (
-            geometry.along(display_width, dock_width),
-            display_height - dock_height - inset,
+    anchor: Point<Pixels>,
+    dock_size: Size<Pixels>,
+    menu_size: Size<Pixels>,
+    around_dock: Bounds<Pixels>,
+    usable: Bounds<Pixels>,
+) -> Placement {
+    let at = geometry.place(around_dock, dock_size).origin + anchor;
+    let gap = surface_gap();
+    let (width, height) = (menu_size.width, menu_size.height);
+    // Against a bottom dock the menu hangs from its bottom edge, so it keeps
+    // that edge when it is taller than the usable area.
+    let (side, origin) = match geometry.position {
+        BarEdge::Bottom => (
+            Anchor::BOTTOM,
+            point(at.x - width / 2., at.y - gap - height),
         ),
-        crate::bar::config::BarPosition::Left => {
-            (inset, geometry.along(display_height, dock_height))
-        }
-        crate::bar::config::BarPosition::Right => (
-            display_width - dock_width - inset,
-            geometry.along(display_height, dock_height),
-        ),
+        BarEdge::Top => (Anchor::TOP, point(at.x - width / 2., at.y + gap)),
+        BarEdge::Left => (Anchor::TOP, point(at.x + gap, at.y - height / 2.)),
+        BarEdge::Right => (Anchor::TOP, point(at.x - gap - width, at.y - height / 2.)),
     };
-
-    let anchor_x: f32 = dock_x + f32::from(anchor.x);
-    let anchor_y: f32 = dock_y + f32::from(anchor.y);
-    let gap = f32::from(surface_gap());
+    let x_max = usable.right() - width;
+    let y_max = usable.bottom() - height;
+    let y_range = if side == Anchor::BOTTOM {
+        (y_max.min(usable.top()), y_max)
+    } else {
+        (usable.top(), y_max.max(usable.top()))
+    };
+    let origin = point(
+        origin.x.clamp(usable.left(), x_max.max(usable.left())),
+        origin.y.clamp(y_range.0, y_range.1),
+    );
 
     // The menu is a layer surface the compositor keeps out of every
     // exclusive zone, the dock's own included, so its margins count from
     // the usable area's edges, not the display's.
-    if dock_position == crate::bar::config::BarPosition::Bottom {
-        let origin_x = anchor_x - menu_width / 2.0;
-        let bottom = usable_bottom - anchor_y + gap;
-        let max_bottom = (usable_bottom - usable_top - menu_height).max(0.0);
-        return DockPanelPlacement {
-            anchor: Anchor::BOTTOM | Anchor::LEFT,
-            margin: (
-                0.0,
-                0.0,
-                clamp_dock_menu_origin(bottom, 0.0, max_bottom),
-                clamp_dock_menu_origin(origin_x, min_x, max_x) - usable_left,
-            ),
-        };
-    }
-
-    let (origin_x, origin_y) = match dock_position {
-        crate::bar::config::BarPosition::Top => (anchor_x - menu_width / 2.0, anchor_y + gap),
-        crate::bar::config::BarPosition::Bottom => unreachable!("handled above"),
-        crate::bar::config::BarPosition::Left => (anchor_x + gap, anchor_y - menu_height / 2.0),
-        crate::bar::config::BarPosition::Right => {
-            (anchor_x - gap - menu_width, anchor_y - menu_height / 2.0)
-        }
-    };
-
-    DockPanelPlacement {
-        anchor: Anchor::TOP | Anchor::LEFT,
-        margin: (
-            clamp_dock_menu_origin(origin_y, min_y, max_y) - usable_top,
-            0.0,
-            0.0,
-            clamp_dock_menu_origin(origin_x, min_x, max_x) - usable_left,
-        ),
+    let anchor = side | Anchor::LEFT;
+    Placement {
+        size: menu_size,
+        anchor,
+        margin: Some(margins(anchor, Bounds::new(origin, menu_size), usable)),
+        exclusive_zone: None,
     }
 }
 
 pub(super) fn dock_panel_placement_from_event(
     geometry: DockGeometry,
-    anchor: gpui::Point<gpui::Pixels>,
+    anchor: Point<Pixels>,
     window: &Window,
     cx: &App,
-    dock_size: Size<gpui::Pixels>,
-    menu_size: Size<gpui::Pixels>,
-) -> DockPanelPlacement {
+    dock_size: Size<Pixels>,
+    menu_size: Size<Pixels>,
+) -> Placement {
     let display = ShellWindows::display_bounds(cx, window)
         .unwrap_or_else(|| Bounds::new(point(px(0.0), px(0.0)), window.viewport_size()));
     // The dock is laid out inside the bar's and the frame's zones; the menu
@@ -115,8 +72,4 @@ pub(super) fn dock_panel_placement_from_event(
     let usable = frame_hole(display, ShellWindows::reserved_edges(display_id, cx, true));
 
     dock_panel_placement(geometry, anchor, dock_size, menu_size, around_dock, usable)
-}
-
-fn clamp_dock_menu_origin(value: f32, min: f32, max: f32) -> f32 {
-    value.clamp(min, max)
 }

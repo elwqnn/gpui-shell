@@ -14,7 +14,7 @@ use super::notification_preview::notification_preview;
 use super::osd_preview::osd_preview;
 use super::profile::{apply_profile, corners};
 use super::schema::{ConfigPath, Editable, Field, Group, TextHint, flatten, lens, token};
-use crate::bar::config::{BarConfig, BarFloatingConfig, BarPosition, BarStyle};
+use crate::bar::config::{BarConfig, BarFloatingConfig, BarStyle};
 use crate::bar::modules::{
     self as bar_widgets, ActiveWindowConfig, BatteryConfig, ClockConfig, KeyboardLayoutConfig,
     MprisConfig as BarMprisConfig, SysInfoConfig as BarSysInfoConfig,
@@ -40,6 +40,7 @@ use crate::launcher::page::Module;
 use crate::notification::{NotificationConfig, NotificationPopupPosition};
 use crate::osd::{OsdConfig, OsdPosition};
 use crate::windows::PanelsConfig;
+use ui::patterns::BarEdge;
 use ui::patterns::bar::BarSpec;
 
 impl Editable for Config {
@@ -218,12 +219,7 @@ impl Editable for BarConfig {
                         "placement",
                         "Position and style",
                         vec![
-                            Field::choice(
-                                "position",
-                                "Position",
-                                lens!(position),
-                                BarPosition::iter(),
-                            ),
+                            Field::choice("position", "Position", lens!(position), BarEdge::iter()),
                             Field::choice(
                                 "style",
                                 "Style",
@@ -753,7 +749,7 @@ impl Editable for DockConfig {
                 "placement",
                 "Position and behaviour",
                 vec![
-                    Field::choice("position", "Position", lens!(position), BarPosition::iter()),
+                    Field::choice("position", "Position", lens!(position), BarEdge::iter()),
                     Field::choice("style", "Style", lens!(style), DockStyle::iter())
                         .describe("Floating off the edge like a card, or attached flush to it"),
                     Field::toggle("stretch", "Stretch", lens!(stretch))

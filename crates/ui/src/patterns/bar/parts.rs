@@ -247,6 +247,9 @@ pub fn media_cover(ctx: &BarCtx) -> Div {
         )
 }
 
+/// How wide [`media`]'s text runs by default.
+pub const MEDIA_MAX_WIDTH: f32 = 220.;
+
 pub fn media(
     ctx: &BarCtx,
     cover: bool,

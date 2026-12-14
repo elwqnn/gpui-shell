@@ -10,22 +10,19 @@
 //! strips open before the bar and the dock, so those are laid out inside
 //! the bands; a surface merged into the frame reserves its own edge.
 
-use futures::StreamExt;
-use futures_signals::map_ref;
-use futures_signals::signal::SignalExt;
 use gpui::{
-    App, Bounds, Context, DisplayId, Pixels, Size, Window, WindowBackgroundAppearance,
-    WindowBounds, WindowKind, WindowOptions, div, layer_shell::*, point, prelude::*, px,
+    App, Bounds, Context, DisplayId, Size, Window, div, layer_shell::Anchor, point, prelude::*, px,
 };
 use serde::{Deserialize, Serialize};
 use strum::IntoEnumIterator;
 use ui::patterns::ScreenFrame;
 use ui::patterns::frame::{FrameSides, outside_bar};
 
-use crate::config::{ActiveConfig, BarPosition, BarStyle, Config, ConfigSignals};
+use crate::config::{ActiveConfig, BarStyle, Config, ConfigSignals};
 use crate::dock::DockStyle;
-use crate::state::{display_extent, record_window_display, watch};
-use crate::windows::{ShellWindows, open_window};
+use crate::state::{display_extent, watch};
+use crate::windows::{InputRegion, Placement, ShellWindows, SurfaceKind, edge_anchor};
+use ui::patterns::BarEdge;
 use ui::patterns::bar::BarSpec;
 
 /// The screen frame. Its geometry is the `bar_frame_thickness` and
@@ -85,31 +82,31 @@ pub(crate) fn sides(config: &Config, half: impl Fn(bool) -> f32) -> FrameSides {
     let (bar, dock) = (&config.bar, &config.dock);
     let bar_side = config
         .bar_is_frame_side()
-        .then(|| (bar.position.edge(), px(bar.fit(half(bar.is_vertical())).1)));
+        .then(|| (bar.position, px(bar.fit(half(bar.is_vertical())).1)));
     let dock_side = config.dock_is_frame_side().then(|| {
         let depth = crate::dock::thickness(dock).min(half(dock.position.is_vertical()));
-        (dock.position.edge(), px(depth))
+        (dock.position, px(depth))
     });
     FrameSides::new(px(thickness(&half)), bar_side, dock_side)
 }
 
 /// What forces the frame windows to be reopened.
 #[derive(Clone, Debug, PartialEq)]
-struct Layout {
+pub(crate) struct Layout {
     /// The full-output layer has a job: drawing, or catching outside clicks.
     enabled: bool,
     /// Thickness of the exclusion strip on each edge that gets one.
-    strips: Vec<(BarPosition, f32)>,
+    strips: Vec<(BarEdge, f32)>,
 }
 
 impl Layout {
-    fn new(config: &Config) -> Self {
+    pub(crate) fn new(config: &Config) -> Self {
         let framed = config.has_frame();
         let thickness = thickness(uncapped);
         let strips = if framed && thickness > 0. {
             let sides = sides(config, uncapped);
-            BarPosition::iter()
-                .filter(|edge| sides.is_band(edge.edge()))
+            BarEdge::iter()
+                .filter(|edge| sides.is_band(*edge))
                 .map(|edge| (edge, thickness))
                 .collect()
         } else {
@@ -123,14 +120,14 @@ impl Layout {
 }
 
 /// The exclusion strips the frame opens: one per band edge, with its depth.
-pub fn strips(config: &Config) -> Vec<(BarPosition, f32)> {
+pub fn strips(config: &Config) -> Vec<(BarEdge, f32)> {
     Layout::new(config).strips
 }
 
 struct Frame {
     display_id: Option<DisplayId>,
     panel_open: bool,
-    input_region: Option<Vec<Bounds<Pixels>>>,
+    input_region: InputRegion,
 }
 
 impl Frame {
@@ -153,7 +150,7 @@ impl Frame {
         Self {
             display_id,
             panel_open: false,
-            input_region: None,
+            input_region: InputRegion::default(),
         }
     }
 }
@@ -162,7 +159,7 @@ impl Render for Frame {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let config = cx.config();
         let bar = &config.bar;
-        let edge = bar.position.edge();
+        let edge = bar.position;
         let half = |vertical| f32::from(crate::state::max_zone(self.display_id, vertical, cx));
         let viewport = Bounds {
             origin: point(px(0.), px(0.)),
@@ -176,10 +173,7 @@ impl Render for Frame {
         } else {
             Vec::new()
         };
-        if self.input_region.as_ref() != Some(&region) {
-            window.set_input_region(Some(&region));
-            self.input_region = Some(region);
-        }
+        self.input_region.set(window, region);
 
         let frame = config
             .has_frame()
@@ -194,130 +188,27 @@ impl Render for Frame {
 }
 
 /// An invisible strip that reserves the frame's thickness on one edge.
-struct FrameExclusion {
-    input_cleared: bool,
-}
+struct FrameExclusion;
 
 impl Render for FrameExclusion {
-    fn render(&mut self, window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
-        if !self.input_cleared {
-            window.set_input_region(Some(&[]));
-            self.input_cleared = true;
-        }
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
         div()
     }
 }
 
-fn layer_window(
-    display_id: Option<DisplayId>,
-    size: Size<Pixels>,
-    app_id: &str,
-    options: LayerShellOptions,
-) -> WindowOptions {
-    WindowOptions {
-        display_id,
-        titlebar: None,
-        window_bounds: Some(WindowBounds::Windowed(Bounds {
-            origin: point(px(0.), px(0.)),
-            size,
-        })),
-        app_id: Some(app_id.to_string()),
-        window_background: WindowBackgroundAppearance::Transparent,
-        kind: WindowKind::LayerShell(LayerShellOptions {
-            keyboard_interactivity: KeyboardInteractivity::None,
-            ..options
-        }),
-        focus: false,
-        ..Default::default()
-    }
-}
-
-fn open_frame(display_id: Option<DisplayId>, cx: &mut App) {
-    let options = layer_window(
-        display_id,
-        display_extent(display_id, cx),
-        "gpuishell-frame",
-        LayerShellOptions {
-            namespace: "frame".to_string(),
-            layer: Layer::Top,
-            anchor: Anchor::TOP | Anchor::BOTTOM | Anchor::LEFT | Anchor::RIGHT,
-            // Span the whole output, bar included.
-            exclusive_zone: Some(px(-1.)),
-            ..Default::default()
-        },
-    );
-    open_window(cx, "frame", options, move |window, cx| {
-        record_window_display(window.window_handle(), display_id, cx);
-        cx.new(|cx| Frame::new(display_id, cx))
-    })
-    .detach();
-}
-
-fn open_strip(display_id: Option<DisplayId>, edge: BarPosition, cx: &mut App) {
+fn strip_placement(display_id: Option<DisplayId>, edge: BarEdge, cx: &App) -> Placement {
     let extent = display_extent(display_id, cx);
     let half = |vertical| f32::from(crate::state::max_zone(display_id, vertical, cx));
-    let thickness = thickness(half).max(1.);
-    let (size, anchor) = match edge {
-        BarPosition::Left => (
-            Size::new(px(thickness), extent.height),
-            Anchor::LEFT | Anchor::TOP | Anchor::BOTTOM,
-        ),
-        BarPosition::Right => (
-            Size::new(px(thickness), extent.height),
-            Anchor::RIGHT | Anchor::TOP | Anchor::BOTTOM,
-        ),
-        BarPosition::Top => (
-            Size::new(extent.width, px(thickness)),
-            Anchor::TOP | Anchor::LEFT | Anchor::RIGHT,
-        ),
-        BarPosition::Bottom => (
-            Size::new(extent.width, px(thickness)),
-            Anchor::BOTTOM | Anchor::LEFT | Anchor::RIGHT,
-        ),
-    };
-    let options = layer_window(
-        display_id,
-        size,
-        "gpuishell-frame-exclusion",
-        LayerShellOptions {
-            namespace: "frame-exclusion".to_string(),
-            // Hyprland lays out exclusive zones by layer, niri by creation
-            // order: Bottom, opened first, puts the strips before the bar
-            // and the dock either way, so those sit inside the bands.
-            layer: Layer::Bottom,
-            anchor,
-            exclusive_zone: Some(px(thickness)),
-            ..Default::default()
+    let thickness = px(thickness(half).max(1.));
+    Placement {
+        size: if edge.is_vertical() {
+            Size::new(thickness, extent.height)
+        } else {
+            Size::new(extent.width, thickness)
         },
-    );
-    open_window(cx, "frame exclusion strip", options, |_, cx| {
-        cx.new(|_| FrameExclusion {
-            input_cleared: false,
-        })
-    })
-    .detach();
-}
-
-fn open_all(layout: &Layout, cx: &mut App) {
-    if !layout.enabled {
-        return;
-    }
-    let displays: Vec<_> = cx
-        .displays()
-        .iter()
-        .map(|display| Some(display.id()))
-        .collect();
-    let displays = if displays.is_empty() {
-        vec![None]
-    } else {
-        displays
-    };
-
-    for display_id in displays {
-        open_frame(display_id, cx);
-        for (edge, _) in &layout.strips {
-            open_strip(display_id, *edge, cx);
-        }
+        anchor: edge_anchor(edge, None),
+        margin: None,
+        exclusive_zone: Some(thickness),
     }
 }
 
@@ -334,33 +225,39 @@ pub fn reopen(cx: &mut App) {
     for handle in old_windows {
         let _ = handle.update(cx, |_, window, _| window.remove_window());
     }
-    open_all(&Layout::new(cx.config()), cx);
-}
 
-pub fn init(cx: &mut App) {
-    let signals = ConfigSignals::global(cx);
-    let layout = map_ref! {
-        let _bar = signals.bar.signal_cloned(),
-        let _dock = signals.dock.signal_cloned(),
-        let _frame = signals.frame.signal_cloned(),
-        let _panels = signals.panels.signal_cloned() => ()
+    let layout = Layout::new(cx.config());
+    if !layout.enabled {
+        return;
     }
-    .to_stream();
-
-    // The first open comes from the bar, see [`reopen`]. Later, a change
-    // to the strips reopens everything through the bar, in order.
-    cx.spawn(async move |cx| {
-        let mut current = cx.update(|cx| Layout::new(cx.config()));
-        let mut layout = Box::pin(layout.skip(1));
-        while layout.next().await.is_some() {
-            let next = cx.update(|cx| Layout::new(cx.config()));
-            if next != current {
-                current = next;
-                cx.update(crate::bar::reload);
-            }
+    for display_id in ShellWindows::targets(cx, SurfaceKind::FRAME.displays) {
+        let placement = Placement {
+            size: display_extent(display_id, cx),
+            anchor: Anchor::TOP | Anchor::BOTTOM | Anchor::LEFT | Anchor::RIGHT,
+            margin: None,
+            // Span the whole output, bar included.
+            exclusive_zone: Some(px(-1.)),
+        };
+        ShellWindows::open(
+            cx,
+            SurfaceKind::FRAME,
+            display_id,
+            placement,
+            move |_, cx| cx.new(|cx| Frame::new(display_id, cx)),
+        )
+        .detach();
+        for (edge, _) in &layout.strips {
+            let placement = strip_placement(display_id, *edge, cx);
+            ShellWindows::open(
+                cx,
+                SurfaceKind::FRAME_STRIP,
+                display_id,
+                placement,
+                |_, cx| cx.new(|_| FrameExclusion),
+            )
+            .detach();
         }
-    })
-    .detach();
+    }
 }
 
 #[cfg(test)]
@@ -368,7 +265,7 @@ mod tests {
     use super::*;
     use crate::config::{BarConfig, DockConfig};
     use crate::windows::PanelsConfig;
-    use gpui::Edges;
+    use gpui::{Edges, Pixels};
 
     fn shell(bar: BarConfig, dock: DockConfig, frame: FrameConfig) -> Config {
         Config {
@@ -388,7 +285,7 @@ mod tests {
 
     fn taskbar() -> DockConfig {
         DockConfig {
-            position: BarPosition::Bottom,
+            position: BarEdge::Bottom,
             style: DockStyle::Attached,
             stretch: true,
             reserve_space: true,
@@ -407,7 +304,7 @@ mod tests {
     fn the_bar_and_a_taskbar_dock_are_sides_of_the_frame() {
         let config = shell(
             BarConfig {
-                position: BarPosition::Top,
+                position: BarEdge::Top,
                 style: BarStyle::Attached,
                 ..Default::default()
             },
@@ -415,8 +312,8 @@ mod tests {
             frame(),
         );
         let sides = sides(&config, uncapped);
-        assert_eq!(sides.bar, Some(BarPosition::Top.edge()));
-        assert_eq!(sides.dock, Some(BarPosition::Bottom.edge()));
+        assert_eq!(sides.bar, Some(BarEdge::Top));
+        assert_eq!(sides.dock, Some(BarEdge::Bottom));
         assert_eq!(sides.depths.top, px(36.));
         assert_eq!(
             sides.depths.bottom,
@@ -437,7 +334,7 @@ mod tests {
         let layout = Layout::new(&config);
         assert_eq!(
             layout.strips,
-            vec![(BarPosition::Left, 6.), (BarPosition::Right, 6.)]
+            vec![(BarEdge::Left, 6.), (BarEdge::Right, 6.)]
         );
 
         // On a display too small for them, each side is as deep as its window.
@@ -469,7 +366,7 @@ mod tests {
     fn the_legacy_frame_style_and_a_shared_edge_resolve() {
         let config = shell(
             BarConfig {
-                position: BarPosition::Bottom,
+                position: BarEdge::Bottom,
                 style: BarStyle::Frame,
                 ..Default::default()
             },
@@ -479,7 +376,7 @@ mod tests {
         assert!(config.has_frame(), "the legacy style is a frame");
         assert_eq!(thickness(uncapped), 6.);
         let sides = sides(&config, uncapped);
-        assert_eq!(sides.bar, Some(BarPosition::Bottom.edge()));
+        assert_eq!(sides.bar, Some(BarEdge::Bottom));
         assert_eq!(sides.dock, None);
 
         let off = shell(

@@ -6,8 +6,9 @@ use ui::patterns::preview;
 
 use super::preview::{Zone, hit_zones, set_field};
 use super::schema::ConfigPath;
-use crate::bar::config::{BarConfig, BarPosition};
+use crate::bar::config::BarConfig;
 use crate::config::Config;
+use ui::patterns::BarEdge;
 
 pub fn bar_preview(path: &ConfigPath<BarConfig>, cx: &App) -> AnyElement {
     let bar = path.read(cx).clone();
@@ -42,11 +43,11 @@ pub fn bar_preview(path: &ConfigPath<BarConfig>, cx: &App) -> AnyElement {
     preview::captioned(screen, format!("{} · {}", bar.position, bar.style))
 }
 
-pub fn bar_zone(position: BarPosition) -> Zone {
+pub fn bar_zone(position: BarEdge) -> Zone {
     match position {
-        BarPosition::Left => Zone::Left,
-        BarPosition::Right => Zone::Right,
-        BarPosition::Top => Zone::Top,
-        BarPosition::Bottom => Zone::Bottom,
+        BarEdge::Left => Zone::Left,
+        BarEdge::Right => Zone::Right,
+        BarEdge::Top => Zone::Top,
+        BarEdge::Bottom => Zone::Bottom,
     }
 }

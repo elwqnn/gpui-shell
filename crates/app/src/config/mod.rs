@@ -31,7 +31,7 @@ pub(crate) fn removed_key<'de, D: serde::Deserializer<'de>>(
 
 use crate::state::AppState;
 
-pub use crate::bar::config::{BarConfig, BarPosition, BarStyle, ModulesConfig};
+pub use crate::bar::config::{BarConfig, BarStyle, ModulesConfig};
 pub use crate::control_center::ControlCenterConfig;
 pub use crate::dock::DockConfig;
 pub use crate::frame::FrameConfig;
@@ -444,7 +444,7 @@ mod tests {
 
         let config: Config = toml::from_str(raw).expect("config parses despite stale icons");
 
-        assert_eq!(config.bar.position, crate::bar::config::BarPosition::Top);
+        assert_eq!(config.bar.position, ui::patterns::BarEdge::Top);
         assert_eq!(config.bar.modules.launcher_btn.icon, None);
         assert_eq!(config.notification.icons.bell, None);
     }
