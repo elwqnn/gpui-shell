@@ -142,7 +142,7 @@ impl RenderOnce for OsdIndicator {
             .flex_none()
             .text_role(TextRole::DataMd)
             .text_color(colors.text)
-            .child(crate::format_percent(self.level));
+            .child(crate::format::percent(self.level));
 
         // Clamped so the tone above, not the bar's own overflow rule, decides the colour.
         let track = ProgressBar::new(f32::from(self.level.min(100)), 100.)

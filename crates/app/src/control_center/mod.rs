@@ -160,7 +160,14 @@ fn header(
     let status = battery.map_or_else(
         || "No battery".to_string(),
         |b| {
-            let status = if let Some(time) = power::format_time_remaining(b) {
+            let remaining = if b.is_charging() {
+                b.time_to_full
+            } else {
+                b.time_to_empty
+            };
+            // UPower reports 0 s when it has no estimate.
+            let remaining = remaining.filter(|d| !d.is_zero()).map(ui::format::duration);
+            let status = if let Some(time) = remaining {
                 if b.is_charging() {
                     format!("{time} to full")
                 } else {
@@ -180,7 +187,7 @@ fn header(
                 Some(ChargeLimit {
                     enabled: true,
                     end_threshold: Some(end),
-                }) => format!("{status} · limit {}", ui::format_percent(end)),
+                }) => format!("{status} · limit {}", ui::format::percent(end)),
                 _ => status,
             }
         },
@@ -196,7 +203,7 @@ fn header(
     Header {
         battery_icon: icons::battery_data_icon(battery),
         battery_color,
-        level: battery.map_or_else(|| "AC".into(), |b| ui::format_percent(b.percentage).into()),
+        level: battery.map_or_else(|| "AC".into(), |b| ui::format::percent(b.percentage).into()),
         status: status.into(),
         charge_limit,
         profile_icon: icons::power_profile_icon(upower.power_profile),

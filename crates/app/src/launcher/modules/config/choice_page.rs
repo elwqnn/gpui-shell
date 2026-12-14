@@ -1,5 +1,5 @@
 use gpui::Context;
-use ui::{Color, IconName};
+use ui::{Color, IconName, format};
 
 use super::schema::{ConfigPath, Editable, Editor, Field};
 use super::section_page::{file_actions, file_facts, pending_rows, watch_revision};
@@ -41,7 +41,7 @@ impl<S: Editable> LauncherPage for ChoicePage<S> {
             let mut inspector = Inspector::new(option.label)
                 .fact("Key", key.clone())
                 .fact("Option", option.label)
-                .fact("Current", if is_current { "yes" } else { "no" })
+                .fact("Current", format::yes_no(is_current))
                 .facts(file_facts(&field.files()));
             let note = self
                 .field

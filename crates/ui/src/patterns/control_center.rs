@@ -532,7 +532,7 @@ impl RenderOnce for DeviceRow {
                         .gap(Spacing::Medium.pixels())
                         .child(Icon::new(icon).size(IconSize::Medium).color(color))
                         .child(
-                            Label::new(crate::format_percent(charge))
+                            Label::new(crate::format::percent(charge))
                                 .role(TextRole::DataSm)
                                 .color(color),
                         )

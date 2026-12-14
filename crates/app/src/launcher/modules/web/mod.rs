@@ -1,7 +1,7 @@
 pub mod config;
 
 use gpui::Context;
-use ui::{IconName, Level};
+use ui::{IconName, Level, format};
 
 use self::config::{WebConfig, WebProviderConfig};
 use crate::launcher::action::{Action, ActionPanel};
@@ -96,7 +96,7 @@ impl WebSearchModule {
             .fact("Shebang", format!("{}{}", self.prefix, provider.shebang))
             .fact("Opens with", "xdg-open")
             .fact("URL", full.trim_start_matches("https://").to_string())
-            .fact("Default", if provider.default { "yes" } else { "no" });
+            .fact("Default", format::yes_no(provider.default));
         if provider.default {
             inspector = inspector.tag("default", Level::Muted);
         }

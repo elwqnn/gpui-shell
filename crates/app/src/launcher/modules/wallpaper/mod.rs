@@ -93,7 +93,7 @@ pub struct WallpaperModule {
 
 impl WallpaperModule {
     fn new(config: &WallpaperConfig, cx: &mut Context<Self>) -> Self {
-        let directory = expand_tilde(&config.directory);
+        let directory = ui::expand_home(&config.directory);
         let scan_dir = directory.clone();
         cx.spawn(async move |this, cx| {
             let entries = cx
@@ -331,15 +331,6 @@ fn file_name(path: &Path) -> String {
     path.file_name()
         .map(|name| name.to_string_lossy().to_string())
         .unwrap_or_default()
-}
-
-fn expand_tilde(path: &str) -> PathBuf {
-    if let Some(rest) = path.strip_prefix("~/")
-        && let Ok(home) = std::env::var("HOME")
-    {
-        return PathBuf::from(home).join(rest);
-    }
-    PathBuf::from(path)
 }
 
 fn tilde(path: &Path) -> String {

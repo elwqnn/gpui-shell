@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use gpui::{App, AppContext, Context};
 use services::{ServiceMode, ServiceStatus};
-use ui::{Color, IconName, Level};
+use ui::{Color, IconName, Level, format};
 
 use self::config::ServicesConfig;
 use crate::config::State;
@@ -57,7 +57,7 @@ struct ServiceInfo {
     name: &'static str,
     status: ServiceStatus,
     mode: ServiceMode,
-    memory: usize,
+    memory: u64,
     controllable: bool,
 }
 
@@ -143,7 +143,7 @@ fn snapshot(cx: &App) -> Vec<ServiceInfo> {
             name: service.name(),
             status: service.status(),
             mode: service.mode(),
-            memory: service.memory_bytes(),
+            memory: service.memory_bytes() as u64,
             controllable: service.controllable(),
         })
         .collect()
@@ -199,14 +199,14 @@ fn status_hero(service: &ServiceInfo) -> Hero {
         color: status_color(&service.status),
         label: service.status.label().into(),
         lines: vec![
-            format!("{} retained", format_bytes(service.memory)).into(),
+            format!("{} retained", format::bytes(service.memory)).into(),
             format!("start mode {}", service.mode.label()).into(),
         ],
     }
 }
 
 pub struct ServicesModule {
-    rss: Option<usize>,
+    rss: Option<u64>,
 }
 
 impl ServicesModule {
@@ -229,7 +229,7 @@ impl ServicesModule {
         Self { rss: None }
     }
 
-    fn item(&self, service: &ServiceInfo, retained: usize, cx: &Context<Self>) -> Item {
+    fn item(&self, service: &ServiceInfo, retained: u64, cx: &Context<Self>) -> Item {
         let name = service.name;
         let mut actions = ActionPanel::new().action(
             Action::push("Manage", move |cx| ServicePage::new(name, cx))
@@ -254,15 +254,12 @@ impl ServicesModule {
             .facts([
                 Fact::new("Status", service.status.label()).dot(status_color(&service.status)),
                 Fact::new("Start mode", service.mode.label()),
-                Fact::new("Retained", format_bytes(service.memory)),
-                Fact::new(
-                    "Controllable",
-                    if service.controllable { "yes" } else { "no" },
-                ),
-                Fact::new("All retained", format_bytes(retained)),
+                Fact::new("Retained", format::bytes(service.memory)),
+                Fact::new("Controllable", format::yes_no(service.controllable)),
+                Fact::new("All retained", format::bytes(retained)),
                 Fact::new(
                     "Resident",
-                    self.rss.map_or("unknown".to_string(), format_bytes),
+                    self.rss.map_or("unknown".to_string(), format::bytes),
                 ),
             ])
             .related(action_rows(&actions));
@@ -290,7 +287,7 @@ impl LauncherPage for ServicesModule {
             .iter()
             .filter(|service| service.status.is_operational())
             .count();
-        let retained: usize = services.iter().map(|service| service.memory).sum();
+        let retained: u64 = services.iter().map(|service| service.memory).sum();
         List::new()
             .placeholder("Filter services…")
             .unit("service")
@@ -345,7 +342,7 @@ impl ServicePage {
                     Fact::new("Service", self.name),
                     Fact::new("Status", service.status.label()).dot(status_color(&service.status)),
                     Fact::new("Start mode", service.mode.label()),
-                    Fact::new("Retained", format_bytes(service.memory)),
+                    Fact::new("Retained", format::bytes(service.memory)),
                 ]),
             );
         if let ServiceAction::SetMode(_) = action {
@@ -384,39 +381,14 @@ impl LauncherPage for ServicePage {
     }
 }
 
-fn format_bytes(bytes: usize) -> String {
-    const KB: f64 = 1024.0;
-    let bytes = bytes as f64;
-
-    if bytes >= KB * KB {
-        format!("{:.1} MB", bytes / (KB * KB))
-    } else if bytes >= KB {
-        format!("{:.1} KB", bytes / KB)
-    } else {
-        format!("{bytes:.0} B")
-    }
-}
-
 /// Resident set size of the whole shell process.
 ///
 /// Services share one heap, so this is the only true memory figure available;
 /// per-service numbers are the state each one retains.
-fn process_rss_bytes() -> Option<usize> {
+fn process_rss_bytes() -> Option<u64> {
     // ponytail: 4 KiB pages, true for every Linux target this shell runs on.
     // Read `sysconf(_SC_PAGESIZE)` if that ever stops holding.
     let statm = std::fs::read_to_string("/proc/self/statm").ok()?;
-    let resident: usize = statm.split_whitespace().nth(1)?.parse().ok()?;
+    let resident: u64 = statm.split_whitespace().nth(1)?.parse().ok()?;
     Some(resident * 4096)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn bytes_are_formatted_by_magnitude() {
-        assert_eq!(format_bytes(512), "512 B");
-        assert_eq!(format_bytes(2048), "2.0 KB");
-        assert_eq!(format_bytes(3 * 1024 * 1024), "3.0 MB");
-    }
 }

@@ -5,7 +5,7 @@
 //! icon with a warning, rather than failing the TOML parse and taking every
 //! other setting in the file down with it.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -49,23 +49,10 @@ impl ConfigIcon {
         }
 
         if raw.starts_with('~') || raw.contains('/') {
-            return Some(Self::File(expand_home(raw).into()));
+            return Some(Self::File(ui::expand_home(raw).into()));
         }
 
         raw.parse().ok().map(Self::Embedded)
-    }
-}
-
-/// Expand a leading `~` against `$HOME`. Left alone when `$HOME` is unset -
-/// the path then simply fails to load, which is the same outcome as any
-/// other bad path and needs no separate branch.
-fn expand_home(raw: &str) -> PathBuf {
-    match raw.strip_prefix("~/") {
-        Some(rest) => match std::env::var_os("HOME") {
-            Some(home) => PathBuf::from(home).join(rest),
-            None => PathBuf::from(raw),
-        },
-        None => PathBuf::from(raw),
     }
 }
 

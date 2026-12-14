@@ -7,13 +7,12 @@ use std::process::Command;
 use std::time::SystemTime;
 
 use gpui::{App, Context, Global};
-use ui::IconName;
+use ui::{IconName, format};
 
 use self::config::ShellConfig;
 use crate::launcher::action::{Action, ActionPanel, Outcome};
 use crate::launcher::content::{
-    Content, EmptyView, Hero, Inspector, Item, Lead, List, Meta, Related, RelatedRow, Section, age,
-    age_ago,
+    Content, EmptyView, Hero, Inspector, Item, Lead, List, Meta, Related, RelatedRow, Section,
 };
 use crate::launcher::page::{LauncherPage, ModuleDescriptor, ModuleMeta};
 
@@ -122,7 +121,7 @@ impl ShellModule {
             Some(at) => format!(
                 "Runs in {}. Last run {}.",
                 self.terminal_name(),
-                age_ago(at)
+                format::relative_ago(at)
             ),
             None => format!("Runs in {}.", self.terminal_name()),
         };
@@ -137,12 +136,12 @@ impl ShellModule {
             .fact("Shell", "sh -c")
             .fact(
                 "Last run",
-                last.map_or_else(|| "never".to_string(), age_ago),
+                last.map_or_else(|| "never".to_string(), format::relative_ago),
             )
             .related(Related::new("Similar").rows(similar.map(|(seen, at)| {
                 RelatedRow::new(seen.clone())
                     .lead(Lead::glyph(GLYPH))
-                    .meta(Meta::text(age(*at)))
+                    .meta(Meta::text(format::relative(*at)))
                     .action(self.run(seen))
             })))
     }
@@ -193,7 +192,7 @@ impl LauncherPage for ShellModule {
         list.section(Section::new("History").items(matching.map(|(seen, at)| {
             Item::new(format!("history:{seen}"), seen.clone())
                 .icon(Lead::glyph(GLYPH))
-                .meta(Meta::text(age(*at)))
+                .meta(Meta::text(format::relative(*at)))
                 .actions(self.actions(seen))
                 .inspector(self.inspector(seen, &history))
         })))

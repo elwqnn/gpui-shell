@@ -2,7 +2,7 @@ pub mod config;
 
 use gpui::{App, Context};
 use services::{Application, CompositorCommand, Window as CompositorWindow, Workspace};
-use ui::{Color, IconName};
+use ui::{Color, IconName, format};
 
 use self::config::WorkspacesConfig;
 use crate::launcher::action::{Action, Outcome};
@@ -35,14 +35,6 @@ impl WorkspacesModule {
         let compositor = AppState::compositor(cx).subscribe();
         watch(cx, compositor, |_, _, cx| cx.notify());
         Self
-    }
-}
-
-fn plural(n: usize, one: &str) -> String {
-    if n == 1 {
-        format!("1 {one}")
-    } else {
-        format!("{n} {one}s")
     }
 }
 
@@ -82,11 +74,11 @@ fn inspector(ws: &Workspace, title: &str, cx: &App) -> Inspector {
         .subtitle(format!(
             "{} · {}",
             ws.monitor,
-            plural(usize::from(ws.windows), "window")
+            format::plural(usize::from(ws.windows), "window")
         ))
         .fact("Monitor", ws.monitor.clone())
         .fact("Windows", ws.windows.to_string())
-        .fact("Focused", if focused { "yes" } else { "no" })
+        .fact("Focused", format::yes_no(focused))
         .fact("ID", ws.id.to_string())
         .related(Related::new("Windows").rows(windows.iter().zip(&leads).map(
             |(window, (lead, app))| {
@@ -112,7 +104,7 @@ fn item(ws: &Workspace) -> Item {
     } else {
         ws.name.clone()
     };
-    let mut meta = Meta::text(plural(usize::from(ws.windows), "window"));
+    let mut meta = Meta::text(format::plural(usize::from(ws.windows), "window"));
     if ws.has_urgent {
         meta = meta.dot(Color::Accent);
     }

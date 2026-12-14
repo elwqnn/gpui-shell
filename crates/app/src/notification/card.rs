@@ -100,11 +100,11 @@ fn icon_fallback(app_name: &str, app_icon_name: &str) -> String {
 }
 
 fn format_notification_time(timestamp_ms: i64) -> String {
-    use chrono::{Local, TimeZone};
+    use chrono::{Local, TimeZone, Timelike};
 
     Local
         .timestamp_millis_opt(timestamp_ms)
         .single()
-        .map(|dt| dt.format("%H:%M").to_string())
+        .map(|dt| ui::format::clock(dt.hour(), dt.minute()))
         .unwrap_or_default()
 }

@@ -34,7 +34,17 @@ pub struct Application {
     pub categories: Vec<String>,
 }
 
+/// The desktop file id (`firefox.desktop`) of a desktop file path or an id.
+pub fn desktop_id(path: &str) -> &str {
+    path.rsplit('/').next().unwrap_or(path)
+}
+
 impl Application {
+    /// The desktop file id of this entry.
+    pub fn desktop_id(&self) -> String {
+        desktop_id(&self.desktop_file.to_string_lossy()).to_string()
+    }
+
     /// Launch the application.
     pub fn launch(&self) {
         let exec = self.exec.clone();

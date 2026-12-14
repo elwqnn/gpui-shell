@@ -382,23 +382,3 @@ impl Facet {
         }
     }
 }
-
-pub fn age(time: std::time::SystemTime) -> String {
-    let secs = std::time::SystemTime::now()
-        .duration_since(time)
-        .unwrap_or_default()
-        .as_secs();
-    match secs {
-        0..60 => "now".to_string(),
-        60..3600 => format!("{} m", secs / 60),
-        3600..86400 => format!("{} h", secs / 3600),
-        _ => format!("{} d", secs / 86400),
-    }
-}
-
-pub fn age_ago(time: std::time::SystemTime) -> String {
-    match age(time).as_str() {
-        "now" => "just now".to_string(),
-        short => format!("{short} ago"),
-    }
-}

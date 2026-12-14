@@ -70,7 +70,6 @@ pub use disclosure::Disclosure;
 pub use divider::{Divider, DividerOrientation};
 pub use dropdown_menu::DropdownMenu;
 pub use empty_state::EmptyState;
-pub use format::{format_percent, format_rate};
 pub use gradient_fade::GradientFade;
 pub use group::{h_group, h_group_lg, v_group, v_group_lg};
 pub use hover_card::HoverCard;

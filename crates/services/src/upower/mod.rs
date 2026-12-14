@@ -139,25 +139,6 @@ impl BatteryData {
             WarningLevel::Unknown => BatteryLevel::from_percent(self.percentage),
         }
     }
-
-    /// Format time remaining as a human-readable string.
-    pub fn time_remaining_str(&self) -> Option<String> {
-        let duration = if self.is_charging() {
-            self.time_to_full?
-        } else {
-            self.time_to_empty?
-        };
-
-        let total_mins = duration.as_secs() / 60;
-        let hours = total_mins / 60;
-        let mins = total_mins % 60;
-
-        if hours > 0 {
-            Some(format!("{}h {}m", hours, mins))
-        } else {
-            Some(format!("{}m", mins))
-        }
-    }
 }
 
 /// Battery charge limit, on hardware that supports one.

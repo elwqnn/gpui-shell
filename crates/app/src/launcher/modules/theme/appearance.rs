@@ -97,7 +97,7 @@ const OPACITY: Knob = Knob {
     ],
     step: 0.05,
     range: (0.1, 1.0),
-    format: |value| ui::format_percent(value * 100.),
+    format: |value| ui::format::percent(value * 100.),
 };
 
 const KNOBS: [&Knob; 3] = [&FONT, &RADIUS, &OPACITY];

@@ -6,13 +6,13 @@ use gpui::{App, Context, Rgba, SharedString};
 use services::{
     ClipContent, ClipEntry, ClipboardCommand, ManagedService, ServiceMode, ServiceStatus,
 };
-use ui::IconName;
+use ui::{IconName, format};
 
 use self::config::ClipboardConfig;
 use crate::launcher::action::{Action, ActionPanel, Outcome};
 use crate::launcher::content::{
     Content, EmptyView, Facet, Facets, Hero, Inspector, Item, Lead, List, Meta, Related,
-    RelatedRow, Section, action_rows, age, age_ago,
+    RelatedRow, Section, action_rows,
 };
 use crate::launcher::page::{LauncherPage, ModuleDescriptor, ModuleMeta};
 use crate::state::{AppState, watch};
@@ -50,7 +50,7 @@ fn preview(meta: &ModuleMeta, cx: &App) -> Inspector {
         };
         let row = RelatedRow::new(title(entry))
             .lead(Lead::glyph(lead))
-            .meta(Meta::text(age(entry.copied_at)));
+            .meta(Meta::text(format::relative(entry.copied_at)));
         match actions(entry).iter().next() {
             Some(copy) => row.action(copy.clone()),
             None => row,
@@ -212,7 +212,7 @@ fn item(entry: &ClipEntry, owner: gpui::EntityId, grid: bool, searched: usize) -
     let actions = actions(entry);
     let shown = entry.clone();
     let item = Item::new(entry.id.to_string(), title(entry))
-        .meta(Meta::text(age(entry.copied_at)))
+        .meta(Meta::text(format::relative(entry.copied_at)))
         .inspect({
             let actions = actions.clone();
             move |_| inspector(&shown, owner, &actions)
@@ -224,12 +224,12 @@ fn item(entry: &ClipEntry, owner: gpui::EntityId, grid: bool, searched: usize) -
                 .ok()
                 .filter(|_| text.trim().starts_with('#'))
                 .map_or_else(|| Lead::glyph(GLYPH), |color| Lead::Swatch(color.into()));
-            item.icon(lead).keywords(truncate(text, searched))
+            item.icon(lead).keywords(format::truncate(text, searched))
         }
         ClipContent::Files(uris) => {
             let paths: Vec<_> = uris.iter().map(|uri| file_path(uri)).collect();
             item.icon(Lead::glyph(GLYPH))
-                .keywords(truncate(&paths.join(" "), searched))
+                .keywords(format::truncate(&paths.join(" "), searched))
         }
         ClipContent::Image {
             path,
@@ -261,7 +261,7 @@ fn title(entry: &ClipEntry) -> SharedString {
     match &entry.content {
         ClipContent::Text(text) => {
             let line = text.lines().map(str::trim).find(|l| !l.is_empty());
-            truncate(line.unwrap_or_default(), TITLE_CHARS).into()
+            format::truncate(line.unwrap_or_default(), TITLE_CHARS).into()
         }
         ClipContent::Files(uris) => match uris.as_slice() {
             [uri] => {
@@ -318,7 +318,7 @@ fn clear_action() -> Action {
 }
 
 fn inspector(entry: &ClipEntry, owner: gpui::EntityId, actions: &ActionPanel) -> Inspector {
-    let copied = age_ago(entry.copied_at);
+    let copied = format::relative_ago(entry.copied_at);
     let subtitle = format!("Copied {copied}");
     let inspector = match &entry.content {
         ClipContent::Text(text) => Inspector::new("Text")
@@ -327,7 +327,7 @@ fn inspector(entry: &ClipEntry, owner: gpui::EntityId, actions: &ActionPanel) ->
                 lines: text
                     .lines()
                     .take(PREVIEW_LINES)
-                    .map(|line| SharedString::from(truncate(line, TITLE_CHARS)))
+                    .map(|line| SharedString::from(format::truncate(line, TITLE_CHARS)))
                     .collect(),
             })
             .fact("Characters", text.chars().count().to_string())
@@ -367,17 +367,10 @@ fn inspector(entry: &ClipEntry, owner: gpui::EntityId, actions: &ActionPanel) ->
                 },
             )
             .fact("Format", format_name(mime))
-            .fact("Bytes", format_bytes(*bytes))
+            .fact("Bytes", format::bytes(*bytes))
             .fact("Copied", copied),
     };
     inspector.subtitle(subtitle).related(action_rows(actions))
-}
-
-fn truncate(text: &str, chars: usize) -> String {
-    match text.char_indices().nth(chars) {
-        Some((end, _)) => format!("{}…", &text[..end]),
-        None => text.to_string(),
-    }
 }
 
 /// `file:///a%20b` as `/a b`; other URIs as they are.
@@ -412,23 +405,9 @@ fn format_name(mime: &str) -> String {
     mime.strip_prefix("image/").unwrap_or(mime).to_uppercase()
 }
 
-fn format_bytes(bytes: u64) -> String {
-    match bytes {
-        0..1024 => format!("{bytes} B"),
-        1024..1_048_576 => format!("{:.0} KB", bytes as f64 / 1024.),
-        _ => format!("{:.1} MB", bytes as f64 / 1_048_576.),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn truncation_counts_characters_not_bytes() {
-        assert_eq!(truncate("ação", 2), "aç…");
-        assert_eq!(truncate("abc", 3), "abc");
-    }
 
     #[test]
     fn file_uris_are_decoded() {

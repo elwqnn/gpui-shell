@@ -298,7 +298,7 @@ impl Gallery {
                     .map(|value| {
                         button(
                             format!("opacity-{value}"),
-                            format!("{}%", (value * 100.) as u32),
+                            ui::format::percent(value * 100.),
                             (opacity - value).abs() < f32::EPSILON,
                             Theme::set_opacity,
                             *value,

@@ -7,13 +7,13 @@ use std::time::SystemTime;
 
 use gpui::{App, AppContext, Context};
 use services::{Application, CompositorCommand, Window as CompositorWindow};
-use ui::IconName;
+use ui::{IconName, format};
 
 use self::config::AppsConfig;
 use crate::config::State;
 use crate::launcher::action::{Action, ActionPanel, Outcome};
 use crate::launcher::content::{
-    Content, Hero, Inspector, Item, Lead, List, Meta, Related, RelatedRow, Section, age, age_ago,
+    Content, Hero, Inspector, Item, Lead, List, Meta, Related, RelatedRow, Section,
 };
 use crate::launcher::page::{LauncherPage, ModuleDescriptor, ModuleMeta};
 use crate::state::{AppState, watch};
@@ -69,7 +69,7 @@ fn all(cx: &App) -> Section {
     let apps = AppState::applications(cx).all();
     Section::new("Applications").items(
         apps.iter()
-            .map(|app| item(app, launched.get(desktop_id(app).as_str()).copied())),
+            .map(|app| item(app, launched.get(app.desktop_id().as_str()).copied())),
     )
 }
 
@@ -77,7 +77,7 @@ fn item(app: &Application, launched: Option<SystemTime>) -> Item {
     let shown = app.clone();
     let item = Item::new(id(app), app.name.clone())
         .icon(lead(app))
-        .meta(launched.map_or_else(Meta::default, |at| Meta::text(age(at))))
+        .meta(launched.map_or_else(Meta::default, |at| Meta::text(format::relative(at))))
         .actions(actions(app))
         .inspect(move |cx| inspector(&shown, cx, false));
     match &app.description {
@@ -92,7 +92,7 @@ pub fn recent_items(count: usize, cx: &App) -> Vec<Item> {
     recent(count, cx)
         .iter()
         .map(|app| {
-            let mut item = item(app, launched.get(desktop_id(app).as_str()).copied());
+            let mut item = item(app, launched.get(app.desktop_id().as_str()).copied());
             item.subtitle = None;
             item
         })
@@ -103,7 +103,7 @@ fn recent(count: usize, cx: &App) -> Vec<Application> {
     let apps = AppState::applications(cx).all();
     State::launches(cx)
         .iter()
-        .filter_map(|launch| apps.iter().find(|app| desktop_id(app) == launch.id()))
+        .filter_map(|launch| apps.iter().find(|app| app.desktop_id() == launch.id()))
         .take(count)
         .cloned()
         .collect()
@@ -155,15 +155,8 @@ fn id(app: &Application) -> String {
     app.desktop_file.to_string_lossy().to_string()
 }
 
-fn desktop_id(app: &Application) -> String {
-    app.desktop_file
-        .file_name()
-        .map(|name| name.to_string_lossy().to_string())
-        .unwrap_or_default()
-}
-
 fn launched(app: &Application, cx: &App) -> Option<SystemTime> {
-    let id = desktop_id(app);
+    let id = app.desktop_id();
     State::launches(cx)
         .iter()
         .find(|launch| launch.id() == id)
@@ -174,7 +167,7 @@ fn open(app: &Application) -> Action {
     let launch = app.clone();
     Action::new("Open", move |_, cx| {
         launch.launch();
-        State::record_launch(&desktop_id(&launch), cx);
+        State::record_launch(&launch.desktop_id(), cx);
         Outcome::Close
     })
     .icon(IconName::ExternalLink)
@@ -222,18 +215,13 @@ fn focus_window(id: String) -> Action {
 fn similar_row(app: &Application, cx: &App) -> RelatedRow {
     RelatedRow::new(app.name.clone())
         .lead(lead(app))
-        .meta(launched(app, cx).map_or_else(Meta::default, |at| Meta::text(age(at))))
+        .meta(launched(app, cx).map_or_else(Meta::default, |at| Meta::text(format::relative(at))))
         .action(open(app))
 }
 
 fn inspector(app: &Application, cx: &App, all: bool) -> Inspector {
     let windows = AppState::compositor(cx).get().windows;
     let open = windows_of(app, &windows);
-    let file = app
-        .desktop_file
-        .file_name()
-        .map(|name| name.to_string_lossy().to_string())
-        .unwrap_or_default();
     let location = app
         .desktop_file
         .parent()
@@ -247,7 +235,7 @@ fn inspector(app: &Application, cx: &App, all: bool) -> Inspector {
     let mut inspector = Inspector::new(app.name.clone())
         .hero(Hero::App(lead(app)))
         .fact("Command", command(app))
-        .fact("Desktop file", file);
+        .fact("Desktop file", app.desktop_id());
     if all {
         inspector = inspector
             .fact("Categories", categories)
@@ -256,7 +244,7 @@ fn inspector(app: &Application, cx: &App, all: bool) -> Inspector {
     inspector = inspector
         .fact(
             "Launched",
-            launched(app, cx).map_or_else(|| "never".to_string(), age_ago),
+            launched(app, cx).map_or_else(|| "never".to_string(), format::relative_ago),
         )
         .fact("Windows", format!("{} open", open.len()));
     if let Some(description) = &app.description {

@@ -11,7 +11,7 @@ use super::surface::{PanelFrame, card, on_click};
 use crate::{
     ActiveTheme, ButtonCommon, ButtonSize, Clickable, Color, EmptyState, Icon, IconButton,
     IconName, IconSize, Label, LabelCommon, PanelHeader, ProgressBar, Radius, Spacing, TextRole,
-    Toggleable, dimension, format_track_time, h_flex, v_flex,
+    Toggleable, dimension, format, h_flex, v_flex,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -34,7 +34,7 @@ impl PlayerStatus {
 
 /// `volume` is 0 to 100.
 fn volume_label(volume: f64) -> String {
-    crate::format_percent(volume.clamp(0., 100.))
+    crate::format::percent(volume.clamp(0., 100.))
 }
 
 pub struct PlayerControls {
@@ -68,7 +68,7 @@ fn track_progress(position_us: i64, duration_us: i64) -> impl IntoElement {
         0
     };
     let time = |us| {
-        Label::new(format_track_time(us))
+        Label::new(format::track_time(us))
             .role(TextRole::DataSm)
             .color(Color::Muted)
     };

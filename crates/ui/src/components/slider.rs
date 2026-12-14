@@ -301,7 +301,12 @@ impl RenderOnce for Slider {
 
         let value_label = self.show_value.then(|| {
             let text = if self.step.is_some_and(|s| s == s.round()) {
-                format!("{}{}", displayed as i64, self.unit)
+                if self.unit == "%" {
+                    crate::format::percent(displayed)
+                } else {
+                    // `+ 0.0` turns -0 into 0.
+                    format!("{}{}", displayed.round() + 0.0, self.unit)
+                }
             } else {
                 format!("{:.1}{}", displayed, self.unit)
             };

@@ -920,8 +920,7 @@ impl Launcher {
         } else {
             self.entries.len()
         };
-        let plural = if n == 1 { "" } else { "s" };
-        format!("{n} {unit}{plural}").into()
+        ui::format::plural(n, unit).into()
     }
 
     fn render_trailing(&self, cx: &mut Context<Self>) -> AnyElement {

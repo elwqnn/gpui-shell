@@ -3,11 +3,11 @@
 //! module; this page observes it.
 
 use gpui::{Context, Entity, SharedString};
-use ui::{Color, IconName, Level};
+use ui::{Color, IconName, Level, format};
 
 use super::{Registry, Source, ThemeModule};
 use crate::launcher::action::{Action, ActionPanel, Outcome};
-use crate::launcher::content::{Content, EmptyView, Inspector, Item, List, Meta, Section, age_ago};
+use crate::launcher::content::{Content, EmptyView, Inspector, Item, List, Meta, Section};
 use crate::launcher::page::LauncherPage;
 
 pub struct RegistryPage {
@@ -115,7 +115,7 @@ fn status(registry: &Registry, fetching: bool, error: Option<&SharedString>) -> 
         (false, None, true) => {
             let mut detail = format!("{} schemes", registry.schemes);
             if let Some(updated) = registry.updated {
-                detail.push_str(&format!(" · updated {}", age_ago(updated)));
+                detail.push_str(&format!(" · updated {}", format::relative_ago(updated)));
             }
             Status {
                 label: "Downloaded",
@@ -139,7 +139,9 @@ fn inspector(registry: &Registry, status: &Status) -> Inspector {
         .fact("Schemes", registry.schemes.to_string())
         .fact(
             "Updated",
-            registry.updated.map_or("never".to_string(), age_ago),
+            registry
+                .updated
+                .map_or("never".to_string(), format::relative_ago),
         )
         .fact("Repository", provider.repo)
         .fact("Branch", provider.branch)

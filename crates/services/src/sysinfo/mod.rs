@@ -23,18 +23,6 @@ pub struct NetworkInfo {
     pub upload_speed: u32,
 }
 
-impl NetworkInfo {
-    /// Format download speed as human-readable string.
-    pub fn download_str(&self) -> String {
-        format_speed(self.download_speed)
-    }
-
-    /// Format upload speed as human-readable string.
-    pub fn upload_str(&self) -> String {
-        format_speed(self.upload_speed)
-    }
-}
-
 /// Disk usage data.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DiskInfo {
@@ -42,20 +30,10 @@ pub struct DiskInfo {
     pub mount_point: String,
     /// Usage percentage (0-100).
     pub usage_percent: u32,
-    /// Total space in GB.
-    pub total_gb: f64,
-    /// Used space in GB.
-    pub used_gb: f64,
-}
-
-impl DiskInfo {
-    /// Format as human-readable string.
-    pub fn usage_str(&self) -> String {
-        format!(
-            "{:.1}/{:.1} GB ({}%)",
-            self.used_gb, self.total_gb, self.usage_percent
-        )
-    }
+    /// Total space in bytes.
+    pub total: u64,
+    /// Used space in bytes.
+    pub used: u64,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -86,10 +64,10 @@ pub struct SysInfoData {
     pub cpu_usage: u32,
     /// Memory usage percentage (0-100).
     pub memory_usage: u32,
-    /// Total memory in GB.
-    pub memory_total_gb: f64,
-    /// Used memory in GB.
-    pub memory_used_gb: f64,
+    /// Total memory in bytes.
+    pub memory_total: u64,
+    /// Used memory in bytes.
+    pub memory_used: u64,
     /// Swap usage percentage (0-100).
     pub swap_usage: u32,
     /// CPU temperature in Celsius.
@@ -98,31 +76,6 @@ pub struct SysInfoData {
     pub disks: Vec<DiskInfo>,
     /// Network information.
     pub network: NetworkInfo,
-}
-
-impl SysInfoData {
-    /// Get CPU usage as a formatted string.
-    pub fn cpu_str(&self) -> String {
-        format!("{}%", self.cpu_usage)
-    }
-
-    /// Get memory usage as a formatted string.
-    pub fn memory_str(&self) -> String {
-        format!("{}%", self.memory_usage)
-    }
-
-    /// Get memory usage with details.
-    pub fn memory_details_str(&self) -> String {
-        format!(
-            "{:.1}/{:.1} GB ({}%)",
-            self.memory_used_gb, self.memory_total_gb, self.memory_usage
-        )
-    }
-
-    /// Get temperature as a formatted string.
-    pub fn temperature_str(&self) -> Option<String> {
-        self.temperature.map(|t| format!("{}°C", t))
-    }
 }
 
 /// Event-driven system information subscriber.
@@ -205,15 +158,6 @@ fn record(history: &mut VecDeque<Sample>, sample: Sample) {
     }
 }
 
-/// Format speed in KB/s or MB/s.
-fn format_speed(kb_per_sec: u32) -> String {
-    if kb_per_sec >= 1000 {
-        format!("{} MB/s", kb_per_sec / 1000)
-    } else {
-        format!("{} KB/s", kb_per_sec)
-    }
-}
-
 /// Poll until the run ends. Reads cannot fail, so this never retries.
 fn poll(
     data: &Mutable<SysInfoData>,
@@ -279,12 +223,9 @@ fn fetch_system_info(
 
     let cpu_usage = system.global_cpu_usage().floor() as u32;
 
-    let total_memory = system.total_memory() as f64;
-    let available_memory = system.available_memory() as f64;
-    let used_memory = total_memory - available_memory;
-    let memory_usage = ((used_memory / total_memory) * 100.0) as u32;
-    let memory_total_gb = total_memory / 1_073_741_824.0; // bytes to GB
-    let memory_used_gb = used_memory / 1_073_741_824.0;
+    let memory_total = system.total_memory();
+    let memory_used = memory_total.saturating_sub(system.available_memory());
+    let memory_usage = ((memory_used as f64 / memory_total as f64) * 100.0) as u32;
 
     let total_swap = system.total_swap() as f64;
     let free_swap = system.free_swap() as f64;
@@ -310,14 +251,13 @@ fn fetch_system_info(
         .iter()
         .filter(|d| !d.is_removable() && d.total_space() > 0)
         .map(|d| {
-            let total = d.total_space() as f64;
-            let available = d.available_space() as f64;
-            let used = total - available;
+            let total = d.total_space();
+            let used = total.saturating_sub(d.available_space());
             DiskInfo {
                 mount_point: d.mount_point().to_string_lossy().to_string(),
-                usage_percent: ((used / total) * 100.0) as u32,
-                total_gb: total / 1_073_741_824.0,
-                used_gb: used / 1_073_741_824.0,
+                usage_percent: ((used as f64 / total as f64) * 100.0) as u32,
+                total,
+                used,
             }
         })
         .collect();
@@ -365,8 +305,8 @@ fn fetch_system_info(
     SysInfoData {
         cpu_usage,
         memory_usage,
-        memory_total_gb,
-        memory_used_gb,
+        memory_total,
+        memory_used,
         swap_usage,
         temperature,
         disks: disk_data,

@@ -7,7 +7,7 @@ use services::{
     MprisCommand, MprisData, MprisPlayerData, MprisSubscriber, PlaybackStatus, PlayerCommand,
 };
 use ui::patterns::MediaControls;
-use ui::{Color, IconName, Level, format_track_time, image_source};
+use ui::{Color, IconName, Level, format, image_source};
 
 use self::config::MprisConfig;
 use crate::bar::modules::mpris::tick_while_playing;
@@ -58,8 +58,8 @@ fn hero(player: &MprisPlayerData, controls: Option<MediaControls>) -> Hero {
     let progress = match (player.position_us(), player.duration_us) {
         (Some(position), Some(duration)) if duration > 0 => Some((
             position as f32 / duration as f32,
-            SharedString::from(format_track_time(position)),
-            SharedString::from(format_track_time(duration)),
+            SharedString::from(format::track_time(position)),
+            SharedString::from(format::track_time(duration)),
         )),
         _ => None,
     };
@@ -212,7 +212,7 @@ impl MprisModule {
             inspector = inspector.fact("Position", format!("{elapsed} / {length}"));
         }
         if let Some(volume) = player.volume {
-            inspector = inspector.fact("Volume", ui::format_percent(volume.get()));
+            inspector = inspector.fact("Volume", ui::format::percent(volume.get()));
         }
         if title.is_none() {
             inspector = inspector.tag("idle", Level::Muted);

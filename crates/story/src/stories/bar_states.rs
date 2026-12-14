@@ -89,7 +89,7 @@ fn bar(fixture: &Fixture, spec: BarSpec, cx: &App) -> BarSurface {
         if vertical {
             value.to_string()
         } else {
-            ui::format_percent(value)
+            ui::format::percent(value)
         }
     };
 

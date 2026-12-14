@@ -39,26 +39,3 @@ fn run_power_command(command: String) {
         }
     });
 }
-
-/// Format time remaining for battery
-pub(crate) fn format_time_remaining(battery: &services::BatteryData) -> Option<String> {
-    let duration = if battery.is_charging() {
-        battery.time_to_full.as_ref()
-    } else {
-        battery.time_to_empty.as_ref()
-    };
-
-    let seconds = duration?.as_secs();
-    if seconds == 0 {
-        return None;
-    }
-
-    let hours = seconds / 3600;
-    let minutes = (seconds % 3600) / 60;
-
-    Some(if hours > 0 {
-        format!("{}h {}m", hours, minutes)
-    } else {
-        format!("{}m", minutes)
-    })
-}

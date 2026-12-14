@@ -54,12 +54,8 @@ impl Launch {
 
     /// Older entries hold the full path of the desktop file.
     pub fn id(&self) -> &str {
-        desktop_id(&self.app)
+        services::applications::desktop_id(&self.app)
     }
-}
-
-fn desktop_id(app: &str) -> &str {
-    app.rsplit('/').next().unwrap_or(app)
 }
 
 const LAUNCHES: usize = 30;
@@ -167,7 +163,7 @@ fn resolve_mode(
 }
 
 fn push_launch(launches: &mut Vec<Launch>, app: &str, at: u64) {
-    let app = desktop_id(app);
+    let app = services::applications::desktop_id(app);
     launches.retain(|launch| launch.id() != app);
     launches.insert(
         0,

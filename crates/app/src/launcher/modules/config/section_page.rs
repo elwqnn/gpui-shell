@@ -1,5 +1,5 @@
 use gpui::{App, AppContext, Context, SharedString};
-use ui::{Color, IconName, Level};
+use ui::{Color, IconName, Level, format};
 
 use super::choice_page::ChoicePage;
 use super::schema::{ConfigPath, Editable, Editor, Field, Group};
@@ -136,27 +136,12 @@ pub fn pending_rows() -> Option<Related> {
     })
 }
 
-fn short(text: String) -> String {
-    match text.char_indices().nth(META_CHARS) {
-        Some((end, _)) => format!("{}…", &text[..end]),
-        None => text,
-    }
-}
-
 fn meta_value<S: Editable>(field: &Field<S>, section: &S) -> String {
     match &field.editor {
-        Editor::Nested { count, .. } => plural(*count, "setting"),
-        Editor::Bundle(fields) => plural(fields.len(), "setting"),
+        Editor::Nested { count, .. } => format::plural(*count, "setting"),
+        Editor::Bundle(fields) => format::plural(fields.len(), "setting"),
         Editor::Custom { .. } => String::new(),
-        _ => short(field.display(section)),
-    }
-}
-
-fn plural(n: usize, one: &str) -> String {
-    if n == 1 {
-        format!("1 {one}")
-    } else {
-        format!("{n} {one}s")
+        _ => format::truncate(&field.display(section), META_CHARS),
     }
 }
 
@@ -381,7 +366,10 @@ fn value_rows<S: Editable>(path: &ConfigPath<S>, field: &Field<S>, cx: &App) -> 
                 _ => "Edit value",
             })
             .lead(IconName::Pencil)
-            .meta(Meta::text(short(field.display(section))))
+            .meta(Meta::text(format::truncate(
+                &field.display(section),
+                META_CHARS,
+            )))
             .action(primary_action(path, field, false)),
         ),
     }
@@ -404,8 +392,11 @@ fn field_inspector<S: Editable>(
     let value = field.display(section);
     let mut inspector = Inspector::new(field.label)
         .fact("Key", key_path.to_string())
-        .fact("Value", short(value.clone()))
-        .fact("Default", short(field.display_default()))
+        .fact("Value", format::truncate(&value, META_CHARS))
+        .fact(
+            "Default",
+            format::truncate(&field.display_default(), META_CHARS),
+        )
         .facts(file_facts(&field.files()))
         .related(value_rows(path, field, cx));
     if let Some(pending) = pending_rows() {
@@ -420,7 +411,7 @@ fn field_inspector<S: Editable>(
             Editor::Choice { .. } | Editor::Toggle(_) | Editor::Number { .. }
         )
     {
-        inspector = inspector.tag(short(value), Level::Muted);
+        inspector = inspector.tag(format::truncate(&value, META_CHARS), Level::Muted);
     }
     if let Some(hero) = &field.hero {
         inspector = inspector.hero(hero(path, None, cx));

@@ -12,7 +12,7 @@ pub fn compact_percent(ctx: &BarCtx, value: u32) -> String {
     if ctx.vertical {
         value.to_string()
     } else {
-        ui::format_percent(value)
+        ui::format::percent(value)
     }
 }
 
