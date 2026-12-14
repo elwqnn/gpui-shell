@@ -119,6 +119,19 @@ fn show_osd(kind: OsdKind, cx: &mut App) {
     schedule_dismiss(cx);
 }
 
+/// Show the current volume (`gpuishell --toggle osd-volume`).
+pub fn show_volume(cx: &mut App) {
+    let audio = AppState::audio(cx).get();
+    let (level, muted) = (audio.sink_volume.round(), audio.sink_muted);
+    show_osd(OsdKind::Volume { level, muted }, cx);
+}
+
+/// Show the current brightness (`gpuishell --toggle osd-brightness`).
+pub fn show_brightness(cx: &mut App) {
+    let level = AppState::brightness(cx).get().percentage().round();
+    show_osd(OsdKind::Brightness { level }, cx);
+}
+
 /// Close the OSD window.
 fn close_osd(cx: &mut App) {
     ShellWindows::close_singles(cx, SurfaceKind::OSD, &[]);

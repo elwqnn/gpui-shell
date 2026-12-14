@@ -3,6 +3,7 @@ mod service;
 
 use gpui::App;
 
+pub use messages::Toggle;
 pub use service::IpcSubscriber;
 
 impl IpcSubscriber {

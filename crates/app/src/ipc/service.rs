@@ -53,6 +53,7 @@ impl IpcSubscriber {
                 let retry_args = Args {
                     input: None,
                     validate: false,
+                    toggle: None,
                 };
                 match Self::acquire(&retry_args) {
                     AcquireResult::Primary(subscriber) => Some(subscriber),
