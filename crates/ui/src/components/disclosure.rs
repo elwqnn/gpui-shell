@@ -9,6 +9,25 @@ use crate::components::button::{ButtonCommon, ButtonSize, ButtonStyle, IconButto
 use crate::components::icon::{IconName, IconSize};
 use crate::traits::{ClickHandler, Clickable, Disableable, ToggleState, Toggleable};
 
+/// Where an expandable part opens; the one rule for its chevron.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Expands {
+    /// A tree row or submenu: right when closed, down when open.
+    Inline,
+    /// A section under its header: down when closed, up when open.
+    Below,
+}
+
+impl Expands {
+    pub fn chevron(self, open: bool) -> IconName {
+        match (self, open) {
+            (Self::Inline, false) => IconName::ChevronRight,
+            (Self::Inline, true) | (Self::Below, false) => IconName::ChevronDown,
+            (Self::Below, true) => IconName::ChevronUp,
+        }
+    }
+}
+
 #[derive(IntoElement)]
 #[must_use = "Disclosure does nothing unless rendered"]
 pub struct Disclosure {
@@ -16,8 +35,6 @@ pub struct Disclosure {
     is_open: bool,
     selected: bool,
     disabled: bool,
-    opened_icon: IconName,
-    closed_icon: IconName,
     cursor_style: CursorStyle,
     on_toggle: Option<ClickHandler>,
 }
@@ -29,21 +46,9 @@ impl Disclosure {
             is_open,
             selected: false,
             disabled: false,
-            opened_icon: IconName::ChevronDown,
-            closed_icon: IconName::ChevronRight,
             cursor_style: CursorStyle::PointingHand,
             on_toggle: None,
         }
-    }
-
-    pub fn opened_icon(mut self, icon: IconName) -> Self {
-        self.opened_icon = icon;
-        self
-    }
-
-    pub fn closed_icon(mut self, icon: IconName) -> Self {
-        self.closed_icon = icon;
-        self
     }
 }
 
@@ -75,13 +80,7 @@ impl Clickable for Disclosure {
 
 impl RenderOnce for Disclosure {
     fn render(self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
-        let icon = if self.is_open {
-            self.opened_icon
-        } else {
-            self.closed_icon
-        };
-
-        IconButton::new(self.id, icon)
+        IconButton::new(self.id, Expands::Inline.chevron(self.is_open))
             .style(ButtonStyle::Subtle)
             .size(ButtonSize::Compact)
             .icon_color(Color::Muted)

@@ -3,7 +3,7 @@
 
 use std::sync::{Arc, LazyLock, PoisonError, RwLock};
 
-use gpui::{BoxShadow, Hsla, Pixels, Rems, point, px, rems};
+use gpui::{BoxShadow, DefiniteLength, Hsla, Pixels, Rems, point, px, relative, rems};
 
 use super::Appearance;
 
@@ -161,6 +161,27 @@ impl TextSize {
     /// Resolve to absolute pixels against an explicit base font size.
     pub fn pixels(self, base: Pixels) -> Pixels {
         base * self.ratio()
+    }
+}
+
+/// The share of its slot an icon fills: fixed art proportions, not tokens.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum IconFill {
+    /// An app image or letter tile in a dock cell.
+    Image,
+    /// A glyph in a dock cell, smaller so its strokes weigh like an image.
+    Glyph,
+    /// An icon standing in for a launcher picture, so it scales with it.
+    Picture,
+}
+
+impl IconFill {
+    pub fn relative(self) -> DefiniteLength {
+        relative(match self {
+            Self::Image => 0.75,
+            Self::Glyph => 0.6,
+            Self::Picture => 0.5,
+        })
     }
 }
 

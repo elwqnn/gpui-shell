@@ -1,7 +1,9 @@
 use std::rc::Rc;
+use std::time::SystemTime;
 
-use gpui::{App, Context, SharedString, Window};
+use gpui::{App, AppContext, Context, SharedString, Window};
 pub use ui::patterns::{Fact, Hero, Lead, Meta};
+use ui::{Color, IconName, step_selection};
 
 use super::action::{Action, ActionPanel};
 
@@ -9,6 +11,26 @@ pub type Inspector = ui::patterns::Inspector<Action>;
 type Inspect = Rc<dyn Fn(&App) -> Inspector>;
 pub type Related = ui::patterns::Related<Action>;
 pub type RelatedRow = ui::patterns::RelatedRow<Action>;
+
+/// The radio mark of an option: filled and "current" while chosen, a ring
+/// otherwise. [`Item::option`] and [`option_row`] draw every option list with it.
+fn option_mark(current: bool) -> (Lead, Meta) {
+    let lead = if current {
+        Lead::Glyph(IconName::GlyphCircle, Some(Color::Accent))
+    } else {
+        Lead::glyph(IconName::GlyphRing)
+    };
+    (lead, Meta::chosen(current, "current"))
+}
+
+/// An option as an inspector row: "Use" picks it while not chosen.
+pub fn option_row(label: &str, current: bool, action: Action) -> RelatedRow {
+    let (lead, meta) = option_mark(current);
+    RelatedRow::new(label.to_string())
+        .lead(lead)
+        .meta(if current { meta } else { Meta::text("Use") })
+        .action(action)
+}
 
 #[derive(Clone, Default)]
 pub(super) struct Chrome {
@@ -43,6 +65,30 @@ impl Default for List {
 }
 
 impl List {
+    /// Run `work` on the background executor and hand its output to the page,
+    /// unless a newer load on `key` started meanwhile or the page is gone.
+    pub fn load<V: 'static, T: Send + 'static>(
+        cx: &mut Context<V>,
+        key: &services::Latest,
+        work: impl Future<Output = T> + Send + 'static,
+        then: impl FnOnce(&mut V, T, &mut Context<V>) + 'static,
+    ) {
+        let page = cx.weak_entity();
+        let work = cx.background_spawn(work);
+        crate::task::spawn_latest(cx, key, work, move |output, cx| {
+            page.update(cx, |page, cx| then(page, output, cx)).ok();
+        });
+    }
+
+    /// [`Self::load`] for work that nothing supersedes.
+    pub fn load_once<V: 'static, T: Send + 'static>(
+        cx: &mut Context<V>,
+        work: impl Future<Output = T> + Send + 'static,
+        then: impl FnOnce(&mut V, T, &mut Context<V>) + 'static,
+    ) {
+        Self::load(cx, &services::Latest::new(), work, then);
+    }
+
     pub fn new() -> Self {
         Self {
             chrome: Chrome::default(),
@@ -218,6 +264,23 @@ impl Item {
         }
     }
 
+    /// Draws the row as an option of a "current option" list.
+    pub fn option(self, current: bool) -> Self {
+        let (lead, meta) = option_mark(current);
+        self.icon(lead).meta(meta)
+    }
+
+    /// The one row of every history list: the entry, its lead and when it
+    /// was last seen.
+    pub fn recent(
+        id: impl Into<SharedString>,
+        title: impl Into<SharedString>,
+        lead: impl Into<Lead>,
+        at: Option<SystemTime>,
+    ) -> Self {
+        Self::new(id, title).icon(lead).meta(Meta::since(at))
+    }
+
     pub fn subtitle(mut self, subtitle: impl Into<SharedString>) -> Self {
         self.subtitle = Some(subtitle.into());
         self
@@ -277,7 +340,13 @@ impl Item {
 }
 
 pub fn action_rows(actions: &ActionPanel) -> Related {
-    Related::new("Actions").rows(actions.iter().enumerate().map(|(ix, action)| {
+    action_rows_in(actions, 0..actions.iter().count())
+}
+
+/// [`action_rows`] in `order`; each row keeps the keys of its place in the panel.
+pub fn action_rows_in(actions: &ActionPanel, order: impl IntoIterator<Item = usize>) -> Related {
+    Related::new("Actions").rows(order.into_iter().filter_map(|ix| {
+        let action = actions.get(ix)?;
         let mut row = RelatedRow::new(action.title.clone()).action(action.clone());
         if let Some(icon) = action.icon {
             row = row.lead(icon);
@@ -285,7 +354,7 @@ pub fn action_rows(actions: &ActionPanel) -> Related {
         if let Some(keys) = action.keys(ix) {
             row = row.meta(Meta::text(keys));
         }
-        row
+        Some(row)
     }))
 }
 
@@ -306,6 +375,15 @@ impl EmptyView {
     pub fn description(mut self, description: impl Into<SharedString>) -> Self {
         self.description = Some(description.into());
         self
+    }
+
+    /// The inspector beside an empty list: the same title and description.
+    pub fn inspector(self) -> Inspector {
+        let inspector = Inspector::new(self.title);
+        match self.description {
+            Some(description) => inspector.subtitle(description),
+            None => inspector,
+        }
     }
 }
 
@@ -352,13 +430,61 @@ impl Facets {
             .unwrap_or(0)
     }
 
-    pub(super) fn step(&self, step: isize) -> Option<SharedString> {
-        let len = self.items.len() as isize;
-        if len == 0 {
-            return None;
-        }
-        let next = (self.selected() as isize + step).rem_euclid(len) as usize;
+    pub(super) fn step(&self, forward: bool) -> Option<SharedString> {
+        let next = step_selection(Some(self.selected()), self.items.len(), forward, |_| true)?;
         Some(self.items[next].value.clone())
+    }
+}
+
+/// A facet chip set over `T`: everything, or one `T`.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub enum Filter<T> {
+    #[default]
+    All,
+    Only(T),
+}
+
+impl<T: Copy + PartialEq + Into<&'static str> + 'static> Filter<T> {
+    pub fn keeps(self, value: T) -> bool {
+        match self {
+            Filter::All => true,
+            Filter::Only(wanted) => wanted == value,
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Filter::All => "All",
+            Filter::Only(value) => value.into(),
+        }
+    }
+
+    /// "All" then a chip per option, counted by `count`; a pick goes to `set`.
+    pub fn facets<V: 'static>(
+        self,
+        options: impl IntoIterator<Item = T>,
+        count: impl Fn(Self) -> usize,
+        cx: &Context<V>,
+        set: impl Fn(&mut V, Self, &mut Context<V>) + 'static,
+    ) -> Facets {
+        // Each chip's value is its index, so a pick needs no label lookup.
+        let mut selected = 0;
+        let (filters, items): (Vec<Self>, Vec<Facet>) = std::iter::once(Filter::All)
+            .chain(options.into_iter().map(Filter::Only))
+            .enumerate()
+            .map(|(i, f)| {
+                if f == self {
+                    selected = i;
+                }
+                (f, Facet::new(i.to_string(), f.label(), count(f)))
+            })
+            .unzip();
+        Facets::new(selected.to_string(), cx, move |page, value, _, cx| {
+            if let Some(&filter) = value.parse().ok().and_then(|i: usize| filters.get(i)) {
+                set(page, filter, cx);
+            }
+        })
+        .items(items)
     }
 }
 
@@ -380,25 +506,5 @@ impl Facet {
             title: title.into(),
             count: count.to_string().into(),
         }
-    }
-}
-
-pub fn age(time: std::time::SystemTime) -> String {
-    let secs = std::time::SystemTime::now()
-        .duration_since(time)
-        .unwrap_or_default()
-        .as_secs();
-    match secs {
-        0..60 => "now".to_string(),
-        60..3600 => format!("{} m", secs / 60),
-        3600..86400 => format!("{} h", secs / 3600),
-        _ => format!("{} d", secs / 86400),
-    }
-}
-
-pub fn age_ago(time: std::time::SystemTime) -> String {
-    match age(time).as_str() {
-        "now" => "just now".to_string(),
-        short => format!("{short} ago"),
     }
 }

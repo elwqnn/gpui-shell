@@ -2,11 +2,11 @@
 //! edited keys change and the hand-written rest of the file survives.
 
 use std::fs;
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 
 use anyhow::{Context, anyhow};
 use gpui::{App, AppContext};
-use services::LocalSlot;
+use services::{Latest, LocalSlot, Ticket};
 use toml_edit::{DocumentMut, Item, Table, TableLike, Value};
 
 use super::{Config, ConfigSignals, one_line, persistence};
@@ -28,16 +28,16 @@ impl Edit {
     }
 }
 
-/// An edit applied to the live config but not yet written. The sequence
-/// number tells a save which entries it wrote, since a value has no equality.
+/// An edit applied to the live config but not yet written. The ticket tells
+/// a save which entries it wrote, since a value has no equality.
 #[derive(Debug, Clone)]
 struct Pending {
-    seq: u64,
+    seq: Ticket,
     edit: Edit,
 }
 
 static PENDING: Mutex<Vec<Pending>> = Mutex::new(Vec::new());
-static NEXT_SEQ: Mutex<u64> = Mutex::new(0);
+static EDITS: LazyLock<Latest> = LazyLock::new(Latest::new);
 
 fn pending_lock() -> MutexGuard<'static, Vec<Pending>> {
     PENDING.lock().unwrap_or_else(PoisonError::into_inner)
@@ -49,11 +49,7 @@ pub fn apply(cx: &mut App, edit: Edit, mutate: impl FnOnce(&mut Config)) {
     mutate(cx.global_mut::<Config>());
     ConfigSignals::publish(cx);
 
-    let seq = {
-        let mut next = NEXT_SEQ.lock().unwrap_or_else(PoisonError::into_inner);
-        *next += 1;
-        *next
-    };
+    let seq = EDITS.begin();
     remember(&mut pending_lock(), Pending { seq, edit });
 }
 
@@ -110,7 +106,7 @@ pub fn save(cx: &mut App) {
         cx.update(|cx| match result {
             Ok(()) => {
                 // Edits applied while the write ran are not in the file yet.
-                let written: Vec<u64> = snapshot.iter().map(|p| p.seq).collect();
+                let written: Vec<Ticket> = snapshot.iter().map(|p| p.seq).collect();
                 pending_lock().retain(|p| !written.contains(&p.seq));
                 AppState::notification(cx).clear_local(LocalSlot::ConfigWriteError);
                 ConfigSignals::publish(cx);
@@ -343,24 +339,23 @@ width = 700.0
         assert!(!out.contains("modules"), "{out}");
     }
 
-    fn entry(seq: u64, edit: Edit) -> Pending {
-        Pending { seq, edit }
-    }
-
     #[test]
     fn pending_edits_coalesce_per_key_path() {
+        let edits = Latest::new();
+        let seq: Vec<Ticket> = (0..4).map(|_| edits.begin()).collect();
+        let entry = |ix: usize, edit| Pending { seq: seq[ix], edit };
         let mut pending = Vec::new();
 
-        remember(&mut pending, entry(1, set(&["bar", "position"], "top")));
-        remember(&mut pending, entry(2, set(&["launcher", "width"], 700)));
-        remember(&mut pending, entry(3, set(&["bar", "position"], "bottom")));
+        remember(&mut pending, entry(0, set(&["bar", "position"], "top")));
+        remember(&mut pending, entry(1, set(&["launcher", "width"], 700)));
+        remember(&mut pending, entry(2, set(&["bar", "position"], "bottom")));
         assert_eq!(pending.len(), 2);
-        assert_eq!(pending[0].seq, 3, "same key replaces in place");
+        assert_eq!(pending[0].seq, seq[2], "same key replaces in place");
         assert!(matches!(&pending[0].edit, Edit::Set(_, v) if v.as_str() == Some("bottom")));
 
-        remember(&mut pending, entry(4, remove(&["bar", "position"])));
+        remember(&mut pending, entry(3, remove(&["bar", "position"])));
         assert_eq!(pending.len(), 2);
         assert!(matches!(pending[0].edit, Edit::Remove(_)));
-        assert_eq!(pending[1].seq, 2, "other keys are untouched");
+        assert_eq!(pending[1].seq, seq[1], "other keys are untouched");
     }
 }

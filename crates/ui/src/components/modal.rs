@@ -1,6 +1,7 @@
 //! Modal - centered overlay card with a dimmed backdrop.
 
-use crate::theme::{ActiveTheme, Fade, Opacity, Radius, Spacing, border_width, dimension};
+use crate::patterns::SurfaceChrome;
+use crate::theme::{ActiveTheme, Fade, Opacity, Spacing, dimension};
 use gpui::{
     AnyElement, App, FocusHandle, IntoElement, ParentElement, Pixels, RenderOnce, SharedString,
     Window, prelude::*,
@@ -64,15 +65,11 @@ impl ParentElement for Modal {
 
 impl RenderOnce for Modal {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let colors = cx.theme().colors();
         v_flex()
             .w(self.width)
             .gap(Spacing::Medium.pixels())
             .p(Spacing::Large.pixels())
-            .rounded(Radius::Large.pixels())
-            .border(border_width())
-            .border_color(colors.border)
-            .bg(colors.elevated_surface_background)
+            .map(|modal| SurfaceChrome::card(cx).paint(modal))
             .when_some(self.title, |this, title| {
                 this.child(Label::new(title).size(TextSize::Large))
             })

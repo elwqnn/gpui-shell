@@ -9,10 +9,10 @@ use gpui::{
     Animation, AnimationElement, AnimationExt, App, Div, Element, ElementId, Hsla, Interpolate,
     IntoElement, Pixels, Point, Rgba, SpringAnimation, SpringAnimationElement, SpringConfig,
     SpringPlayback, SpringState, SpringTarget, Stateful, StatefulInteractiveElement, Styled,
-    Window, ease_out_quint, px,
+    Window, ease_out_quint,
 };
 
-use super::tokens::{self, SpringTokens, Tokens};
+use super::tokens::{self, SpringTokens, Tokens, dimension};
 use crate::traits::HoverHandler;
 
 fn ms(ms: f32) -> Duration {
@@ -325,27 +325,46 @@ pub(crate) fn hover_with(
     animate: impl FnOnce(Stateful<Div>, f32) -> Stateful<Div> + 'static,
 ) -> SpringAnimationElement<Stateful<Div>> {
     let id = Element::id(&el).expect("a stateful element has an id");
-    let state = window.use_keyed_state((id.clone(), "hovered"), cx, |_, _| false);
-    let hovered = *state.read(cx);
+    let (hovered, track) = hover_state(&id, window, cx);
     el.on_hover(move |hovered, window, cx| {
-        state.update(cx, |state, cx| {
-            if *state != *hovered {
-                *state = *hovered;
-                cx.notify();
-            }
-        });
+        track(hovered, window, cx);
         if let Some(listener) = &listener {
             listener(hovered, window, cx);
         }
     })
     .with_spring(
         (id, "hover"),
-        spring_to(
-            Transition::Hover,
-            if hovered { snappy() } else { smooth() },
-            hovered,
-        ),
+        hover_spring(hovered, snappy()),
         move |el, phase| animate(el, phase.0.clamp(0., 1.)),
+    )
+}
+
+/// Whether the pointer is over `id`, kept across frames, and the hover
+/// listener that keeps it: for a hover that animates a child, not its target.
+pub(crate) fn hover_state(
+    id: &ElementId,
+    window: &mut Window,
+    cx: &mut App,
+) -> (bool, impl Fn(&bool, &mut Window, &mut App) + 'static) {
+    let state = window.use_keyed_state((id.clone(), "hovered"), cx, |_, _| false);
+    let hovered = *state.read(cx);
+    let track = move |hovered: &bool, _: &mut Window, cx: &mut App| {
+        state.update(cx, |state, cx| {
+            if *state != *hovered {
+                *state = *hovered;
+                cx.notify();
+            }
+        });
+    };
+    (hovered, track)
+}
+
+/// The hover spring toward `hovered`: `config` in, [`smooth`] out.
+pub(crate) fn hover_spring(hovered: bool, config: SpringConfig) -> SpringAnimation<Metered<bool>> {
+    spring_to(
+        Transition::Hover,
+        if hovered { config } else { smooth() },
+        hovered,
     )
 }
 
@@ -387,21 +406,51 @@ pub(crate) fn hover_toggle_with(
     )
 }
 
-/// Fades `el` in and lifts it a few px the first time `id` renders.
+/// How far an entering element rises: `size.panel_enter`.
+pub fn lift() -> Pixels {
+    dimension(|s| s.panel_enter)
+}
+
+/// How an element enters, the first time its id renders.
+#[derive(Clone, Copy, Debug)]
+pub enum Enter {
+    /// Fades in as it rises by [`lift`]: a menu, a chip, a popup.
+    Fade,
+    /// Rises by [`lift`] without fading, for a surface whose fade would let
+    /// the window below show through.
+    Lift,
+    /// Fades in from `from`, `step` places into a cascade that began at
+    /// `since`. A late mount, such as a row scrolled back in, lands at rest.
+    Cascade {
+        since: Instant,
+        step: usize,
+        from: Point<Pixels>,
+    },
+}
+
+/// The one enter path: `el` enters as `how` says.
 pub fn enter<E: IntoElement + Styled + 'static>(
     el: E,
     id: impl Into<ElementId>,
+    how: Enter,
 ) -> AnimationElement<E> {
+    let fade = match how {
+        Enter::Fade => true,
+        Enter::Lift => false,
+        Enter::Cascade { since, step, from } => return cascade(el, id, since, step, from),
+    };
+    let lift = lift();
     el.with_animation(
         id,
         animation(Transition::Enter, slow(), ease_out()),
-        |el, t| el.opacity(t).relative().top(px((1. - t) * 4.)),
+        move |el, t| {
+            let el = if fade { el.opacity(t) } else { el };
+            el.relative().top(lift * (1. - t))
+        },
     )
 }
 
-/// Fades `el` in from `from`, `step` places into a cascade that began at
-/// `since`. A late mount, such as a row scrolled back in, lands at rest.
-pub fn cascade<E: IntoElement + Styled + 'static>(
+fn cascade<E: IntoElement + Styled + 'static>(
     el: E,
     id: impl Into<ElementId>,
     since: Instant,

@@ -1,7 +1,7 @@
-//! Size and opacity keys that left `config.toml` for `theme.toml` `[tokens]`.
-//! Each is still read and folded under the theme's own keys: a token the
-//! theme sets wins. Remove with this file after the next release.
+//! Size and opacity keys that left `config.toml` for `theme.toml` `[tokens]`,
+//! folded under the theme's own. Remove with this file after the next release.
 
+use std::collections::BTreeMap;
 use std::sync::Mutex;
 
 use ui::{Theme, Token, Tokens, TokensPartial};
@@ -22,10 +22,12 @@ enum Unit {
 struct Moved {
     key: &'static str,
     token: &'static str,
-    read: fn(&Config) -> Option<f32>,
     slot: fn(&mut TokensPartial) -> &mut Option<f32>,
     unit: Unit,
 }
+
+/// The moved keys a `config.toml` sets, by dotted key; `None` is not a number.
+pub type Old = BTreeMap<&'static str, Option<f32>>;
 
 macro_rules! moved {
     (@unit px) => { Unit::Px };
@@ -35,14 +37,14 @@ macro_rules! moved {
         Moved {
             key: concat!(stringify!($first) $(, ".", stringify!($rest))*),
             token: concat!("tokens.", stringify!($family), ".", stringify!($token)),
-            read: |c| c.$first $(.$rest)*,
             slot: |t| &mut t.$family.$token,
             unit: moved!(@unit $unit),
         }
     };
 }
 
-/// `[frame]` comes before its `bar.frame` alias, so it wins.
+/// `[frame]` comes before its `bar.frame` alias and `bar.opacity` before
+/// its older `bar.background` spelling, so each wins.
 const MOVED: &[Moved] = &[
     moved!(bar.size => size.bar_thickness, whole),
     moved!(bar.padding => size.bar_padding, px),
@@ -55,7 +57,7 @@ const MOVED: &[Moved] = &[
     moved!(frame.opacity => surface.frame, raw),
     moved!(bar.frame.radius => radius.bar_frame, px),
     moved!(bar.frame.thickness => size.bar_frame_thickness, px),
-    moved!(bar.modules.tray.icon_size => size.tray_icon, px),
+    moved!(bar.modules.tray.icon_size => icon.tray, px),
     moved!(dock.icon_size => size.dock_icon, px),
     moved!(launcher.width => size.launcher_width, px),
     moved!(launcher.height => size.launcher_height, px),
@@ -64,6 +66,7 @@ const MOVED: &[Moved] = &[
     moved!(notification.popup_width => size.toast_width, px),
     moved!(notification.popup_height => size.notification_popup_height, px),
     moved!(bar.opacity => surface.bar, raw),
+    moved!(bar.background => surface.bar, raw),
     moved!(dock.opacity => surface.dock, raw),
     moved!(launcher.opacity => surface.launcher, raw),
     moved!(notification.opacity => surface.notification, raw),
@@ -71,13 +74,32 @@ const MOVED: &[Moved] = &[
     moved!(panels.opacity => surface.panel, raw),
 ];
 
+/// The moved keys `file` sets.
+pub fn read(file: &toml::Table) -> Old {
+    let number = |value: &toml::Value| match value {
+        toml::Value::Float(f) if !f.is_nan() => Some(*f as f32),
+        toml::Value::Integer(i) => Some(*i as f32),
+        _ => None,
+    };
+    MOVED
+        .iter()
+        .filter_map(|moved| {
+            let mut path = moved.key.split('.');
+            let first = file.get(path.next()?)?;
+            let value = path.try_fold(first, |value, key| value.as_table()?.get(key))?;
+            Some((moved.key, number(value)))
+        })
+        .collect()
+}
+
 /// The token fallback `config`'s old keys give `theme`, with a note per key set.
 pub fn fold(config: &Config, theme: &Theme) -> (TokensPartial, Vec<String>) {
     let unit = theme.tokens().grid.unit;
     let mut file = theme.token_file().clone();
     let mut fallback = TokensPartial::default();
+    let read = |moved: &Moved| config.legacy.get(moved.key).copied().flatten();
     for moved in MOVED {
-        let Some(value) = (moved.read)(config) else {
+        let Some(value) = read(moved) else {
             continue;
         };
         if (moved.slot)(&mut file).is_some() || (moved.slot)(&mut fallback).is_some() {
@@ -98,13 +120,20 @@ pub fn fold(config: &Config, theme: &Theme) -> (TokensPartial, Vec<String>) {
         .fill();
     let mut notes = Vec::new();
     for moved in MOVED {
-        let Some(value) = (moved.read)(config) else {
+        let key = moved.key;
+        let Some(&value) = config.legacy.get(key) else {
             continue;
         };
-        let (key, token) = (moved.key, moved.token);
+        let Some(value) = value else {
+            notes.push(format!(
+                "`{key}` is deprecated and ignored: its value is not a number"
+            ));
+            continue;
+        };
+        let token = moved.token;
         let by = MOVED
             .iter()
-            .find(|other| other.token == token && (other.read)(config).is_some())
+            .find(|other| other.token == token && read(other).is_some())
             .map_or(key, |other| other.key);
         if (moved.slot)(&mut file).is_some() {
             notes.push(format!(
@@ -115,9 +144,7 @@ pub fn fold(config: &Config, theme: &Theme) -> (TokensPartial, Vec<String>) {
                 "`{key}` is deprecated and ignored: `{by}` sets `{token}`"
             ));
         } else if let Some(to) = *(moved.slot)(&mut used) {
-            let why = if value.is_nan() {
-                format!(" (`{key} = {value}` is not a number)")
-            } else if clamped.iter().any(|c| c.key == token) {
+            let why = if clamped.iter().any(|c| c.key == token) {
                 format!(" (`{key} = {value}` is out of range)")
             } else {
                 String::new()
@@ -125,14 +152,19 @@ pub fn fold(config: &Config, theme: &Theme) -> (TokensPartial, Vec<String>) {
             notes.push(format!(
                 "`{key}` is deprecated: set `{token} = {to}` in theme.toml{why}"
             ));
-        } else {
-            // Only a NaN leaves an optional token unset.
-            notes.push(format!(
-                "`{key}` is deprecated and ignored (`{key} = {value}` is not a number)"
-            ));
         }
     }
     (fallback, notes)
+}
+
+/// Set in `file` each token an `old` key folds over, at its value in
+/// `tokens`, so the key changes nothing if it comes back (a discard). An
+/// optional token `tokens` leaves unset has no spelling and stays exposed.
+pub fn pin(old: &Old, tokens: &Tokens, file: &mut TokensPartial) {
+    let mut full = tokens.fill();
+    for moved in MOVED.iter().filter(|moved| old.contains_key(moved.key)) {
+        *(moved.slot)(file) = *(moved.slot)(&mut full);
+    }
 }
 
 /// Fold `config`'s old keys under `theme`, warning each note once until the
@@ -153,7 +185,7 @@ mod tests {
     use super::*;
 
     fn config(raw: &str) -> Config {
-        toml::from_str(raw).expect("config parses")
+        Config::parse(raw).expect("config parses")
     }
 
     #[test]
@@ -238,7 +270,7 @@ mod tests {
         let tokens = ui::Tokens::default();
         let unit = tokens.grid.unit;
         let snap = |px: f32| (px / (unit / 2.)).round() * unit / 2.;
-        let (size, radius) = (&tokens.size, &tokens.radius);
+        let (size, radius, icon) = (&tokens.size, &tokens.radius, &tokens.icon);
         for (key, old, token) in [
             ("bar.size", 36., size.bar_thickness),
             ("bar.segments.gap", 8., size.bar_island_gap),
@@ -246,7 +278,7 @@ mod tests {
             ("bar.floating.radius", 12., radius.bar_floating),
             ("bar.frame.radius", 16., radius.bar_frame),
             ("bar.frame.thickness", 6., size.bar_frame_thickness),
-            ("bar.modules.tray.icon_size", 15., size.tray_icon),
+            ("bar.modules.tray.icon_size", 15., icon.tray),
             ("dock.icon_size", 40., size.dock_icon),
             (
                 "notification.popup_height",
@@ -267,25 +299,44 @@ mod tests {
              [launcher]\nheight = nan\n[frame]\nradius = 12\n",
         );
         let (_, notes) = fold(&old, &Theme::default());
-        let default = ui::Tokens::default().size.launcher_height;
         assert_eq!(
             notes,
             [
                 "`bar.size` is deprecated: set `tokens.size.bar_thickness = 50` in theme.toml (`bar.size = 5000` is out of range)".to_string(),
                 "`frame.radius` is deprecated: set `tokens.radius.bar_frame = 3` in theme.toml".to_string(),
                 "`bar.frame.radius` is deprecated and ignored: `frame.radius` sets `tokens.radius.bar_frame`".to_string(),
-                format!("`launcher.height` is deprecated: set `tokens.size.launcher_height = {default}` in theme.toml (`launcher.height = NaN` is not a number)"),
-                "`bar.opacity` is deprecated and ignored (`bar.opacity = NaN` is not a number)".to_string(),
+                "`launcher.height` is deprecated and ignored: its value is not a number".to_string(),
+                "`bar.opacity` is deprecated and ignored: its value is not a number".to_string(),
             ]
         );
     }
 
-    /// Only `[frame]` and its `bar.frame` alias share a token.
+    /// `background` was the bar opacity's name before the theme had one, and
+    /// a value that is not a number no longer fails the whole file.
+    #[test]
+    fn the_old_spellings_still_apply() {
+        let mut theme = Theme::default();
+        let old = config("[bar]\nbackground = 0.8\n[bar.segments]\ngap = \"wide\"\n");
+
+        let (_, notes) = fold(&old, &theme);
+        apply(&old, &mut theme);
+
+        assert_eq!(theme.tokens().surface.bar, Some(0.8));
+        assert_eq!(
+            notes,
+            [
+                "`bar.segments.gap` is deprecated and ignored: its value is not a number",
+                "`bar.background` is deprecated: set `tokens.surface.bar = 0.8` in theme.toml",
+            ]
+        );
+    }
+
+    /// Only `[frame]` and `bar.opacity` have an older spelling of the same token.
     #[test]
     fn each_token_has_one_old_key() {
         let mut seen = std::collections::HashSet::new();
         for moved in MOVED {
-            let alias = moved.key.starts_with("bar.frame.");
+            let alias = moved.key.starts_with("bar.frame.") || moved.key == "bar.background";
             assert!(seen.insert(moved.token) || alias, "{} twice", moved.token);
         }
     }

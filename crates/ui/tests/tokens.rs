@@ -327,3 +327,11 @@ fn slots_and_weights_parse_in_any_case() {
     );
     assert!("base10".parse::<ui::Slot>().is_err());
 }
+
+#[test]
+fn every_token_has_an_editor_step() {
+    Tokens::default().visit(|key, _, _| {
+        assert!(Tokens::step(key) > 0., "{key}");
+        None
+    });
+}

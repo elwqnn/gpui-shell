@@ -31,6 +31,7 @@ pub fn current_index(bar: &BarConfig, tokens: &Tokens) -> usize {
 }
 
 /// The profile `bar` and `tokens` are in, if any.
+#[cfg(test)]
 pub fn current(bar: &BarConfig, tokens: &Tokens) -> Option<&'static Profile> {
     ui::profiles().get(current_index(bar, tokens))
 }
@@ -38,14 +39,15 @@ pub fn current(bar: &BarConfig, tokens: &Tokens) -> Option<&'static Profile> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::bar::config::{BarPosition, BarStyle};
+    use crate::bar::config::BarStyle;
+    use ui::motion::Transition;
+    use ui::patterns::BarEdge;
     use ui::patterns::bar::BarSpec;
-    use ui::{Token, motion::Transition};
 
     fn applied(profile: &Profile, bar: &mut BarConfig) -> Tokens {
         apply(&profile.bar, bar);
         let mut theme = ui::Theme::default();
-        theme.set_token_file((profile.tokens)().fill());
+        theme.set_token_file((profile.tokens)().to_partial());
         theme.tokens().clone()
     }
 
@@ -136,12 +138,12 @@ mod tests {
         for profile in ui::profiles() {
             let mut bar = BarConfig {
                 start: vec!["Clock".into()],
-                position: BarPosition::Left,
+                position: BarEdge::Left,
                 ..Default::default()
             };
             apply(&profile.bar, &mut bar);
             assert_eq!(bar.start, vec!["Clock".into()]);
-            assert_eq!(bar.position, BarPosition::Left);
+            assert_eq!(bar.position, BarEdge::Left);
         }
     }
 }

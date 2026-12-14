@@ -10,7 +10,6 @@ use gpui::{
 };
 
 use crate::components::label::label_like::{LabelCommon, LabelLike, LineHeightStyle};
-use crate::theme::TextSize;
 
 /// A label that highlights specific characters (identified by byte position).
 #[derive(IntoElement)]
@@ -53,15 +52,10 @@ impl HighlightedLabel {
             highlight_indices,
         }
     }
-
-    pub fn role(mut self, role: TextRole) -> Self {
-        self.base = self.base.role(role);
-        self
-    }
 }
 
 impl LabelCommon for HighlightedLabel {
-    fn size(mut self, size: TextSize) -> Self {
+    fn size(mut self, size: impl Into<TextRole>) -> Self {
         self.base = self.base.size(size);
         self
     }

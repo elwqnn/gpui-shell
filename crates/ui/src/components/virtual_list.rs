@@ -10,14 +10,13 @@ use std::cell::Cell;
 use std::ops::Range;
 use std::rc::Rc;
 
-use crate::theme::{ActiveTheme, Radius};
 use gpui::{
     AnyElement, App, Bounds, Div, ElementId, InteractiveElement, IntoElement, MouseButton,
     ParentElement, Pixels, Point, Stateful, Styled, UniformListDecoration, UniformListScrollHandle,
-    Window, div, px, uniform_list,
+    Window, div, uniform_list,
 };
 
-use super::scroll_metrics::{ThumbMetrics, scrollbar_thickness};
+use super::scroll_metrics::{ScrollTarget, on_drag_end, on_drag_move, scrollbar_thickness, track};
 
 pub use gpui::ScrollStrategy;
 
@@ -126,38 +125,34 @@ impl IntoElement for VirtualList {
 
         if show_scrollbar {
             let handle = scroll_handle.expect("scrollbar attaches a handle");
-            let move_handle = handle.clone();
-            let up_handle = handle;
             wrapper
-                .on_mouse_move(move |event, window, cx| {
-                    let Some(grab) = move_handle.drag_offset.get() else {
-                        return;
-                    };
-                    if event.pressed_button != Some(MouseButton::Left) {
-                        move_handle.drag_offset.set(None);
-                        return;
-                    }
-                    let viewport = move_handle.viewport.get();
-                    let content = move_handle.content_height.get();
-                    let Some(m) = ThumbMetrics::compute(viewport.size.height, content) else {
-                        return;
-                    };
-                    cx.stop_propagation();
-                    let desired_top = event.position.y - viewport.top() - grab;
-                    let new_scroll = m.scroll_for_thumb_top(desired_top);
-                    let base = move_handle.inner.0.borrow().base_handle.clone();
-                    let mut off = base.offset();
-                    off.y = -new_scroll;
-                    base.set_offset(off);
-                    window.refresh();
-                })
-                .on_mouse_up(MouseButton::Left, move |_, _window, _cx| {
-                    up_handle.drag_offset.set(None);
-                })
+                .on_mouse_move(on_drag_move(handle.clone()))
+                .on_mouse_up(MouseButton::Left, on_drag_end(handle))
                 .child(inner)
         } else {
             wrapper.child(inner)
         }
+    }
+}
+
+impl ScrollTarget for VirtualListScrollHandle {
+    fn viewport(&self) -> Bounds<Pixels> {
+        self.viewport.get()
+    }
+
+    fn content_height(&self) -> Pixels {
+        self.content_height.get()
+    }
+
+    fn set_scroll(&self, scroll: Pixels) {
+        let base = self.inner.0.borrow().base_handle.clone();
+        let mut off = base.offset();
+        off.y = -scroll;
+        base.set_offset(off);
+    }
+
+    fn drag(&self) -> &Cell<Option<Pixels>> {
+        &self.drag_offset
     }
 }
 
@@ -176,62 +171,20 @@ impl UniformListDecoration for VirtualListScrollbar {
         _window: &mut Window,
         cx: &mut App,
     ) -> AnyElement {
-        let colors = cx.theme().colors();
         let content_px = item_height * item_count as f32;
-        let viewport_top = bounds.top() - scroll_offset.y;
         self.handle.viewport.set(Bounds {
-            origin: Point::new(bounds.origin.x, viewport_top),
+            origin: Point::new(bounds.origin.x, bounds.top() - scroll_offset.y),
             size: bounds.size,
         });
         self.handle.content_height.set(content_px);
 
-        let Some(metrics) = ThumbMetrics::compute(bounds.size.height, content_px) else {
+        let Some(track) = track(self.handle.clone(), -scroll_offset.y, cx) else {
             return div().size_0().into_any_element();
         };
-        let thumb_top = px(metrics.thumb_top_for_scroll(-scroll_offset.y.as_f32()));
-        let thumb_h = px(metrics.thumb_h);
-        let click_handle = self.handle.clone();
-
         div()
             .size_full()
             .relative()
-            .child(
-                div()
-                    .absolute()
-                    .top(-scroll_offset.y)
-                    .right_0()
-                    .w(scrollbar_thickness())
-                    .h(bounds.size.height)
-                    .bg(colors.element_background)
-                    .rounded(Radius::Full.pixels())
-                    .on_mouse_down(MouseButton::Left, move |event, window, cx| {
-                        cx.stop_propagation();
-                        let click_y = event.position.y - viewport_top;
-                        let on_thumb = click_y >= thumb_top && click_y <= thumb_top + thumb_h;
-                        if on_thumb {
-                            click_handle.drag_offset.set(Some(click_y - thumb_top));
-                            return;
-                        }
-                        let desired_top = click_y - thumb_h / 2.0;
-                        let new_scroll = metrics.scroll_for_thumb_top(desired_top);
-                        let base = click_handle.inner.0.borrow().base_handle.clone();
-                        let mut off = base.offset();
-                        off.y = -new_scroll;
-                        base.set_offset(off);
-                        click_handle.drag_offset.set(Some(thumb_h / 2.0));
-                        window.refresh();
-                    })
-                    .child(
-                        div()
-                            .absolute()
-                            .top(thumb_top)
-                            .left_0()
-                            .w_full()
-                            .h(thumb_h)
-                            .bg(colors.border)
-                            .rounded(Radius::Full.pixels()),
-                    ),
-            )
+            .child(track.top(-scroll_offset.y).h(bounds.size.height))
             .into_any_element()
     }
 }

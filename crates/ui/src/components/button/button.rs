@@ -1,15 +1,15 @@
 //! [`Button`] - text button with an optional leading icon and trailing mark.
 
-use crate::theme::{Color, Radius, Spacing, TextRole, dimension};
+use crate::theme::{Color, Spacing};
 use gpui::{
     AnyView, App, ClickEvent, CursorStyle, ElementId, FocusHandle, IntoElement, ParentElement,
-    Pixels, RenderOnce, SharedString, Styled, Window, prelude::FluentBuilder, px,
+    RenderOnce, SharedString, Styled, Window, prelude::FluentBuilder, px,
 };
 
 use crate::components::button::button_like::{
     ButtonCommon, ButtonLike, ButtonSize, ButtonStyle, SelectableButton,
 };
-use crate::components::icon::{Icon, IconName, IconSize};
+use crate::components::icon::{Icon, IconName};
 use crate::components::label::{Label, LabelCommon};
 use crate::components::stack::h_flex;
 use crate::traits::{Clickable, Disableable, ToggleState, Toggleable};
@@ -114,7 +114,6 @@ impl RenderOnce for Button {
         let is_selected = self.base.selected;
         let size = self.base.size;
         let style = self.base.style;
-        let metrics = metrics_for(size);
 
         let label_color = if is_disabled {
             Color::Disabled
@@ -125,12 +124,16 @@ impl RenderOnce for Button {
         };
 
         let has_end_icon = self.end_icon.is_some();
-        let icon = |name| Icon::new(name).size(metrics.icon).color(label_color);
+        let icon = |name| {
+            Icon::new(name)
+                .size(size.icon_size(false))
+                .color(label_color)
+        };
 
         self.base
-            .height(metrics.height)
-            .radius(metrics.radius)
-            .padding(metrics.padding_x, px(0.))
+            .height(size.height())
+            .radius(size.radius())
+            .padding(size.padding_x(), px(0.))
             .child(
                 h_flex()
                     .when(has_end_icon, |this| this.mr(-Spacing::XXSmall.pixels()))
@@ -142,45 +145,11 @@ impl RenderOnce for Button {
                     .when_some(self.icon, |this, name| this.child(icon(name)))
                     .child(
                         Label::new(self.label)
-                            .role(metrics.role)
+                            .size(size.text_role())
                             .color(label_color)
                             .single_line(),
                     )
                     .when_some(self.end_icon, |this, name| this.child(icon(name))),
             )
-    }
-}
-
-struct Metrics {
-    height: Pixels,
-    padding_x: Pixels,
-    radius: Pixels,
-    role: TextRole,
-    icon: IconSize,
-}
-
-fn metrics_for(size: ButtonSize) -> Metrics {
-    match size {
-        ButtonSize::Compact => Metrics {
-            height: dimension(|s| s.control_small),
-            padding_x: Spacing::Medium.pixels(),
-            radius: Radius::Small.pixels(),
-            role: TextRole::Tag,
-            icon: IconSize::XSmall,
-        },
-        ButtonSize::Default => Metrics {
-            height: dimension(|s| s.control_medium),
-            padding_x: Spacing::Large.pixels(),
-            radius: Radius::Large.pixels(),
-            role: TextRole::Action,
-            icon: IconSize::Medium,
-        },
-        ButtonSize::Large => Metrics {
-            height: dimension(|s| s.control_xlarge),
-            padding_x: Spacing::XLarge.pixels(),
-            radius: Radius::XLarge.pixels(),
-            role: TextRole::Action,
-            icon: IconSize::Medium,
-        },
     }
 }

@@ -39,7 +39,7 @@ fn content(id: &str, rows: usize) -> impl IntoElement {
                             .label(*name);
                         if ix == 0 {
                             row.sublabel("Connected").end_slot(
-                                Label::new("80%").role(TextRole::DataSm).color(Color::Muted),
+                                Label::new("80%").size(TextRole::DataSm).color(Color::Muted),
                             )
                         } else {
                             row

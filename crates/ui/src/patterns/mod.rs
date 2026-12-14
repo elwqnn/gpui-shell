@@ -21,18 +21,18 @@ pub mod tray;
 
 pub use bar::{
     BarChip, BarChipStyle, BarCtx, BarEdge, BarInk, BarMetrics, BarRhythm, BarSegment, BarShape,
-    BarSpec, BarStyle, BarSurface, BatteryTone, CellMetrics, ChipGeometry, Chrome, IslandEnds,
-    IslandMember, SegmentStyle, Shell, island_radius,
+    BarSpec, BarStyle, BarSurface, CellMetrics, ChipGeometry, Chrome, IslandEnds, IslandMember,
+    SegmentStyle, Shell, island_radius,
 };
 pub use frame::ScreenFrame;
 pub use launcher::{
-    ActionBar, ActionHint, BarCorners, ElementBuilder, Facets, Fact, Handler, Hero, IndexRow,
-    Inspector, LauncherFrame, Lead, MediaControls, MenuEntry, MenuView, Meta, Related, RelatedRow,
-    RowHandler, ScopeChip, ThumbCell, cell_gap, cell_height, index_width, mini_bar,
-    render_inspector, render_lead, render_picture, row_height, scope_count, theme_thumbnail,
+    ActionBar, ActionHint, ElementBuilder, Facets, Fact, Hero, IndexRow, Inspector, LauncherFrame,
+    Lead, MediaControls, MenuEntry, MenuView, Meta, Related, RelatedRow, ScopeChip, ThumbCell,
+    cell_gap, cell_height, index_width, render_inspector, render_lead, render_picture, row_height,
+    scope_count, theme_thumbnail,
 };
 pub use osd::OsdIndicator;
 pub use surface::{
-    PanelEdge, PanelFrame, PanelSurface, card_radius, panel_scrollbar, surface_gap,
-    surface_padding, surface_radius,
+    PanelEdge, PanelFrame, PanelSurface, SurfaceChrome, artwork, card_radius, panel_scrollbar,
+    surface_gap, surface_padding, surface_radius, well,
 };

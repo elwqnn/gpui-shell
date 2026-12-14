@@ -2,43 +2,46 @@
 //! the key list is easy to check against the structs and the docs.
 
 use gpui::App;
+use strum::IntoEnumIterator;
 use ui::IconName;
 
 use super::bar_preview::bar_preview;
-use super::config::ConfigEditorConfig;
 use super::dock_preview::dock_preview;
 use super::frame_preview::frame_preview;
 use super::launcher_preview::launcher_preview;
 use super::layout_page::LayoutPage;
 use super::notification_preview::notification_preview;
 use super::osd_preview::osd_preview;
-use super::profile::{apply_profile, corners};
+use super::profile::apply_profile;
 use super::schema::{ConfigPath, Editable, Field, Group, TextHint, flatten, lens, token};
-use crate::bar::config::{BarConfig, BarFloatingConfig, BarPosition, BarStyle};
+use crate::bar::config::{BarConfig, BarFloatingConfig, BarStyle};
 use crate::bar::modules::{
-    self as bar_widgets, ActiveWindowConfig, BarWidgetMeta, BatteryConfig, ClockConfig,
-    KeyboardLayoutConfig, MprisConfig as BarMprisConfig, SysInfoConfig as BarSysInfoConfig,
+    self as bar_widgets, ActiveWindowConfig, BatteryConfig, ClockConfig, KeyboardLayoutConfig,
+    MprisConfig as BarMprisConfig, SysInfoConfig as BarSysInfoConfig,
 };
 use crate::bar::profile;
-use crate::config::ActiveConfig;
 use crate::config::{Config, FrameConfig};
 use crate::control_center::ControlCenterConfig;
 use crate::dock::config::{
     DockAlign, DockConfig, DockHoverEffect, DockMonitors, DockStyle, DockVisibility,
 };
 use crate::launcher::action::{Action, Outcome};
+use crate::launcher::config::ModuleKeys;
 use crate::launcher::config::{LauncherConfig, ModulesConfig as LauncherModulesConfig};
 use crate::launcher::content::{Hero, Item};
 use crate::launcher::modules::{
-    self, apps::config::AppsConfig, calculator::config::CalculatorConfig,
-    clipboard::config::ClipboardConfig, mpris::config::MprisConfig,
-    services::config::ServicesConfig, shell::config::ShellConfig, sysinfo::config::SysInfoConfig,
-    theme::config::ThemesConfig, wallpaper::config::WallpaperConfig, web::config::WebConfig,
-    workspaces::config::WorkspacesConfig,
+    self,
+    shell::{ShellConfig, ShellModule},
+    theme::ThemeModule,
+    wallpaper::{WallpaperConfig, WallpaperModule},
+    web::{WebConfig, WebSearchModule},
 };
+use crate::launcher::page::Module;
 use crate::notification::{NotificationConfig, NotificationPopupPosition};
 use crate::osd::{OsdConfig, OsdPosition};
 use crate::windows::PanelsConfig;
+use ui::patterns::BarEdge;
+use ui::patterns::bar::BarSpec;
 
 impl Editable for Config {
     fn title() -> &'static str {
@@ -46,15 +49,14 @@ impl Editable for Config {
     }
 
     /// `theme.toml` has its own module; link to it from here.
-    fn shortcuts(cx: &App) -> Vec<Item> {
-        let prefix = cx.config().launcher.modules.themes.prefix.clone();
+    fn shortcuts(_cx: &App) -> Vec<Item> {
         vec![
             Item::new("themes", "Themes")
                 .subtitle("Browse and apply themes, saved to theme.toml")
                 .icon(IconName::Palette)
                 .keywords("theme colors palette")
                 .action(
-                    Action::new("Open themes", move |_, _| Outcome::SetQuery(prefix.clone()))
+                    Action::new("Open themes", |_, _| Outcome::open::<ThemeModule>(""))
                         .icon(IconName::ChevronRight),
                 ),
         ]
@@ -153,7 +155,7 @@ impl Editable for Config {
 /// The profile row, for any section `S` that can reach the bar config: one
 /// button per profile, "Custom" when none matches, a miniature of each in
 /// the detail pane.
-fn profile_field<S: Editable>(get: fn(&S) -> &BarConfig) -> Field<S> {
+pub(crate) fn profile_field<S: Editable>(get: fn(&S) -> &BarConfig) -> Field<S> {
     let labels: Vec<&'static str> = ui::profiles().iter().map(|p| p.name).collect();
     Field::presets(
         "profile",
@@ -173,14 +175,8 @@ fn profile_field<S: Editable>(get: fn(&S) -> &BarConfig) -> Field<S> {
     )
     .notes(|ix| ui::profiles().get(ix).map_or("", |p| p.description))
     .hero(move |path: &ConfigPath<S>, option, cx: &App| {
-        let mut spec = get(path.read(cx)).spec();
-        Hero::Bar(match option.and_then(|ix| ui::profiles().get(ix)) {
-            Some(profile) => {
-                spec.apply(&profile.bar);
-                corners(&spec, &(profile.tokens)())
-            }
-            None => corners(&spec, &ui::tokens()),
-        })
+        let profile = option.and_then(|ix| ui::profiles().get(ix));
+        Hero::Bar(get(path.read(cx)).spec(), profile)
     })
 }
 
@@ -217,19 +213,12 @@ impl Editable for BarConfig {
                         "placement",
                         "Position and style",
                         vec![
-                            Field::choice(
-                                "position",
-                                "Position",
-                                lens!(position),
-                                &BarPosition::ALL,
-                                BarPosition::label,
-                            ),
+                            Field::choice("position", "Position", lens!(position), BarEdge::iter()),
                             Field::choice(
                                 "style",
                                 "Style",
                                 lens!(style),
-                                &BarStyle::ALL,
-                                BarStyle::label,
+                                BarStyle::iter().filter(|s| *s != BarStyle::Frame),
                             )
                             .describe(
                                 "Attached to the edge, floating, or bubbles. An attached bar \
@@ -241,13 +230,11 @@ impl Editable for BarConfig {
                     .describe("Click an edge of the preview to move the bar there")
                     .preview(bar_preview),
                     Field::token("Size", token!(whole size.bar_thickness))
-                        .range(4.0, 200.0)
                         .describe("Thickness along the bar's main axis"),
                     Field::token(
                         "End padding",
                         token!(size.bar_padding or |t: &ui::Tokens| t.size.bar_island_margin),
                     )
-                    .range(0.0, 200.0)
                     .describe(
                         "Space before the first and after the last widget. Unset, it \
                          matches the segment inset",
@@ -257,7 +244,7 @@ impl Editable for BarConfig {
             Group::new(
                 "Appearance",
                 vec![
-                    opacity_field("Bar opacity", token!(raw surface.bar or theme_opacity)),
+                    opacity_field("Bar opacity", token!(surface.bar as Bar)),
                     Field::toggle("show_border", "Border", lens!(show_border))
                         .describe("Hairline on the inner edge, or around a floating bar"),
                     Field::toggle(
@@ -281,16 +268,13 @@ impl Editable for BarConfig {
                         "Segments",
                         vec![
                             Field::token("Gap", token!(size.bar_island_gap))
-                                .range(0.0, 200.0)
                                 .describe("Between two bubbles islands"),
                             Field::token("Inset", token!(size.bar_island_margin))
-                                .range(0.0, 200.0)
                                 .describe("Between a bubbles island and the screen"),
                             Field::token(
                                 "Padding",
                                 token!(size.bar_segment_padding or |_: &ui::Tokens| 0.),
                             )
-                            .range(0.0, 200.0)
                             .describe("Inside a segment's two ends; unset, each widget's own"),
                         ],
                     )
@@ -325,20 +309,15 @@ impl Editable for FrameConfig {
                          become its sides; a floating bar or dock sits inside it",
                     ),
                     Field::token("Thickness", token!(size.bar_frame_thickness))
-                        .range(0.0, 200.0)
                         .describe("Width of the band on the edges nothing sits on"),
                     Field::token("Corner radius", token!(radius.bar_frame))
-                        .range(0.0, 128.0)
                         .describe("The band's inner corners, before the theme's radius scale"),
                 ],
             )
             .icon(IconName::Square)
             .preview(frame_preview),
-            opacity_field(
-                "Opacity",
-                token!(raw surface.frame or |t: &ui::Tokens| t.surface.bar.unwrap_or(t.surface.opacity)),
-            )
-            .describe("Unset, the band matches the bar's background"),
+            opacity_field("Opacity", token!(surface.frame as Frame))
+                .describe("Unset, the band matches the bar's background"),
         ]
     }
 }
@@ -353,20 +332,19 @@ impl Editable for BarFloatingConfig {
             Field::number(
                 "gap",
                 "Gap",
-                lens!(gap or f64::from(ui::Spacing::Medium.value())),
+                lens!(gap or f64::from(BarSpec::default_floating_gap())),
             )
-            .range(0.0, 64.0)
+            // The clamp the bar itself applies.
+            .range(
+                0.0,
+                f64::from(BarSpec::MAX_FLOATING_GAP * ui::tokens().grid.unit),
+            )
             .unit("px")
             .describe("Distance from the screen edges; unset, the theme's medium spacing"),
             Field::token("Corner radius", token!(radius.bar_floating))
-                .range(0.0, 128.0)
                 .describe("Before the theme's radius scale"),
         ]
     }
-}
-
-fn theme_opacity(tokens: &ui::Tokens) -> f32 {
-    tokens.surface.opacity
 }
 
 /// A surface's `[tokens.surface]` opacity; unset, it follows the theme's.
@@ -376,51 +354,20 @@ fn opacity_field<S: Editable>(label: &'static str, token: super::schema::ThemeTo
     )
 }
 
-/// The settings of one bar widget, if it has any; keyed by the widget's
-/// config name, which is also its `[bar.modules.<key>]` table.
-fn widget_field(widget: &BarWidgetMeta) -> Option<Field<crate::bar::config::ModulesConfig>> {
-    type M = crate::bar::config::ModulesConfig;
-    let label = widget.label;
-    let field = match widget.name {
-        "Clock" => Field::nested("clock", label, |m: &M| &m.clock, |m: &mut M| &mut m.clock),
-        "Battery" => Field::nested(
-            "battery",
-            label,
-            |m: &M| &m.battery,
-            |m: &mut M| &mut m.battery,
-        ),
-        "SysInfo" => Field::nested(
-            "sysinfo",
-            label,
-            |m: &M| &m.sysinfo,
-            |m: &mut M| &mut m.sysinfo,
-        ),
-        "Mpris" => Field::nested("mpris", label, |m: &M| &m.mpris, |m: &mut M| &mut m.mpris),
-        "ActiveWindow" => Field::nested(
-            "active_window",
-            label,
-            |m: &M| &m.active_window,
-            |m: &mut M| &mut m.active_window,
-        ),
-        "Systray" => Field::token("Systray icon size", token!(size.tray_icon)).range(4.0, 200.0),
-        "KeyboardLayout" => Field::nested(
-            "keyboard_layout",
-            label,
-            |m: &M| &m.keyboard_layout,
-            |m: &mut M| &mut m.keyboard_layout,
-        ),
-        _ => return None,
-    };
-    Some(field.icon(widget.icon).describe(widget.description))
-}
-
 impl Editable for crate::bar::config::ModulesConfig {
     fn title() -> &'static str {
         "Bar widgets"
     }
 
     fn fields() -> Vec<Field<Self>> {
-        bar_widgets::widgets().filter_map(widget_field).collect()
+        bar_widgets::REGISTRY
+            .iter()
+            .filter_map(|widget| {
+                let meta = &widget.meta;
+                let field = (widget.settings?)(meta.label);
+                Some(field.icon(meta.icon).describe(meta.description))
+            })
+            .collect()
     }
 }
 
@@ -543,8 +490,8 @@ impl Editable for LauncherConfig {
                         "window",
                         "Window",
                         vec![
-                            Field::token("Width", token!(size.launcher_width)).range(4.0, 2000.0),
-                            Field::token("Height", token!(size.launcher_height)).range(4.0, 2000.0),
+                            Field::token("Width", token!(size.launcher_width)),
+                            Field::token("Height", token!(size.launcher_height)),
                             Field::number("margin_top", "Margin top", lens!(margin_top as f64))
                                 .range(0.0, 1000.0)
                                 .unit("px"),
@@ -570,73 +517,11 @@ impl Editable for LauncherConfig {
                     .icon(IconName::Layout)
                     .describe("Size of the launcher and its distance from the screen edges")
                     .preview(launcher_preview),
-                    opacity_field("Opacity", token!(raw surface.launcher or theme_opacity)),
+                    opacity_field("Opacity", token!(surface.launcher as Launcher)),
                 ],
             ),
         ]
     }
-}
-
-/// One launcher module's settings, decorated from the registry so the icon
-/// and description are the module's own.
-fn module_field(id: &str) -> Option<Field<LauncherModulesConfig>> {
-    type M = LauncherModulesConfig;
-    let field = match id {
-        "apps" => Field::nested("apps", "Apps", |m: &M| &m.apps, |m: &mut M| &mut m.apps),
-        "shell" => Field::nested("shell", "Shell", |m: &M| &m.shell, |m: &mut M| &mut m.shell),
-        "web" => Field::nested("web", "Web", |m: &M| &m.web, |m: &mut M| &mut m.web),
-        "workspaces" => Field::nested(
-            "workspaces",
-            "Workspaces",
-            |m: &M| &m.workspaces,
-            |m: &mut M| &mut m.workspaces,
-        ),
-        "wallpaper" => Field::nested(
-            "wallpaper",
-            "Wallpaper",
-            |m: &M| &m.wallpaper,
-            |m: &mut M| &mut m.wallpaper,
-        ),
-        "themes" => Field::nested(
-            "themes",
-            "Themes",
-            |m: &M| &m.themes,
-            |m: &mut M| &mut m.themes,
-        ),
-        "services" => Field::nested(
-            "services",
-            "Services",
-            |m: &M| &m.services,
-            |m: &mut M| &mut m.services,
-        ),
-        "sysinfo" => Field::nested(
-            "sysinfo",
-            "System info",
-            |m: &M| &m.sysinfo,
-            |m: &mut M| &mut m.sysinfo,
-        ),
-        "mpris" => Field::nested("mpris", "Media", |m: &M| &m.mpris, |m: &mut M| &mut m.mpris),
-        "calculator" => Field::nested(
-            "calculator",
-            "Calculator",
-            |m: &M| &m.calculator,
-            |m: &mut M| &mut m.calculator,
-        ),
-        "clipboard" => Field::nested(
-            "clipboard",
-            "Clipboard",
-            |m: &M| &m.clipboard,
-            |m: &mut M| &mut m.clipboard,
-        ),
-        "config" => Field::nested(
-            "config",
-            "Config",
-            |m: &M| &m.config,
-            |m: &mut M| &mut m.config,
-        ),
-        _ => return None,
-    };
-    Some(field)
 }
 
 impl Editable for LauncherModulesConfig {
@@ -645,14 +530,9 @@ impl Editable for LauncherModulesConfig {
     }
 
     fn fields() -> Vec<Field<Self>> {
-        // The registry is the one place that knows each module's icon and
-        // description; building it only creates closures.
-        modules::registry(&Self::default())
-            .into_iter()
-            .filter_map(|descriptor| {
-                let meta = descriptor.meta;
-                module_field(meta.id).map(|field| field.icon(meta.icon).describe(meta.description))
-            })
+        modules::REGISTRY
+            .iter()
+            .map(|d| (d.settings)(d).icon(d.icon).describe(d.description))
             .collect()
     }
 }
@@ -664,37 +544,30 @@ fn prefix_field<S: Editable>(lens: super::schema::Lens<S, String>) -> Field<S> {
         .describe("What to type first to reach this module. Applies when the launcher reopens")
 }
 
-/// Modules whose only setting is the prefix.
-macro_rules! prefix_only {
-    ($($ty:ty => $title:literal),+ $(,)?) => {
-        $(impl Editable for $ty {
-            fn title() -> &'static str {
-                $title
-            }
+/// A module whose only setting is the prefix.
+impl<M: Module> Editable for ModuleKeys<M> {
+    fn title() -> &'static str {
+        M::DESCRIPTOR.name
+    }
 
-            fn fields() -> Vec<Field<Self>> {
-                vec![prefix_field(lens!(prefix))]
-            }
-        })+
-    };
+    fn fields() -> Vec<Field<Self>> {
+        vec![prefix_field(lens!(prefix))]
+    }
 }
 
-prefix_only! {
-    AppsConfig => "Apps",
-    WorkspacesConfig => "Workspaces",
-    ThemesConfig => "Themes",
-    ServicesConfig => "Services",
-    SysInfoConfig => "System info",
-    MprisConfig => "Media",
-    CalculatorConfig => "Calculator",
-    ClipboardConfig => "Clipboard",
-    ConfigEditorConfig => "Config",
-    WebConfig => "Web",
+impl Editable for WebConfig {
+    fn title() -> &'static str {
+        WebSearchModule::DESCRIPTOR.name
+    }
+
+    fn fields() -> Vec<Field<Self>> {
+        vec![prefix_field(lens!(prefix))]
+    }
 }
 
 impl Editable for ShellConfig {
     fn title() -> &'static str {
-        "Shell"
+        ShellModule::DESCRIPTOR.name
     }
 
     fn fields() -> Vec<Field<Self>> {
@@ -709,7 +582,7 @@ impl Editable for ShellConfig {
 
 impl Editable for WallpaperConfig {
     fn title() -> &'static str {
-        "Wallpaper"
+        WallpaperModule::DESCRIPTOR.name
     }
 
     fn fields() -> Vec<Field<Self>> {
@@ -733,16 +606,12 @@ impl Editable for OsdConfig {
 
     fn fields() -> Vec<Field<Self>> {
         vec![
-            Field::choice(
-                "position",
-                "Position",
-                lens!(position),
-                &OsdPosition::ALL,
-                OsdPosition::label,
-            )
-            .describe("Where volume and brightness indicators appear; click an edge of the preview")
-            .preview(osd_preview),
-            opacity_field("Opacity", token!(raw surface.osd or theme_opacity)),
+            Field::choice("position", "Position", lens!(position), OsdPosition::iter())
+                .describe(
+                    "Where volume and brightness indicators appear; click an edge of the preview",
+                )
+                .preview(osd_preview),
+            opacity_field("Opacity", token!(surface.osd as Osd)),
         ]
     }
 }
@@ -769,12 +638,10 @@ impl Editable for NotificationConfig {
                                 "popup_position",
                                 "Corner",
                                 lens!(popup_position),
-                                &NotificationPopupPosition::ALL,
-                                NotificationPopupPosition::label,
+                                NotificationPopupPosition::iter(),
                             ),
-                            Field::token("Width", token!(size.toast_width)).range(4.0, 2000.0),
+                            Field::token("Width", token!(size.toast_width)),
                             Field::token("Stack height", token!(size.notification_popup_height))
-                                .range(4.0, 2000.0)
                                 .describe("Most the stack of popups may take at rest"),
                             Field::integer(
                                 "popup_stack_limit",
@@ -822,16 +689,14 @@ impl Editable for NotificationConfig {
                 "Cards",
                 vec![opacity_field(
                     "Popup opacity",
-                    token!(raw surface.notification or theme_opacity),
+                    token!(surface.notification as Notification),
                 )],
             ),
             Group::new(
                 "Notification center",
                 vec![
-                    Field::token("Width", token!(size.notification_center_width))
-                        .range(4.0, 2000.0),
-                    Field::token("Height", token!(size.notification_center_height))
-                        .range(4.0, 2000.0),
+                    Field::token("Width", token!(size.notification_center_width)),
+                    Field::token("Height", token!(size.notification_center_height)),
                 ],
             ),
         ]
@@ -878,31 +743,13 @@ impl Editable for DockConfig {
                 "placement",
                 "Position and behaviour",
                 vec![
-                    Field::choice(
-                        "position",
-                        "Position",
-                        lens!(position),
-                        &BarPosition::ALL,
-                        BarPosition::label,
-                    ),
-                    Field::choice(
-                        "style",
-                        "Style",
-                        lens!(style),
-                        &DockStyle::ALL,
-                        DockStyle::label,
-                    )
-                    .describe("Floating off the edge like a card, or attached flush to it"),
+                    Field::choice("position", "Position", lens!(position), BarEdge::iter()),
+                    Field::choice("style", "Style", lens!(style), DockStyle::iter())
+                        .describe("Floating off the edge like a card, or attached flush to it"),
                     Field::toggle("stretch", "Stretch", lens!(stretch))
                         .describe("Span the whole edge"),
-                    Field::choice(
-                        "align",
-                        "Align",
-                        lens!(align),
-                        &DockAlign::ALL,
-                        DockAlign::label,
-                    )
-                    .describe("Where the icons sit along the edge"),
+                    Field::choice("align", "Align", lens!(align), DockAlign::iter())
+                        .describe("Where the icons sit along the edge"),
                     Field::toggle("launcher", "Launcher", lens!(launcher))
                         .describe("A button at the start of the dock that opens the launcher"),
                     Field::toggle("reserve_space", "Reserve", lens!(reserve_space)).describe(
@@ -913,16 +760,14 @@ impl Editable for DockConfig {
                         "visibility",
                         "Visibility",
                         lens!(visibility),
-                        &DockVisibility::ALL,
-                        DockVisibility::label,
+                        DockVisibility::iter(),
                     )
                     .describe("Ignored while the dock reserves its space"),
                     Field::choice(
                         "hover_effect",
                         "Hover effect",
                         lens!(hover_effect),
-                        &DockHoverEffect::ALL,
-                        DockHoverEffect::label,
+                        DockHoverEffect::iter(),
                     ),
                 ],
             )
@@ -933,11 +778,10 @@ impl Editable for DockConfig {
                 "monitors",
                 "Monitors",
                 lens!(monitors),
-                &DockMonitors::ALL,
-                DockMonitors::label,
+                DockMonitors::iter(),
             ),
-            Field::token("Icon size", token!(size.dock_icon)).range(4.0, 400.0),
-            opacity_field("Opacity", token!(raw surface.dock or theme_opacity)),
+            Field::token("Icon size", token!(size.dock_icon)),
+            opacity_field("Opacity", token!(surface.dock as Dock)),
         ]
     }
 }
@@ -955,7 +799,7 @@ impl Editable for PanelsConfig {
                 lens!(close_on_click_outside),
             )
             .describe("That click is not passed on to what is underneath"),
-            opacity_field("Opacity", token!(raw surface.panel or theme_opacity)),
+            opacity_field("Opacity", token!(surface.panel as Panel)),
         ]
     }
 }
@@ -1018,6 +862,7 @@ mod tests {
         }
     }
 
+    /// Building every section also panics on a token key with no range.
     #[test]
     fn every_field_key_exists_in_its_struct() {
         keys_resolve::<Config>();
@@ -1035,30 +880,13 @@ mod tests {
         keys_resolve::<LauncherModulesConfig>();
         keys_resolve::<ShellConfig>();
         keys_resolve::<WallpaperConfig>();
-        keys_resolve::<AppsConfig>();
+        keys_resolve::<ModuleKeys<crate::launcher::modules::apps::AppsModule>>();
         keys_resolve::<WebConfig>();
-        keys_resolve::<ConfigEditorConfig>();
         keys_resolve::<OsdConfig>();
         keys_resolve::<NotificationConfig>();
         keys_resolve::<ControlCenterConfig>();
         keys_resolve::<DockConfig>();
         keys_resolve::<PanelsConfig>();
-    }
-
-    /// Every registered launcher module has a settings row.
-    #[test]
-    fn every_launcher_module_is_listed() {
-        let listed: Vec<&str> = LauncherModulesConfig::fields()
-            .iter()
-            .map(|field| field.key)
-            .collect();
-        for descriptor in modules::registry(&LauncherModulesConfig::default()) {
-            assert!(
-                listed.contains(&descriptor.meta.id),
-                "{}",
-                descriptor.meta.id
-            );
-        }
     }
 
     /// Choice values are written with the enum's serde spelling, whatever

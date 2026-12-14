@@ -1,6 +1,6 @@
 //! Shell parts, one story each, drawn on a panel. Hover is live: point at a part.
 
-use gpui::{AnyElement, div};
+use gpui::{AnyElement, Entity, FocusHandle, Focusable, div};
 use ui::patterns::{PanelSurface, surface_gap, surface_padding};
 
 use crate::prelude::*;
@@ -43,7 +43,7 @@ fn page(groups: Vec<AnyElement>) -> AnyElement {
 }
 
 fn value(text: &'static str, color: Color) -> Label {
-    Label::new(text).role(TextRole::DataSm).color(color)
+    Label::new(text).size(TextRole::DataSm).color(color)
 }
 
 pub fn list_row(_: &mut Window, cx: &mut App) -> AnyView {
@@ -101,10 +101,10 @@ pub fn menu_row(_: &mut Window, cx: &mut App) -> AnyView {
     story(cx, |_, cx| {
         let checks = [
             ("none", MenuCheck::None),
-            ("check", MenuCheck::Check),
-            ("radio", MenuCheck::Radio),
-            ("radio-off", MenuCheck::RadioOff),
-            ("off", MenuCheck::Off),
+            ("check", MenuCheck::Check(ToggleState::Selected)),
+            ("radio", MenuCheck::Radio(ToggleState::Selected)),
+            ("radio-off", MenuCheck::Radio(ToggleState::Unselected)),
+            ("off", MenuCheck::Check(ToggleState::Unselected)),
         ];
         let column = |state: &'static str, selected: bool, disabled: bool| {
             stage(
@@ -150,8 +150,8 @@ pub fn menu_row(_: &mut Window, cx: &mut App) -> AnyView {
                             )
                             .child(
                                 MenuRow::new("shortcut", "New window")
-                                    .check(MenuCheck::Check)
-                                    .shortcut("ctrl N"),
+                                    .check(MenuCheck::Check(ToggleState::Selected))
+                                    .shortcut(KeyBinding::new(["ctrl", "N"])),
                             ),
                     ),
                 )],
@@ -353,7 +353,7 @@ pub fn slider(_: &mut Window, cx: &mut App) -> AnyView {
                 .gap(Spacing::Medium.pixels())
                 .child(
                     IconButton::new(SharedString::from(format!("{id}-mute")), icon)
-                        .when(muted, |this| this.icon_color(Color::Error)),
+                        .when(muted, |this| this.icon_color(Color::Muted)),
                 )
                 .child(
                     Slider::new(id, 60.)
@@ -384,11 +384,11 @@ pub fn slider(_: &mut Window, cx: &mut App) -> AnyView {
     })
 }
 
-const TONES: [(&str, ProgressTone); 4] = [
-    ("accent", ProgressTone::Accent),
-    ("warning", ProgressTone::Warning),
-    ("error", ProgressTone::Error),
-    ("muted", ProgressTone::Muted),
+const TONES: [(&str, Level); 4] = [
+    ("accent", Level::Accent),
+    ("warning", Level::Warning),
+    ("error", Level::Error),
+    ("muted", Level::Muted),
 ];
 
 pub fn track(_: &mut Window, cx: &mut App) -> AnyView {
@@ -404,7 +404,7 @@ pub fn track(_: &mut Window, cx: &mut App) -> AnyView {
                         v_flex()
                             .gap(Spacing::Large.pixels())
                             .children(TONES.map(|(_, tone)| {
-                                ProgressBar::new(65., 100.).tone(tone).length(px(200.))
+                                ProgressBar::new(65., 100.).level(tone).length(px(200.))
                             })),
                     ),
                 ),
@@ -417,7 +417,7 @@ pub fn track(_: &mut Window, cx: &mut App) -> AnyView {
                             .gap(Spacing::XLarge.pixels())
                             .children(TONES.map(|(_, tone)| {
                                 ProgressBar::new(65., 100.)
-                                    .tone(tone)
+                                    .level(tone)
                                     .vertical()
                                     .length(px(120.))
                             })),
@@ -443,41 +443,36 @@ pub fn meter(_: &mut Window, cx: &mut App) -> AnyView {
                     cx,
                     h_flex()
                         .gap(Spacing::XXXLarge.pixels())
-                        .child(ProgressBar::meter(30., 100.))
-                        .child(ProgressBar::meter(60., 100.))
-                        .child(ProgressBar::meter(90., 100.)),
+                        .child(ProgressBar::meter(30., 100., &Thresholds::METER))
+                        .child(ProgressBar::meter(60., 100., &Thresholds::METER))
+                        .child(ProgressBar::meter(90., 100., &Thresholds::METER)),
                 ),
             )],
         )])
     })
 }
 
-pub fn text_field(_: &mut Window, cx: &mut App) -> AnyView {
-    story(cx, |_, cx| {
-        let placeholder = || {
-            Label::new("Password")
-                .role(TextRole::Body)
-                .color(Color::Placeholder)
+/// Real bare fields; the plain focus one opens focused, the masked one on a click.
+struct TextFieldStory {
+    fields: [Entity<TextField>; 6],
+    pending_focus: Option<FocusHandle>,
+}
+
+impl Render for TextFieldStory {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if let Some(handle) = self.pending_focus.take() {
+            window.focus(&handle, cx);
+        }
+        let [plain, typed, typed_error, masked, dots, dots_error] = self.fields.clone();
+        let field = |content: Entity<TextField>| {
+            InputField::new(content.into_any_element()).icon(IconName::Lock)
         };
-        let typed = InputBuffer::new("Studio 5G");
-        let dots = || Label::new("••••••••").role(TextRole::DataMd);
-        let field = |content: AnyElement| InputField::new(content).icon(IconName::Lock);
         page(vec![
             group(
                 "shell/text-field",
                 vec![
-                    example(
-                        "default",
-                        stage(316., cx, field(placeholder().into_any_element())),
-                    ),
-                    example(
-                        "focus",
-                        stage(
-                            316.,
-                            cx,
-                            field(render_input_line(&typed, "Password", cx)).focused(true),
-                        ),
-                    ),
+                    example("default", stage(316., cx, field(plain))),
+                    example("focus", stage(316., cx, field(typed).focused(true))),
                     example(
                         "error",
                         stage(
@@ -485,15 +480,8 @@ pub fn text_field(_: &mut Window, cx: &mut App) -> AnyView {
                             cx,
                             v_flex()
                                 .gap(Spacing::Medium.pixels())
-                                .child(
-                                    field(
-                                        Label::new("Studio 5G")
-                                            .role(TextRole::Body)
-                                            .into_any_element(),
-                                    )
-                                    .error(true),
-                                )
-                                .child(Banner::new(Severity::Error, "Wrong password").line()),
+                                .child(field(typed_error).error(true))
+                                .child(Banner::new(Level::Error, "Wrong password").line()),
                         ),
                     ),
                 ],
@@ -501,32 +489,38 @@ pub fn text_field(_: &mut Window, cx: &mut App) -> AnyView {
             group(
                 "masked",
                 vec![
-                    example(
-                        "default",
-                        stage(316., cx, field(placeholder().into_any_element())),
-                    ),
-                    example(
-                        "focus",
-                        stage(
-                            316.,
-                            cx,
-                            field(render_masked_input_line(
-                                &InputBuffer::new("hunter22"),
-                                "Password",
-                                '•',
-                                cx,
-                            ))
-                            .focused(true),
-                        ),
-                    ),
-                    example(
-                        "error",
-                        stage(316., cx, field(dots().into_any_element()).error(true)),
-                    ),
+                    example("default", stage(316., cx, field(masked))),
+                    example("focus", stage(316., cx, field(dots).focused(true))),
+                    example("error", stage(316., cx, field(dots_error).error(true))),
                 ],
             ),
         ])
+    }
+}
+
+pub fn text_field(_: &mut Window, cx: &mut App) -> AnyView {
+    let mut field = |value: &str, masked: bool| {
+        cx.new(|cx| {
+            let field = TextField::with_value(cx, value)
+                .bare()
+                .placeholder("Password");
+            if masked { field.masked('•') } else { field }
+        })
+    };
+    let fields = [
+        field("", false),
+        field("Studio 5G", false),
+        field("Studio 5G", false),
+        field("", true),
+        field("hunter22", true),
+        field("hunter22", true),
+    ];
+    let pending_focus = Some(fields[1].focus_handle(cx));
+    cx.new(|_| TextFieldStory {
+        fields,
+        pending_focus,
     })
+    .into()
 }
 
 pub fn banner(_: &mut Window, cx: &mut App) -> AnyView {
@@ -539,12 +533,12 @@ pub fn banner(_: &mut Window, cx: &mut App) -> AnyView {
                     stage(
                         316.,
                         cx,
-                        Banner::new(Severity::Error, "Connection failed").line(),
+                        Banner::new(Level::Error, "Connection failed").line(),
                     ),
                 ),
                 example(
                     "banner",
-                    stage(316., cx, Banner::new(Severity::Error, "Connection failed")),
+                    stage(316., cx, Banner::new(Level::Error, "Connection failed")),
                 ),
             ],
         )])
@@ -681,8 +675,8 @@ pub fn tag(_: &mut Window, cx: &mut App) -> AnyView {
                     h_flex()
                         .gap(Spacing::XXXLarge.pixels())
                         .child(Chip::new("Active"))
-                        .child(Chip::new("Active").style(ChipStyle::Accent))
-                        .child(Chip::new("Active").style(ChipStyle::Success)),
+                        .child(Chip::new("Active").level(Level::Accent))
+                        .child(Chip::new("Active").level(Level::Success)),
                 ),
             )],
         )])
@@ -699,8 +693,13 @@ pub fn dot(_: &mut Window, cx: &mut App) -> AnyView {
                     340.,
                     cx,
                     h_flex().gap(Spacing::XXXLarge.pixels()).children(
-                        [Color::Success, Color::Accent, Color::Error, Color::Disabled]
-                            .map(|color| Indicator::dot().color(color)),
+                        [
+                            Color::Level(Level::Success),
+                            Color::Accent,
+                            Color::Level(Level::Error),
+                            Color::Disabled,
+                        ]
+                        .map(|color| Indicator::dot().color(color)),
                     ),
                 ),
             )],

@@ -1,229 +1,119 @@
-//! The theme's non-colour knobs - font size, corner radius, surface opacity
-//! and the bar look - on their own page behind one row of the `;theme` list, so
-//! the list stays about schemes. Enter steps a knob up, Shift+Enter down, the
-//! action panel offers the presets; every change applies at once and is
-//! saved to `theme.toml`, like a palette.
+//! The theme's non-colour settings - the profile, font size, corner radius
+//! and surface opacity - on their own page behind one row of the `;theme`
+//! list, so the list stays about schemes. They are `;cfg` schema fields:
+//! Enter steps a number up, Shift+Enter down, Tab offers its presets; every
+//! change applies at once and is saved to `theme.toml`.
 
-use gpui::{AnyElement, App, Context, FontWeight, div, prelude::*, px};
-use ui::patterns::PanelSurface;
+use gpui::{AnyElement, App, Context, FontWeight, div, prelude::*};
+use ui::patterns::{PanelSurface, SurfaceChrome};
 use ui::{
     ActiveTheme, Color, Icon, IconName, IconSize, Label, LabelCommon, Radius, Spacing, TextSize,
-    Theme, border_width,
+    Theme,
 };
 
-use super::apply_theme;
-use crate::launcher::action::{Action, ActionPanel, Outcome};
-use crate::launcher::content::{Content, Hero, Inspector, Item, List, Meta, Section};
+use crate::config::Config;
+use crate::launcher::action::ActionPanel;
+use crate::launcher::content::{Content, List, Section};
+use crate::launcher::modules::config::profile_field;
+use crate::launcher::modules::config::schema::{ConfigPath, Field, token};
+use crate::launcher::modules::config::section_page::{field_item, file_actions, watch_revision};
 use crate::launcher::page::LauncherPage;
 
-/// One knob: how it reads, how it steps and which presets it offers.
-struct Knob {
-    id: &'static str,
-    title: &'static str,
-    subtitle: &'static str,
-    icon: IconName,
-    keywords: &'static str,
-    get: fn(&Theme) -> f32,
-    set: fn(&mut Theme, f32),
-    /// `(label, value)`, in display order.
-    presets: &'static [(&'static str, f32)],
-    step: f32,
-    range: (f32, f32),
-    format: fn(f32) -> String,
+const RADII: &[(&str, f64)] = &[
+    ("Square", 0.0),
+    ("Soft", 0.5),
+    ("Default", 1.0),
+    ("Round", 1.5),
+    ("Pill", 2.0),
+];
+
+fn font_size() -> Field<Config> {
+    Field::token("Font size", token!(raw text.base_size))
+        .unit("px")
+        .icon(IconName::FileText)
+        .describe("Base size every text size scales from")
+        .named(&[
+            ("11 px", 11.0),
+            ("12 px", 12.0),
+            ("13 px", 13.0),
+            ("14 px", 14.0),
+            ("15 px", 15.0),
+            ("16 px", 16.0),
+        ])
 }
 
-const FONT: Knob = Knob {
-    id: "appearance:font",
-    title: "Font size",
-    subtitle: "Base size every text size scales from",
-    icon: IconName::FileText,
-    keywords: "font text size scale",
-    get: |theme| f32::from(theme.font_size()),
-    set: |theme, value| theme.set_font_size(px(value)),
-    presets: &[
-        ("11 px", 11.0),
-        ("12 px", 12.0),
-        ("13 px", 13.0),
-        ("14 px", 14.0),
-        ("15 px", 15.0),
-        ("16 px", 16.0),
-    ],
-    step: 1.0,
-    range: (9.0, 24.0),
-    format: |value| format!("{value:.0} px"),
-};
+fn radius() -> Field<Config> {
+    Field::token("Corner radius", token!(raw radius.scale))
+        .icon(IconName::Square)
+        .describe("Square at 0, rounder past 1; applies to every surface and chip")
+        .format(radius_text)
+        .named(RADII)
+}
 
-const RADIUS: Knob = Knob {
-    id: "appearance:radius",
-    title: "Corner radius",
-    subtitle: "Square at 0, rounder past 1; applies to every surface and chip",
-    icon: IconName::Square,
-    keywords: "corner radius round square blocky rounded shape",
-    get: |theme| theme.radius_scale(),
-    set: Theme::set_radius_scale,
-    presets: &[
-        ("Square", 0.0),
-        ("Soft", 0.5),
-        ("Default", 1.0),
-        ("Round", 1.5),
-        ("Pill", 2.0),
-    ],
-    step: 0.25,
-    range: (0.0, 3.0),
-    format: |value| {
-        RADIUS
-            .presets
-            .iter()
-            .find(|(_, preset)| (preset - value).abs() < f32::EPSILON)
-            .map_or_else(|| format!("{value:.2}×"), |(label, _)| label.to_string())
-    },
-};
+fn opacity() -> Field<Config> {
+    Field::token("Surface opacity", token!(raw surface.opacity))
+        .icon(IconName::Eye)
+        .describe(
+            "Bar, panels, launcher, OSD, popups and dock; each can override it \
+             under [tokens.surface] in theme.toml",
+        )
+        .format(|value| ui::format::percent(value * 100.))
+        .named(&[
+            ("100%", 1.0),
+            ("90%", 0.9),
+            ("80%", 0.8),
+            ("70%", 0.7),
+            ("60%", 0.6),
+            ("50%", 0.5),
+        ])
+}
 
-const OPACITY: Knob = Knob {
-    id: "appearance:opacity",
-    title: "Surface opacity",
-    subtitle: "Bar, panels, launcher, OSD, popups and dock; each can override it in config.toml",
-    icon: IconName::Eye,
-    keywords: "opacity transparent translucent blur alpha background",
-    get: |theme| theme.opacity(),
-    set: Theme::set_opacity,
-    presets: &[
-        ("100%", 1.0),
-        ("90%", 0.9),
-        ("80%", 0.8),
-        ("70%", 0.7),
-        ("60%", 0.6),
-        ("50%", 0.5),
-    ],
-    step: 0.05,
-    range: (0.1, 1.0),
-    format: |value| ui::format_percent(value * 100.),
-};
+fn radius_text(value: f64) -> String {
+    RADII
+        .iter()
+        .find(|(_, preset)| (preset - value).abs() < 1e-4)
+        .map_or_else(|| format!("{value:.2}×"), |(label, _)| label.to_string())
+}
 
-const KNOBS: [&Knob; 3] = [&FONT, &RADIUS, &OPACITY];
+/// The page the settings live on.
+pub(super) struct AppearancePage {
+    fields: Vec<Field<Config>>,
+}
 
-/// The page the knobs live on.
-pub(super) struct AppearancePage;
+impl AppearancePage {
+    pub(super) fn new(cx: &mut Context<Self>) -> Self {
+        watch_revision(cx);
+        // Token edits change the theme, not the config revision.
+        cx.observe_global::<Theme>(|_, cx| cx.notify()).detach();
+        let preview = |_: &ConfigPath<Config>, cx: &App| preview(cx);
+        Self {
+            fields: std::iter::once(profile_field(|c: &Config| &c.bar))
+                .chain([font_size(), radius(), opacity()].map(|f| f.preview(preview)))
+                .collect(),
+        }
+    }
+}
 
 impl LauncherPage for AppearancePage {
     fn content(&mut self, _query: &str, cx: &mut Context<Self>) -> Content {
+        let root = ConfigPath::root();
         List::new()
             .title("Appearance")
             .placeholder("Enter steps up, Shift+Enter down, Tab for presets")
             .unit("setting")
-            .section(Section::new("Appearance").items(items(cx)))
+            .actions(file_actions(ActionPanel::new()))
+            .section(
+                Section::new("Appearance")
+                    .items(self.fields.iter().map(|field| field_item(&root, field, cx))),
+            )
     }
 }
 
-pub(super) fn summary(theme: &Theme) -> String {
-    format!(
-        "{} · {} · {}",
-        (FONT.format)((FONT.get)(theme)),
-        (RADIUS.format)((RADIUS.get)(theme)),
-        (OPACITY.format)((OPACITY.get)(theme)),
-    )
-}
-
-/// The rows, in the order they are listed: the profile first, since it
-/// is what people come looking for, then the three knobs.
-pub(super) fn items<V: 'static>(cx: &Context<V>) -> Vec<Item> {
-    let theme = cx.theme();
-    std::iter::once(profile_row(cx))
-        .chain(KNOBS.iter().map(|knob| knob.item(theme, cx)))
-        .collect()
-}
-
-/// A pointer to the config editor's profile row, which sets the tokens and
-/// the bar's look keys together.
-fn profile_row<V: 'static>(cx: &Context<V>) -> Item {
-    let config = crate::config::Config::global(cx);
-    let current = crate::bar::profile::current(&config.bar, cx.theme().tokens())
-        .map_or("Custom", |profile| profile.name);
-    let prefix = config.launcher.modules.config.prefix.clone();
-    let names: Vec<&str> = ui::profiles().iter().map(|p| p.name).collect();
-    Item::new("appearance:profile", "Profile")
-        .subtitle(names.join(", "))
-        .icon(IconName::Sparkles)
-        .keywords(format!(
-            "profile look preset bar {}",
-            names.join(" ").to_lowercase()
-        ))
-        .meta(Meta::text(current))
-        .inspector(knob_inspector(
-            "Profile",
-            "Sizes, corners, motion and the bar's look in one",
-            current.to_string(),
-        ))
-        .action(
-            Action::new("Choose a profile", move |_, _| {
-                Outcome::SetQuery(format!("{prefix}profile"))
-            })
-            .icon(IconName::ChevronRight),
-        )
-}
-
-impl Knob {
-    fn item<V: 'static>(&'static self, theme: &Theme, cx: &Context<V>) -> Item {
-        let current = (self.get)(theme);
-        let step = |title: &'static str, icon: IconName, direction: f32| {
-            Action::listener(title, cx, move |_, _, cx| {
-                let mut theme = cx.theme().clone();
-                let value = (self.get)(&theme) + self.step * direction;
-                (self.set)(
-                    &mut theme,
-                    snap(value, self.step).clamp(self.range.0, self.range.1),
-                );
-                apply_theme(theme, cx);
-                cx.notify();
-                Outcome::Stay
-            })
-            .icon(icon)
-        };
-        let presets = self.presets.iter().map(|(label, value)| {
-            let value = *value;
-            Action::listener(*label, cx, move |_, _, cx| {
-                let mut theme = cx.theme().clone();
-                (self.set)(&mut theme, value);
-                apply_theme(theme, cx);
-                cx.notify();
-                Outcome::Stay
-            })
-            .icon(if (value - current).abs() < f32::EPSILON {
-                IconName::Check
-            } else {
-                IconName::ChevronRight
-            })
-        });
-        let actions = ActionPanel::new()
-            .action(step("Increase", IconName::ChevronUp, 1.0))
-            .action(step("Decrease", IconName::ChevronDown, -1.0))
-            .section("Presets", presets);
-
-        Item::new(self.id, self.title)
-            .subtitle(self.subtitle)
-            .icon(self.icon)
-            .keywords(self.keywords)
-            .meta(Meta::text((self.format)(current)))
-            .actions(actions)
-            .inspector(knob_inspector(
-                self.title,
-                self.subtitle,
-                (self.format)(current),
-            ))
-    }
-}
-
-fn knob_inspector(title: &'static str, subtitle: &'static str, value: String) -> Inspector {
-    Inspector::new(title)
-        .hero(Hero::custom(|_, cx| preview(cx)))
-        .subtitle(subtitle)
-        .fact("Value", value)
-        .fact("File", "theme.toml")
-}
-
-/// Keep stepped values on the step grid, so 0.3 + 0.25 reads 0.5, not 0.55.
-fn snap(value: f32, step: f32) -> f32 {
-    (value / step).round() * step
+pub(super) fn summary(cx: &App) -> String {
+    let config = Config::global(cx);
+    [font_size(), radius(), opacity()]
+        .map(|field| field.display(config))
+        .join(" · ")
 }
 
 /// A miniature of the shell drawn with the live tokens: a bar with two
@@ -238,10 +128,7 @@ fn preview(cx: &App) -> AnyElement {
             .gap(Spacing::XSmall.pixels())
             .px(Spacing::Medium.pixels())
             .py(Spacing::XSmall.pixels())
-            .rounded(Radius::Large.pixels())
-            .bg(colors.elevated_surface_background)
-            .border(border_width())
-            .border_color(colors.border)
+            .map(|chip| SurfaceChrome::card(cx).paint(chip))
             .child(Icon::new(icon).size(IconSize::XSmall))
             .child(Label::new(text).size(TextSize::Small))
     };
@@ -263,10 +150,11 @@ fn preview(cx: &App) -> AnyElement {
                 .justify_between()
                 .px(Spacing::Medium.pixels())
                 .py(Spacing::XSmall.pixels())
-                .rounded(Radius::XLarge.pixels())
-                .bg(theme.surface(None))
-                .border(border_width())
-                .border_color(colors.border)
+                .map(|bar| {
+                    SurfaceChrome::popover(cx)
+                        .corner(Radius::XLarge.pixels())
+                        .paint(bar)
+                })
                 .child(chip(IconName::Layers, "1"))
                 .child(chip(IconName::Clock, "09:41")),
         )
@@ -274,10 +162,11 @@ fn preview(cx: &App) -> AnyElement {
             div()
                 .w_full()
                 .p(Spacing::Large.pixels())
-                .rounded(Radius::Large.pixels())
-                .bg(theme.surface(None))
-                .border(border_width())
-                .border_color(colors.border)
+                .map(|panel| {
+                    SurfaceChrome::popover(cx)
+                        .corner(Radius::Large.pixels())
+                        .paint(panel)
+                })
                 .child(
                     div()
                         .panel_card(cx)
@@ -304,21 +193,13 @@ fn preview(cx: &App) -> AnyElement {
 mod tests {
     use super::*;
 
+    /// Builds every Appearance field, so a token key with no range panics here.
     #[test]
-    fn stepping_stays_on_the_grid_and_in_range() {
-        assert_eq!(snap(0.3 + 0.25, 0.25), 0.5);
-        assert_eq!(snap(1.0 - 0.25, 0.25), 0.75);
-        assert_eq!(snap(13.0 + 1.0, 1.0), 14.0);
-        let (lo, hi) = RADIUS.range;
-        assert_eq!(snap(hi + RADIUS.step, RADIUS.step).clamp(lo, hi), hi);
-    }
-
-    #[test]
-    fn the_radius_reads_as_its_preset_name() {
-        assert_eq!((RADIUS.format)(0.0), "Square");
-        assert_eq!((RADIUS.format)(1.0), "Default");
-        assert_eq!((RADIUS.format)(0.75), "0.75×");
-        assert_eq!((OPACITY.format)(0.85), "85%");
-        assert_eq!((FONT.format)(13.0), "13 px");
+    fn values_read_as_their_preset_name_or_number() {
+        assert_eq!(radius().number_text(0.0), "Square");
+        assert_eq!(radius_text(f64::from(1.0_f32)), "Default");
+        assert_eq!(radius_text(0.75), "0.75×");
+        assert_eq!(opacity().number_text(0.85), "85%");
+        assert_eq!(font_size().number_text(13.0), "13 px");
     }
 }

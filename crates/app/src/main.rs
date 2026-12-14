@@ -18,15 +18,18 @@ mod bar;
 pub mod config;
 pub mod control_center;
 pub mod dock;
+#[cfg(test)]
+mod docs;
 pub(crate) mod frame;
 mod http;
-pub mod icons;
 mod ipc;
 mod keybinds;
 pub mod launcher;
 pub mod notification;
 pub mod osd;
 pub mod state;
+mod status;
+mod task;
 mod windows;
 
 #[tokio::main]
@@ -83,9 +86,8 @@ async fn main() {
         // Register keybindings
         keybinds::register(cx);
 
+        // The frame, bar and dock, in that order.
         bar::init(cx);
-        frame::init(cx);
-        dock::init(cx);
         notification::init(cx);
         osd::init(cx);
         launcher::init(cx);

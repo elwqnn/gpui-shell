@@ -1,3 +1,5 @@
+use crate::patterns::surface::{SurfaceChrome, artwork as artwork_frame, well};
+use crate::patterns::{BarSpec, preview};
 use crate::theme::{border_width, dimension, grid, inset_radius};
 use std::rc::Rc;
 
@@ -6,10 +8,12 @@ use gpui::{
     relative, size,
 };
 
-use super::{ElementBuilder, Handler, Lead, render_picture};
+use super::{ElementBuilder, Lead, render_picture};
+use crate::traits::Handler;
 use crate::{
     ActiveTheme, Base16Palette, CircularProgress, Color, Icon, IconName, IconSize, IconSource,
-    Label, LabelCommon, Radius, Spacing, StyledExt, TextRole, radius_px,
+    Label, LabelCommon, Level, LevelDot, Profile, Radius, Spacing, StyledExt, TextRole, Theme,
+    Thresholds, radius_px,
 };
 
 fn hero_width() -> Pixels {
@@ -32,13 +36,6 @@ pub struct MediaControls {
     pub previous: Handler,
     pub toggle: Handler,
     pub next: Handler,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum BarCorners {
-    Square,
-    Round,
-    Pill,
 }
 
 #[derive(Clone)]
@@ -71,7 +68,8 @@ pub enum Hero {
     },
     Image(Lead),
     Theme(Base16Palette),
-    Bar(BarCorners),
+    /// The bar `spec` draws, as `profile` would leave it.
+    Bar(BarSpec, Option<&'static Profile>),
     Provider {
         icon: IconSource,
         query: SharedString,
@@ -84,7 +82,7 @@ pub enum Hero {
     },
     Status {
         glyph: IconName,
-        color: Color,
+        level: Level,
         label: SharedString,
         lines: Vec<SharedString>,
     },
@@ -98,28 +96,27 @@ impl Hero {
 
     pub fn render(&self, window: &mut Window, cx: &mut App) -> AnyElement {
         let colors = *cx.theme().colors();
-        let well = div()
+        // The hero's well takes the larger corner.
+        let well = well(div(), cx)
             .w_full()
             .h(hero_height())
             .flex_none()
             .rounded(Radius::XLarge.pixels())
-            .overflow_hidden()
-            .bg(colors.background);
+            .overflow_hidden();
         // The picture in an app tile, in a strip tile, and a media cover.
         let (app, strip, artwork) = (grid(14.), grid(10.), grid(28.));
+        // A card on the hero's well: a tile, a stand-in window.
+        let card = SurfaceChrome::card(cx).fill(colors.surface_background);
         // A tile's corner is a quarter of its side, like an app icon.
         let tile = |side: Pixels| {
-            div()
+            card.corner(radius_px((side / 4.).as_f32()))
+                .paint(div())
                 .flex_none()
                 .size(side)
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(radius_px((side / 4.).as_f32()))
                 .overflow_hidden()
-                .bg(colors.surface_background)
-                .border(border_width())
-                .border_color(colors.border)
         };
         match self {
             Hero::App(lead) => well
@@ -175,15 +172,15 @@ impl Hero {
                 )
                 .child(
                     Label::new(expression.clone())
-                        .role(TextRole::DataLg)
+                        .size(TextRole::DataLg)
                         .color(Color::Muted),
                 )
                 .children(steps.iter().map(|step| {
                     Label::new(step.clone())
-                        .role(TextRole::DataMd)
+                        .size(TextRole::DataMd)
                         .color(Color::Placeholder)
                 }))
-                .child(Label::new(result.clone()).role(TextRole::Display))
+                .child(Label::new(result.clone()).size(TextRole::Display))
                 .into_any_element(),
             Hero::Code { command, lines } => well
                 .px(Spacing::XXLarge.pixels())
@@ -277,21 +274,15 @@ impl Hero {
                     .gap(Spacing::XXLarge.pixels())
                     .pl(Spacing::XLarge.pixels())
                     .pr(Spacing::XXLarge.pixels())
-                    .child(
-                        div()
-                            .size(artwork)
-                            .flex_none()
-                            .rounded(Radius::Large.pixels())
-                            .overflow_hidden()
-                            .bg(colors.surface_background)
-                            .child(render_picture(
-                                cover,
-                                size(artwork, artwork),
-                                Radius::Large.pixels(),
-                                window,
-                                cx,
-                            )),
-                    )
+                    .child(artwork_frame(artwork).bg(colors.surface_background).child(
+                        render_picture(
+                            cover,
+                            size(artwork, artwork),
+                            Radius::Large.pixels(),
+                            window,
+                            cx,
+                        ),
+                    ))
                     .child(
                         div()
                             .flex_1()
@@ -299,10 +290,10 @@ impl Hero {
                             .flex()
                             .flex_col()
                             .gap(Spacing::XSmall.pixels())
-                            .child(Label::new(title.clone()).role(TextRole::Title).truncate())
+                            .child(Label::new(title.clone()).size(TextRole::Title).truncate())
                             .child(
                                 Label::new(subtitle.clone())
-                                    .role(TextRole::Body)
+                                    .size(TextRole::Body)
                                     .color(Color::Muted)
                                     .truncate(),
                             )
@@ -347,7 +338,9 @@ impl Hero {
                 summary,
                 history,
             } => {
-                let tone = meter_color(*level, cx);
+                let tone = colors
+                    .level(Level::from_ratio(level.clamp(0., 1.), &Thresholds::METER))
+                    .fg;
                 let peak = history.iter().copied().fold(0f32, f32::max);
                 let shown = history.len().saturating_sub(CHART_BARS);
                 let last = history.len().saturating_sub(1);
@@ -366,7 +359,7 @@ impl Hero {
                         .bg(if ix == last {
                             colors.accent
                         } else {
-                            colors.status.success
+                            colors.level(Level::Success).fg
                         })
                 });
                 let dial = grid(24.);
@@ -400,7 +393,7 @@ impl Hero {
                                     .flex()
                                     .items_center()
                                     .justify_center()
-                                    .child(Label::new(reading.clone()).role(TextRole::DataLg)),
+                                    .child(Label::new(reading.clone()).size(TextRole::DataLg)),
                             ),
                     )
                     .child(
@@ -417,12 +410,12 @@ impl Hero {
                                     .justify_between()
                                     .child(
                                         Label::new("Last 60 s")
-                                            .role(TextRole::Tag)
+                                            .size(TextRole::Tag)
                                             .color(Color::Muted),
                                     )
                                     .child(
                                         Label::new(summary.clone())
-                                            .role(TextRole::DataSm)
+                                            .size(TextRole::DataSm)
                                             .color(Color::Placeholder),
                                     ),
                             )
@@ -457,7 +450,7 @@ impl Hero {
                     .justify_center()
                     .gap(Spacing::Large.pixels())
                     .px(Spacing::XLarge.pixels())
-                    .child(mini_bar(palette, 1.5, BarCorners::Pill).w_full())
+                    .child(mini_bar(palette_theme(palette, cx), HERO_BAR))
                     .child(
                         div()
                             .flex()
@@ -479,21 +472,13 @@ impl Hero {
                     )
                     .into_any_element()
             }
-            Hero::Bar(corners) => {
-                let palette = cx.theme().palette;
-                let window_box = || {
-                    div()
-                        .h(grid(16.))
-                        .rounded(Radius::Large.pixels())
-                        .bg(colors.surface_background)
-                        .border(border_width())
-                        .border_color(colors.border)
-                };
+            Hero::Bar(spec, profile) => {
+                let window_box = || card.paint(div()).h(grid(16.));
                 well.flex()
                     .flex_col()
                     .gap(Spacing::Large.pixels())
                     .p(Spacing::XLarge.pixels())
-                    .child(mini_bar(&palette, 1.5, *corners).w_full())
+                    .child(profile_bar(*spec, *profile, cx))
                     .child(
                         div()
                             .flex()
@@ -522,7 +507,7 @@ impl Hero {
                         .flex()
                         .flex_col()
                         .gap(Spacing::Medium.pixels())
-                        .child(Label::new(query.clone()).role(TextRole::Heading).truncate())
+                        .child(Label::new(query.clone()).size(TextRole::Heading).truncate())
                         .child(
                             div()
                                 .flex()
@@ -535,116 +520,109 @@ impl Hero {
                         )
                         .child(
                             Label::new(note.clone())
-                                .role(TextRole::Tag)
+                                .size(TextRole::Tag)
                                 .color(Color::Placeholder),
                         ),
                 )
                 .into_any_element(),
-            Hero::Workspace { windows } => {
-                let palette = cx.theme().palette;
-                well.flex()
-                    .flex_col()
-                    .items_center()
-                    .justify_center()
-                    .gap(Spacing::Medium.pixels())
-                    .py(Spacing::Large.pixels())
-                    .child(mini_bar(&palette, 1., BarCorners::Pill).w(grid(80.)))
-                    .child(div().flex().gap(Spacing::Large.pixels()).children(
-                        windows.iter().take(2).map(|(lead, title)| {
-                            div()
-                                .w(grid(45.))
-                                .h(grid(21.))
-                                .p(Spacing::Medium.pixels())
-                                .flex()
-                                .flex_col()
-                                .gap(Spacing::Medium.pixels())
-                                .rounded(Radius::Large.pixels())
-                                .bg(colors.surface_background)
-                                .border(border_width())
-                                .border_color(colors.border)
-                                .child(
-                                    div()
-                                        .flex()
-                                        .items_center()
-                                        .gap(Spacing::XSmall.pixels())
-                                        .child(
-                                            div()
-                                                .size(IconSize::Medium.pixels())
-                                                .flex_none()
-                                                .child(render_picture(
-                                                    lead,
-                                                    size(
-                                                        IconSize::Medium.pixels(),
-                                                        IconSize::Medium.pixels(),
-                                                    ),
-                                                    px(0.),
-                                                    window,
-                                                    cx,
-                                                )),
-                                        )
-                                        .child(
-                                            div().min_w_0().child(
-                                                Label::new(title.clone())
-                                                    .role(TextRole::Tag)
-                                                    .color(Color::Muted)
-                                                    .truncate(),
+            Hero::Workspace { windows } => well
+                .flex()
+                .flex_col()
+                .items_center()
+                .justify_center()
+                .gap(Spacing::Medium.pixels())
+                .py(Spacing::Large.pixels())
+                .child(mini_bar(cx.theme().clone(), HERO_BAR * 0.75).w(grid(80.)))
+                .child(div().flex().gap(Spacing::Large.pixels()).children(
+                    windows.iter().take(2).map(|(lead, title)| {
+                        card.paint(div())
+                            .w(grid(45.))
+                            .h(grid(21.))
+                            .p(Spacing::Medium.pixels())
+                            .flex()
+                            .flex_col()
+                            .gap(Spacing::Medium.pixels())
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(Spacing::XSmall.pixels())
+                                    .child(div().size(IconSize::Medium.pixels()).flex_none().child(
+                                        render_picture(
+                                            lead,
+                                            size(
+                                                IconSize::Medium.pixels(),
+                                                IconSize::Medium.pixels(),
                                             ),
+                                            px(0.),
+                                            window,
+                                            cx,
                                         ),
-                                )
-                                .children([0.8, 0.6, 0.7].map(|width| {
-                                    div()
-                                        .w(relative(width))
-                                        .h(Spacing::XSmall.pixels())
-                                        .rounded(Radius::XSmall.pixels())
-                                        .bg(colors.border)
-                                }))
-                        }),
-                    ))
-                    .into_any_element()
-            }
+                                    ))
+                                    .child(
+                                        div().min_w_0().child(
+                                            Label::new(title.clone())
+                                                .size(TextRole::Tag)
+                                                .color(Color::Muted)
+                                                .truncate(),
+                                        ),
+                                    ),
+                            )
+                            .children([0.8, 0.6, 0.7].map(|width| {
+                                div()
+                                    .w(relative(width))
+                                    .h(Spacing::XSmall.pixels())
+                                    .rounded(Radius::XSmall.pixels())
+                                    .bg(colors.border)
+                            }))
+                    }),
+                ))
+                .into_any_element(),
             Hero::Status {
                 glyph,
-                color,
+                level,
                 label,
                 lines,
-            } => well
-                .flex()
-                .items_center()
-                .gap(Spacing::XXXLarge.pixels())
-                .px(grid(7.))
-                .child(
-                    div()
-                        .size(grid(22.))
-                        .flex_none()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .rounded_full()
-                        .border(border_width() * 3.)
-                        .border_color(color.hsla(&colors))
-                        .child(icon_box(grid(8.), Icon::new(*glyph).color(*color))),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap(Spacing::XSmall.pixels())
-                        .child(
-                            Label::new(label.clone())
-                                .role(TextRole::Heading)
-                                .color(*color),
-                        )
-                        .children(lines.iter().enumerate().map(|(ix, line)| {
-                            Label::new(line.clone())
-                                .role(TextRole::DataSm)
-                                .color(if ix == 0 {
-                                    Color::Muted
-                                } else {
-                                    Color::Placeholder
-                                })
-                        })),
-                )
-                .into_any_element(),
+            } => {
+                let color = LevelDot::color(*level);
+                well.flex()
+                    .items_center()
+                    .gap(Spacing::XXXLarge.pixels())
+                    .px(grid(7.))
+                    .child(
+                        div()
+                            .size(grid(22.))
+                            .flex_none()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .rounded_full()
+                            .border(border_width() * 3.)
+                            .border_color(color.hsla(&colors))
+                            .child(icon_box(grid(8.), Icon::new(*glyph).color(color))),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(Spacing::XSmall.pixels())
+                            .child(
+                                Label::new(label.clone())
+                                    .size(TextRole::Heading)
+                                    .color(color),
+                            )
+                            .children(lines.iter().enumerate().map(|(ix, line)| {
+                                Label::new(line.clone())
+                                    .size(TextRole::DataSm)
+                                    .color(if ix == 0 {
+                                        Color::Muted
+                                    } else {
+                                        Color::Placeholder
+                                    })
+                            })),
+                    )
+                    .into_any_element()
+            }
             Hero::Custom(build) => well
                 .flex()
                 .items_center()
@@ -652,15 +630,6 @@ impl Hero {
                 .child(build(window, cx))
                 .into_any_element(),
         }
-    }
-}
-
-fn meter_color(level: f32, cx: &App) -> Hsla {
-    let colors = cx.theme().colors();
-    match level {
-        l if l > 0.8 => colors.status.error,
-        l if l >= 0.5 => colors.accent,
-        _ => colors.status.success,
     }
 }
 
@@ -675,96 +644,34 @@ fn palette_rows(p: &Base16Palette) -> [[Hsla; 8]; 2] {
     ]
 }
 
-pub fn mini_bar(palette: &Base16Palette, scale: f32, corners: BarCorners) -> Div {
-    // A miniature bar drawn in grid units, times the scale.
-    const BAR: f32 = 6.;
-    let s = |units: f32| grid(units * scale);
-    let corner = |height: f32| match corners {
-        BarCorners::Square => px(0.),
-        BarCorners::Round => s(1.),
-        BarCorners::Pill => s(height / 2.),
-    };
-    let glyph =
-        |icon: IconName, color: Hsla| icon_box(s(2.), Icon::new(icon).color(Color::Custom(color)));
-    let workspace = |icon: IconName| {
-        div()
-            .size(s(4.))
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(glyph(icon, palette.base04))
-    };
-    div()
-        .h(s(BAR))
-        .flex()
-        .items_center()
-        .gap(s(1.))
-        .child(
-            div()
-                .size(s(BAR))
-                .flex_none()
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(corner(BAR))
-                .bg(palette.base09)
-                .child(icon_box(
-                    s(3.),
-                    Icon::new(IconName::GlyphQuatrefoil).color(Color::Custom(palette.base05)),
-                )),
-        )
-        .child(
-            div()
-                .h(s(BAR))
-                .flex()
-                .items_center()
-                .gap(s(0.5))
-                .px(s(0.5))
-                .rounded(corner(BAR))
-                .bg(palette.base01)
-                .border(border_width() * scale)
-                .border_color(palette.base02)
-                .child(workspace(IconName::GlyphCircle))
-                .child(workspace(IconName::GlyphSquircle))
-                .child(
-                    div()
-                        .h(s(4.))
-                        .px(s(1.))
-                        .flex()
-                        .items_center()
-                        .gap(s(0.5))
-                        .rounded(corner(4.))
-                        .bg(palette.base0d)
-                        .child(glyph(IconName::GlyphPie, palette.base00))
-                        .child(
-                            div()
-                                .font_family(crate::FontFamily::Mono.name())
-                                .text_size(s(2.))
-                                .text_color(palette.base00)
-                                .child("3"),
-                        ),
-                )
-                .child(workspace(IconName::GlyphRing)),
-        )
-        .child(div().flex_1())
-        .child(
-            div()
-                .h(s(BAR))
-                .px(s(2.))
-                .flex()
-                .items_center()
-                .rounded(corner(BAR))
-                .bg(palette.base01)
-                .border(border_width() * scale)
-                .border_color(palette.base02)
-                .font_family(crate::FontFamily::Mono.name())
-                .text_size(s(2.))
-                .text_color(palette.base05)
-                .child("14:32"),
-        )
+/// The heroes' bar at real size, as the thumbnail scale's multiple.
+const HERO_BAR: f32 = 1. / preview::SCALE;
+
+/// The default bar under `theme`, `zoom` times the thumbnail scale.
+fn mini_bar(theme: Theme, zoom: f32) -> Div {
+    preview::bar_strip(BarSpec::default(), theme, zoom)
 }
 
-pub fn theme_thumbnail(palette: &Base16Palette) -> AnyElement {
+/// The live theme with `palette` in place of its own colors and overrides.
+fn palette_theme(palette: &Base16Palette, cx: &App) -> Theme {
+    let mut theme = cx.theme().clone();
+    theme.set_overrides(Default::default());
+    theme.set_palette(theme.name.clone(), *palette);
+    theme
+}
+
+/// `spec` as `profile` leaves it, under the live theme with its tokens.
+fn profile_bar(mut spec: BarSpec, profile: Option<&Profile>, cx: &App) -> Div {
+    let mut theme = cx.theme().clone();
+    if let Some(profile) = profile {
+        spec.apply(&profile.bar);
+        theme.set_token_fallback(Default::default());
+        theme.set_token_file((profile.tokens)().to_partial());
+    }
+    preview::bar_strip(spec, theme, HERO_BAR)
+}
+
+pub fn theme_thumbnail(palette: &Base16Palette, cx: &App) -> AnyElement {
     let inset = grid(3.);
     div()
         .relative()
@@ -773,7 +680,7 @@ pub fn theme_thumbnail(palette: &Base16Palette) -> AnyElement {
         .rounded(inset_radius(Radius::Large.pixels(), border_width()))
         .bg(palette.base00)
         .child(
-            mini_bar(palette, 0.425, BarCorners::Pill)
+            mini_bar(palette_theme(palette, cx), 1.)
                 .absolute()
                 .left(grid(2.))
                 .top(grid(2.))

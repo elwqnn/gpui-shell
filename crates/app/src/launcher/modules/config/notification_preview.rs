@@ -3,9 +3,10 @@
 //! right. Clicking a corner moves the popups there.
 
 use gpui::{AnyElement, App, Div, div, prelude::*};
+use ui::patterns::SurfaceChrome;
 use ui::patterns::preview::{SCALE, captioned, legible, screen, stand_in_dot, stand_in_line, unit};
-use ui::patterns::surface::{surface_chrome, surface_gap};
-use ui::{Opacity, Surface, dimension};
+use ui::patterns::surface::surface_gap;
+use ui::{Opacity, StyledExt, Surface, dimension};
 
 use super::preview::{Zone, hit_zones, set_field};
 use super::schema::ConfigPath;
@@ -44,7 +45,12 @@ pub fn notification_preview(path: &ConfigPath<NotificationConfig>, cx: &App) -> 
             .px(unit() * 3.)
             .w(card_width)
             .h(card_height)
-            .map(|card| surface_chrome(card, Surface::Notification, SCALE, cx))
+            .map(|card| {
+                SurfaceChrome::shell(Surface::Notification, cx)
+                    .scale(SCALE)
+                    .paint(card)
+                    .ui_font()
+            })
             .child(stand_in_dot(unit() * 3., cx))
             .child(stand_in_line(card_width * 0.5, cx))
     };
@@ -72,7 +78,6 @@ pub fn notification_preview(path: &ConfigPath<NotificationConfig>, cx: &App) -> 
     screen = hit_zones(
         screen,
         "notification-preview",
-        &NotificationPopupPosition::ALL,
         position,
         corner_zone,
         move |position, cx| {
@@ -89,12 +94,7 @@ pub fn notification_preview(path: &ConfigPath<NotificationConfig>, cx: &App) -> 
 
     captioned(
         screen,
-        format!(
-            "{} · {:.0} × {:.0} px",
-            position.label(),
-            popup_width,
-            popup_height
-        ),
+        format!("{} · {:.0} × {:.0} px", position, popup_width, popup_height),
     )
 }
 
@@ -109,7 +109,10 @@ fn corner_zone(position: NotificationPopupPosition) -> Zone {
 
 /// The notification center, faint so the popups stay the subject.
 fn center_panel(cx: &App) -> Div {
-    surface_chrome(div(), Surface::Panel, SCALE, cx)
+    SurfaceChrome::shell(Surface::Panel, cx)
+        .scale(SCALE)
+        .paint(div())
+        .ui_font()
         .opacity(Opacity::Soft.value())
         .absolute()
         .top(unit() * 2.)

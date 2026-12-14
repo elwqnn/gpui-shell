@@ -1,40 +1,30 @@
 //! The history on disk: `history.json` plus one file per image, readable
 //! only by the user since a clipboard holds whatever was copied.
 
-use std::fs::{self, DirBuilder, OpenOptions};
-use std::io::Write;
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
-use std::path::{Path, PathBuf};
+use std::fs;
+use std::path::PathBuf;
 
+use anyhow::Context;
 use tracing::warn;
 
 use super::{Captured, ClipContent, ClipEntry};
 
 const INDEX: &str = "history.json";
 
-pub(super) fn default_directory() -> PathBuf {
-    let base = std::env::var("XDG_CACHE_HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| {
-            let home = std::env::var("HOME").unwrap_or_else(|_| "/tmp".to_string());
-            PathBuf::from(home).join(".cache")
-        });
-    base.join("gpuishell").join("clipboard")
-}
-
 #[derive(Debug)]
 pub(super) struct Store {
-    dir: PathBuf,
+    /// `None` keeps the history in memory only, without images.
+    dir: Option<PathBuf>,
 }
 
 impl Store {
-    pub fn new(dir: PathBuf) -> Self {
+    pub fn new(dir: Option<PathBuf>) -> Self {
         Self { dir }
     }
 
     /// Entries whose image is gone are dropped.
     pub fn load(&self) -> Vec<ClipEntry> {
-        let Ok(json) = fs::read(self.dir.join(INDEX)) else {
+        let Some(Ok(json)) = self.dir.as_ref().map(|dir| fs::read(dir.join(INDEX))) else {
             return Vec::new();
         };
         match serde_json::from_slice::<Vec<ClipEntry>>(&json) {
@@ -53,9 +43,15 @@ impl Store {
     }
 
     pub fn save(&self, entries: &[ClipEntry]) -> anyhow::Result<()> {
-        let tmp = self.dir.join(format!("{INDEX}.tmp"));
-        self.write(&tmp, &serde_json::to_vec(entries)?)?;
-        fs::rename(&tmp, self.dir.join(INDEX))?;
+        let Some(dir) = &self.dir else {
+            return Ok(());
+        };
+        let tmp = crate::cache::write_private(
+            dir,
+            &format!("{INDEX}.tmp"),
+            &serde_json::to_vec(entries)?,
+        )?;
+        fs::rename(&tmp, dir.join(INDEX))?;
         Ok(())
     }
 
@@ -67,8 +63,8 @@ impl Store {
             Captured::Image { mime, bytes } => {
                 let (width, height) = dimensions(&bytes).unwrap_or_default();
                 let extension = mime.strip_prefix("image/").unwrap_or("img");
-                let path = self.dir.join(format!("{id}.{extension}"));
-                self.write(&path, &bytes)?;
+                let dir = self.dir.as_ref().context("No cache directory for images")?;
+                let path = crate::cache::store_image(dir, id, extension, &bytes)?;
                 ClipContent::Image {
                     path,
                     mime,
@@ -89,21 +85,6 @@ impl Store {
             }
         }
     }
-
-    fn write(&self, path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
-        DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(&self.dir)?;
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .mode(0o600)
-            .open(path)?;
-        file.write_all(bytes)?;
-        Ok(())
-    }
 }
 
 fn dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
@@ -122,7 +103,7 @@ mod tests {
     #[test]
     fn history_round_trips_and_drops_missing_images() {
         let dir = std::env::temp_dir().join(format!("gpuishell-clip-{}", std::process::id()));
-        let store = Store::new(dir.clone());
+        let store = Store::new(Some(dir.clone()));
         let text = ClipEntry {
             id: 1,
             content: store.content(1, Captured::Text("hi".into())).unwrap(),

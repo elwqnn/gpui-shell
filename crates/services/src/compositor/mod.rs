@@ -12,15 +12,37 @@ pub mod niri;
 pub mod types;
 
 use anyhow::Result;
-use futures_signals::signal::{Mutable, MutableSignalCloned};
+use futures_signals::signal::Mutable;
 use tracing::info;
 
+use crate::ServiceCore;
+use crate::core::MutableExt;
 use crate::jobs::JobQueue;
 use crate::lifecycle::{Lifecycle, ManagedService, ServiceMode};
+use crate::memory::heap_size;
 pub use types::{
-    ActiveWindow, CompositorBackend, CompositorCommand, CompositorState, Monitor, Window,
-    WindowGeometry, Workspace,
+    CompositorBackend, CompositorCommand, CompositorState, Monitor, Window, WindowGeometry,
+    Workspace,
 };
+
+heap_size!(WindowGeometry);
+heap_size!(Workspace { name, monitor });
+heap_size!(Monitor { name });
+heap_size!(Window {
+    id,
+    app_id,
+    title,
+    monitor,
+    geometry
+});
+heap_size!(CompositorState {
+    workspaces,
+    monitors,
+    focused_monitor,
+    windows,
+    keyboard_layout,
+    submap
+});
 
 /// Event-driven compositor subscriber.
 ///
@@ -31,10 +53,16 @@ pub use types::{
 /// rather than refetching the entire state.
 #[derive(Debug, Clone)]
 pub struct CompositorSubscriber {
-    data: Mutable<CompositorState>,
+    core: ServiceCore<CompositorState, CompositorCommand>,
     backend: CompositorBackend,
-    lifecycle: Lifecycle,
-    jobs: JobQueue<CompositorCommand>,
+}
+
+impl std::ops::Deref for CompositorSubscriber {
+    type Target = ServiceCore<CompositorState, CompositorCommand>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.core
+    }
 }
 
 impl CompositorSubscriber {
@@ -49,49 +77,16 @@ impl CompositorSubscriber {
 
         info!("Detected compositor backend: {}", backend.name());
 
-        // Fetch initial state
-        let initial_state = match backend {
-            CompositorBackend::Hyprland => hyprland::fetch_full_state()?,
-            CompositorBackend::Niri => niri::fetch_full_state()?,
-            CompositorBackend::Mango => mango::fetch_full_state()?,
-        };
-
-        let data = Mutable::new(initial_state);
-        let lifecycle = Lifecycle::new(ServiceMode::Eager);
-        let token = lifecycle.begin();
-
-        // Blocking socket listeners, each on its own thread and retried on EOF.
-        match backend {
-            CompositorBackend::Hyprland => hyprland::start_listener(data.clone(), token.clone()),
-            CompositorBackend::Niri => niri::start_listener(data.clone(), token.clone()),
-            CompositorBackend::Mango => mango::start_listener(data.clone(), token.clone()),
-        }
-
-        // Every backend's IPC is a blocking socket round trip (two on Mango
-        // for a workspace switch), so commands run on the blocking pool,
-        // one at a time and in order, never on the caller's (UI) thread.
-        let jobs = JobQueue::new("Compositor");
-        jobs.run(token.clone(), move |command| async move {
-            tokio::task::spawn_blocking(move || execute(backend, command)).await?
-        });
-        token.active();
-
-        Ok(Self {
-            data,
+        let this = Self {
+            core: ServiceCore {
+                data: Mutable::new(fetch_full_state(backend)?),
+                lifecycle: Lifecycle::new(ServiceMode::Eager),
+                jobs: JobQueue::new("Compositor"),
+            },
             backend,
-            lifecycle,
-            jobs,
-        })
-    }
-
-    /// Get a signal that emits when compositor state changes.
-    pub fn subscribe(&self) -> MutableSignalCloned<CompositorState> {
-        self.data.signal_cloned()
-    }
-
-    /// Get the current state snapshot.
-    pub fn get(&self) -> CompositorState {
-        self.data.get_cloned()
+        };
+        this.start();
+        Ok(this)
     }
 
     /// Get the detected compositor backend.
@@ -99,22 +94,13 @@ impl CompositorSubscriber {
         self.backend
     }
 
-    /// Queue a compositor command. Failures are logged.
-    pub fn dispatch(&self, command: CompositorCommand) {
-        self.jobs.send(command);
-    }
-
     /// Force a full state refresh.
     ///
     /// Normally not needed as incremental updates keep state in sync,
     /// but can be useful if state gets out of sync for some reason.
     pub fn refresh(&self) -> Result<()> {
-        let new_state = match self.backend {
-            CompositorBackend::Hyprland => hyprland::fetch_full_state()?,
-            CompositorBackend::Niri => niri::fetch_full_state()?,
-            CompositorBackend::Mango => mango::fetch_full_state()?,
-        };
-        self.data.set_neq(new_state);
+        let state = fetch_full_state(self.backend)?;
+        self.data.update_if_changed(|d| *d = state);
         Ok(())
     }
 }
@@ -129,45 +115,35 @@ impl ManagedService for CompositorSubscriber {
     }
 
     fn memory_bytes(&self) -> usize {
-        let data = self.data.lock_ref();
-        size_of::<CompositorState>()
-            + data.keyboard_layout.len()
-            + data.submap.as_ref().map_or(0, String::len)
-            + data
-                .workspaces
-                .iter()
-                .map(|ws| size_of::<Workspace>() + ws.name.len() + ws.monitor.len())
-                .sum::<usize>()
-            + data
-                .monitors
-                .iter()
-                .map(|monitor| size_of::<Monitor>() + monitor.name.len())
-                .sum::<usize>()
-            + data
-                .windows
-                .iter()
-                .map(|window| {
-                    size_of::<Window>()
-                        + window.id.len()
-                        + window.app_id.len()
-                        + window.title.len()
-                        + window.monitor.len()
-                })
-                .sum::<usize>()
-            + data.active_window.as_ref().map_or(0, |window| {
-                size_of::<ActiveWindow>()
-                    + window.title.len()
-                    + window.class.len()
-                    + window.address.len()
-            })
+        crate::memory::memory_bytes(&self.data)
     }
 
-    /// The shell has no meaning without a compositor connection, so this one
-    /// is brought up by [`CompositorSubscriber::new`] and shown read-only.
-    fn start(&self) {}
+    /// Every backend's IPC is a blocking socket round trip (two on Mango for
+    /// a workspace switch), so commands run on the blocking pool, in order.
+    fn start(&self) {
+        let token = self.begin(self.backend, |backend, command, _| async move {
+            tokio::task::spawn_blocking(move || execute(backend, command)).await?
+        });
+        let data = self.data.clone();
+        match self.backend {
+            CompositorBackend::Hyprland => hyprland::start_listener(data, token),
+            CompositorBackend::Niri => niri::start_listener(data, token),
+            CompositorBackend::Mango => mango::start_listener(data, token),
+        }
+    }
 
+    /// The shell has no meaning without a compositor connection, so it is
+    /// started by [`CompositorSubscriber::new`] and shown read-only.
     fn controllable(&self) -> bool {
         false
+    }
+}
+
+fn fetch_full_state(backend: CompositorBackend) -> Result<CompositorState> {
+    match backend {
+        CompositorBackend::Hyprland => hyprland::fetch_full_state(),
+        CompositorBackend::Niri => niri::fetch_full_state(),
+        CompositorBackend::Mango => mango::fetch_full_state(),
     }
 }
 

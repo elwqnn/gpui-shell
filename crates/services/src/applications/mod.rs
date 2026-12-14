@@ -7,11 +7,10 @@ pub mod icons;
 
 use std::collections::HashMap;
 use std::fs;
+use std::io;
 use std::path::PathBuf;
-use std::process::Command;
-use std::thread;
 
-use tracing::{debug, error, warn};
+use tracing::debug;
 
 /// Represents a desktop application entry.
 #[derive(Debug, Clone)]
@@ -34,43 +33,24 @@ pub struct Application {
     pub categories: Vec<String>,
 }
 
+/// The desktop file id (`firefox.desktop`) of a desktop file path or an id.
+pub fn desktop_id(path: &str) -> &str {
+    path.rsplit('/').next().unwrap_or(path)
+}
+
 impl Application {
-    /// Launch the application.
-    pub fn launch(&self) {
-        let exec = self.exec.clone();
-        let name = self.name.clone();
+    /// The desktop file id of this entry.
+    pub fn desktop_id(&self) -> String {
+        desktop_id(&self.desktop_file.to_string_lossy()).to_string()
+    }
 
-        thread::spawn(move || {
-            // Remove field codes like %f, %F, %u, %U, etc.
-            let exec_cleaned = exec
-                .replace("%f", "")
-                .replace("%F", "")
-                .replace("%u", "")
-                .replace("%U", "")
-                .replace("%d", "")
-                .replace("%D", "")
-                .replace("%n", "")
-                .replace("%N", "")
-                .replace("%i", "")
-                .replace("%c", "")
-                .replace("%k", "");
-
-            debug!("Launching application: {} ({})", name, exec_cleaned.trim());
-
-            match Command::new("sh").args(["-c", &exec_cleaned]).spawn() {
-                Ok(mut child) => {
-                    debug!("Application launched: {}", name);
-                    match child.wait() {
-                        Ok(status) if !status.success() => {
-                            warn!("Application exited with {status}: {name}");
-                        }
-                        Err(e) => error!("Failed to reap {}: {}", name, e),
-                        _ => {}
-                    }
-                }
-                Err(e) => error!("Failed to launch {}: {}", name, e),
-            }
-        });
+    /// The `Exec` line without its field codes (`%f`, `%U`, ...).
+    fn command(&self) -> String {
+        [
+            "%f", "%F", "%u", "%U", "%d", "%D", "%n", "%N", "%i", "%c", "%k",
+        ]
+        .iter()
+        .fold(self.exec.clone(), |exec, code| exec.replace(code, ""))
     }
 
     /// Get the icon name for lookup (without path or extension).
@@ -87,6 +67,17 @@ impl Application {
             }
         })
     }
+}
+
+/// What [`ApplicationsService::launch`] starts.
+#[derive(Debug, Clone)]
+pub enum Target {
+    /// A catalog entry by desktop file id (`firefox.desktop`).
+    App(String),
+    /// The catalog entry read from this desktop file.
+    Desktop(PathBuf),
+    /// A shell command, run with `sh -c`.
+    Command(String),
 }
 
 /// Service for managing installed applications.
@@ -148,6 +139,25 @@ impl ApplicationsService {
         self.apps
             .iter()
             .find(|app| app.name.to_lowercase() == name_lower)
+    }
+
+    /// Start `target`. An app returns its desktop file id, for the Recent apps;
+    /// a command returns `None`, since shell history stays out of `state.toml`.
+    pub fn launch(&self, target: &Target) -> io::Result<Option<String>> {
+        let app = match target {
+            Target::App(id) => self.apps.iter().find(|app| app.desktop_id() == *id),
+            Target::Desktop(path) => self.apps.iter().find(|app| app.desktop_file == *path),
+            Target::Command(command) => {
+                crate::process::spawn("sh", &["-c", command])?;
+                return Ok(None);
+            }
+        };
+        let app =
+            app.ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no such desktop entry"))?;
+        let command = app.command();
+        debug!("Launching application: {} ({})", app.name, command.trim());
+        crate::process::spawn("sh", &["-c", &command])?;
+        Ok(Some(app.desktop_id()))
     }
 
     /// Rescan for applications.
@@ -339,6 +349,26 @@ mod tests {
             startup_wm_class: startup_wm_class.map(str::to_string),
             categories: Vec::new(),
         }
+    }
+
+    #[test]
+    fn an_app_launch_returns_its_id_and_a_command_none() {
+        let service = ApplicationsService {
+            apps: vec![app("true", "true %U", None)],
+        };
+        let path = PathBuf::from("/usr/share/applications/true.desktop");
+        let id = Some("true.desktop".to_string());
+        assert_eq!(
+            service.launch(&Target::App("true.desktop".into())).unwrap(),
+            id
+        );
+        assert_eq!(service.launch(&Target::Desktop(path)).unwrap(), id);
+        assert_eq!(
+            service.launch(&Target::Command("true".into())).unwrap(),
+            None
+        );
+        let missing = service.launch(&Target::App("gone.desktop".into()));
+        assert_eq!(missing.unwrap_err().kind(), io::ErrorKind::NotFound);
     }
 
     #[test]

@@ -2,7 +2,7 @@
 
 use std::f32::consts::PI;
 
-use crate::theme::{ActiveTheme, dimension, motion};
+use crate::theme::{ActiveTheme, Level, Thresholds, dimension, motion};
 use gpui::{
     AnimationExt as _, App, ElementId, Hsla, IntoElement, LineCap, PathBuilder, PathStyle, Pixels,
     RenderOnce, StrokeOptions, Styled, Window, canvas, div, point, prelude::*, px, relative,
@@ -10,23 +10,13 @@ use gpui::{
 
 // -------------------- ProgressBar --------------------
 
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub enum ProgressTone {
-    #[default]
-    Accent,
-    Warning,
-    Error,
-    Muted,
-    Success,
-}
-
 #[derive(IntoElement)]
 #[must_use = "ProgressBar does nothing unless rendered"]
 pub struct ProgressBar {
     id: Option<ElementId>,
     value: f32,
     max_value: f32,
-    tone: ProgressTone,
+    level: Level,
     vertical: bool,
     thickness: Pixels,
     length: Option<Pixels>,
@@ -40,7 +30,7 @@ impl ProgressBar {
             id: None,
             value,
             max_value,
-            tone: ProgressTone::default(),
+            level: Level::Accent,
             vertical: false,
             thickness: dimension(|s| s.track_thickness),
             length: None,
@@ -49,17 +39,10 @@ impl ProgressBar {
         }
     }
 
-    pub fn meter(value: f32, max_value: f32) -> Self {
-        let level = value / max_value;
-        let tone = if level > 0.8 {
-            ProgressTone::Error
-        } else if level >= 0.5 {
-            ProgressTone::Accent
-        } else {
-            ProgressTone::Success
-        };
+    /// A meter: the fill's level comes from `thresholds` over its ratio.
+    pub fn meter(value: f32, max_value: f32, thresholds: &Thresholds) -> Self {
         Self::new(value, max_value)
-            .tone(tone)
+            .level(Level::from_ratio(value / max_value, thresholds))
             .length(dimension(|s| s.meter_length))
     }
 
@@ -79,8 +62,8 @@ impl ProgressBar {
         self
     }
 
-    pub fn tone(mut self, tone: ProgressTone) -> Self {
-        self.tone = tone;
+    pub fn level(mut self, level: Level) -> Self {
+        self.level = level;
         self
     }
 
@@ -114,17 +97,11 @@ impl RenderOnce for ProgressBar {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let colors = cx.theme().colors();
         let tone = if self.value > self.max_value {
-            ProgressTone::Warning
+            Level::Warning
         } else {
-            self.tone
+            self.level
         };
-        let fg = self.fg_color.unwrap_or(match tone {
-            ProgressTone::Accent => colors.accent,
-            ProgressTone::Warning => colors.status.warning,
-            ProgressTone::Error => colors.status.error,
-            ProgressTone::Muted => colors.text_muted,
-            ProgressTone::Success => colors.status.success,
-        });
+        let fg = self.fg_color.unwrap_or(colors.level(tone).fg);
         let level = (self.value / self.max_value).clamp(0.0, 1.0);
         let vertical = self.vertical;
         let fill = move |level: f32| {
@@ -175,10 +152,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn meter_tone_follows_the_level() {
-        assert_eq!(ProgressBar::meter(30., 100.).tone, ProgressTone::Success);
-        assert_eq!(ProgressBar::meter(60., 100.).tone, ProgressTone::Accent);
-        assert_eq!(ProgressBar::meter(90., 100.).tone, ProgressTone::Error);
+    fn meter_level_follows_the_fill() {
+        let meter = |v| ProgressBar::meter(v, 100., &Thresholds::METER).level;
+        assert_eq!(meter(30.), Level::Success);
+        assert_eq!(meter(60.), Level::Accent);
+        assert_eq!(meter(90.), Level::Error);
     }
 }
 
@@ -228,6 +206,7 @@ impl RenderOnce for CircularProgress {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let colors = cx.theme().colors();
         let bg_color = self.bg_color.unwrap_or(colors.border_variant);
+        // Deliberately off `Level`, which has no info: keeps the default rendering.
         let progress_color = self.progress_color.unwrap_or(colors.status.info);
         let value = self.value;
         let max_value = self.max_value;

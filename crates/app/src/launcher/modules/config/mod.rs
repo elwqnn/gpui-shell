@@ -6,9 +6,6 @@
 
 mod bar_preview;
 mod choice_page;
-// Every launcher module keeps its settings in `config.rs`, this one included.
-#[allow(clippy::module_inception)]
-pub mod config;
 mod dock_preview;
 mod frame_preview;
 mod launcher_preview;
@@ -22,24 +19,33 @@ pub mod section_page;
 mod sections;
 mod value_page;
 
+use gpui::AppContext;
 use ui::IconName;
 
-use self::config::ConfigEditorConfig;
-use self::schema::ConfigPath;
+use self::schema::{ConfigPath, Field};
 use self::section_page::SectionPage;
+pub(crate) use self::sections::profile_field;
 use crate::config::Config;
-use crate::launcher::page::{ModuleDescriptor, ModuleMeta};
+use crate::launcher::page::{Descriptor, Module, Page, Search};
 
-pub fn descriptor(config: &ConfigEditorConfig) -> ModuleDescriptor {
-    ModuleDescriptor::new(
-        ModuleMeta {
-            id: "config",
-            prefix: config.prefix.clone().into(),
-            aliases: config.aliases.clone(),
-            name: "Config",
-            icon: IconName::GlyphHash,
-            description: "Edit config.toml",
-        },
-        |cx| SectionPage::<Config>::new(ConfigPath::root(), cx),
-    )
+pub type ConfigModule = SectionPage<Config>;
+
+impl Module for ConfigModule {
+    const DESCRIPTOR: Descriptor = Descriptor {
+        id: "config",
+        name: "Config",
+        icon: IconName::GlyphHash,
+        description: "Edit config.toml",
+        prefix: ";cfg",
+        aliases: &[],
+        fallback: false,
+        search: Some(Search {
+            position: 2,
+            rows: 3,
+        }),
+        build: |_, cx| Page::new(cx.new(|cx| ConfigModule::new(ConfigPath::root(), cx))),
+        preview: None,
+        keys: |c| c.config.get(),
+        settings: |d| Field::nested(d.id, d.name, |c| &c.config, |c| &mut c.config),
+    };
 }

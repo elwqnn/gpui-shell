@@ -9,24 +9,22 @@ mod visibility;
 mod window;
 
 pub use config::{DockConfig, DockHoverEffect, DockMonitors, DockStyle, DockVisibility};
-pub use window::{init, reload};
+pub(crate) use window::{Layout, reload};
 
 use gpui::{
     AnimationExt as _, AnyElement, App, Bounds, Context, DisplayId, Pixels, Point, Render, Size,
-    Window, canvas, div, point, prelude::*, px,
+    Window, div, point, prelude::*, px,
 };
-use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
-use std::rc::Rc;
 use std::time::Duration;
 use ui::patterns::dock::{
     CellContent, DockCell, chrome_length, chrome_thickness, dock_row, hidden_strip, hover_reserve,
     menu_size,
 };
-use ui::{ActiveTheme, IconName, StyledExt, motion};
+use ui::{ActiveTheme, StyledExt, motion};
 
 use crate::config::{ActiveConfig, ConfigSignals, State};
-use crate::state::{AppState, display_id_for_window, watch};
+use crate::state::{AppState, Watched, display_id_for_window, watch};
 use item::{DockItem, build_dock_items};
 use placement::*;
 use visibility::*;
@@ -36,7 +34,10 @@ const DOCK_INITIAL_HIDE_DELAY: std::time::Duration = std::time::Duration::from_m
 
 /// The right-click menu is open.
 fn dock_menu_is_open(cx: &App) -> bool {
-    crate::windows::ShellWindows::active_panel_id(cx).is_some_and(|id| id.starts_with("dock-"))
+    matches!(
+        crate::windows::ShellWindows::active_panel(cx),
+        Some(crate::windows::PanelId::DockMenu(_))
+    )
 }
 
 /// Retain only the windows on a resolved compositor monitor. When the monitor
@@ -107,7 +108,7 @@ pub use ui::patterns::dock::icon_size;
 
 /// The chrome, plus room on its far side for a cell the hover moves past it.
 fn dock_window_size(
-    position: crate::bar::config::BarPosition,
+    position: ui::patterns::BarEdge,
     icon_size: f32,
     item_count: usize,
     hover_effect: config::DockHoverEffect,
@@ -147,7 +148,7 @@ fn dock_extent(
 }
 
 fn grow_across(
-    position: crate::bar::config::BarPosition,
+    position: ui::patterns::BarEdge,
     size: Size<gpui::Pixels>,
     delta: gpui::Pixels,
 ) -> Size<gpui::Pixels> {
@@ -170,30 +171,30 @@ fn dock_window_extent(
 
 /// The gap strip on the dock edge passes input to the windows under it.
 fn dock_input_region(
-    position: crate::bar::config::BarPosition,
+    position: ui::patterns::BarEdge,
     window: Size<gpui::Pixels>,
     gap: gpui::Pixels,
 ) -> Bounds<gpui::Pixels> {
-    use crate::bar::config::BarPosition;
+    use ui::patterns::BarEdge;
     let size = grow_across(position, window, -gap);
     let origin = match position {
-        BarPosition::Top => point(px(0.), gap),
-        BarPosition::Left => point(gap, px(0.)),
-        BarPosition::Bottom | BarPosition::Right => point(px(0.), px(0.)),
+        BarEdge::Top => point(px(0.), gap),
+        BarEdge::Left => point(gap, px(0.)),
+        BarEdge::Bottom | BarEdge::Right => point(px(0.), px(0.)),
     };
     Bounds { origin, size }
 }
 
 /// Top, right, bottom, left.
 fn dock_margin(config: &DockConfig) -> (gpui::Pixels, gpui::Pixels, gpui::Pixels, gpui::Pixels) {
-    use crate::bar::config::BarPosition;
+    use ui::patterns::BarEdge;
     let gap = px(config.edge_gap());
     let mut margin = (gap, gap, gap, gap);
     match config.position {
-        BarPosition::Top => margin.0 = px(0.),
-        BarPosition::Right => margin.1 = px(0.),
-        BarPosition::Bottom => margin.2 = px(0.),
-        BarPosition::Left => margin.3 = px(0.),
+        BarEdge::Top => margin.0 = px(0.),
+        BarEdge::Right => margin.1 = px(0.),
+        BarEdge::Bottom => margin.2 = px(0.),
+        BarEdge::Left => margin.3 = px(0.),
     }
     margin
 }
@@ -217,17 +218,18 @@ pub fn thickness(config: &DockConfig) -> f32 {
 /// The dock's own view, rendered in a standalone layer-shell window.
 pub(super) struct Dock {
     display_id: Option<DisplayId>,
-    compositor: services::CompositorSubscriber,
-    state: services::CompositorState,
+    state: Watched<services::CompositorState>,
     cycle_index: HashMap<String, usize>,
     revealed: bool,
     hidden_by_rule: bool,
     pointer_inside: bool,
     /// A rehide timer is waiting for the dock's menu to close.
     menu_hold: bool,
-    reveal_generation: u64,
-    hide_generation: u64,
-    input_region: Option<Bounds<Pixels>>,
+    /// The pending hide after the dock turns hidden by rule.
+    hide_timer: services::Latest,
+    /// The pending hide after a reveal; arming it also cancels `hide_timer`.
+    rehide_timer: services::Latest,
+    input_region: crate::windows::InputRegion,
     /// The hidden strip showed last frame, so the next full render slides in.
     strip_shown: bool,
     fit: crate::windows::WindowFit,
@@ -244,14 +246,12 @@ fn launch_bounce() -> Duration {
 
 impl Dock {
     pub(super) fn new(display_id: Option<DisplayId>, cx: &mut Context<Self>) -> Self {
-        let compositor = AppState::compositor(cx).clone();
-        let state = compositor.get();
-
-        watch(cx, compositor.subscribe(), |this, new_state, cx| {
-            this.state = new_state;
-            this.update_visibility(cx);
-            cx.notify();
-        });
+        let state = Watched::new_with(
+            cx,
+            AppState::compositor,
+            |this| &mut this.state,
+            |this, _, cx| this.update_visibility(cx),
+        );
         let signals = ConfigSignals::global(cx);
         let (dock, pinned) = (signals.dock.signal_cloned(), signals.pinned.signal_cloned());
         watch(cx, dock, |this, _, cx| {
@@ -265,16 +265,15 @@ impl Dock {
 
         let mut dock = Self {
             display_id,
-            compositor,
             state,
             cycle_index: HashMap::new(),
             revealed: true,
             hidden_by_rule: false,
             pointer_inside: false,
             menu_hold: false,
-            reveal_generation: 0,
-            hide_generation: 0,
-            input_region: None,
+            hide_timer: Default::default(),
+            rehide_timer: Default::default(),
+            input_region: Default::default(),
             strip_shown: false,
             fit: Default::default(),
             reveals: 0,
@@ -303,7 +302,7 @@ impl Dock {
         let is_hidden_by_rule = hide_behavior.hides();
         match initial_hide_action(self.hidden_by_rule, hide_behavior) {
             InitialHideAction::Reveal => {
-                self.hide_generation += 1;
+                self.hide_timer.begin();
                 self.revealed = true;
             }
             InitialHideAction::Keep => {
@@ -314,7 +313,7 @@ impl Dock {
                 );
             }
             InitialHideAction::HideNow => self.revealed = false,
-            InitialHideAction::ScheduleDelayedHide => self.schedule_initial_hide(cx),
+            InitialHideAction::ScheduleDelayedHide => self.schedule_hide(false, cx),
         }
         self.hidden_by_rule = is_hidden_by_rule;
 
@@ -327,25 +326,15 @@ impl Dock {
             self.revealed = true;
             if !self.menu_hold {
                 self.menu_hold = true;
-                self.schedule_rehide(cx);
+                self.schedule_hide(true, cx);
             }
         }
-    }
-
-    /// The focused window's full record, cross-referenced from the active
-    /// window address because `ActiveWindow` has no monitor or geometry.
-    fn focused_window(&self) -> Option<&services::Window> {
-        let address = &self.state.active_window.as_ref()?.address;
-        self.state
-            .windows
-            .iter()
-            .find(|window| &window.id == address)
     }
 
     /// Whether the dock should be hidden for the configured visibility mode.
     fn hide_behavior(&self, dock_size: Size<gpui::Pixels>, cx: &App) -> DockHideBehavior {
         let monitor_name = self.current_monitor_name(cx);
-        let focused_window = self.focused_window();
+        let focused_window = self.state.active_window();
 
         // Our own window holds the keyboard; the windows underneath did not move.
         if focused_window.is_none() && crate::windows::ShellWindows::holds_keyboard_focus(cx) {
@@ -388,66 +377,45 @@ impl Dock {
         }
         self.pointer_inside = inside;
         if inside {
-            self.hide_generation += 1;
-            self.reveal_generation += 1;
+            self.cancel_hide();
         } else if self.hidden_by_rule {
-            self.schedule_rehide(cx);
+            self.schedule_hide(true, cx);
         }
     }
 
-    fn schedule_rehide(&mut self, cx: &mut Context<Self>) {
-        self.hide_generation += 1;
-        self.reveal_generation += 1;
-        let generation = self.reveal_generation;
-        cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(DOCK_REVEAL_TIMEOUT).await;
-            let _ = this.update(cx, |this, cx| {
-                if this.reveal_generation != generation {
-                    return;
-                }
-                if this.pointer_inside {
-                    this.menu_hold = false;
-                    return;
-                }
-                if dock_menu_is_open(cx) {
-                    this.schedule_rehide(cx);
-                    return;
-                }
-                this.menu_hold = false;
-                if this.hidden_by_rule {
-                    this.revealed = false;
-                    cx.notify();
-                }
-            });
-        })
-        .detach();
+    fn cancel_hide(&self) {
+        self.hide_timer.begin();
+        self.rehide_timer.begin();
     }
 
-    fn schedule_initial_hide(&mut self, cx: &mut Context<Self>) {
-        self.hide_generation += 1;
-        let generation = self.hide_generation;
-        cx.spawn(async move |this, cx| {
-            cx.background_executor()
-                .timer(DOCK_INITIAL_HIDE_DELAY)
-                .await;
-            let _ = this.update(cx, |this, cx| {
-                if this.hide_generation != generation {
+    /// Hide after a delay unless the pointer or a newer timer keeps the dock;
+    /// an open dock menu re-arms it. A rehide follows a reveal, the other an
+    /// initial hide by rule.
+    fn schedule_hide(&mut self, rehide: bool, cx: &mut Context<Self>) {
+        let (latest, delay) = if rehide {
+            self.hide_timer.begin();
+            (self.rehide_timer.clone(), DOCK_REVEAL_TIMEOUT)
+        } else {
+            (self.hide_timer.clone(), DOCK_INITIAL_HIDE_DELAY)
+        };
+        let timer = cx.background_executor().timer(delay);
+        let dock = cx.weak_entity();
+        crate::task::spawn_latest(cx, &latest, timer, move |(), cx| {
+            dock.update(cx, |this, cx| {
+                if !this.pointer_inside && dock_menu_is_open(cx) {
+                    this.schedule_hide(rehide, cx);
                     return;
                 }
-                if this.pointer_inside {
-                    return;
+                if rehide {
+                    this.menu_hold = false;
                 }
-                if dock_menu_is_open(cx) {
-                    this.schedule_initial_hide(cx);
-                    return;
-                }
-                if this.hidden_by_rule {
+                if !this.pointer_inside && this.hidden_by_rule {
                     this.revealed = false;
                     cx.notify();
                 }
-            });
-        })
-        .detach();
+            })
+            .ok();
+        });
     }
 
     fn items(&self, cx: &App) -> Vec<DockItem> {
@@ -462,53 +430,37 @@ impl Dock {
 
     /// Launch a pinned app, focus a single window, or cycle a window group.
     fn activate(&mut self, item: &DockItem, cx: &mut Context<Self>) {
-        if item.windows.is_empty() {
-            if let Some(exec) = &item.exec {
-                if motion::Transition::Bounce.runs(cx) {
-                    let key = item.key.clone();
-                    self.launching.insert(key.clone());
-                    cx.notify();
-                    cx.spawn(async move |this, cx| {
-                        cx.background_executor().timer(launch_bounce()).await;
-                        let _ = this.update(cx, |this, cx| {
-                            this.launching.remove(&key);
-                            cx.notify();
-                        });
-                    })
-                    .detach();
-                }
-                services::Application {
-                    name: item.name.clone(),
-                    exec: exec.clone(),
-                    icon: None,
-                    icon_path: item.icon_path.clone(),
-                    description: None,
-                    desktop_file: std::path::PathBuf::from(&item.key),
-                    startup_wm_class: None,
-                    categories: Vec::new(),
-                }
-                .launch();
-            }
+        let index = activation_index(&item.windows, self.cycle_index.get(&item.key).copied());
+        // Its one window already has focus.
+        if !item.windows.is_empty() && index.is_none() {
             return;
         }
-
-        let Some(index) = activation_index(&item.windows, self.cycle_index.get(&item.key).copied())
-        else {
-            return;
-        };
-        if item.windows.len() > 1 {
+        if let Some(index) = index
+            && item.windows.len() > 1
+        {
             self.cycle_index.insert(item.key.clone(), index);
         }
-
-        let window_id = item.windows[index].id.clone();
-        self.compositor
-            .dispatch(services::CompositorCommand::FocusWindow(window_id));
+        let window = index.map(|index| &item.windows[index]);
+        let app = item
+            .exec
+            .as_ref()
+            .map(|_| services::Target::App(item.key.clone()));
+        if window.is_none() && app.is_some() && motion::Transition::Bounce.runs(cx) {
+            let key = item.key.clone();
+            self.launching.insert(key.clone());
+            cx.notify();
+            crate::task::after(cx, launch_bounce(), move |this, cx| {
+                this.launching.remove(&key);
+                cx.notify();
+            });
+        }
+        crate::state::focus_or_launch(window, app, cx);
     }
 
     fn cell(&self, content: CellContent, windows: Vec<bool>, cx: &App) -> DockCell {
         let dock = &cx.config().dock;
         DockCell {
-            edge: dock.position.edge(),
+            edge: dock.position,
             icon_size: icon_size(),
             hover: dock.hover_effect,
             hovered: false,
@@ -533,7 +485,7 @@ impl Dock {
             .iter()
             .map(|window| window.is_focused)
             .collect();
-        let bounds = Rc::new(Cell::new(None::<Bounds<Pixels>>));
+        let bounds = ui::BoundsSlot::default();
         let item_key = item.key.clone();
         let bounce = self.launching.contains(&item.key);
         DockCell {
@@ -543,12 +495,7 @@ impl Dock {
         .render(item.key.clone(), window, cx)
         .relative()
         .cursor_pointer()
-        .child({
-            let bounds = bounds.clone();
-            canvas(move |item, _, _| bounds.set(Some(item)), |_, _, _, _| {})
-                .absolute()
-                .size_full()
-        })
+        .child(ui::bounds_of(&bounds))
         .on_mouse_down(
             gpui::MouseButton::Left,
             cx.listener(move |this, _event, _window, cx| {
@@ -569,32 +516,25 @@ impl Dock {
                     event.position,
                     body,
                 );
-                let initial = menu_size(context_menu::row_count(&item));
+                let rows = context_menu::row_count(&item);
+                let size = crate::windows::PanelSize::fit_height(move || menu_size(rows));
                 let placement = dock_panel_placement_from_event(
                     dock.geometry(),
                     anchor,
                     window,
                     cx,
                     body,
-                    initial,
+                    size.initial(),
                 );
-                let panel_config = crate::windows::PanelConfig {
-                    size: {
-                        let rows = context_menu::row_count(&item);
-                        crate::windows::PanelSize::fit_height(move || menu_size(rows))
-                    },
-                    anchor: placement.anchor,
-                    margin: placement.margin,
-                    namespace: "dock-context-menu".to_string(),
-                };
-                let panel_id = format!("dock-context-{}", item.key);
+                let id = crate::windows::PanelId::DockMenu(item.key.clone());
                 let item = item.clone();
                 let display_id = display_id_for_window(window, cx);
                 crate::windows::ShellWindows::toggle_panel_on_display(
                     cx,
-                    &panel_id,
-                    panel_config,
                     display_id,
+                    id,
+                    size,
+                    placement,
                     move |cx| context_menu::DockContextMenu::new(item, cx),
                 );
             })
@@ -603,10 +543,7 @@ impl Dock {
     }
 
     fn render_launcher(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let icon = crate::icons::source_or(
-            cx.config().bar.modules.launcher_btn.icon.as_ref(),
-            IconName::Layers,
-        );
+        let icon = cx.config().bar.modules.launcher_btn.icon();
         self.cell(CellContent::Glyph(icon), Vec::new(), cx)
             .render("dock-launcher", window, cx)
             .cursor_pointer()
@@ -621,36 +558,27 @@ impl Dock {
 /// The point the menu opens from: the item's centre along the dock, the
 /// chrome's far side across it.
 fn menu_anchor(
-    position: crate::bar::config::BarPosition,
+    position: ui::patterns::BarEdge,
     icon_size: f32,
     item: Option<Bounds<Pixels>>,
     click: Point<Pixels>,
     viewport: Size<Pixels>,
 ) -> Point<Pixels> {
-    use crate::bar::config::BarPosition;
+    use ui::patterns::BarEdge;
     let centre = item.map_or(click, |item| item.center());
     let chrome = px(chrome_thickness(icon_size));
     match position {
-        BarPosition::Bottom => point(centre.x, viewport.height - chrome),
-        BarPosition::Top => point(centre.x, chrome),
-        BarPosition::Left => point(chrome, centre.y),
-        BarPosition::Right => point(viewport.width - chrome, centre.y),
-    }
-}
-
-impl Dock {
-    fn set_input_region(&mut self, region: Bounds<Pixels>, window: &mut Window) {
-        if self.input_region != Some(region) {
-            window.set_input_region(Some(&[region]));
-            self.input_region = Some(region);
-        }
+        BarEdge::Bottom => point(centre.x, viewport.height - chrome),
+        BarEdge::Top => point(centre.x, chrome),
+        BarEdge::Left => point(chrome, centre.y),
+        BarEdge::Right => point(viewport.width - chrome, centre.y),
     }
 }
 
 impl Render for Dock {
     #[allow(refining_impl_trait)]
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        use crate::bar::config::BarPosition;
+        use ui::patterns::BarEdge;
         window.set_rem_size(cx.theme().font_size());
         let position = cx.config().dock.position;
         let items = self.items(cx);
@@ -660,14 +588,16 @@ impl Render for Dock {
         if !self.revealed {
             let strip_size = hidden_strip_size(position, dock_size);
             self.fit.request(window, strip_size);
-            self.set_input_region(dock_input_region(position, strip_size, px(0.)), window);
+            self.input_region.set(
+                window,
+                vec![dock_input_region(position, strip_size, px(0.))],
+            );
             self.strip_shown = true;
-            return hidden_strip(position.edge(), cx)
+            return hidden_strip(position, cx)
                 .id("dock-hidden-strip")
                 .on_mouse_move(cx.listener(|this, _event, _window, cx| {
                     this.pointer_inside = true;
-                    this.hide_generation += 1;
-                    this.reveal_generation += 1;
+                    this.cancel_hide();
                     this.revealed = true;
                     cx.notify();
                 }))
@@ -700,16 +630,18 @@ impl Render for Dock {
         };
         let wanted = grow_across(position, wanted, gap);
         self.fit.request(window, wanted);
-        self.set_input_region(dock_input_region(position, wanted, gap), window);
+        self.input_region
+            .set(window, vec![dock_input_region(position, wanted, gap)]);
         let elements: Vec<AnyElement> = items
             .iter()
             .map(|item| self.render_item(item, window, cx))
             .collect();
         let launcher = launcher.then(|| self.render_launcher(window, cx));
         let chrome = dock_row(chrome_style, launcher, elements, cx);
-        // Slides in from the screen edge after a reveal from the strip.
+        // Slides in from off screen after a reveal from the strip: a whole-dock
+        // distance, not an enter lift, on a spring so a quick hide retargets it.
         let away = chrome_thickness(icon_size) + f32::from(gap);
-        let edge = position.edge();
+        let edge = position;
         let chrome = chrome.with_spring(
             ("dock-reveal", self.reveals),
             motion::spring(motion::Transition::Enter, motion::smooth())
@@ -721,25 +653,18 @@ impl Render for Dock {
             },
         );
 
-        div()
+        let root = div()
             .id("dock")
             .size_full()
             .flex()
             .ui_font()
             .map(|root| match position {
-                BarPosition::Bottom => root.flex_col().justify_end().pb(gap),
-                BarPosition::Top => root.flex_col().pt(gap),
-                BarPosition::Left => root.pl(gap),
-                BarPosition::Right => root.justify_end().pr(gap),
-            })
-            // gpui reports a hover at the window origin on first paint, before any
-            // pointer entered; only a real pointer counts, and a move fills in the enter.
-            .on_hover(cx.listener(|this, hovered: &bool, window, cx| {
-                this.set_pointer_inside(*hovered && window.is_window_hovered(), cx);
-            }))
-            .on_mouse_move(cx.listener(|this, _event, _window, cx| {
-                this.set_pointer_inside(true, cx);
-            }))
+                BarEdge::Bottom => root.flex_col().justify_end().pb(gap),
+                BarEdge::Top => root.flex_col().pt(gap),
+                BarEdge::Left => root.pl(gap),
+                BarEdge::Right => root.justify_end().pr(gap),
+            });
+        crate::windows::track_pointer(root, cx, Self::set_pointer_inside)
             .child(chrome)
             .into_any_element()
     }
@@ -764,9 +689,9 @@ mod tests {
         geometry_overlaps_dock, hidden_strip_size, initial_hide_action, menu_anchor, menu_size,
         revealed_after_visibility_update, toggled_pins, windows_for_monitor,
     };
-    use crate::bar::config::BarPosition;
     use gpui::{Bounds, Size, layer_shell::Anchor, point, px};
     use std::path::PathBuf;
+    use ui::patterns::BarEdge;
 
     fn app(name: &str, desktop_file: &str) -> services::Application {
         services::Application {
@@ -873,7 +798,7 @@ mod tests {
 
     /// The floating inset the tests place the dock at.
     const GAP: f32 = 8.0;
-    fn geometry(position: BarPosition) -> DockGeometry {
+    fn geometry(position: BarEdge) -> DockGeometry {
         DockGeometry {
             position,
             gap: GAP,
@@ -889,12 +814,7 @@ mod tests {
     fn dodge_windows_hides_for_any_window_covering_the_dock_on_the_current_workspace() {
         let monitor = monitor();
         let dodge = |windows: &[services::Window]| {
-            dodge_windows_hide_behavior(
-                windows,
-                Some(&monitor),
-                geometry(BarPosition::Bottom),
-                DOCK,
-            )
+            dodge_windows_hide_behavior(windows, Some(&monitor), geometry(BarEdge::Bottom), DOCK)
         };
         let tiled = placed(window("tiled", "eDP-1"), 0, 0, 1920, 1080);
         let floating = placed(window("floating", "eDP-1"), 100, 100, 400, 300);
@@ -927,7 +847,7 @@ mod tests {
             DockHideBehavior::Visible
         );
         assert_eq!(
-            dodge_windows_hide_behavior(&[tiled], None, geometry(BarPosition::Bottom), DOCK),
+            dodge_windows_hide_behavior(&[tiled], None, geometry(BarEdge::Bottom), DOCK),
             DockHideBehavior::Visible
         );
     }
@@ -941,7 +861,7 @@ mod tests {
             dodge_windows_hide_behavior(
                 std::slice::from_ref(&niri_window),
                 Some(&monitor),
-                geometry(BarPosition::Bottom),
+                geometry(BarEdge::Bottom),
                 DOCK
             ),
             DockHideBehavior::Immediate
@@ -954,7 +874,7 @@ mod tests {
             dodge_windows_hide_behavior(
                 &[elsewhere],
                 Some(&monitor),
-                geometry(BarPosition::Bottom),
+                geometry(BarEdge::Bottom),
                 DOCK
             ),
             DockHideBehavior::Visible
@@ -971,7 +891,7 @@ mod tests {
         };
 
         let dock_bounds =
-            dock_bounds_in_compositor_space(geometry(BarPosition::Bottom), DOCK, &monitor);
+            dock_bounds_in_compositor_space(geometry(BarEdge::Bottom), DOCK, &monitor);
 
         // Logical 1920x1080: centered, 8px above the bottom edge.
         assert_eq!(dock_bounds.origin, point(px(860.0), px(1011.0)));
@@ -1019,25 +939,25 @@ mod tests {
         let full_side = (px(0.0), px(0.0), px(73.0), px(300.0));
 
         assert_eq!(
-            region(BarPosition::Bottom, 12.0),
+            region(BarEdge::Bottom, 12.0),
             (px(0.0), px(0.0), px(300.0), px(61.0))
         );
         assert_eq!(
-            region(BarPosition::Top, 12.0),
+            region(BarEdge::Top, 12.0),
             (px(0.0), px(12.0), px(300.0), px(61.0))
         );
         assert_eq!(
-            side(BarPosition::Left, 12.0),
+            side(BarEdge::Left, 12.0),
             (px(12.0), px(0.0), px(61.0), px(300.0))
         );
         assert_eq!(
-            side(BarPosition::Right, 12.0),
+            side(BarEdge::Right, 12.0),
             (px(0.0), px(0.0), px(61.0), px(300.0))
         );
-        assert_eq!(region(BarPosition::Bottom, 0.0), full);
-        assert_eq!(region(BarPosition::Top, 0.0), full);
-        assert_eq!(side(BarPosition::Left, 0.0), full_side);
-        assert_eq!(side(BarPosition::Right, 0.0), full_side);
+        assert_eq!(region(BarEdge::Bottom, 0.0), full);
+        assert_eq!(region(BarEdge::Top, 0.0), full);
+        assert_eq!(side(BarEdge::Left, 0.0), full_side);
+        assert_eq!(side(BarEdge::Right, 0.0), full_side);
     }
 
     #[test]
@@ -1045,11 +965,11 @@ mod tests {
         let dock_size = Size::new(px(200.0), px(61.0));
 
         assert_eq!(
-            hidden_strip_size(BarPosition::Bottom, dock_size),
+            hidden_strip_size(BarEdge::Bottom, dock_size),
             Size::new(px(200.0), px(8.0))
         );
         assert_eq!(
-            hidden_strip_size(BarPosition::Left, dock_size),
+            hidden_strip_size(BarEdge::Left, dock_size),
             Size::new(px(8.0), px(61.0))
         );
     }
@@ -1066,7 +986,7 @@ mod tests {
             ..Default::default()
         };
         let dock_bounds = dock_bounds_in_compositor_space(
-            geometry(BarPosition::Bottom),
+            geometry(BarEdge::Bottom),
             Size::new(px(200.0), px(61.0)),
             &monitor,
         );
@@ -1119,22 +1039,22 @@ mod tests {
 
     #[test]
     fn dock_window_size_matches_horizontal_item_extent() {
-        let size = dock_window_size(BarPosition::Bottom, 40.0, 2, DockHoverEffect::None);
+        let size = dock_window_size(BarEdge::Bottom, 40.0, 2, DockHoverEffect::None);
 
         assert_eq!(size, Size::new(px(104.0), px(62.0)));
     }
 
     #[test]
     fn dock_window_size_puts_the_indicator_across_a_vertical_dock() {
-        let size = dock_window_size(BarPosition::Left, 40.0, 2, DockHoverEffect::None);
+        let size = dock_window_size(BarEdge::Left, 40.0, 2, DockHoverEffect::None);
 
         assert_eq!(size, Size::new(px(62.0), px(104.0)));
     }
 
     #[test]
     fn a_lift_stays_inside_the_dock_padding() {
-        let horizontal = dock_window_size(BarPosition::Bottom, 40.0, 2, DockHoverEffect::Lift);
-        let vertical = dock_window_size(BarPosition::Left, 40.0, 2, DockHoverEffect::Lift);
+        let horizontal = dock_window_size(BarEdge::Bottom, 40.0, 2, DockHoverEffect::Lift);
+        let vertical = dock_window_size(BarEdge::Left, 40.0, 2, DockHoverEffect::Lift);
 
         assert_eq!(horizontal, Size::new(px(104.0), px(62.0)));
         assert_eq!(vertical, Size::new(px(62.0), px(104.0)));
@@ -1164,7 +1084,7 @@ mod tests {
 
         let attached = DockConfig {
             style: DockStyle::Attached,
-            position: BarPosition::Left,
+            position: BarEdge::Left,
             ..floating
         };
         let size = dock_extent(&attached, 2, display);
@@ -1189,7 +1109,7 @@ mod tests {
     fn an_aligned_dock_sits_at_its_end_of_the_edge() {
         let aligned = |align| DockGeometry {
             align,
-            ..geometry(BarPosition::Bottom)
+            ..geometry(BarEdge::Bottom)
         };
         let start = dock_bounds_in_compositor_space(aligned(DockAlign::Start), DOCK, &monitor());
         assert_eq!(start.origin, point(px(8.0), px(1011.0)));
@@ -1211,19 +1131,19 @@ mod tests {
         assert_eq!(dock_thickness(&floating, size), px(74.0));
 
         let left = DockConfig {
-            position: BarPosition::Left,
+            position: BarEdge::Left,
             ..floating.clone()
         };
         assert_eq!(dock_margin(&left), (gap, gap, gap, zero));
         let top = DockConfig {
-            position: BarPosition::Top,
+            position: BarEdge::Top,
             ..floating.clone()
         };
         assert_eq!(dock_margin(&top), (zero, gap, gap, gap));
 
         let attached = DockConfig {
             style: DockStyle::Attached,
-            position: BarPosition::Right,
+            position: BarEdge::Right,
             ..floating
         };
         assert_eq!(dock_margin(&attached), (zero, zero, zero, zero));
@@ -1253,9 +1173,8 @@ mod tests {
 
     #[test]
     fn dock_window_size_reserves_magnify_lift_for_each_orientation() {
-        let horizontal =
-            dock_window_size(BarPosition::Bottom, 40.0, 2, DockHoverEffect::MagnifyLift);
-        let vertical = dock_window_size(BarPosition::Left, 40.0, 2, DockHoverEffect::MagnifyLift);
+        let horizontal = dock_window_size(BarEdge::Bottom, 40.0, 2, DockHoverEffect::MagnifyLift);
+        let vertical = dock_window_size(BarEdge::Left, 40.0, 2, DockHoverEffect::MagnifyLift);
 
         assert_eq!(horizontal, Size::new(px(104.0), px(74.0)));
         assert_eq!(vertical, Size::new(px(74.0), px(104.0)));
@@ -1330,38 +1249,42 @@ mod tests {
         let vertical = Size::new(px(65.0), px(104.0));
 
         assert_eq!(
-            menu_anchor(BarPosition::Bottom, 40.0, item, click, horizontal),
+            menu_anchor(BarEdge::Bottom, 40.0, item, click, horizontal),
             point(px(84.0), px(3.0))
         );
         assert_eq!(
-            menu_anchor(BarPosition::Top, 40.0, item, click, horizontal),
+            menu_anchor(BarEdge::Top, 40.0, item, click, horizontal),
             point(px(84.0), px(62.0))
         );
         assert_eq!(
-            menu_anchor(BarPosition::Left, 40.0, item, click, vertical),
+            menu_anchor(BarEdge::Left, 40.0, item, click, vertical),
             point(px(62.0), px(24.0))
         );
         assert_eq!(
-            menu_anchor(BarPosition::Right, 40.0, item, click, vertical),
+            menu_anchor(BarEdge::Right, 40.0, item, click, vertical),
             point(px(3.0), px(24.0))
         );
     }
 
     fn open_menu(
-        position: BarPosition,
+        position: BarEdge,
         anchor: gpui::Point<gpui::Pixels>,
         dock: Size<gpui::Pixels>,
     ) -> (f32, f32, f32, f32) {
         let display = Bounds::new(point(px(0.0), px(0.0)), Size::new(px(1000.0), px(800.0)));
-        dock_panel_placement(
+        margin_of(dock_panel_placement(
             geometry(position),
             anchor,
             dock,
             menu_size(2),
             display,
             display,
-        )
-        .margin
+        ))
+    }
+
+    fn margin_of(placement: crate::windows::Placement) -> (f32, f32, f32, f32) {
+        let (top, right, bottom, left) = placement.margin.expect("a menu has margins");
+        (top.into(), right.into(), bottom.into(), left.into())
     }
 
     const HORIZONTAL: Size<gpui::Pixels> = Size {
@@ -1378,22 +1301,22 @@ mod tests {
     fn the_dock_menu_opens_8_px_from_the_dock_on_each_side() {
         // Bottom dock top at 731: the menu ends at 723.
         assert_eq!(
-            open_menu(BarPosition::Bottom, point(px(78.0), px(0.0)), HORIZONTAL),
+            open_menu(BarEdge::Bottom, point(px(78.0), px(0.0)), HORIZONTAL),
             (0.0, 0.0, 77.0, 416.0)
         );
         // Top dock ends at 69.
         assert_eq!(
-            open_menu(BarPosition::Top, point(px(26.0), px(61.0)), HORIZONTAL),
+            open_menu(BarEdge::Top, point(px(26.0), px(61.0)), HORIZONTAL),
             (77.0, 0.0, 0.0, 364.0)
         );
         // Left dock ends at 69; the item centre is at 426.
         assert_eq!(
-            open_menu(BarPosition::Left, point(px(61.0), px(78.0)), VERTICAL),
+            open_menu(BarEdge::Left, point(px(61.0), px(78.0)), VERTICAL),
             (352.5, 0.0, 0.0, 77.0)
         );
         // Right dock starts at 931; the item centre is at 374.
         assert_eq!(
-            open_menu(BarPosition::Right, point(px(0.0), px(26.0)), VERTICAL),
+            open_menu(BarEdge::Right, point(px(0.0), px(26.0)), VERTICAL),
             (300.5, 0.0, 0.0, 703.0)
         );
     }
@@ -1406,7 +1329,7 @@ mod tests {
         // A 32px bar at the top and the dock's 69px at the bottom are reserved.
         let usable = Bounds::new(point(px(0.0), px(32.0)), Size::new(px(1000.0), px(699.0)));
         let placement = dock_panel_placement(
-            geometry(BarPosition::Bottom),
+            geometry(BarEdge::Bottom),
             point(px(78.0), px(0.0)),
             HORIZONTAL,
             menu_size(2),
@@ -1414,10 +1337,10 @@ mod tests {
             usable,
         );
         assert_eq!(placement.anchor, Anchor::BOTTOM | Anchor::LEFT);
-        assert_eq!(placement.margin, (0.0, 0.0, 8.0, 416.0));
+        assert_eq!(margin_of(placement), (0.0, 0.0, 8.0, 416.0));
 
         let placement = dock_panel_placement(
-            geometry(BarPosition::Top),
+            geometry(BarEdge::Top),
             point(px(26.0), px(61.0)),
             HORIZONTAL,
             menu_size(2),
@@ -1425,13 +1348,13 @@ mod tests {
             Bounds::new(point(px(0.0), px(69.0)), Size::new(px(1000.0), px(731.0))),
         );
         assert_eq!(placement.anchor, Anchor::TOP | Anchor::LEFT);
-        assert_eq!(placement.margin, (8.0, 0.0, 0.0, 364.0));
+        assert_eq!(margin_of(placement), (8.0, 0.0, 0.0, 364.0));
     }
 
     #[test]
     fn dock_context_menu_stays_inside_the_usable_bounds() {
         let placement = dock_panel_placement(
-            geometry(BarPosition::Bottom),
+            geometry(BarEdge::Bottom),
             point(px(130.0), px(0.0)),
             HORIZONTAL,
             menu_size(2),
@@ -1440,6 +1363,6 @@ mod tests {
         );
 
         assert_eq!(placement.anchor, Anchor::BOTTOM | Anchor::LEFT);
-        assert_eq!(placement.margin, (0.0, 0.0, 23.0, 40.0));
+        assert_eq!(margin_of(placement), (0.0, 0.0, 23.0, 40.0));
     }
 }

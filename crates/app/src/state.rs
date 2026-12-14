@@ -1,11 +1,17 @@
 //! Application-wide runtime state stored as a GPUI global.
 
+use std::fmt::Debug;
+use std::ops::Deref;
+use std::rc::Rc;
 use std::time::Instant;
 
 use futures_signals::signal::{Signal, SignalExt};
 use futures_util::StreamExt;
-use gpui::{AnyWindowHandle, App, Context, DisplayId, Global, Task, Window};
-use services::{ManagedService, ServiceMode};
+use gpui::{App, Context, DisplayId, Global, Task, Window};
+use services::{
+    ManagedService, NotificationCommand, NotificationSubscriber, ServiceCore, ServiceMode,
+};
+use ui::Handler;
 
 use crate::config::State;
 
@@ -97,84 +103,81 @@ pub(crate) fn max_zone(display_id: Option<DisplayId>, vertical: bool, cx: &App) 
     }) * 0.5
 }
 
-pub(crate) fn record_window_display(
-    handle: AnyWindowHandle,
-    display_id: Option<DisplayId>,
-    cx: &mut App,
-) {
-    crate::windows::ShellWindows::record_display(cx, handle, display_id);
+/// A service the shell can inspect and control.
+pub(crate) struct ServiceDescriptor {
+    /// Its key under `[services]`.
+    pub id: &'static str,
+    service: fn(&Services) -> &dyn ManagedService,
 }
 
-/// Shared services container for all system integrations.
-///
-/// This struct holds instances of all available services and should be
-/// initialized once at application startup, then shared with widgets
-/// that need access to system information.
-#[derive(Clone)]
-pub(crate) struct Services {
-    pub applications: services::ApplicationsService,
-    pub audio: services::AudioSubscriber,
-    pub bluetooth: services::BluetoothSubscriber,
-    pub brightness: services::BrightnessSubscriber,
-    pub clipboard: services::ClipboardSubscriber,
-    pub compositor: services::CompositorSubscriber,
-    pub mpris: services::MprisSubscriber,
-    pub network: services::NetworkSubscriber,
-    pub notification: services::NotificationSubscriber,
-    pub privacy: services::PrivacySubscriber,
-    pub sysinfo: services::SysInfoSubscriber,
-    pub tray: services::TraySubscriber,
-    pub upower: services::UPowerSubscriber,
-    pub wallpaper: services::WallpaperSubscriber,
-}
-
-impl Services {
-    /// Every service the shell can inspect and control.
-    ///
-    /// NOTE: keep in sync with the struct above - a new field is not added
-    /// here automatically.
-    pub(crate) fn managed(&self) -> [&dyn ManagedService; 13] {
-        [
-            &self.audio,
-            &self.network,
-            &self.bluetooth,
-            &self.upower,
-            &self.mpris,
-            &self.notification,
-            &self.tray,
-            &self.sysinfo,
-            &self.privacy,
-            &self.wallpaper,
-            &self.brightness,
-            &self.clipboard,
-            &self.compositor,
-        ]
+impl ServiceDescriptor {
+    pub(crate) fn get<'a>(&self, cx: &'a App) -> &'a dyn ManagedService {
+        (self.service)(AppState::services(cx))
     }
 }
 
-/// Build every service. Only the compositor connects here - the rest are
-/// inert until [`AppState::start_services`] applies the configured modes.
-pub(crate) async fn init_services() -> anyhow::Result<Services> {
-    let started = Instant::now();
-    let compositor = services::CompositorSubscriber::new().await?;
-    tracing::info!("Connected to the compositor in {:?}", started.elapsed());
+/// One entry per managed service: its `Services` field and `AppState`
+/// accessor, its type in `services`, and its `[services]` key. `;svc` lists
+/// them in this order. Applications is not managed, and the compositor
+/// connects first, async, and never stops, so both are written out.
+macro_rules! services {
+    ($($field:ident: $ty:ident = $id:literal,)*) => {
+        /// Every system integration, built once at startup.
+        #[derive(Clone)]
+        pub(crate) struct Services {
+            pub applications: services::ApplicationsService,
+            pub compositor: services::CompositorSubscriber,
+            $(pub $field: services::$ty,)*
+        }
 
-    Ok(Services {
-        applications: services::ApplicationsService::new(),
-        audio: services::AudioSubscriber::new(),
-        bluetooth: services::BluetoothSubscriber::new(),
-        brightness: services::BrightnessSubscriber::new(),
-        clipboard: services::ClipboardSubscriber::new(),
-        compositor,
-        mpris: services::MprisSubscriber::new(),
-        network: services::NetworkSubscriber::new(),
-        notification: services::NotificationSubscriber::new(),
-        privacy: services::PrivacySubscriber::new(),
-        sysinfo: services::SysInfoSubscriber::new(),
-        tray: services::TraySubscriber::new(),
-        upower: services::UPowerSubscriber::new(),
-        wallpaper: services::WallpaperSubscriber::new(),
-    })
+        /// Every managed service.
+        pub(crate) static SERVICES: &[ServiceDescriptor] = &[
+            $(ServiceDescriptor { id: $id, service: |s| &s.$field },)*
+            ServiceDescriptor { id: "compositor", service: |s| &s.compositor },
+        ];
+
+        /// Build every service. Only the compositor connects here - the rest
+        /// are inert until [`AppState::start_services`] applies the modes.
+        pub(crate) async fn init_services() -> anyhow::Result<Services> {
+            let started = Instant::now();
+            let compositor = services::CompositorSubscriber::new().await?;
+            tracing::info!("Connected to the compositor in {:?}", started.elapsed());
+            Ok(Services {
+                applications: services::ApplicationsService::new(),
+                compositor,
+                $($field: services::$ty::new(),)*
+            })
+        }
+
+        /// The display names, compositor aside: it cannot be built here.
+        #[cfg(test)]
+        pub(crate) fn service_names() -> Vec<&'static str> {
+            vec![$(services::$ty::new().name(),)*]
+        }
+
+        impl AppState {
+            $(
+                pub fn $field(cx: &App) -> &services::$ty {
+                    started(&Self::services(cx).$field)
+                }
+            )*
+        }
+    };
+}
+
+services! {
+    audio: AudioSubscriber = "audio",
+    network: NetworkSubscriber = "network",
+    bluetooth: BluetoothSubscriber = "bluetooth",
+    upower: UPowerSubscriber = "upower",
+    mpris: MprisSubscriber = "mpris",
+    notification: NotificationSubscriber = "notifications",
+    tray: TraySubscriber = "tray",
+    sysinfo: SysInfoSubscriber = "sysinfo",
+    privacy: PrivacySubscriber = "privacy",
+    wallpaper: WallpaperSubscriber = "wallpaper",
+    brightness: BrightnessSubscriber = "brightness",
+    clipboard: ClipboardSubscriber = "clipboard",
 }
 
 /// Watch a signal and apply distinct consecutive updates to component state.
@@ -217,6 +220,76 @@ where
     })
 }
 
+/// A view's copy of a service's state, stored on each change before the view redraws.
+pub(crate) struct Watched<T>(T);
+
+impl<T: Clone + PartialEq + 'static> Watched<T> {
+    /// Snapshot of `service`, kept current in the field `field` points at,
+    /// e.g. `Watched::new(cx, AppState::upower, |this| &mut this.upower)`.
+    pub(crate) fn new<V: 'static, S, C>(
+        cx: &mut Context<V>,
+        service: impl FnOnce(&App) -> &S,
+        field: fn(&mut V) -> &mut Self,
+    ) -> Self
+    where
+        S: Deref<Target = ServiceCore<T, C>>,
+    {
+        Self::new_with(cx, service, field, |_, _, _| {})
+    }
+
+    /// [`Self::new`] that also runs `changed` with the previous value after each store.
+    pub(crate) fn new_with<V: 'static, S, C>(
+        cx: &mut Context<V>,
+        service: impl FnOnce(&App) -> &S,
+        field: fn(&mut V) -> &mut Self,
+        changed: impl Fn(&mut V, &T, &mut Context<V>) + 'static,
+    ) -> Self
+    where
+        S: Deref<Target = ServiceCore<T, C>>,
+    {
+        let service = service(cx);
+        let value = service.get();
+        watch(cx, service.subscribe(), move |this, data, cx| {
+            let previous = std::mem::replace(&mut field(this).0, data);
+            changed(this, &previous, cx);
+            cx.notify();
+        });
+        Self(value)
+    }
+}
+
+impl<T> Deref for Watched<T> {
+    type Target = T;
+
+    fn deref(&self) -> &T {
+        &self.0
+    }
+}
+
+/// A click handler that dispatches `command`.
+pub(crate) trait Command<C> {
+    fn command(&self, command: C) -> Handler;
+}
+
+impl<D, C> Command<C> for ServiceCore<D, C>
+where
+    D: Clone + 'static,
+    C: Clone + Debug + Send + Sync + 'static,
+{
+    fn command(&self, command: C) -> Handler {
+        let core = self.clone();
+        Rc::new(move |_, _| core.dispatch(command.clone()))
+    }
+}
+
+/// Its own `dispatch` applies state-only commands without the queue.
+impl Command<NotificationCommand> for NotificationSubscriber {
+    fn command(&self, command: NotificationCommand) -> Handler {
+        let subscriber = self.clone();
+        Rc::new(move |_, _| subscriber.dispatch(command.clone()))
+    }
+}
+
 /// Global runtime state shared across views/widgets.
 #[derive(Clone)]
 pub struct AppState {
@@ -235,22 +308,18 @@ impl AppState {
     /// Apply the configured startup mode to every service, starting the
     /// eager ones. Lazy services start on first access, `off` ones never do.
     fn start_services(cx: &App) {
-        for service in Self::services(cx).managed() {
+        for descriptor in SERVICES {
+            let service = descriptor.get(cx);
             if !service.controllable() {
                 continue;
             }
 
-            let mode = State::service_mode(service.name(), cx);
+            let mode = State::service_mode(descriptor.id, cx);
             service.lifecycle().set_mode(mode);
             if mode == ServiceMode::Eager {
                 service.start();
             }
         }
-    }
-
-    /// Every service, for the launcher's services view.
-    pub fn managed_services(cx: &App) -> [&dyn ManagedService; 13] {
-        Self::services(cx).managed()
     }
 
     /// Get the global app state.
@@ -270,91 +339,36 @@ impl AppState {
     }
 
     #[inline(always)]
-    pub fn audio(cx: &App) -> &services::AudioSubscriber {
-        let service = &Self::services(cx).audio;
-        service.ensure_started();
-        service
-    }
-
-    #[inline(always)]
-    pub fn bluetooth(cx: &App) -> &services::BluetoothSubscriber {
-        let service = &Self::services(cx).bluetooth;
-        service.ensure_started();
-        service
-    }
-
-    #[inline(always)]
-    pub fn brightness(cx: &App) -> &services::BrightnessSubscriber {
-        let service = &Self::services(cx).brightness;
-        service.ensure_started();
-        service
-    }
-
-    #[inline(always)]
-    pub fn clipboard(cx: &App) -> &services::ClipboardSubscriber {
-        let service = &Self::services(cx).clipboard;
-        service.ensure_started();
-        service
-    }
-
-    #[inline(always)]
     pub fn compositor(cx: &App) -> &services::CompositorSubscriber {
         &Self::services(cx).compositor
     }
+}
 
-    #[inline(always)]
-    pub fn mpris(cx: &App) -> &services::MprisSubscriber {
-        let service = &Self::services(cx).mpris;
-        service.ensure_started();
-        service
+/// A lazy service starts on its first access.
+fn started<S: ManagedService>(service: &S) -> &S {
+    service.ensure_started();
+    service
+}
+
+/// Start `target`; an app goes to the Recent apps, wherever it was launched from.
+pub(crate) fn launch(target: services::Target, cx: &mut App) {
+    match AppState::applications(cx).launch(&target) {
+        Ok(Some(id)) => State::record_launch(&id, cx),
+        Ok(None) => {}
+        Err(err) => tracing::warn!("Failed to launch {target:?}: {err}"),
     }
+}
 
-    #[inline(always)]
-    pub fn network(cx: &App) -> &services::NetworkSubscriber {
-        let service = &Self::services(cx).network;
-        service.ensure_started();
-        service
-    }
-
-    #[inline(always)]
-    pub fn notification(cx: &App) -> &services::NotificationSubscriber {
-        let service = &Self::services(cx).notification;
-        service.ensure_started();
-        service
-    }
-
-    #[inline(always)]
-    pub fn privacy(cx: &App) -> &services::PrivacySubscriber {
-        let service = &Self::services(cx).privacy;
-        service.ensure_started();
-        service
-    }
-
-    #[inline(always)]
-    pub fn sysinfo(cx: &App) -> &services::SysInfoSubscriber {
-        let service = &Self::services(cx).sysinfo;
-        service.ensure_started();
-        service
-    }
-
-    #[inline(always)]
-    pub fn tray(cx: &App) -> &services::TraySubscriber {
-        let service = &Self::services(cx).tray;
-        service.ensure_started();
-        service
-    }
-
-    #[inline(always)]
-    pub fn upower(cx: &App) -> &services::UPowerSubscriber {
-        let service = &Self::services(cx).upower;
-        service.ensure_started();
-        service
-    }
-
-    #[inline(always)]
-    pub fn wallpaper(cx: &App) -> &services::WallpaperSubscriber {
-        let service = &Self::services(cx).wallpaper;
-        service.ensure_started();
-        service
+/// Focus `window` when there is one, else launch `app`.
+pub(crate) fn focus_or_launch(
+    window: Option<&services::Window>,
+    app: Option<services::Target>,
+    cx: &mut App,
+) {
+    match (window, app) {
+        (Some(window), _) => AppState::compositor(cx)
+            .dispatch(services::CompositorCommand::FocusWindow(window.id.clone())),
+        (None, Some(app)) => launch(app, cx),
+        (None, None) => {}
     }
 }

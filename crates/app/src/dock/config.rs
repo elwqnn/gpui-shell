@@ -1,95 +1,74 @@
 //! Dock configuration.
 
+use gpui::{Bounds, Pixels, Size, point, px};
 use serde::{Deserialize, Serialize};
 
-use crate::bar::config::BarPosition;
+use ui::patterns::BarEdge;
 
 /// Which monitors show a dock.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Serialize,
+    Deserialize,
+    Default,
+    strum::EnumIter,
+    strum::IntoStaticStr,
+)]
 #[serde(rename_all = "lowercase")]
 pub enum DockMonitors {
     /// Only the primary display gets a dock (default).
     #[default]
+    #[strum(to_string = "Primary only")]
     PrimaryOnly,
     /// Every display gets its own dock, scoped to that monitor's windows.
+    #[strum(to_string = "All monitors")]
     All,
 }
 
-impl DockMonitors {
-    pub const ALL: [Self; 2] = [Self::PrimaryOnly, Self::All];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::PrimaryOnly => "Primary only",
-            Self::All => "All monitors",
-        }
-    }
-}
-
 /// When the dock hides itself.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Serialize,
+    Deserialize,
+    Default,
+    strum::EnumIter,
+    strum::IntoStaticStr,
+)]
 #[serde(rename_all = "kebab-case")]
 pub enum DockVisibility {
     /// Never hides.
+    #[strum(to_string = "Always visible")]
     AlwaysVisible,
     /// Hides after a short delay once no window on the dock's monitor is
     /// focused; reveals on pointer-enter at the dock's edge, or as soon as
     /// focus returns to this monitor.
     #[default]
+    #[strum(to_string = "Intelligent hide")]
     IntelligentHide,
     /// Hides only while a window on the dock's monitor's current workspace
     /// covers the dock; comes back when the pointer reaches the dock's edge
     /// or nothing is in the way anymore. On compositors that report no
     /// window geometry (Niri), any window on that workspace counts as
     /// covering it.
+    #[strum(to_string = "Dodge windows")]
     DodgeWindows,
 }
 
-impl DockVisibility {
-    pub const ALL: [Self; 3] = [
-        Self::AlwaysVisible,
-        Self::IntelligentHide,
-        Self::DodgeWindows,
-    ];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::AlwaysVisible => "Always visible",
-            Self::IntelligentHide => "Intelligent hide",
-            Self::DodgeWindows => "Dodge windows",
-        }
-    }
-}
-
-pub use ui::patterns::dock::{DockAlign, DockHoverEffect};
-
-/// How the dock meets the screen edge, like `bar.style`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
-#[serde(rename_all = "lowercase")]
-pub enum DockStyle {
-    /// Inset from the edge with rounded corners all around.
-    #[default]
-    Floating,
-    /// Flush against the edge; only the corners facing the screen are rounded.
-    Attached,
-}
-
-impl DockStyle {
-    pub const ALL: [Self; 2] = [Self::Floating, Self::Attached];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Floating => "Floating",
-            Self::Attached => "Attached",
-        }
-    }
-}
+pub use ui::patterns::dock::{DockAlign, DockHoverEffect, DockStyle};
 
 /// Where the dock sits on its edge: what placement, the dodge rule and the
 /// menus all work from.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct DockGeometry {
-    pub position: BarPosition,
+    pub position: BarEdge,
     /// Inset from the edge, and from the ends when aligned to one.
     pub gap: f32,
     pub align: DockAlign,
@@ -105,6 +84,25 @@ impl DockGeometry {
             DockAlign::End => (edge_length - dock_length - self.gap).max(0.0),
         }
     }
+
+    /// Where a `dock` sized dock sits in `area`.
+    pub fn place(&self, area: Bounds<Pixels>, dock: Size<Pixels>) -> Bounds<Pixels> {
+        let (width, height) = (f32::from(area.size.width), f32::from(area.size.height));
+        let (dock_width, dock_height) = (f32::from(dock.width), f32::from(dock.height));
+        let (x, y) = match self.position {
+            BarEdge::Top => (self.along(width, dock_width), self.gap),
+            BarEdge::Bottom => (
+                self.along(width, dock_width),
+                height - dock_height - self.gap,
+            ),
+            BarEdge::Left => (self.gap, self.along(height, dock_height)),
+            BarEdge::Right => (
+                width - dock_width - self.gap,
+                self.along(height, dock_height),
+            ),
+        };
+        Bounds::new(area.origin + point(px(x), px(y)), dock)
+    }
 }
 
 /// Dock configuration.
@@ -112,7 +110,7 @@ impl DockGeometry {
 #[serde(default)]
 pub struct DockConfig {
     /// Screen edge the dock is anchored to. Independent of `bar.position`.
-    pub position: BarPosition,
+    pub position: BarEdge,
     /// Floating off the edge, or attached to it.
     pub style: DockStyle,
     /// Span the whole edge instead of fitting the icons.
@@ -132,12 +130,6 @@ pub struct DockConfig {
     pub visibility: DockVisibility,
     /// Hover effect applied to dock items.
     pub hover_effect: DockHoverEffect,
-    /// Deprecated: `[tokens.size] dock_icon` in theme.toml.
-    #[serde(skip_serializing)]
-    pub icon_size: Option<f32>,
-    /// Deprecated: `[tokens.surface] dock` in theme.toml.
-    #[serde(skip_serializing)]
-    pub opacity: Option<f32>,
     /// Pinned app identifiers (desktop file names, e.g. `"firefox.desktop"`).
     /// Pinning from the UI writes `state.toml`, which then overrides this.
     pub pinned: Vec<String>,
@@ -146,7 +138,7 @@ pub struct DockConfig {
 impl Default for DockConfig {
     fn default() -> Self {
         Self {
-            position: BarPosition::Bottom,
+            position: BarEdge::Bottom,
             style: DockStyle::default(),
             stretch: false,
             align: DockAlign::default(),
@@ -155,8 +147,6 @@ impl Default for DockConfig {
             monitors: DockMonitors::default(),
             visibility: DockVisibility::default(),
             hover_effect: DockHoverEffect::default(),
-            icon_size: None,
-            opacity: None,
             pinned: Vec::new(),
         }
     }
@@ -166,14 +156,14 @@ impl DockConfig {
     /// Distance from the screen edge to the dock: the floating inset, or
     /// nothing when attached. Also the gap a stretched dock keeps at its ends.
     pub fn edge_gap(&self) -> f32 {
-        ui::patterns::dock::edge_gap(self.style == DockStyle::Attached)
+        ui::patterns::dock::edge_gap(self.style)
     }
 
     /// The chrome the dock and its `;cfg` preview draw.
     pub fn chrome_style(&self) -> ui::patterns::dock::ChromeStyle {
         ui::patterns::dock::ChromeStyle {
-            edge: self.position.edge(),
-            attached: self.style == DockStyle::Attached,
+            edge: self.position,
+            style: self.style,
             stretch: self.stretch,
             align: self.align,
         }
@@ -201,7 +191,7 @@ impl DockConfig {
 #[cfg(test)]
 mod tests {
     use super::{DockAlign, DockConfig, DockGeometry, DockHoverEffect, DockStyle, DockVisibility};
-    use crate::bar::config::BarPosition;
+    use ui::patterns::BarEdge;
 
     #[test]
     fn layout_keys_default_to_the_floating_fitted_dock() {
@@ -226,7 +216,7 @@ mod tests {
     #[test]
     fn alignment_places_the_dock_along_its_edge() {
         let geometry = |align| DockGeometry {
-            position: BarPosition::Bottom,
+            position: BarEdge::Bottom,
             gap: 8.0,
             align,
         };

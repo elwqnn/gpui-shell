@@ -3,15 +3,15 @@
 use std::rc::Rc;
 
 use gpui::{
-    AnimationExt as _, AnyElement, App, ClickEvent, Div, ElementId, FontStyle, FontWeight, Hsla,
-    IntoElement, Pixels, RenderOnce, SharedString, StyledText, TextRun, Window, div, font,
-    prelude::*, px,
+    AnimationExt as _, AnyElement, App, ClickEvent, Div, ElementId, FontStyle, Hsla, IntoElement,
+    Pixels, RenderOnce, SharedString, StyledText, TextRun, Window, div, font, prelude::*, px,
 };
 
 use super::{BarChip, BarCtx, BarSegment, IslandEnds};
+use crate::patterns::surface::artwork;
 use crate::{
     ClickHandler, Color, FontFamily, Icon, IconName, IconSize, IconSource, Label, LabelCommon,
-    StyledExt, TextRole, border_width, h_flex, motion, v_flex,
+    Level, StyledExt, TextRole, border_width, h_flex, motion, v_flex,
 };
 use motion::mix;
 
@@ -60,7 +60,7 @@ fn small_icon(ctx: &BarCtx, icon: impl Into<IconSource>, color: Hsla) -> Div {
 
 pub fn value(ctx: &BarCtx, text: impl Into<SharedString>, color: Hsla) -> Label {
     Label::new(text)
-        .role(ctx.metrics.value)
+        .size(ctx.metrics.value)
         .color(Color::Custom(color))
         .single_line()
 }
@@ -110,7 +110,11 @@ pub fn workspace_cell(
         glyph_size: ctx.metrics.glyph,
         fill: ink.workspace(n),
         hover: ink.hover,
-        glyph: if urgent { ink.status.error } else { ink.muted },
+        glyph: if urgent {
+            ink.level(Level::Error)
+        } else {
+            ink.muted
+        },
         glyph_active: ink.on_accent,
         on_click: None,
     }
@@ -180,12 +184,16 @@ pub fn stat(
     ctx: &BarCtx,
     name: impl Into<IconSource>,
     text: impl Into<SharedString>,
-    attention: Option<Hsla>,
+    level: Level,
 ) -> Div {
+    let (icon_ink, value_ink) = match level {
+        Level::Neutral => (ctx.ink.muted, ctx.ink.text),
+        level => (ctx.ink.level(level), ctx.ink.level(level)),
+    };
     stack(ctx)
         .gap(ctx.metrics.stat_gap)
-        .child(icon(ctx, name, attention.unwrap_or(ctx.ink.muted)))
-        .child(value(ctx, text, attention.unwrap_or(ctx.ink.text)))
+        .child(icon(ctx, name, icon_ink))
+        .child(value(ctx, text, value_ink))
 }
 
 pub fn window_title(
@@ -204,14 +212,14 @@ pub fn window_title(
     el.min_w_0()
         .children(app.map(|app| {
             Label::new(app)
-                .role(TextRole::ModuleStrong)
+                .size(TextRole::ModuleStrong)
                 .color(Color::Custom(ctx.ink.text))
                 .single_line()
         }))
         .children(title.map(|title| {
             div().min_w_0().max_w(ctx.metrics.title_width).child(
                 Label::new(title)
-                    .role(TextRole::Module)
+                    .size(TextRole::Module)
                     .color(Color::Custom(ctx.ink.muted))
                     .truncate(),
             )
@@ -225,12 +233,10 @@ fn same_name(app: Option<&str>, title: &str) -> bool {
 
 pub fn media_cover(ctx: &BarCtx) -> Div {
     let side = ctx.metrics.cover;
-    div()
+    // Nested in a bar chip, so it takes the chip's inner corner.
+    artwork(side)
         .flex()
-        .flex_none()
-        .size(side)
         .rounded(ctx.inner_radius(side))
-        .overflow_hidden()
         .bg(ctx.ink.cover)
         .child(
             Icon::new(IconName::GlyphRings)
@@ -238,6 +244,9 @@ pub fn media_cover(ctx: &BarCtx) -> Div {
                 .color(Color::Custom(ctx.ink.cover_glyph)),
         )
 }
+
+/// How wide [`media`]'s text runs by default.
+pub const MEDIA_MAX_WIDTH: f32 = 220.;
 
 pub fn media(
     ctx: &BarCtx,
@@ -254,13 +263,13 @@ pub fn media(
             .gap(ctx.metrics.media_gap)
             .children(title.map(|title| {
                 Label::new(title)
-                    .role(TextRole::ModuleStrong)
+                    .size(TextRole::ModuleStrong)
                     .color(Color::Custom(ctx.ink.text))
                     .truncate()
             }))
             .children(artist.map(|artist| {
                 Label::new(artist)
-                    .role(TextRole::Module)
+                    .size(TextRole::Module)
                     .color(Color::Custom(ctx.ink.muted))
                     .truncate()
             }))
@@ -278,7 +287,7 @@ pub fn icon_row(ctx: &BarCtx) -> Div {
 
 pub fn layout_code(ctx: &BarCtx, code: impl Into<SharedString>) -> Label {
     Label::new(code)
-        .role(ctx.metrics.small_value)
+        .size(ctx.metrics.small_value)
         .color(Color::Custom(ctx.ink.text))
         .single_line()
 }
@@ -317,25 +326,15 @@ pub fn status(ctx: &BarCtx, privacy: &[IconName], icons: &[IconName], battery: O
         .children(battery)
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum BatteryTone {
-    Normal,
-    Low,
-    Critical,
-}
-
 pub fn battery(
     ctx: &BarCtx,
     profile: Option<IconName>,
     name: Option<IconName>,
     charge: Option<SharedString>,
-    tone: BatteryTone,
+    level: Level,
 ) -> Div {
-    let fill = match tone {
-        BatteryTone::Normal => None,
-        BatteryTone::Low => Some(ctx.ink.status.warning),
-        BatteryTone::Critical => Some(ctx.ink.status.error),
-    };
+    // A low battery fills a chip in its level; anything calmer stays plain text.
+    let fill = matches!(level, Level::Warning | Level::Error).then(|| ctx.ink.level(level));
     let (icons, text) = match fill {
         Some(_) => (ctx.ink.on_chip, ctx.ink.on_accent),
         None => (ctx.ink.text, ctx.ink.text),
@@ -353,7 +352,7 @@ pub fn battery(
         .children(name.map(|name| icon(ctx, name, icons)))
         .children(charge.map(|charge| {
             Label::new(charge)
-                .role(role)
+                .size(role)
                 .color(Color::Custom(text))
                 .single_line()
         }))
@@ -364,7 +363,7 @@ pub fn bell(ctx: &BarCtx, name: impl Into<IconSource>, unread: usize, pops: usiz
     if unread == 0 {
         return chip(ctx, ctx.ink.chip, true).child(small_icon(ctx, name, ctx.ink.muted));
     }
-    chip(ctx, ctx.ink.status.error, false)
+    chip(ctx, ctx.ink.level(Level::Error), false)
         .gap(ctx.metrics.bell_gap)
         .child(small_icon(ctx, name, ctx.ink.text))
         .child(
@@ -372,14 +371,19 @@ pub fn bell(ctx: &BarCtx, name: impl Into<IconSource>, unread: usize, pops: usiz
                 .relative()
                 .child(
                     Label::new(unread_count(unread))
-                        .role(ctx.metrics.small_value)
+                        .size(ctx.metrics.small_value)
                         .color(Color::Custom(ctx.ink.text))
                         .single_line(),
                 )
+                // A spring, not an enter: the pop overshoots on purpose to call attention.
                 .with_spring(
                     ("notification-bell-pop", pops),
                     motion::spring_to(motion::Transition::Bounce, motion::bouncy(), 0.)
-                        .from(motion::Metered(if pops > 0 { -4. } else { 0. }))
+                        .from(motion::Metered(if pops > 0 {
+                            -motion::lift().as_f32()
+                        } else {
+                            0.
+                        }))
                         .with_epsilon(0.05),
                     |count, y| count.top(px(y)),
                 ),
@@ -438,7 +442,7 @@ fn mono_digits(text: &str, color: Hsla) -> StyledText {
         };
         gpui::Font {
             features: family.features(),
-            weight: FontWeight::MEDIUM,
+            weight: TextRole::Module.weight(),
             style: FontStyle::Normal,
             ..font(family.name())
         }

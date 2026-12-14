@@ -4,11 +4,11 @@
 //! Spawns the daemon on startup and provides commands to set wallpapers.
 
 use std::path::PathBuf;
-use std::process::Command;
-use std::thread;
 
-use tracing::{debug, warn};
+use anyhow::Context;
+use tracing::debug;
 
+use crate::core::MutableExt;
 use crate::jobs::JobQueue;
 use crate::lifecycle::{Lifecycle, ManagedService, RunToken};
 
@@ -27,6 +27,9 @@ pub struct WallpaperData {
     /// Active wallpaper engine.
     pub engine: WallpaperEngine,
 }
+
+crate::memory::heap_size!(WallpaperEngine);
+crate::memory::heap_size!(WallpaperData { current });
 
 /// Commands for the wallpaper service.
 #[derive(Debug, Clone)]
@@ -72,7 +75,8 @@ impl WallpaperSubscriber {
             WallpaperCommand::SetWallpaper(path) => {
                 let shown = path.clone();
                 tokio::task::spawn_blocking(move || set_wallpaper_awww(&shown)).await??;
-                self.data.lock_mut().current = Some(path);
+                self.data
+                    .update_if_changed(|data| data.current = Some(path));
             }
         }
         Ok(())
@@ -89,74 +93,52 @@ impl ManagedService for WallpaperSubscriber {
     }
 
     fn memory_bytes(&self) -> usize {
-        size_of::<WallpaperData>()
-            + self
-                .data
-                .lock_ref()
-                .current
-                .as_ref()
-                .map_or(0, |path| path.as_os_str().len())
+        crate::memory::memory_bytes(&self.data)
     }
 
     /// Stopping only detaches the shell: `awww-daemon` is an external process
     /// and keeps the current wallpaper up.
     fn start(&self) {
-        let token = self.lifecycle.begin();
-
-        let subscriber = self.clone();
-        self.jobs.run(token.clone(), move |command| {
-            let subscriber = subscriber.clone();
-            async move { subscriber.execute(command).await }
-        });
-
-        start_daemon(token);
+        self.begin(self.clone(), |this, command, _| async move {
+            this.execute(command).await
+        })
+        .supervise_blocking(self.name(), start_daemon);
     }
 }
 
 /// Start the awww daemon if it's not already running.
-fn start_daemon(token: RunToken) {
-    thread::spawn(move || {
-        // Check if awww is already running
-        let running = Command::new("awww")
-            .arg("query")
-            .output()
-            .map(|o| o.status.success())
-            .unwrap_or(false);
-
-        if running {
-            debug!("awww daemon already running");
-            token.active();
-            return;
-        }
-
+fn start_daemon(token: &RunToken) -> anyhow::Result<()> {
+    let running = crate::process::output("awww", &["query"]).is_ok_and(|o| o.status.success());
+    if running {
+        debug!("awww daemon already running");
+    } else {
         debug!("Starting awww daemon");
-        match Command::new("awww-daemon").spawn() {
-            Ok(_) => {
-                debug!("awww daemon started");
-                token.active();
-            }
-            Err(e) => {
-                warn!("Failed to start awww daemon: {}", e);
-                token.error(e.to_string());
-            }
-        }
-    });
+        crate::process::spawn("awww-daemon", &[]).context("starting awww-daemon")?;
+    }
+    token.active();
+    Ok(())
 }
 
 /// Set wallpaper using awww, waiting for it so the child is reaped and a
 /// failure is reported instead of assumed away.
 fn set_wallpaper_awww(path: &std::path::Path) -> anyhow::Result<()> {
-    let status = Command::new("awww")
-        .args([
+    let output = crate::process::output(
+        "awww",
+        &[
             "img",
             &path.to_string_lossy(),
             "--transition-type",
             "fade",
             "--transition-duration",
             "1",
-        ])
-        .status()?;
-    anyhow::ensure!(status.success(), "awww img exited with {status}");
+        ],
+    )?;
+    anyhow::ensure!(
+        output.status.success(),
+        "awww img exited with {}: {}",
+        output.status,
+        String::from_utf8_lossy(&output.stderr).trim()
+    );
     debug!("Wallpaper set to: {}", path.display());
     Ok(())
 }

@@ -3,7 +3,7 @@ title: Adding a launcher module
 description: Write a launcher module against the current, unstable Rust API.
 ---
 
-> **Unstable.** The `LauncherPage` API can still change before 1.0, and
+> **Unstable.** The `Module` and `LauncherPage` API can still change before 1.0, and
 > modules live in-tree and are written in Rust. Pages describe declarative
 > views (lists, grids, details, actions, navigation), so a future plugin API
 > can take the same shape.
@@ -24,7 +24,8 @@ links = [
 
 The launcher owns the window, the input, the selection, the drawing and the
 keys. A module is a **page**: a GPUI entity implementing `LauncherPage`,
-picked by its prefix. The text after the prefix is its query.
+picked by its prefix, and a `Module` whose `const DESCRIPTOR` says who it
+is. The text after the prefix is its query.
 
 1. `content(query, cx)` returns a `List`: `Section`s of `Item`s, drawn as
    one-line rows in the index, or as a two-column grid with `.grid(true)`.
@@ -39,7 +40,8 @@ picked by its prefix. The text after the prefix is its query.
 3. Enter runs the first action, Shift+Enter the second, and Tab (or a right
    click) opens every action in the inspector, filterable by typing. An action's
    `.shortcut("ctrl-r")` runs it directly. Each action returns an `Outcome`:
-   `Close`, `Stay`, `Push(page)`, `Pop`, `PopToRoot` or `SetQuery(..)`.
+   `Close`, `Stay`, `Push(page)`, `Pop`, `PopToRoot`, `SetQuery(..)` or
+   `Outcome::open::<M>(query)` to scope to another module.
 4. A pushed page has its own search. Esc, or Backspace on an empty search,
    pops back with the input and selection restored.
 
@@ -61,6 +63,9 @@ Each module is a directory in `crates/app/src/launcher/modules/`.
 // crates/app/src/launcher/modules/links/config.rs
 use serde::{Deserialize, Serialize};
 
+use super::LinksModule;
+use crate::launcher::page::Module;
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Link {
     /// Shown in the list and matched against the query.
@@ -75,6 +80,8 @@ pub struct Link {
 pub struct LinksConfig {
     /// Prefix that opens the module.
     pub prefix: String,
+    /// Other prefixes that open it; `[]` turns them off.
+    pub aliases: Vec<String>,
     /// Saved links, in display order.
     pub links: Vec<Link>,
 }
@@ -82,12 +89,16 @@ pub struct LinksConfig {
 impl Default for LinksConfig {
     fn default() -> Self {
         Self {
-            prefix: ";l".into(),
+            prefix: LinksModule::DESCRIPTOR.prefix.into(),
+            aliases: LinksModule::DESCRIPTOR.default_aliases(),
             links: Vec::new(),
         }
     }
 }
 ```
+
+A module with no settings besides its keys uses `ModuleKeys<Self>` as its
+config instead (see `calculator`).
 
 ```rust
 // crates/app/src/launcher/modules/links/mod.rs
@@ -95,26 +106,34 @@ impl Default for LinksConfig {
 
 pub mod config;
 
-use gpui::Context;
+use gpui::{AppContext, Context};
 use ui::IconName;
 
-use self::config::{Link, LinksConfig};
+use self::config::Link;
+use crate::config::ActiveConfig;
 use crate::launcher::action::Action;
 use crate::launcher::content::{Content, EmptyView, Item, List};
-use crate::launcher::page::{LauncherPage, ModuleDescriptor, ModuleMeta};
+use crate::launcher::modules::config::schema::Field;
+use crate::launcher::page::{Descriptor, LauncherPage, Module, Page};
 
-pub fn descriptor(config: &LinksConfig) -> ModuleDescriptor {
-    let links = config.links.clone();
-    ModuleDescriptor::new(
-        ModuleMeta {
-            id: "links",
-            prefix: config.prefix.clone().into(),
-            name: "Links",
-            icon: IconName::Link,
-            description: "Open a saved link",
+impl Module for LinksModule {
+    const DESCRIPTOR: Descriptor = Descriptor {
+        id: "links", // also its [launcher.modules.links] table
+        name: "Links",
+        icon: IconName::Link,
+        description: "Open a saved link",
+        prefix: ";l",
+        aliases: &[],
+        fallback: false,
+        search: None, // Some(Search { position, rows }) joins the universal search
+        build: |_, cx| {
+            let links = cx.config().launcher.modules.links.links.clone();
+            Page::new(cx.new(|_| LinksModule { links }))
         },
-        move |_cx| LinksModule { links: links.clone() },
-    )
+        preview: None,
+        keys: |c| (&c.links.prefix, &c.links.aliases),
+        settings: |d| Field::nested(d.id, d.name, |c| &c.links, |c| &mut c.links),
+    };
 }
 
 pub struct LinksModule {
@@ -146,7 +165,7 @@ All of these live in `launcher::content` and `launcher::action`.
 | Want | Use |
 | --- | --- |
 | A list with sections | `List::new().section(Section::new("Title").count(..).items(..))`, `Item::new(id, title)`; the count defaults to the matched items |
-| Data at the end of a row | `Item::meta(Meta::text(..).dot(Color::Success).meter(0.6))`, `.accent()` for "current" |
+| Data at the end of a row | `Item::meta(Meta::text(..).dot(Color::Level(Level::Success)).meter(0.6))`, `.accent()` for "current" |
 | A lead | `Item::icon(..)`: a lucide `IconName`, a `Glyph*` (drawn at 14), `Lead::Image(source)`, `Lead::Swatch(color)`, `Lead::Thumbnail { .. }` |
 | The selected item's inspector | `Item::inspector(Inspector::new(title).hero(Hero::..).subtitle(..).fact(label, value).related(Related::new(title).rows(..)))`; a `RelatedRow` with `.action(..)` runs it on click; `action_rows(&panel)` lists the actions |
 | A message when nothing matches | `List::empty(EmptyView::new(title).description(..))`, or `List::inspector(..)` |
@@ -158,8 +177,11 @@ All of these live in `launcher::content` and `launcher::action`.
 | Copy or open | `Action::copy(text)`, `Action::open(url_or_path)` |
 | Loading state, breadcrumb title, placeholder, count | `.loading(bool)`, `.title(..)`, `.placeholder(..)`, `.unit("provider")` or `.count(..)` |
 | Filter and order items yourself | `.filtering(false)`; `content` gets each new query |
-| A group in the universal search | `fn search(&mut self, query, cx) -> Option<Section>` on the page; the launcher ranks the items and cuts the section, unless it is `Section::exact()`. A ranked section is kept until the page notifies, so it must not depend on the query. The launcher sets the order and the row limit of each module in `GROUPS` |
-| A live preview of the module row on the home | `ModuleDescriptor::new(meta, build).preview(fn)`, a `fn(&ModuleMeta, &App) -> Inspector` that reads service state; start from `meta.inspector()` |
+| A group in the universal search | `fn search(&mut self, query, cx) -> Option<Section>` on the page; the launcher ranks the items and cuts the section, unless it is `Section::exact()`. A ranked section is kept until the page notifies, so it must not depend on the query. `search: Some(Search { position, rows })` in the descriptor sets its order and row limit |
+| A live preview of the module row on the home | `preview: Some(fn)` in the descriptor, a `fn(&ModuleMeta, &App) -> Inspector` that reads service state; start from `meta.inspector()` |
+| Background work | `Content::load(cx, &self.latest, work, \|this, out, cx\| ..)` drops a result a newer load replaced; `Content::load_once` for one-off work |
+| An option list | `Item::option(current)` in the index, `option_row(label, current, action)` in the inspector, `Filter<T>` for facets over an enum |
+| Deep link from elsewhere | `launcher::open(LinksModule::DESCRIPTOR.id, cx)`, or `Outcome::open::<LinksModule>(query)` from an action |
 
 The renderer lives in `ui::patterns::launcher`: `LauncherFrame`, `IndexRow`,
 `ThumbCell`, `Inspector` with `render_inspector`, the thirteen `Hero` kinds and
@@ -175,9 +197,12 @@ page), `theme` (facets, grid), `wallpaper` (grid, thumbnails), `shell`
 ## 2. Register it
 
 1. **`launcher/modules/mod.rs`**: `pub mod links;` and
-   `links::descriptor(&config.links)` in `registry`.
+   `links::LinksModule::DESCRIPTOR` in `REGISTRY`, at the place it should
+   take in the home's MODULES list.
 2. **`launcher/config.rs`**: add `pub links: LinksConfig` to `ModulesConfig`,
-   which makes `[launcher.modules.links]` load.
+   which makes `[launcher.modules.links]` load. `settings` needs an
+   `Editable` impl for `LinksConfig` in `launcher/modules/config/sections.rs`
+   (see `WallpaperConfig`).
 
 Prefixes must be unique. Check `?` in the launcher for the ones taken.
 

@@ -24,7 +24,7 @@ The bar's sizes are theme tokens in `theme.toml`, not `[bar]` keys:
 `[tokens.size] bar_thickness` (9 units, 36 px: the bar, or each island with
 `bubbles`), `bar_padding` (its two ends), `bar_island_gap`,
 `bar_island_margin`, `bar_segment_padding`, `bar_frame_thickness`,
-`tray_icon`, and `[tokens.radius] bar_floating` and `bar_frame`. The chips,
+`[tokens.icon] tray`, and `[tokens.radius] bar_floating` and `bar_frame`. The chips,
 islands and icons derive from `bar_thickness` on the grid. A theme hot
 reload resizes the bar and its exclusive zone, which never takes more than
 half the screen.
@@ -124,7 +124,8 @@ draws the same block, for custom layouts, and hides when there is no battery.
 ### Workspaces Module
 
 Workspace `n` shows glyph `(n - 1) % 10` of the curved set. The active
-workspace is a pill in its own colour, which repeats from workspace 7. The
+workspace is a pill in its own colour, `[tokens.state] bar_workspace_1` to
+`bar_workspace_6` in `theme.toml`, which repeat from workspace 7. The
 module has no options: `show_icons` and `show_numbers` are removed and
 ignored with a warning.
 
@@ -138,8 +139,9 @@ ignored with a warning.
 
 ### System Tray Module
 
-The tray has no options. Its icon size is `[tokens.size] tray_icon` in
-`theme.toml` (4 units, 16 px); `icon_size` here is deprecated.
+The tray has no options. Its icon size is `[tokens.icon] tray` in
+`theme.toml` (4 units, 16 px); `icon_size` here and `[tokens.size]
+tray_icon` are deprecated.
 
 ### Media Player Module (Mpris)
 
@@ -148,7 +150,9 @@ The tray has no options. Its icon size is `[tokens.size] tray_icon` in
 | `show_cover`| `bool`  | `true`  | Display the round cover glyph. |
 | `max_width` | `float` | `220.0` | Maximum width in pixels of the title and artist. |
 
-The media island is hidden while no player runs.
+The media island is hidden while no player runs. A track with no title shows
+the player's name. The cover disc is `[tokens.state] bar_cover`, its glyph
+`bar_cover_glyph`.
 
 ### Active Window Module
 
@@ -171,6 +175,9 @@ A vertical bar shows the app icon only.
 | ------ | -------- | ------- | -------------------- |
 | `icon` | `string` | `"glyph_quatrefoil"` | Icon on the launcher disc. See [Icons](#icons). |
 
+The disc is `[tokens.state] bar_launcher`. A dock with `launcher = true` uses
+the same icon.
+
 ### Icons
 
 Anywhere the config takes an icon, the value is either:
@@ -190,8 +197,10 @@ config.
 
 The Settings island shows privacy chips (microphone, camera or screen in
 use), then network, volume, Bluetooth and the battery. A low battery is a
-chip. A leaf marks Power Saver and a zap marks Performance; Balanced shows
-no mark. The Settings module has no configuration options.
+chip, never coloured while charging: warning at UPower's low level and error
+at its critical level (20 % and 5 % when UPower gives no level). A leaf marks
+Power Saver and a zap marks Performance; Balanced shows no mark. The Settings
+module has no configuration options.
 
 ## Configuration Example with Modules
 

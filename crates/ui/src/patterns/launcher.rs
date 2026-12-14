@@ -1,26 +1,27 @@
 mod hero;
 mod inspector;
 
-use crate::theme::{border_width, dimension, inset_radius};
+use crate::patterns::surface::well;
+use crate::theme::{IconFill, border_width, dimension, inset_radius};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::SystemTime;
 
 use gpui::{
     AnyElement, App, ClickEvent, Div, ElementId, EntityId, Hsla, ImageSource, IntoElement,
-    ObjectFit, Pixels, RenderOnce, SharedString, Size, Window, div, img, prelude::*, px, relative,
-    size,
+    ObjectFit, Pixels, RenderOnce, SharedString, Size, Window, div, img, prelude::*, px, size,
 };
 
-pub use hero::{BarCorners, Hero, MediaControls, mini_bar, theme_thumbnail};
+pub use hero::{Hero, MediaControls, theme_thumbnail};
 pub use inspector::{Fact, Inspector, MenuEntry, MenuView, Related, RelatedRow, render_inspector};
 
 use super::PanelSurface;
+use crate::traits::{Handler, UsizeHandler};
 use crate::{
     ActiveTheme, Button, ButtonCommon, ButtonStyle, ClickHandler, Clickable, Color,
-    HighlightedLabel, Icon, IconName, IconSize, IconSource, Indicator, KeyBinding, Label,
-    LabelCommon, ListItem, ProgressBar, Radius, Spacing, StyledExt, Surface, TextRole, Toggleable,
-    motion, thumbnail,
+    HighlightedLabel, Icon, IconName, IconSize, IconSource, KeyBinding, Label, LabelCommon, Level,
+    LevelDot, ListItem, ProgressBar, Radius, Spacing, StyledExt, Surface, TextRole, Thresholds,
+    Toggleable, motion, thumbnail,
 };
 use motion::mix;
 
@@ -65,8 +66,6 @@ fn thumb_height() -> Pixels {
 }
 
 pub type ElementBuilder = Rc<dyn Fn(&mut Window, &mut App) -> AnyElement>;
-pub type RowHandler = Rc<dyn Fn(usize, &mut Window, &mut App)>;
-pub type Handler = Rc<dyn Fn(&mut Window, &mut App)>;
 
 #[derive(Clone, Default)]
 pub enum Lead {
@@ -159,9 +158,8 @@ pub fn render_lead(lead: &Lead, selected: bool, window: &mut Window, cx: &mut Ap
     }
 }
 
-/// An icon at half its slot, so it scales with the picture.
 fn half(icon: Icon) -> Div {
-    div().size(relative(0.5)).child(icon)
+    div().size(IconFill::Picture.relative()).child(icon)
 }
 
 /// A clip does not round corners, so images take the radius themselves.
@@ -222,7 +220,7 @@ pub fn render_picture(
 #[derive(Clone, Default)]
 pub struct Meta {
     pub text: Option<SharedString>,
-    pub dot: Option<Color>,
+    pub dot: Option<Level>,
     pub meter: Option<f32>,
     pub accent: bool,
 }
@@ -235,8 +233,23 @@ impl Meta {
         }
     }
 
-    pub fn dot(mut self, color: Color) -> Self {
-        self.dot = Some(color);
+    /// The accent word of the chosen entry of a picker; empty otherwise.
+    pub fn chosen(on: bool, word: impl Into<SharedString>) -> Self {
+        if on {
+            Self::text(word).accent()
+        } else {
+            Self::default()
+        }
+    }
+
+    /// When a history entry was last seen ("3 min"); empty if never.
+    pub fn since(at: impl Into<Option<SystemTime>>) -> Self {
+        at.into()
+            .map_or_else(Self::default, |at| Self::text(crate::format::relative(at)))
+    }
+
+    pub fn dot(mut self, level: Level) -> Self {
+        self.dot = Some(level);
         self
     }
 
@@ -268,15 +281,14 @@ impl Meta {
             .flex_none()
             .items_center()
             .gap(Spacing::XSmall.pixels())
-            .children(self.dot.map(|dot| Indicator::dot().color(dot)))
-            .children(
-                self.meter
-                    .map(|level| ProgressBar::meter(level.clamp(0., 1.) * 100., 100.).id(id)),
-            )
+            .children(self.dot.map(LevelDot))
+            .children(self.meter.map(|level| {
+                ProgressBar::meter(level.clamp(0., 1.) * 100., 100., &Thresholds::METER).id(id)
+            }))
             .children(
                 self.text
                     .clone()
-                    .map(|text| Label::new(text).role(TextRole::DataSm).color(color)),
+                    .map(|text| Label::new(text).size(TextRole::DataSm).color(color)),
             )
             .into_any_element()
     }
@@ -363,14 +375,14 @@ impl RenderOnce for IndexRow {
             (!self.lead.is_none()).then(|| render_lead(&self.lead, self.selected, window, cx));
         let title = div().max_w_full().flex_shrink_0().min_w_0().child(
             HighlightedLabel::new(self.title, self.highlights)
-                .role(TextRole::Body)
+                .size(TextRole::Body)
                 .truncate(),
         );
         let detail_highlights = self.detail_highlights;
         let detail = self.detail.map(|detail| {
             div().min_w_0().child(
                 HighlightedLabel::new(detail, detail_highlights)
-                    .role(TextRole::Body)
+                    .size(TextRole::Body)
                     .color(Color::Muted)
                     .truncate(),
             )
@@ -486,28 +498,23 @@ impl RenderOnce for ThumbCell {
                 div()
                     .flex_1()
                     .min_w_0()
-                    .child(Label::new(self.name).role(TextRole::Tag).truncate()),
+                    .child(Label::new(self.name).size(TextRole::Tag).truncate()),
             )
             .children(
                 self.meta
-                    .map(|meta| Label::new(meta).role(TextRole::DataSm).color(meta_color)),
+                    .map(|meta| Label::new(meta).size(TextRole::DataSm).color(meta_color)),
             );
+        let thumb = well(div(), cx)
+            .w(cell_width())
+            .h(thumb_height())
+            .flex_none()
+            .overflow_hidden()
+            .border(ring_width)
+            .child(picture);
         motion::hover_toggle(cell, selected, window, cx, move |cell, hovered, on| {
             let rest = mix(colors.border, colors.accent, on);
             let ring = mix(rest, mix(colors.border_focused, colors.accent, on), hovered);
-            cell.child(
-                div()
-                    .w(cell_width())
-                    .h(thumb_height())
-                    .flex_none()
-                    .rounded(Radius::Large.pixels())
-                    .overflow_hidden()
-                    .bg(colors.background)
-                    .border(ring_width)
-                    .border_color(ring)
-                    .child(picture),
-            )
-            .child(caption)
+            cell.child(thumb.border_color(ring)).child(caption)
         })
     }
 }
@@ -551,7 +558,7 @@ impl RenderOnce for ScopeChip {
                 .pr(Spacing::Large.pixels())
                 .bg(colors.elevated_surface_background)
                 .child(Icon::new(glyph).size(IconSize::Medium).color(Color::Accent))
-                .child(Label::new(name).role(TextRole::Action)),
+                .child(Label::new(name).size(TextRole::Action)),
             None => chip
                 .w(dimension(|s| s.control_large))
                 .justify_center()
@@ -563,7 +570,11 @@ impl RenderOnce for ScopeChip {
                         .color(Color::Muted),
                 ),
         };
-        motion::enter(chip, (ElementId::from("launcher-scope"), key))
+        motion::enter(
+            chip,
+            (ElementId::from("launcher-scope"), key),
+            motion::Enter::Fade,
+        )
     }
 }
 
@@ -572,7 +583,7 @@ impl RenderOnce for ScopeChip {
 pub struct Facets {
     items: Vec<(SharedString, SharedString)>,
     selected: usize,
-    on_select: Option<RowHandler>,
+    on_select: Option<UsizeHandler>,
 }
 
 impl Facets {
@@ -600,8 +611,7 @@ impl RenderOnce for Facets {
             .items_center()
             .gap(Spacing::XXSmall.pixels())
             .p(Spacing::XXSmall.pixels())
-            .rounded(Radius::Large.pixels())
-            .bg(colors.background)
+            .map(|facets| well(facets, cx))
             .children(
                 self.items
                     .into_iter()
@@ -634,12 +644,12 @@ impl RenderOnce for Facets {
                             el.bg(mix(rest, mix(colors.ghost_element_hover, rest, t), hovered))
                                 .child(
                                     Label::new(label)
-                                        .role(TextRole::Tag)
+                                        .size(TextRole::Tag)
                                         .color(ink(colors.text_muted, colors.text)),
                                 )
                                 .child(
                                     Label::new(count)
-                                        .role(TextRole::DataSm)
+                                        .size(TextRole::DataSm)
                                         .color(ink(colors.text_placeholder, colors.text_accent)),
                                 )
                         })
@@ -650,7 +660,7 @@ impl RenderOnce for Facets {
 
 pub fn scope_count(text: impl Into<SharedString>) -> AnyElement {
     Label::new(text)
-        .role(TextRole::DataSm)
+        .size(TextRole::DataSm)
         .color(Color::Muted)
         .into_any_element()
 }
@@ -762,7 +772,7 @@ impl RenderOnce for ActionBar {
                     })
                     .child(
                         Label::new(hint.label)
-                            .role(TextRole::Body)
+                            .size(TextRole::Body)
                             .color(Color::Muted),
                     )
                     .child(KeyBinding::new([hint.keys]))

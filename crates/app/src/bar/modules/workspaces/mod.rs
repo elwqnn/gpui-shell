@@ -15,8 +15,7 @@ const SCROLL_LINE: Pixels = px(1.0);
 const SCROLL_DEADZONE: Pixels = px(0.5);
 
 use super::{BarCtx, BarWidget, BarWidgetDescriptor, BarWidgetMeta, boxed};
-use crate::state::AppState;
-use crate::state::watch;
+use crate::state::{AppState, Watched};
 
 pub const fn descriptor() -> BarWidgetDescriptor {
     BarWidgetDescriptor::new(
@@ -34,21 +33,16 @@ pub const fn descriptor() -> BarWidgetDescriptor {
 /// Workspaces widget that displays workspace indicators and allows switching.
 pub struct Workspaces {
     compositor: services::CompositorSubscriber,
-    state: CompositorState,
+    state: Watched<CompositorState>,
 }
 
 impl Workspaces {
     /// Create a new Workspaces widget.
     pub fn new(cx: &mut Context<Self>) -> Self {
-        let compositor = AppState::compositor(cx).clone();
-        let state = compositor.get();
-
-        watch(cx, compositor.subscribe(), |this, new_state, cx| {
-            this.state = new_state;
-            cx.notify();
-        });
-
-        Self { compositor, state }
+        Self {
+            compositor: AppState::compositor(cx).clone(),
+            state: Watched::new(cx, AppState::compositor, |this| &mut this.state),
+        }
     }
 
     /// Handle clicking on a workspace to focus it.
@@ -95,14 +89,22 @@ impl Workspaces {
         let workspace_id = ws.id;
         let active = active_workspace_id == Some(ws.id);
         let id = format!("workspace-{}", ws.id);
-        parts::workspace_cell(ctx, id, ws.index, active, ws.has_urgent && !active)
-            .on_click(cx.listener(move |this, _, _, _| {
-                this.focus_workspace(workspace_id);
-            }))
-            .into_any_element()
+        parts::workspace_cell(
+            ctx,
+            id,
+            ws.index,
+            active,
+            self.state.has_urgent(ws.id) && !active,
+        )
+        .on_click(cx.listener(move |this, _, _, _| {
+            this.focus_workspace(workspace_id);
+        }))
+        .into_any_element()
     }
+}
 
-    fn render(&self, ctx: &BarCtx, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+impl BarWidget for Workspaces {
+    fn render(&mut self, ctx: &BarCtx, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let monitor_name = self.current_monitor_name(window, cx);
 
         // Prefer this monitor's own active tag over the compositor-wide
@@ -115,7 +117,7 @@ impl Workspaces {
             .and_then(|name| self.state.monitors.iter().find(|m| m.name == name))
             .map(|m| m.active_workspace_id)
             .filter(|&id| id >= 0)
-            .or(self.state.active_workspace_id);
+            .or(self.state.active_workspace_id());
 
         parts::workspace_strip(ctx)
             .id("workspaces")
@@ -142,28 +144,8 @@ impl Workspaces {
             )
             .into_any_element()
     }
-}
 
-impl BarWidget for Workspaces {
     fn chrome(&self) -> Chrome {
         Chrome::WORKSPACES
-    }
-
-    fn render_vertical(
-        &mut self,
-        ctx: &BarCtx,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        self.render(ctx, window, cx)
-    }
-
-    fn render_horizontal(
-        &mut self,
-        ctx: &BarCtx,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        self.render(ctx, window, cx)
     }
 }

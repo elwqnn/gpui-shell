@@ -253,7 +253,7 @@ impl Render for Showcase {
                             .size(IconSize::XLarge)
                             .color(Color::Accent),
                     )
-                    .child(Headline::new("gpui-shell showcase").size(HeadlineSize::Medium)),
+                    .child(Headline::new("gpui-shell showcase").size(TextSize::Medium)),
             )
             .child(
                 h_flex().gap(Spacing::Medium.pixels()).flex_wrap().child(
@@ -317,9 +317,9 @@ impl Render for Showcase {
                             .child(Label::new("Default"))
                             .child(Label::new("Muted").color(Color::Muted))
                             .child(Label::new("Accent").color(Color::Accent))
-                            .child(Label::new("Success").color(Color::Success))
-                            .child(Label::new("Warning").color(Color::Warning))
-                            .child(Label::new("Error").color(Color::Error)),
+                            .child(Label::new("Success").color(Color::Level(Level::Success)))
+                            .child(Label::new("Warning").color(Color::Level(Level::Warning)))
+                            .child(Label::new("Error").color(Color::Level(Level::Error))),
                     )
                     .child(
                         h_flex()
@@ -337,11 +337,11 @@ impl Render for Showcase {
                 "Headlines",
                 v_flex()
                     .gap(Spacing::XSmall.pixels())
-                    .child(Headline::new("XSmall").size(HeadlineSize::XSmall))
-                    .child(Headline::new("Small").size(HeadlineSize::Small))
+                    .child(Headline::new("Small").size(TextSize::Small))
+                    .child(Headline::new("Default").size(TextSize::Default))
                     .child(Headline::new("Medium"))
-                    .child(Headline::new("Large").size(HeadlineSize::Large))
-                    .child(Headline::new("XLarge").size(HeadlineSize::XLarge)),
+                    .child(Headline::new("Large").size(TextSize::Large))
+                    .child(Headline::new("XLarge").size(TextSize::XLarge)),
                 colors,
             )
             .into_any_element(),
@@ -360,10 +360,10 @@ impl Render for Showcase {
                             .child(Icon::new(IconName::Plus))
                             .child(Icon::new(IconName::MagnifyingGlass))
                             .child(Icon::new(IconName::Settings))
-                            .child(Icon::new(IconName::Warning).color(Color::Warning))
-                            .child(Icon::new(IconName::Info).color(Color::Info))
-                            .child(Icon::new(IconName::XCircle).color(Color::Error))
-                            .child(Icon::new(IconName::Check).color(Color::Success)),
+                            .child(Icon::new(IconName::Warning).color(Color::Level(Level::Warning)))
+                            .child(Icon::new(IconName::Info).color(Color::Accent))
+                            .child(Icon::new(IconName::XCircle).color(Color::Level(Level::Error)))
+                            .child(Icon::new(IconName::Check).color(Color::Level(Level::Success))),
                     )
                     .child(
                         h_flex()
@@ -382,8 +382,14 @@ impl Render for Showcase {
                             .gap(Spacing::Medium.pixels())
                             .items_center()
                             .child(Icon::from_path("icons/check.svg").color(Color::Accent))
-                            .child(Icon::from_path("icons/star.svg").color(Color::Warning))
-                            .child(Icon::from_path("icons/heart.svg").color(Color::Error)),
+                            .child(
+                                Icon::from_path("icons/star.svg")
+                                    .color(Color::Level(Level::Warning)),
+                            )
+                            .child(
+                                Icon::from_path("icons/heart.svg")
+                                    .color(Color::Level(Level::Error)),
+                            ),
                     ),
                 colors,
             )
@@ -415,19 +421,19 @@ impl Render for Showcase {
                             .flex_wrap()
                             .child(
                                 Button::new("btn-tint-accent", "Accent")
-                                    .style(ButtonStyle::Tinted(TintColor::Accent)),
+                                    .style(ButtonStyle::Tinted(Level::Accent)),
                             )
                             .child(
                                 Button::new("btn-tint-success", "Success")
-                                    .style(ButtonStyle::Tinted(TintColor::Success)),
+                                    .style(ButtonStyle::Tinted(Level::Success)),
                             )
                             .child(
                                 Button::new("btn-tint-warning", "Warning")
-                                    .style(ButtonStyle::Tinted(TintColor::Warning)),
+                                    .style(ButtonStyle::Tinted(Level::Warning)),
                             )
                             .child(
                                 Button::new("btn-tint-error", "Error")
-                                    .style(ButtonStyle::Tinted(TintColor::Error)),
+                                    .style(ButtonStyle::Tinted(Level::Error)),
                             ),
                     )
                     .child(
@@ -700,10 +706,10 @@ impl Render for Showcase {
                             .gap(Spacing::XSmall.pixels())
                             .flex_wrap()
                             .child(Chip::new("Default"))
-                            .child(Chip::new("Accent").style(ChipStyle::Accent))
-                            .child(Chip::new("Success").style(ChipStyle::Success))
-                            .child(Chip::new("Warning").style(ChipStyle::Warning))
-                            .child(Chip::new("Error").style(ChipStyle::Error)),
+                            .child(Chip::new("Accent").level(Level::Accent))
+                            .child(Chip::new("Success").level(Level::Success))
+                            .child(Chip::new("Warning").level(Level::Warning))
+                            .child(Chip::new("Error").level(Level::Error)),
                     )
                     .child(
                         h_flex()
@@ -723,16 +729,22 @@ impl Render for Showcase {
                     .gap(Spacing::Medium.pixels())
                     .items_center()
                     .child(Indicator::dot())
-                    .child(Indicator::dot().color(Color::Success))
-                    .child(Indicator::dot().color(Color::Warning))
-                    .child(Indicator::dot().color(Color::Error))
+                    .child(Indicator::dot().color(Color::Level(Level::Success)))
+                    .child(Indicator::dot().color(Color::Level(Level::Warning)))
+                    .child(Indicator::dot().color(Color::Level(Level::Error)))
                     .child(
                         v_flex()
                             .w(px(40.0))
                             .child(Indicator::bar().color(Color::Accent)),
                     )
-                    .child(Indicator::icon(Icon::new(IconName::Check)).color(Color::Success))
-                    .child(Indicator::icon(Icon::new(IconName::Close)).color(Color::Error)),
+                    .child(
+                        Indicator::icon(Icon::new(IconName::Check))
+                            .color(Color::Level(Level::Success)),
+                    )
+                    .child(
+                        Indicator::icon(Icon::new(IconName::Close))
+                            .color(Color::Level(Level::Error)),
+                    ),
                 colors,
             )
             .into_any_element(),
@@ -834,7 +846,7 @@ impl Render for Showcase {
                         Squircle::new()
                             .size(px(56.0))
                             .fill(SquircleFill::Muted)
-                            .child(Icon::new(IconName::Check).color(Color::Success)),
+                            .child(Icon::new(IconName::Check).color(Color::Level(Level::Success))),
                     )
                     .child(
                         Squircle::new()
@@ -1082,11 +1094,11 @@ impl Render for Showcase {
                     .gap(Spacing::XSmall.pixels())
                     .when(self.banner_visible, |this| {
                         this.child(
-                            Banner::new(Severity::Info, "New version available")
+                            Banner::new(Level::Accent, "New version available")
                                 .description("Version 0.2 is ready to install.")
                                 .action(
                                     Button::new("banner-update", "Update")
-                                        .style(ButtonStyle::Tinted(TintColor::Accent))
+                                        .style(ButtonStyle::Tinted(Level::Accent))
                                         .size(ButtonSize::Compact),
                                 )
                                 .on_dismiss({
@@ -1109,12 +1121,12 @@ impl Render for Showcase {
                                 .on_click(set_field(&weak, true, |this| &mut this.banner_visible)),
                         )
                     })
-                    .child(Banner::new(Severity::Success, "All checks passed"))
+                    .child(Banner::new(Level::Success, "All checks passed"))
                     .child(
-                        Banner::new(Severity::Warning, "Disk usage at 90%")
+                        Banner::new(Level::Warning, "Disk usage at 90%")
                             .description("Consider freeing up some space."),
                     )
-                    .child(Banner::new(Severity::Error, "Build failed")),
+                    .child(Banner::new(Level::Error, "Build failed")),
                 colors,
             )
             .into_any_element(),
@@ -1125,31 +1137,15 @@ impl Render for Showcase {
                     .gap(Spacing::XSmall.pixels())
                     .child(
                         Callout::new()
-                            .severity(Severity::Info)
+                            .level(Level::Muted)
                             .title("Heads up")
                             .description("This is an informational message."),
                     )
                     .child(
                         Callout::new()
-                            .severity(Severity::Warning)
+                            .level(Level::Warning)
                             .title("Caution")
                             .description("Review settings before continuing."),
-                    ),
-                colors,
-            )
-            .into_any_element(),
-            // -------- Notification --------
-            card(
-                "Notification",
-                v_flex()
-                    .gap(Spacing::XSmall.pixels())
-                    .child(
-                        Notification::new(Severity::Success, "Saved")
-                            .description("Your changes were saved automatically."),
-                    )
-                    .child(
-                        Notification::new(Severity::Error, "Sync failed")
-                            .description("Check your network connection."),
                     ),
                 colors,
             )
@@ -1174,7 +1170,7 @@ impl Render for Showcase {
                 DescriptionList::new()
                     .bordered(true)
                     .label_width(90.0)
-                    .entry("Status", Chip::new("Active").style(ChipStyle::Success))
+                    .entry("Status", Chip::new("Active").level(Level::Success))
                     .entry("Plan", Label::new("Pro"))
                     .entry("Created", Label::new("2026-01-15"))
                     .entry("Email", Label::new("alice@ex.com")),
@@ -1233,14 +1229,14 @@ impl Render for Showcase {
                             IconButton::new("sb-save-l", IconName::Save),
                             IconButton::new("sb-save-r", IconName::ChevronDown),
                         )
-                        .style(SplitButtonStyle::Outlined),
+                        .style(GroupStyle::Outlined),
                     )
                     .child(
                         SplitButton::new(
                             IconButton::new("sb-set-l", IconName::Settings),
                             IconButton::new("sb-set-r", IconName::ChevronDown),
                         )
-                        .style(SplitButtonStyle::Transparent),
+                        .style(GroupStyle::Transparent),
                     ),
                 colors,
             )
@@ -1316,7 +1312,7 @@ impl Render for Showcase {
             card(
                 "Modal",
                 Button::new("btn-open-modal", "Open modal")
-                    .style(ButtonStyle::Tinted(TintColor::Accent))
+                    .style(ButtonStyle::Tinted(Level::Accent))
                     .on_click({
                         let weak = weak.clone();
                         move |_event, window, cx| {
@@ -1387,7 +1383,7 @@ impl Render for Showcase {
                                 )
                                 .child(
                                     Button::new("modal-delete", "Delete")
-                                        .style(ButtonStyle::Tinted(TintColor::Accent))
+                                        .style(ButtonStyle::Tinted(Level::Accent))
                                         .on_click(set_field(&weak_for_buttons, false, |this| {
                                             &mut this.modal_open
                                         })),

@@ -2,7 +2,9 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::icons::ConfigIcon;
+use ui::{IconName, IconSource};
+
+use crate::config::icon::{self, ConfigIcon};
 
 /// Launcher button module configuration.
 ///
@@ -13,8 +15,15 @@ use crate::icons::ConfigIcon;
 #[serde(default)]
 pub struct LauncherBtnConfig {
     #[serde(
-        deserialize_with = "crate::icons::deserialize_lenient",
+        deserialize_with = "icon::deserialize_lenient",
         skip_serializing_if = "Option::is_none"
     )]
     pub icon: Option<ConfigIcon>,
+}
+
+impl LauncherBtnConfig {
+    /// The bar button and the dock's launcher cell both draw this.
+    pub fn icon(&self) -> IconSource {
+        icon::source_or(self.icon.as_ref(), IconName::GlyphQuatrefoil)
+    }
 }

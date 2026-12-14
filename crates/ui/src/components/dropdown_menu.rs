@@ -1,14 +1,12 @@
 //! [`DropdownMenu`] - a stateful menu anchored to a trigger button.
 
-use std::cell::Cell;
-use std::rc::Rc;
-
 use gpui::{
-    Anchor, App, Bounds, Context, Entity, IntoElement, ParentElement, Pixels, Render, SharedString,
-    Styled, Subscription, Window, canvas, div, prelude::*,
+    Anchor, App, Context, Entity, IntoElement, ParentElement, Render, SharedString, Styled,
+    Subscription, Window, div, prelude::*,
 };
 
 use crate::components::button::{Button, ButtonCommon, ButtonSize, ButtonStyle};
+use crate::components::disclosure::Expands;
 use crate::components::icon::IconName;
 use crate::components::menu::Menu;
 use crate::components::popover::anchored_popover;
@@ -19,7 +17,7 @@ pub struct DropdownMenu {
     label: SharedString,
     menu: Entity<Menu>,
     is_open: bool,
-    trigger_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
+    trigger_bounds: crate::BoundsSlot,
     style: ButtonStyle,
     size: ButtonSize,
     icon: Option<IconName>,
@@ -48,10 +46,10 @@ impl DropdownMenu {
             label: label.into(),
             menu,
             is_open: false,
-            trigger_bounds: Rc::new(Cell::new(None)),
+            trigger_bounds: Default::default(),
             style: ButtonStyle::Outlined,
             size: ButtonSize::Default,
-            icon: Some(IconName::ChevronDown),
+            icon: Some(Expands::Below.chevron(false)),
             anchor: Anchor::TopLeft,
             full_width: false,
             disabled: false,
@@ -75,10 +73,10 @@ impl DropdownMenu {
             label: label.into(),
             menu,
             is_open: false,
-            trigger_bounds: Rc::new(Cell::new(None)),
+            trigger_bounds: Default::default(),
             style: ButtonStyle::Outlined,
             size: ButtonSize::Default,
-            icon: Some(IconName::ChevronDown),
+            icon: Some(Expands::Below.chevron(false)),
             anchor: Anchor::TopLeft,
             full_width: false,
             disabled: false,
@@ -125,7 +123,6 @@ impl DropdownMenu {
 impl Render for DropdownMenu {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let weak = cx.entity().downgrade();
-        let bounds_slot = self.trigger_bounds.clone();
         let menu_entity = self.menu.clone();
         let is_open = self.is_open;
         let disabled = self.disabled;
@@ -165,17 +162,7 @@ impl Render for DropdownMenu {
             .relative()
             .when(self.full_width, |this| this.w_full())
             .child(trigger)
-            .child(
-                canvas(
-                    move |bounds, _window, _cx| {
-                        bounds_slot.set(Some(bounds));
-                    },
-                    |_, _, _, _| {},
-                )
-                .absolute()
-                .inset_0()
-                .size_full(),
-            );
+            .child(crate::bounds_of(&self.trigger_bounds));
 
         let trigger_bounds = self.trigger_bounds.get();
         let anchor_focus = self.menu.read(cx).focus_handle().clone();

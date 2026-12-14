@@ -19,6 +19,7 @@ use tokio::process::Command;
 use tracing::debug;
 
 use self::store::Store;
+use crate::core::MutableExt;
 use crate::jobs::JobQueue;
 use crate::lifecycle::{Lifecycle, ManagedService, RunToken};
 
@@ -66,8 +67,20 @@ pub struct ClipEntry {
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ClipboardData {
-    /// Newest first.
-    pub entries: Vec<ClipEntry>,
+    pub entries: crate::Recent<ClipEntry, MAX_ENTRIES>,
+}
+
+crate::memory::heap_size!(ClipboardData { entries });
+crate::memory::heap_size!(ClipEntry { content });
+
+impl crate::memory::HeapSize for ClipContent {
+    fn heap_size(&self) -> usize {
+        match self {
+            Self::Text(text) => text.len(),
+            Self::Files(uris) => uris.heap_size(),
+            Self::Image { path, mime, .. } => path.heap_size() + mime.heap_size(),
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -96,7 +109,7 @@ impl Default for ClipboardSubscriber {
     fn default() -> Self {
         Self {
             core: crate::ServiceCore::with_jobs(JobQueue::new("Clipboard")),
-            store: Arc::new(Store::new(store::default_directory())),
+            store: Arc::new(Store::new(crate::cache::dir("clipboard"))),
         }
     }
 }
@@ -129,15 +142,22 @@ impl ClipboardSubscriber {
                 wl_copy(&mime, &bytes).await
             }
             ClipboardCommand::Delete(id) => {
-                let removed = {
-                    let mut data = self.data.lock_mut();
-                    let index = data.entries.iter().position(|entry| entry.id == id);
-                    index.map(|index| data.entries.remove(index))
-                };
-                self.persist(removed.into_iter().collect()).await
+                let mut removed = Vec::new();
+                self.data.update_if_changed(|data| {
+                    removed = data.entries.remove(|entry| entry.id == id);
+                });
+                if removed.is_empty() {
+                    return Ok(());
+                }
+                self.persist(removed).await
             }
             ClipboardCommand::Clear => {
-                let removed = std::mem::take(&mut self.data.lock_mut().entries);
+                let mut removed = Vec::new();
+                self.data
+                    .update_if_changed(|data| removed = data.entries.remove(|_| true));
+                if removed.is_empty() {
+                    return Ok(());
+                }
                 self.persist(removed).await
             }
         }
@@ -168,11 +188,12 @@ impl ClipboardSubscriber {
         if self.data.lock_ref().entries.is_empty() {
             let store = self.store.clone();
             let entries = tokio::task::spawn_blocking(move || store.load()).await?;
-            token.write(&self.data, |data| data.entries = entries);
+            token.write(&self.data, |data| data.entries = entries.into());
         }
 
         // The watch command drains the offer so the source never hits a
         // closed pipe, then prints the line that wakes us.
+        // Not `process::spawn`: it streams stdout for the run's lifetime.
         let mut child = Command::new("wl-paste")
             .args(["--watch", "sh", "-c", "cat >/dev/null; echo"])
             .stdin(Stdio::null())
@@ -246,14 +267,7 @@ impl ClipboardSubscriber {
             return self.persist(Vec::new()).await;
         }
 
-        let id = self
-            .data
-            .lock_ref()
-            .entries
-            .iter()
-            .map(|entry| entry.id + 1)
-            .max()
-            .unwrap_or(1);
+        let id = self.data.lock_ref().entries.next_id(|entry| entry.id);
         let store = self.store.clone();
         let content = tokio::task::spawn_blocking(move || store.content(id, captured)).await??;
         let entry = ClipEntry {
@@ -264,10 +278,7 @@ impl ClipboardSubscriber {
         };
 
         let mut evicted = Vec::new();
-        token.write(&self.data, |data| {
-            data.entries.insert(0, entry);
-            evicted = data.entries.split_off(data.entries.len().min(MAX_ENTRIES));
-        });
+        token.write(&self.data, |data| evicted = data.entries.push(entry));
         if !token.alive() {
             return Ok(());
         }
@@ -285,34 +296,15 @@ impl ManagedService for ClipboardSubscriber {
     }
 
     fn memory_bytes(&self) -> usize {
-        self.data
-            .lock_ref()
-            .entries
-            .iter()
-            .map(|entry| {
-                size_of::<ClipEntry>()
-                    + match &entry.content {
-                        ClipContent::Text(text) => text.len(),
-                        ClipContent::Files(uris) => uris.iter().map(String::len).sum(),
-                        ClipContent::Image { path, mime, .. } => {
-                            path.as_os_str().len() + mime.len()
-                        }
-                    }
-            })
-            .sum()
+        crate::memory::memory_bytes(&self.data)
     }
 
     fn start(&self) {
-        let token = self.lifecycle.begin();
-
         let subscriber = self.clone();
-        self.jobs.run(token.clone(), move |command| {
-            let subscriber = subscriber.clone();
-            async move { subscriber.execute(command).await }
-        });
-
-        let subscriber = self.clone();
-        token.supervise("Clipboard", move |token| {
+        self.begin(self.clone(), |this, command, _| async move {
+            this.execute(command).await
+        })
+        .supervise(self.name(), move |token| {
             let subscriber = subscriber.clone();
             async move { subscriber.listen(token).await }
         });
@@ -365,13 +357,12 @@ fn choose<'a>(types: &[&'a str]) -> Option<Kind<'a>> {
 }
 
 /// Move the entry with `hash` to the front as if just copied.
-fn promote(entries: &mut Vec<ClipEntry>, hash: u64) -> bool {
-    let Some(index) = entries.iter().position(|entry| entry.hash == hash) else {
+fn promote(entries: &mut crate::Recent<ClipEntry, MAX_ENTRIES>, hash: u64) -> bool {
+    let Some(mut entry) = entries.remove(|entry| entry.hash == hash).pop() else {
         return false;
     };
-    let mut entry = entries.remove(index);
     entry.copied_at = SystemTime::now();
-    entries.insert(0, entry);
+    entries.push(entry);
     true
 }
 
@@ -391,6 +382,8 @@ fn fnv1a(bytes: &[u8]) -> u64 {
 }
 
 async fn wl_paste(args: &[&str]) -> anyhow::Result<Vec<u8>> {
+    // Not `process::output`: a source that never writes would hang it, and
+    // `kill_on_drop` ends it with the run.
     let output = Command::new("wl-paste")
         .args(args)
         .stdin(Stdio::null())
@@ -419,6 +412,7 @@ async fn read_text(mime: &str) -> anyhow::Result<String> {
 /// `wl-copy` forks to serve the selection, so this returns once it has the
 /// data.
 async fn wl_copy(mime: &str, bytes: &[u8]) -> anyhow::Result<()> {
+    // Not `process::output`: the data goes through a stdin pipe.
     let mut child = Command::new("wl-copy")
         .args(["--type", mime])
         .stdin(Stdio::piped())
@@ -455,7 +449,7 @@ mod tests {
 
     #[test]
     fn a_repeat_copy_moves_to_the_front() {
-        let mut entries = vec![entry(3, "c"), entry(2, "b"), entry(1, "a")];
+        let mut entries = vec![entry(3, "c"), entry(2, "b"), entry(1, "a")].into();
         assert!(promote(&mut entries, fnv1a(b"a")));
         let ids: Vec<_> = entries.iter().map(|e| e.id).collect();
         assert_eq!(ids, [1, 3, 2]);

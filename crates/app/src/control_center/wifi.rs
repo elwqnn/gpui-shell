@@ -6,23 +6,22 @@
 
 use std::rc::Rc;
 
-use gpui::{AnyElement, Context, FocusHandle, KeyDownEvent, Window, div, prelude::*};
+use gpui::{
+    AnyElement, Context, Entity, FocusHandle, Focusable, Subscription, Window, div, prelude::*,
+};
 use services::{AccessPoint, NetworkCommand, NetworkData, WifiAttempt, WifiAttemptStatus};
-use ui::patterns::Handler;
+use ui::Handler;
 use ui::patterns::control_center::{
     NetworkRow, NetworkState, PasswordPrompt, WifiCard, password_card, wifi_card,
 };
-use ui::{InputBuffer, render_masked_input_line};
+use ui::{StyledExt, TextField, TextRole};
 
-use crate::icons;
-use crate::keybinds::{
-    Backspace, Cancel, Confirm, CursorLeft, CursorRight, DeleteWordBack, SelectAll, SelectLeft,
-    SelectRight, SelectWordLeft, SelectWordRight, WordLeft, WordRight,
-};
-use crate::state::{AppState, watch};
+use crate::keybinds::{Cancel, Confirm};
+use crate::state::{AppState, Command, Watched};
+use crate::status::{connection, icons};
 
 pub struct WifiSection {
-    focus_handle: FocusHandle,
+    network: Watched<NetworkData>,
     /// Gets focus back when the prompt closes.
     parent_focus: FocusHandle,
     prompt: Option<Prompt>,
@@ -34,7 +33,8 @@ pub struct WifiSection {
 
 struct Prompt {
     ssid: String,
-    input: InputBuffer,
+    field: Entity<TextField>,
+    _observe: Subscription,
 }
 
 enum PendingFocus {
@@ -44,22 +44,26 @@ enum PendingFocus {
 
 impl WifiSection {
     pub fn new(parent_focus: FocusHandle, cx: &mut Context<Self>) -> Self {
-        let network = AppState::network(cx);
-        let attempt = network.get().wifi_attempt;
+        let network = Watched::new_with(
+            cx,
+            AppState::network,
+            |this| &mut this.network,
+            |this, _, cx| {
+                let data = NetworkData::clone(&this.network);
+                this.on_network(&data, cx);
+            },
+        );
+        let attempt = network.wifi_attempt.clone();
         // An outcome left from an earlier visit; a running attempt keeps going.
         if attempt
             .as_ref()
             .is_some_and(|a| a.status != WifiAttemptStatus::Connecting)
         {
-            network.dispatch(NetworkCommand::DismissWifiAttempt);
+            AppState::network(cx).dispatch(NetworkCommand::DismissWifiAttempt);
         }
-        watch(cx, network.subscribe(), |this, data, cx| {
-            this.on_network(&data);
-            cx.notify();
-        });
 
         Self {
-            focus_handle: cx.focus_handle(),
+            network,
             parent_focus,
             prompt: None,
             pending_focus: None,
@@ -67,9 +71,9 @@ impl WifiSection {
         }
     }
 
-    fn on_network(&mut self, data: &NetworkData) {
+    fn on_network(&mut self, data: &NetworkData, cx: &mut Context<Self>) {
         if let Some(prompt) = &self.prompt
-            && connected_ssid(data).as_deref() == Some(prompt.ssid.as_str())
+            && data.wifi_ssid() == Some(prompt.ssid.as_str())
         {
             self.close_prompt();
         }
@@ -90,14 +94,23 @@ impl WifiSection {
                 .iter()
                 .any(|ap| &ap.ssid == ssid && !ap.public)
         {
-            self.open_prompt(ssid.clone());
+            self.open_prompt(ssid.clone(), cx);
         }
     }
 
-    fn open_prompt(&mut self, ssid: String) {
+    fn open_prompt(&mut self, ssid: String, cx: &mut Context<Self>) {
+        let field = cx.new(|cx| {
+            TextField::new(cx)
+                .bare()
+                .masked('•')
+                .placeholder("Password")
+        });
+        // The Connect button follows the field's emptiness.
+        let _observe = cx.observe(&field, |_, _, cx| cx.notify());
         self.prompt = Some(Prompt {
             ssid,
-            input: InputBuffer::default(),
+            field,
+            _observe,
         });
         self.pending_focus = Some(PendingFocus::Prompt);
     }
@@ -116,7 +129,7 @@ impl WifiSection {
 
     fn select_network(&mut self, ap: &AccessPoint, cx: &mut Context<Self>) {
         if !ap.public && !ap.known {
-            self.open_prompt(ap.ssid.clone());
+            self.open_prompt(ap.ssid.clone(), cx);
         } else {
             self.close_prompt();
             // Known networks connect with NM's saved credentials.
@@ -129,71 +142,47 @@ impl WifiSection {
     }
 
     fn submit(&mut self, cx: &mut Context<Self>) {
-        let network = AppState::network(cx);
         let Some(prompt) = &self.prompt else {
             return;
         };
-        if prompt.input.is_empty() || is_connecting(&network.get(), &prompt.ssid) {
+        let password = prompt.field.read(cx).committed();
+        if password.is_empty() || is_connecting(&self.network, &prompt.ssid) {
             return;
         }
-        network.dispatch(NetworkCommand::Connect {
+        AppState::network(cx).dispatch(NetworkCommand::Connect {
             ssid: prompt.ssid.clone(),
-            password: Some(prompt.input.text().to_string()),
+            password: Some(password),
         });
-    }
-
-    fn edit(&mut self, cx: &mut Context<Self>, edit: impl FnOnce(&mut InputBuffer)) {
-        if let Some(prompt) = &mut self.prompt {
-            edit(&mut prompt.input);
-            cx.notify();
-        }
-    }
-
-    fn on_key_down(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) {
-        let keystroke = &event.keystroke;
-        if keystroke.modifiers.control || keystroke.modifiers.alt {
-            return;
-        }
-        let ch = keystroke
-            .key_char
-            .as_ref()
-            .and_then(|s| s.chars().next())
-            .or_else(|| {
-                let mut chars = keystroke.key.chars();
-                chars.next().filter(|_| chars.next().is_none())
-            });
-        if let Some(ch) = ch.filter(|ch| !ch.is_control()) {
-            self.edit(cx, |input| input.insert_str(&ch.to_string()));
-        }
     }
 }
 
 impl Render for WifiSection {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         match self.pending_focus.take() {
-            Some(PendingFocus::Prompt) => self.focus_handle.focus(window, cx),
+            Some(PendingFocus::Prompt) => {
+                if let Some(prompt) = &self.prompt {
+                    prompt.field.focus_handle(cx).focus(window, cx);
+                }
+            }
             Some(PendingFocus::Parent) => self.parent_focus.focus(window, cx),
             None => {}
         }
 
-        let network = AppState::network(cx).get();
+        let network = &*self.network;
         // The prompt takes the whole section, so the list cannot reorder
         // under it.
         if self.prompt.is_some() {
-            return self.render_prompt(&network, cx);
+            return self.render_prompt(network, cx);
         }
 
-        let connected = connected_ssid(&network);
+        let connected = network.wifi_ssid();
         let service = AppState::network(cx).clone();
-        let command = |command: NetworkCommand| -> Handler {
-            let service = service.clone();
-            Rc::new(move |_, _| service.dispatch(command.clone()))
-        };
+        let command = |command: NetworkCommand| service.command(command);
 
         let mut aps = network.wireless_access_points.clone();
         aps.sort_by_key(|ap| {
             (
-                connected.as_ref() != Some(&ap.ssid),
+                connected != Some(ap.ssid.as_str()),
                 std::cmp::Reverse(ap.strength),
             )
         });
@@ -201,23 +190,7 @@ impl Render for WifiSection {
         let rows: Vec<NetworkRow> = aps
             .into_iter()
             .map(|ap| {
-                let attempt = network
-                    .wifi_attempt
-                    .as_ref()
-                    .filter(|a| a.ssid == ap.ssid)
-                    .map(|a| &a.status);
-                let state = if connected.as_ref() == Some(&ap.ssid) {
-                    NetworkState::Connected
-                } else {
-                    match attempt {
-                        Some(WifiAttemptStatus::Connecting) => NetworkState::Connecting,
-                        // Open networks get no prompt, so say it here.
-                        Some(_) => NetworkState::Failed,
-                        None if ap.known => NetworkState::Saved,
-                        None if !ap.public => NetworkState::Secured,
-                        None => NetworkState::Open,
-                    }
-                };
+                let state = connection::ap_state(&ap, network.wifi_attempt.as_ref(), connected);
                 let selectable =
                     !matches!(state, NetworkState::Connected | NetworkState::Connecting);
                 let entity = entity.clone();
@@ -281,7 +254,7 @@ impl WifiSection {
             _ => None,
         };
         let detail = match ap {
-            Some(ap) => format!("Secured · signal {}", ui::format_percent(ap.strength)),
+            Some(ap) => format!("Secured · signal {}", ui::format::percent(ap.strength)),
             None => "Out of range".to_string(),
         };
         let entity = cx.entity().downgrade();
@@ -292,72 +265,30 @@ impl WifiSection {
             })
         };
 
+        let empty = prompt.field.read(cx).value().is_empty();
         let card = password_card(
             PasswordPrompt {
                 ssid: prompt.ssid.clone().into(),
                 detail: detail.into(),
-                field: render_masked_input_line(&prompt.input, "Password", '•', cx),
+                field: div()
+                    .w_full()
+                    .when(!empty, |el| el.text_role(TextRole::DataMd))
+                    .child(prompt.field.clone())
+                    .into_any_element(),
                 error: error.map(Into::into),
                 connecting,
-                can_submit: !connecting && !prompt.input.is_empty(),
+                can_submit: !connecting && !empty,
                 on_cancel: Some(on(Self::cancel_prompt)),
                 on_connect: Some(on(Self::submit)),
             },
             cx,
         );
         card.id("wifi-password")
-            .track_focus(&self.focus_handle)
             .key_context("WifiPassword")
-            .on_action(
-                cx.listener(|this, _: &Backspace, _, cx| this.edit(cx, InputBuffer::backspace)),
-            )
-            .on_action(cx.listener(|this, _: &DeleteWordBack, _, cx| {
-                this.edit(cx, InputBuffer::delete_word_back)
-            }))
-            .on_action(
-                cx.listener(|this, _: &CursorLeft, _, cx| this.edit(cx, |i| i.move_left(false))),
-            )
-            .on_action(
-                cx.listener(|this, _: &CursorRight, _, cx| this.edit(cx, |i| i.move_right(false))),
-            )
-            .on_action(
-                cx.listener(|this, _: &WordLeft, _, cx| this.edit(cx, |i| i.move_word_left(false))),
-            )
-            .on_action(
-                cx.listener(|this, _: &WordRight, _, cx| {
-                    this.edit(cx, |i| i.move_word_right(false))
-                }),
-            )
-            .on_action(cx.listener(|this, _: &SelectWordLeft, _, cx| {
-                this.edit(cx, |i| i.move_word_left(true))
-            }))
-            .on_action(cx.listener(|this, _: &SelectWordRight, _, cx| {
-                this.edit(cx, |i| i.move_word_right(true))
-            }))
-            .on_action(
-                cx.listener(|this, _: &SelectLeft, _, cx| this.edit(cx, |i| i.move_left(true))),
-            )
-            .on_action(
-                cx.listener(|this, _: &SelectRight, _, cx| this.edit(cx, |i| i.move_right(true))),
-            )
-            .on_action(
-                cx.listener(|this, _: &SelectAll, _, cx| this.edit(cx, InputBuffer::select_all)),
-            )
             .on_action(cx.listener(|this, _: &Cancel, _, cx| this.cancel_prompt(cx)))
             .on_action(cx.listener(|this, _: &Confirm, _, cx| this.submit(cx)))
-            .on_key_down(
-                cx.listener(|this, event: &KeyDownEvent, _, cx| this.on_key_down(event, cx)),
-            )
             .into_any_element()
     }
-}
-
-/// SSID of the active WiFi connection.
-fn connected_ssid(data: &NetworkData) -> Option<String> {
-    data.active_connections.iter().find_map(|c| match c {
-        services::ActiveConnectionInfo::WiFi { name, .. } => Some(name.clone()),
-        _ => None,
-    })
 }
 
 fn is_connecting(data: &NetworkData, ssid: &str) -> bool {

@@ -1,4 +1,4 @@
-use gpui::{App, KeyBinding, actions};
+use gpui::{App, KeyBinding, KeyContext, Keymap, Keystroke, actions};
 
 // Shared keyboard actions used across views.
 actions!(
@@ -15,19 +15,6 @@ actions!(
         CursorDown,
         PageUp,
         PageDown,
-        // Editing
-        Backspace,
-        DeleteWordBack,
-        // Cursor movement / selection
-        CursorLeft,
-        CursorRight,
-        WordLeft,
-        WordRight,
-        SelectAll,
-        SelectWordLeft,
-        SelectWordRight,
-        SelectLeft,
-        SelectRight,
     ]
 );
 
@@ -35,11 +22,7 @@ pub fn register(cx: &mut App) {
     // Launcher bindings (arrows + safe vim-ish defaults).
     cx.bind_keys([
         KeyBinding::new("escape", Cancel, Some("Launcher")),
-        KeyBinding::new("enter", Confirm, Some("Launcher")),
-        KeyBinding::new("shift-enter", SecondaryConfirm, Some("Launcher")),
         KeyBinding::new("tab", ToggleActions, Some("Launcher")),
-        KeyBinding::new("up", CursorUp, Some("Launcher")),
-        KeyBinding::new("down", CursorDown, Some("Launcher")),
         KeyBinding::new("pageup", PageUp, Some("Launcher")),
         KeyBinding::new("pagedown", PageDown, Some("Launcher")),
         KeyBinding::new("ctrl-k", CursorUp, Some("Launcher")),
@@ -48,22 +31,15 @@ pub fn register(cx: &mut App) {
         KeyBinding::new("ctrl-n", CursorDown, Some("Launcher")),
         KeyBinding::new("ctrl-u", PageUp, Some("Launcher")),
         KeyBinding::new("ctrl-d", PageDown, Some("Launcher")),
-        KeyBinding::new("backspace", Backspace, Some("Launcher")),
-        KeyBinding::new("ctrl-backspace", DeleteWordBack, Some("Launcher")),
-        KeyBinding::new("left", CursorLeft, Some("Launcher")),
-        KeyBinding::new("right", CursorRight, Some("Launcher")),
-        KeyBinding::new("ctrl-left", WordLeft, Some("Launcher")),
-        KeyBinding::new("ctrl-right", WordRight, Some("Launcher")),
-        KeyBinding::new("ctrl-shift-left", SelectWordLeft, Some("Launcher")),
-        KeyBinding::new("ctrl-shift-right", SelectWordRight, Some("Launcher")),
-        KeyBinding::new("ctrl-b", WordLeft, Some("Launcher")),
-        KeyBinding::new("ctrl-w", WordRight, Some("Launcher")),
-        KeyBinding::new("ctrl-a", SelectAll, Some("Launcher")),
-        KeyBinding::new("shift-left", SelectLeft, Some("Launcher")),
-        KeyBinding::new("shift-right", SelectRight, Some("Launcher")),
-        KeyBinding::new("ctrl-f", CursorRight, Some("Launcher")),
-        KeyBinding::new("ctrl-h", CursorLeft, Some("Launcher")),
-        KeyBinding::new("ctrl-l", CursorRight, Some("Launcher")),
+        // The query field binds these keys too; the list takes them.
+        KeyBinding::new("enter", Confirm, Some("Launcher > TextField")),
+        KeyBinding::new(
+            "shift-enter",
+            SecondaryConfirm,
+            Some("Launcher > TextField"),
+        ),
+        KeyBinding::new("up", CursorUp, Some("Launcher > TextField")),
+        KeyBinding::new("down", CursorDown, Some("Launcher > TextField")),
     ]);
 
     cx.bind_keys([KeyBinding::new("escape", Cancel, Some("DockContextMenu"))]);
@@ -71,22 +47,37 @@ pub fn register(cx: &mut App) {
     // Control Center WiFi password prompt.
     cx.bind_keys([
         KeyBinding::new("escape", Cancel, Some("WifiPassword")),
-        KeyBinding::new("enter", Confirm, Some("WifiPassword")),
-        KeyBinding::new("backspace", Backspace, Some("WifiPassword")),
-        KeyBinding::new("ctrl-backspace", DeleteWordBack, Some("WifiPassword")),
-        KeyBinding::new("left", CursorLeft, Some("WifiPassword")),
-        KeyBinding::new("right", CursorRight, Some("WifiPassword")),
-        KeyBinding::new("ctrl-left", WordLeft, Some("WifiPassword")),
-        KeyBinding::new("ctrl-right", WordRight, Some("WifiPassword")),
-        KeyBinding::new("ctrl-shift-left", SelectWordLeft, Some("WifiPassword")),
-        KeyBinding::new("ctrl-shift-right", SelectWordRight, Some("WifiPassword")),
-        KeyBinding::new("ctrl-b", WordLeft, Some("WifiPassword")),
-        KeyBinding::new("ctrl-w", WordRight, Some("WifiPassword")),
-        KeyBinding::new("ctrl-a", SelectAll, Some("WifiPassword")),
-        KeyBinding::new("shift-left", SelectLeft, Some("WifiPassword")),
-        KeyBinding::new("shift-right", SelectRight, Some("WifiPassword")),
-        KeyBinding::new("ctrl-f", CursorRight, Some("WifiPassword")),
-        KeyBinding::new("ctrl-h", CursorLeft, Some("WifiPassword")),
-        KeyBinding::new("ctrl-l", CursorRight, Some("WifiPassword")),
+        KeyBinding::new("enter", Confirm, Some("WifiPassword > TextField")),
     ]);
+}
+
+/// Whether a binding other than a text field's takes `keystroke` here: then
+/// it beats an item shortcut, as `ctrl-d` paging does in `;clip`.
+pub fn shell_binds(keymap: &Keymap, keystroke: &Keystroke, contexts: &[KeyContext]) -> bool {
+    keymap
+        .bindings_for_input(std::slice::from_ref(keystroke), contexts)
+        .0
+        .iter()
+        .any(|binding| !binding.action().name().starts_with("ui_text_field::"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn launcher_bindings_beat_item_shortcuts_and_text_chords_do_not() {
+        let keymap = Keymap::new(vec![
+            KeyBinding::new("ctrl-d", PageDown, Some("Launcher")),
+            KeyBinding::new("alt-left", ui::text_field::WordLeft, Some("TextField")),
+        ]);
+        let contexts = [
+            KeyContext::parse("Launcher").unwrap(),
+            KeyContext::parse("TextField").unwrap(),
+        ];
+        let binds = |key| shell_binds(&keymap, &Keystroke::parse(key).unwrap(), &contexts);
+        assert!(binds("ctrl-d"));
+        assert!(!binds("alt-left"));
+        assert!(!binds("ctrl-e"));
+    }
 }

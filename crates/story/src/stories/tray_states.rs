@@ -27,13 +27,13 @@ fn menu() -> Vec<TrayRow> {
         TrayRow::Separator,
         TrayRow::Item(TrayMenuItem {
             selected: true,
-            ..item(2, "Mute", MenuCheck::Check)
+            ..item(2, "Mute", MenuCheck::Check(ToggleState::Selected))
         }),
-        row(3, "Deafen", MenuCheck::Off),
+        row(3, "Deafen", MenuCheck::Check(ToggleState::Unselected)),
         TrayRow::Separator,
-        row(4, "Online", MenuCheck::Radio),
-        row(5, "Idle", MenuCheck::RadioOff),
-        row(6, "Invisible", MenuCheck::RadioOff),
+        row(4, "Online", MenuCheck::Radio(ToggleState::Selected)),
+        row(5, "Idle", MenuCheck::Radio(ToggleState::Unselected)),
+        row(6, "Invisible", MenuCheck::Radio(ToggleState::Unselected)),
         TrayRow::Separator,
         TrayRow::Item(TrayMenuItem {
             disabled: true,
@@ -60,9 +60,9 @@ fn submenu() -> Vec<TrayRow> {
         row(1, "Open Vesktop", MenuCheck::None),
         TrayRow::Separator,
         parent(2, "Status", true),
-        child(3, "Online", MenuCheck::Radio),
-        child(4, "Idle", MenuCheck::RadioOff),
-        child(5, "Invisible", MenuCheck::RadioOff),
+        child(3, "Online", MenuCheck::Radio(ToggleState::Selected)),
+        child(4, "Idle", MenuCheck::Radio(ToggleState::Unselected)),
+        child(5, "Invisible", MenuCheck::Radio(ToggleState::Unselected)),
         parent(6, "Audio", false),
         TrayRow::Separator,
         row(7, "Quit", MenuCheck::None),
@@ -71,8 +71,8 @@ fn submenu() -> Vec<TrayRow> {
 
 fn tray(rows: fn() -> Vec<TrayRow>, cx: &mut App) -> AnyView {
     panel_story(
-        |s| s.tray_width,
-        None,
+        ui::patterns::tray::menu_size,
+        false,
         move |scroll| TrayMenu {
             scroll: scroll.clone(),
             rows: rows(),

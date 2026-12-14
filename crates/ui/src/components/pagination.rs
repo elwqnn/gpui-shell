@@ -2,17 +2,18 @@
 
 use std::rc::Rc;
 
+use crate::components::button::{ButtonCommon, ButtonLike, ButtonStyle};
 use crate::theme::{ActiveTheme, Color, Radius, Spacing, border_width, dimension};
 use gpui::{
-    App, ElementId, IntoElement, RenderOnce, SharedString, Styled, Window, div, prelude::*,
+    App, ElementId, IntoElement, RenderOnce, SharedString, Styled, Window, div, prelude::*, px,
 };
 
 use crate::components::icon::{Icon, IconName, IconSize};
 use crate::components::label::{Label, LabelCommon};
 use crate::components::stack::h_flex;
 use crate::theme::TextSize;
-use crate::traits::Disableable;
 use crate::traits::handlers::UsizeHandler;
+use crate::traits::{Clickable, Disableable};
 
 /// Internal representation of a slot in the page row.
 #[derive(Debug, Clone)]
@@ -141,33 +142,20 @@ impl RenderOnce for Pagination {
                           target_page: usize,
                           enabled: bool,
                           handler: &Option<UsizeHandler>| {
-            let btn = div()
-                .id(SharedString::from(format!("{}-{}", self.id, id_suffix)))
-                .size(btn_size)
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(radius)
-                .border(border_width())
-                .border_color(colors.border_variant)
+            ButtonLike::new(SharedString::from(format!("{}-{}", self.id, id_suffix)))
+                .style(ButtonStyle::OutlinedGhost)
+                .width(btn_size)
+                .height(btn_size)
+                .radius(radius)
+                .disabled(!enabled || self.disabled)
                 .child(Icon::new(icon).size(IconSize::XSmall).color(if enabled {
                     Color::Default
                 } else {
                     Color::Disabled
-                }));
-
-            if enabled && !self.disabled {
-                let btn = btn
-                    .cursor_pointer()
-                    .hover(|s| s.bg(colors.ghost_element_hover));
-                if let Some(h) = handler.clone() {
-                    btn.on_click(move |_, window, cx| h(target_page, window, cx))
-                } else {
-                    btn
-                }
-            } else {
-                btn
-            }
+                }))
+                .when_some(handler.clone(), |this, h| {
+                    this.on_click(move |_, window, cx| h(target_page, window, cx))
+                })
         };
 
         let prev = nav_button(
@@ -195,44 +183,35 @@ impl RenderOnce for Pagination {
             .children(slots.into_iter().map(|slot| {
                 match slot {
                     PageSlot::Page(page) => {
-                        let is_current = page == current;
-                        let btn = div()
-                            .id(SharedString::from(format!("{}-p{}", self.id, page)))
-                            .min_w(btn_size)
-                            .h(btn_size)
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .rounded(radius)
-                            .border(border_width())
-                            .px(Spacing::XSmall.pixels());
-
-                        let btn = if is_current {
-                            btn.bg(colors.accent).border_color(colors.accent).child(
-                                Label::new(format!("{page}"))
-                                    .size(TextSize::Small)
-                                    .color(Color::Custom(colors.background)),
-                            )
-                        } else {
-                            let btn = btn.border_color(colors.border_variant).child(
-                                Label::new(format!("{page}"))
-                                    .size(TextSize::Small)
-                                    .color(Color::Default),
-                            );
-                            if !self.disabled {
-                                let btn = btn
-                                    .cursor_pointer()
-                                    .hover(|s| s.bg(colors.ghost_element_hover));
-                                if let Some(h) = self.on_click.clone() {
-                                    btn.on_click(move |_, window, cx| h(page, window, cx))
-                                } else {
-                                    btn
-                                }
-                            } else {
-                                btn
-                            }
-                        };
-                        btn.into_any_element()
+                        let label = Label::new(format!("{page}")).size(TextSize::Small);
+                        if page == current {
+                            // The current page is a marker, not a button.
+                            return div()
+                                .min_w(btn_size)
+                                .h(btn_size)
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .rounded(radius)
+                                .border(border_width())
+                                .px(Spacing::XSmall.pixels())
+                                .bg(colors.accent)
+                                .border_color(colors.accent)
+                                .child(label.color(Color::Custom(colors.background)))
+                                .into_any_element();
+                        }
+                        ButtonLike::new(SharedString::from(format!("{}-p{}", self.id, page)))
+                            .style(ButtonStyle::OutlinedGhost)
+                            .min_width(btn_size)
+                            .height(btn_size)
+                            .radius(radius)
+                            .padding(Spacing::XSmall.pixels(), px(0.))
+                            .disabled(self.disabled)
+                            .child(label.color(Color::Default))
+                            .when_some(self.on_click.clone(), |this, h| {
+                                this.on_click(move |_, window, cx| h(page, window, cx))
+                            })
+                            .into_any_element()
                     }
                     PageSlot::Ellipsis => div()
                         .min_w(btn_size)

@@ -2,13 +2,12 @@
 //! after. Enter runs the first action, Shift+Enter the second, Tab opens them
 //! all.
 
-use std::process::Command;
 use std::rc::Rc;
 
 use gpui::{App, AppContext, ClipboardItem, Context, Keystroke, SharedString, Window};
 use ui::IconName;
 
-use super::page::{LauncherPage, Page};
+use super::page::{LauncherPage, Module, ModuleId, Page};
 
 /// Where the launcher goes after an action.
 pub enum Outcome {
@@ -22,9 +21,15 @@ pub enum Outcome {
     PopToRoot,
     /// Replace the whole input, prefix included. Leaves pushed pages first.
     SetQuery(String),
+    /// Scope to a module with this query, whatever its prefix is now.
+    Open(ModuleId, String),
 }
 
 impl Outcome {
+    pub fn open<M: Module>(query: impl Into<String>) -> Self {
+        Outcome::Open(M::DESCRIPTOR.id, query.into())
+    }
+
     pub fn push<P: LauncherPage>(page: gpui::Entity<P>) -> Self {
         Outcome::Push(Page::new(page))
     }
@@ -96,9 +101,7 @@ impl Action {
     pub fn open(target: impl Into<SharedString>) -> Self {
         let target = target.into();
         Self::new("Open", move |_, _| {
-            let mut open = Command::new("xdg-open");
-            open.arg(target.as_ref());
-            if let Err(err) = services::spawn_reaped(open, "xdg-open") {
+            if let Err(err) = services::process::spawn("xdg-open", &[target.as_ref()]) {
                 tracing::warn!("Failed to open {target}: {err}");
             }
             Outcome::Close

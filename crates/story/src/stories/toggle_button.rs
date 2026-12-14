@@ -50,7 +50,7 @@ impl Render for ToggleButtonStory {
                                 ToggleButtonSimple::new("Month", |_, _, _| {}),
                             ],
                         )
-                        .style(ToggleButtonGroupStyle::Outlined)
+                        .style(GroupStyle::Outlined)
                         .selected_index(0)
                         .into_any_element(),
                     ),
@@ -63,7 +63,7 @@ impl Render for ToggleButtonStory {
                                 ToggleButtonSimple::new("Off", |_, _, _| {}),
                             ],
                         )
-                        .style(ToggleButtonGroupStyle::Outlined)
+                        .style(GroupStyle::Outlined)
                         .selected_index(0)
                         .into_any_element(),
                     ),
@@ -82,7 +82,7 @@ impl Render for ToggleButtonStory {
                                 ToggleButtonSimple::new("Archived", |_, _, _| {}),
                             ],
                         )
-                        .style(ToggleButtonGroupStyle::Filled)
+                        .style(GroupStyle::Filled)
                         .selected_index(2)
                         .into_any_element(),
                     ),
@@ -95,7 +95,7 @@ impl Render for ToggleButtonStory {
                                 ToggleButtonWithIcon::new("Preview", IconName::Eye, |_, _, _| {}),
                             ],
                         )
-                        .style(ToggleButtonGroupStyle::Filled)
+                        .style(GroupStyle::Filled)
                         .selected_index(0)
                         .into_any_element(),
                     ),
@@ -114,7 +114,7 @@ impl Render for ToggleButtonStory {
                         ],
                     )
                     .auto_width()
-                    .style(ToggleButtonGroupStyle::Outlined)
+                    .style(GroupStyle::Outlined)
                     .selected_index(1)
                     .into_any_element(),
                 )],

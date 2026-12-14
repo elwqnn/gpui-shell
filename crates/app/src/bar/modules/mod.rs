@@ -1,5 +1,5 @@
-//! Bar widgets. Each directory is one widget with a [`BarWidgetDescriptor`];
-//! adding one is a directory plus a line in [`REGISTRY`].
+//! Bar widgets. A new one is a directory, a line in [`REGISTRY`] and, with
+//! settings, a `ModulesConfig` field.
 
 mod active_window;
 mod battery;
@@ -22,7 +22,6 @@ pub use launcher_btn::LauncherBtnConfig;
 pub use mpris::MprisConfig;
 pub use settings::SettingsConfig;
 pub use sysinfo::SysInfoConfig;
-pub use tray::TrayConfig;
 pub(crate) use ui::patterns::BarCtx;
 pub(crate) use widget::{BarWidget, boxed};
 pub use widget::{BarWidgetDescriptor, BarWidgetMeta, Widget};
@@ -100,6 +99,22 @@ mod tests {
                 .filter(|w| w.meta.matches(meta.name))
                 .count();
             assert_eq!(hits, 1, "{} is claimed by {hits} widgets", meta.name);
+        }
+    }
+
+    /// `ModulesConfig` keeps named fields for serde; each settings row
+    /// edits one of them, unless it edits a theme token.
+    #[test]
+    fn settings_edit_a_config_table() {
+        let config = crate::bar::config::ModulesConfig::default();
+        let table: toml::Table = toml::from_str(&toml::to_string(&config).unwrap()).unwrap();
+        for w in &REGISTRY {
+            let Some(field) = w.settings.map(|settings| settings(w.meta.label)) else {
+                continue;
+            };
+            if field.token.is_none() {
+                assert!(table.contains_key(field.key), "{}", field.key);
+            }
         }
     }
 

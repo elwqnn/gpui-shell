@@ -1,9 +1,9 @@
 //! [`IconButton`] - icon-only button, square or round.
 
-use crate::theme::{Color, Radius, dimension};
+use crate::theme::{Color, Radius};
 use gpui::{
     AnyView, App, ClickEvent, CursorStyle, ElementId, FocusHandle, IntoElement, ParentElement,
-    Pixels, RenderOnce, Window,
+    RenderOnce, Window,
 };
 
 use crate::components::button::button_like::{
@@ -142,8 +142,8 @@ impl RenderOnce for IconButton {
             .selected_style
             .filter(|_| is_selected)
             .unwrap_or(self.base.style);
-        let (side, radius, glyph) = metrics_for(size);
-        let icon_size = self.icon_size.unwrap_or(glyph);
+        let side = size.height();
+        let icon_size = self.icon_size.unwrap_or(size.icon_size(true));
 
         // Disabled always wins; otherwise a caller-supplied `icon_color`
         // overrides the state-derived default.
@@ -174,28 +174,8 @@ impl RenderOnce for IconButton {
             .radius(if self.round {
                 Radius::Full.pixels()
             } else {
-                radius
+                size.radius()
             })
             .child(icon)
-    }
-}
-
-fn metrics_for(size: ButtonSize) -> (Pixels, Pixels, IconSize) {
-    match size {
-        ButtonSize::Compact => (
-            dimension(|s| s.control_small),
-            Radius::Small.pixels(),
-            IconSize::XSmall,
-        ),
-        ButtonSize::Default => (
-            dimension(|s| s.control_medium),
-            Radius::Large.pixels(),
-            IconSize::Medium,
-        ),
-        ButtonSize::Large => (
-            dimension(|s| s.control_xlarge),
-            Radius::XLarge.pixels(),
-            IconSize::Large,
-        ),
     }
 }

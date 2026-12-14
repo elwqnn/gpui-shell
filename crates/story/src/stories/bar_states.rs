@@ -1,7 +1,7 @@
 use gpui::{Div, ElementId, Global, Pixels, Size, Stateful, div};
 use ui::patterns::bar::parts;
 use ui::patterns::frame::{self, FrameSides};
-use ui::patterns::{BarEdge, BarSpec, BarSurface, BatteryTone, Chrome, IslandMember, ScreenFrame};
+use ui::patterns::{BarEdge, BarSpec, BarSurface, Chrome, IslandMember, ScreenFrame};
 
 use crate::prelude::*;
 
@@ -30,7 +30,7 @@ struct Fixture {
     media: Option<(&'static str, &'static str)>,
     tray: &'static [IconName],
     privacy: &'static [IconName],
-    battery: (Option<IconName>, IconName, u32, BatteryTone),
+    battery: (Option<IconName>, IconName, u32, Level),
     unread: usize,
 }
 
@@ -41,7 +41,7 @@ const DEFAULT: Fixture = Fixture {
     media: None,
     tray: &[IconName::Inbox, IconName::Folder, IconName::Moon],
     privacy: &[],
-    battery: (None, IconName::BatteryFull, 99, BatteryTone::Normal),
+    battery: (None, IconName::BatteryFull, 99, Level::Neutral),
     unread: 0,
 };
 
@@ -67,7 +67,7 @@ const BUSY: Fixture = Fixture {
         Some(IconName::Leaf),
         IconName::BatteryLow,
         12,
-        BatteryTone::Low,
+        Level::Warning,
     ),
     unread: 3,
 };
@@ -89,7 +89,7 @@ fn bar(fixture: &Fixture, spec: BarSpec, cx: &App) -> BarSurface {
         if vertical {
             value.to_string()
         } else {
-            ui::format_percent(value)
+            ui::format::percent(value)
         }
     };
 
@@ -104,8 +104,13 @@ fn bar(fixture: &Fixture, spec: BarSpec, cx: &App) -> BarSurface {
         ))
     });
     let stats = parts::stats(ctx)
-        .child(parts::stat(ctx, IconName::Cpu, percent(12), None))
-        .child(parts::stat(ctx, IconName::MemoryStick, percent(38), None));
+        .child(parts::stat(ctx, IconName::Cpu, percent(12), Level::Neutral))
+        .child(parts::stat(
+            ctx,
+            IconName::MemoryStick,
+            percent(38),
+            Level::Neutral,
+        ));
     let (icon, app, title) = fixture.window;
     let window = parts::window_title(ctx, Some(icon), Some(app.into()), title.into());
     let (track, artist) = fixture.media.unwrap_or_default();
@@ -115,8 +120,7 @@ fn bar(fixture: &Fixture, spec: BarSpec, cx: &App) -> BarSurface {
         Some(track.into()),
         Some(artist.into()),
         IconName::Play,
-        // The mpris widget's `max_width` default.
-        px(220.),
+        px(parts::MEDIA_MAX_WIDTH),
     );
     let tray = fixture.tray.iter().fold(parts::icon_row(ctx), |row, name| {
         row.child(parts::icon(ctx, *name, ctx.ink.muted))
@@ -136,7 +140,7 @@ fn bar(fixture: &Fixture, spec: BarSpec, cx: &App) -> BarSurface {
         Some(battery),
     );
     let status_chrome =
-        Chrome::STATUS.with_chips(!fixture.privacy.is_empty(), tone != BatteryTone::Normal);
+        Chrome::STATUS.with_chips(!fixture.privacy.is_empty(), tone != Level::Neutral);
     let clock: Vec<String> = if vertical {
         vec!["14".into(), "32".into()]
     } else {
@@ -144,7 +148,7 @@ fn bar(fixture: &Fixture, spec: BarSpec, cx: &App) -> BarSurface {
     };
     let bell = parts::bell(ctx, IconName::Bell, fixture.unread, 0);
 
-    spec.surface(ctx)
+    spec.surface(ctx, cx.theme().tokens())
         .start(parts::section(
             ctx,
             vec![

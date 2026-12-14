@@ -1,32 +1,32 @@
-pub mod config;
-
-use gpui::{App, Context};
+use gpui::{App, AppContext, Context};
 use services::{SysInfoData, SysInfoSample};
-use ui::{IconName, format_percent, format_rate};
+use ui::{IconName, format};
 
-use self::config::SysInfoConfig;
 use crate::launcher::action::{Action, ActionPanel};
 use crate::launcher::content::{
     Content, Hero, Inspector, Item, Lead, List, Meta, Section, action_rows,
 };
-use crate::launcher::page::{LauncherPage, ModuleDescriptor, ModuleMeta};
-use crate::state::{AppState, watch};
+use crate::launcher::modules::config::schema::Field;
+use crate::launcher::page::{Descriptor, LauncherPage, Module, ModuleMeta, Page};
+use crate::state::{AppState, Watched, watch};
 
 const GLYPH: IconName = IconName::GlyphPie;
 
-pub fn descriptor(config: &SysInfoConfig) -> ModuleDescriptor {
-    ModuleDescriptor::new(
-        ModuleMeta {
-            id: "sysinfo",
-            prefix: config.prefix.clone().into(),
-            aliases: config.aliases.clone(),
-            name: "System Info",
-            icon: GLYPH,
-            description: "CPU, memory, temperature, network and disks at a glance",
-        },
-        SysInfoModule::new,
-    )
-    .preview(preview)
+impl Module for SysInfoModule {
+    const DESCRIPTOR: Descriptor = Descriptor {
+        id: "sysinfo",
+        name: "System Info",
+        icon: GLYPH,
+        description: "CPU, memory, temperature, network and disks at a glance",
+        prefix: ";sys",
+        aliases: &[],
+        fallback: false,
+        search: None,
+        build: |_, cx| Page::new(cx.new(SysInfoModule::new)),
+        preview: Some(preview),
+        keys: |c| c.sysinfo.get(),
+        settings: |d| Field::nested(d.id, d.name, |c| &c.sysinfo, |c| &mut c.sysinfo),
+    };
 }
 
 fn preview(meta: &ModuleMeta, cx: &App) -> Inspector {
@@ -35,8 +35,8 @@ fn preview(meta: &ModuleMeta, cx: &App) -> Inspector {
     let (metrics, _) = metrics(&data, &sysinfo.history());
     let mut inspector = meta
         .inspector()
-        .fact("CPU", format_percent(data.cpu_usage))
-        .fact("Memory", format_percent(data.memory_usage));
+        .fact("CPU", format::percent(data.cpu_usage))
+        .fact("Memory", format::percent(data.memory_usage));
     if let Some(cpu) = metrics.into_iter().next() {
         inspector = inspector.hero(hero(&cpu));
     }
@@ -44,23 +44,19 @@ fn preview(meta: &ModuleMeta, cx: &App) -> Inspector {
 }
 
 pub struct SysInfoModule {
-    data: SysInfoData,
+    data: Watched<SysInfoData>,
     history: Vec<SysInfoSample>,
 }
 
 impl SysInfoModule {
     fn new(cx: &mut Context<Self>) -> Self {
         let subscriber = AppState::sysinfo(cx).clone();
-        watch(cx, subscriber.subscribe(), |this, data, cx| {
-            this.data = data;
-            cx.notify();
-        });
         watch(cx, subscriber.history_signal(), |this, history, cx| {
             this.history = history;
             cx.notify();
         });
         Self {
-            data: subscriber.get(),
+            data: Watched::new(cx, AppState::sysinfo, |this| &mut this.data),
             history: subscriber.history(),
         }
     }
@@ -103,9 +99,9 @@ fn percent(
         title: title.to_string(),
         subtitle,
         level: Some(value as f32 / 100.),
-        reading: format_percent(value),
+        reading: format::percent(value),
         history,
-        format: format_percent::<f32>,
+        format: format::percent::<f32>,
         facts: Vec::new(),
     }
 }
@@ -121,7 +117,7 @@ fn metrics(data: &SysInfoData, samples: &[SysInfoSample]) -> (Vec<Metric>, Vec<M
         data.cpu_usage,
         series(samples, |s| s.cpu_usage as f32),
     );
-    cpu.facts.push(("Load", format_percent(data.cpu_usage)));
+    cpu.facts.push(("Load", format::percent(data.cpu_usage)));
     cpu.facts.push(("Package", temperature.clone()));
 
     let mut memory = percent(
@@ -131,12 +127,10 @@ fn metrics(data: &SysInfoData, samples: &[SysInfoSample]) -> (Vec<Metric>, Vec<M
         data.memory_usage,
         series(samples, |s| s.memory_usage as f32),
     );
+    memory.facts.push(("Used", format::bytes(data.memory_used)));
     memory
         .facts
-        .push(("Used", format!("{:.1} GB", data.memory_used_gb)));
-    memory
-        .facts
-        .push(("Total", format!("{:.1} GB", data.memory_total_gb)));
+        .push(("Total", format::bytes(data.memory_total)));
 
     let mut swap = percent(
         "swap",
@@ -145,7 +139,7 @@ fn metrics(data: &SysInfoData, samples: &[SysInfoSample]) -> (Vec<Metric>, Vec<M
         data.swap_usage,
         series(samples, |s| s.swap_usage as f32),
     );
-    swap.facts.push(("Used", format_percent(data.swap_usage)));
+    swap.facts.push(("Used", format::percent(data.swap_usage)));
 
     let temperature_metric = Metric {
         id: "temperature",
@@ -166,14 +160,14 @@ fn metrics(data: &SysInfoData, samples: &[SysInfoSample]) -> (Vec<Metric>, Vec<M
         level: None,
         reading: format!(
             "{} / {}",
-            format_rate(net.download_speed),
-            format_rate(net.upload_speed)
+            format::rate(net.download_speed),
+            format::rate(net.upload_speed)
         ),
         history: series(samples, |s| s.network as f32),
-        format: format_rate::<f32>,
+        format: format::rate::<f32>,
         facts: vec![
-            ("Down", format_rate(net.download_speed)),
-            ("Up", format_rate(net.upload_speed)),
+            ("Down", format::rate(net.download_speed)),
+            ("Up", format::rate(net.upload_speed)),
             ("IP", net.ip.clone().unwrap_or_else(|| "none".into())),
         ],
     };
@@ -186,13 +180,13 @@ fn metrics(data: &SysInfoData, samples: &[SysInfoSample]) -> (Vec<Metric>, Vec<M
             title: disk.mount_point.clone(),
             subtitle: "Disk usage",
             level: Some(disk.usage_percent as f32 / 100.),
-            reading: format_percent(disk.usage_percent),
+            reading: format::percent(disk.usage_percent),
             history: Vec::new(),
-            format: format_percent::<f32>,
+            format: format::percent::<f32>,
             facts: vec![
-                ("Used", format!("{:.1} GB", disk.used_gb)),
-                ("Total", format!("{:.1} GB", disk.total_gb)),
-                ("Usage", format_percent(disk.usage_percent)),
+                ("Used", format::bytes(disk.used)),
+                ("Total", format::bytes(disk.total)),
+                ("Usage", format::percent(disk.usage_percent)),
             ],
         })
         .collect();

@@ -2,11 +2,12 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use gpui::div;
+use ui::Handler;
+use ui::patterns::Lead;
 use ui::patterns::notification::{
     NotificationCenterPanel, NotificationItem, NotificationPopup, PEEK_COUNT, popup_rest_height,
     popup_stack, popup_window_width,
 };
-use ui::patterns::{Handler, Lead};
 
 use crate::prelude::*;
 
@@ -36,7 +37,7 @@ fn item(
         body: body.to_string().into(),
         image: None,
         actions: Vec::new(),
-        critical: false,
+        level: Level::Neutral,
         close_icon: IconName::Close.into(),
         on_dismiss: Some(noop()),
         on_click: Some(noop()),
@@ -73,7 +74,7 @@ fn spotify(time: &str) -> NotificationItem {
 
 fn shell_error() -> NotificationItem {
     NotificationItem {
-        critical: true,
+        level: Level::Error,
         ..item(
             3,
             "GPUi Shell",
@@ -109,8 +110,8 @@ fn steam() -> NotificationItem {
 
 fn center(dnd: bool, items: fn() -> Vec<NotificationItem>, cx: &mut App) -> AnyView {
     panel_story(
-        |s| s.notification_center_width,
-        Some(|s| s.notification_center_height),
+        ui::patterns::notification::center_size,
+        true,
         move |scroll| NotificationCenterPanel {
             scroll: scroll.clone(),
             dnd,
@@ -207,7 +208,7 @@ pub fn critical(_: &mut Window, cx: &mut App) -> AnyView {
         || {
             vec![(
                 NotificationItem {
-                    critical: true,
+                    level: Level::Error,
                     ..signal("14:31")
                 },
                 None,
@@ -221,43 +222,43 @@ struct Toasts;
 
 impl Render for Toasts {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        v_flex()
-            .gap(Spacing::Large.pixels())
-            .children(
-                [
-                    (
-                        Severity::Info,
-                        "Update ready",
-                        "Version 0.9 installs on restart.",
-                    ),
-                    (Severity::Success, "Saved", "Your changes were saved."),
-                    (Severity::Warning, "Battery at 15%", "Plug in soon."),
-                    (
-                        Severity::Error,
-                        "Sync failed",
-                        "Check the network and retry.",
-                    ),
-                ]
-                .map(|(severity, title, body)| {
-                    Notification::new(severity, title)
-                        .description(body)
-                        .on_dismiss(|_, _, _| {})
-                }),
-            )
-            .child(div().w(popup_window_width()).child(popup_stack(
-                [NotificationPopup {
+        let toast = |id, level, summary: &str, body: &str| NotificationPopup {
+            item: NotificationItem {
+                level,
+                ..item(id, "System", None, "now", summary, body)
+            },
+            compact: true,
+            expiry: Some(0.7),
+            leaving: false,
+        };
+        div().w(popup_window_width()).child(popup_stack(
+            [
+                toast(
+                    1,
+                    Level::Accent,
+                    "Update ready",
+                    "Version 0.9 installs on restart.",
+                ),
+                toast(
+                    2,
+                    Level::Error,
+                    "Sync failed",
+                    "Check the network and retry.",
+                ),
+                NotificationPopup {
                     item: signal("14:31"),
                     compact: true,
                     expiry: Some(0.7),
                     leaving: false,
-                }],
-                0,
-                cx,
-            )))
+                },
+            ],
+            0,
+            cx,
+        ))
     }
 }
 
-/// A toast card per severity, then a shell popup at rest.
+/// The shell popup card, the one toast: plain, critical and with actions.
 pub fn toast(_: &mut Window, cx: &mut App) -> AnyView {
     cx.new(|_| Toasts).into()
 }

@@ -13,13 +13,21 @@ use dbus::BluetoothDbus;
 use futures_signals::signal::Mutable;
 use futures_util::StreamExt;
 use futures_util::stream::{BoxStream, select_all};
-use inotify::{Inotify, WatchMask};
-use std::sync::{Arc, Mutex, PoisonError};
+use inotify::WatchMask;
+use std::path::Path;
 use std::time::Duration;
-use tokio::task::AbortHandle;
 use tracing::{debug, error, warn};
 
+use crate::core::MutableExt;
+use crate::latest::{Latest, timed};
 use crate::lifecycle::{Lifecycle, ManagedService, RunToken};
+
+crate::memory::heap_size!(BluetoothState);
+crate::memory::heap_size!(BluetoothDevice { name, path, icon });
+crate::memory::heap_size!(BluetoothData { devices });
+
+/// How long a discovery runs before it stops on its own.
+const DISCOVERY_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// Event-driven Bluetooth subscriber.
 ///
@@ -28,9 +36,9 @@ use crate::lifecycle::{Lifecycle, ManagedService, RunToken};
 #[derive(Debug, Clone, Default)]
 pub struct BluetoothSubscriber {
     core: crate::ServiceCore<BluetoothData, BluetoothCommand>,
-    /// Stops a discovery after 15s. Replaced by every discovery command, so
-    /// a timer from an earlier scan cannot cut a newer one short.
-    discovery_timer: Arc<Mutex<Option<AbortHandle>>>,
+    /// Renewed by every discovery command, so the stop timer of an earlier
+    /// scan cannot cut a newer one short.
+    discovery: Latest,
 }
 
 impl std::ops::Deref for BluetoothSubscriber {
@@ -55,13 +63,8 @@ impl BluetoothSubscriber {
         if matches!(
             command,
             BluetoothCommand::StartDiscovery | BluetoothCommand::StopDiscovery
-        ) && let Some(timer) = self
-            .discovery_timer
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take()
-        {
-            timer.abort();
+        ) {
+            self.discovery.begin();
         }
 
         match command {
@@ -85,23 +88,17 @@ impl BluetoothSubscriber {
                 debug!("Starting Bluetooth discovery");
                 bluetooth.start_discovery().await?;
 
-                // Auto-stop discovery after 15 seconds, unless the run ends first.
-                let token = token.clone();
-                let timer = tokio::spawn(async move {
-                    token
-                        .run_until_cancelled(async {
-                            tokio::time::sleep(Duration::from_secs(15)).await;
-                            if let Ok(bt) = BluetoothDbus::new(&conn).await {
-                                let _ = bt.stop_discovery().await;
-                                debug!("Auto-stopped Bluetooth discovery after 15 seconds");
-                            }
-                        })
-                        .await;
+                // A run that ends first leaves the discovery to BlueZ.
+                let run = token.clone();
+                timed(&self.discovery, DISCOVERY_TIMEOUT, token, async move {
+                    run.run_until_cancelled(async {
+                        if let Ok(bt) = BluetoothDbus::new(&conn).await {
+                            let _ = bt.stop_discovery().await;
+                            debug!("Auto-stopped Bluetooth discovery after {DISCOVERY_TIMEOUT:?}");
+                        }
+                    })
+                    .await;
                 });
-                *self
-                    .discovery_timer
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner) = Some(timer.abort_handle());
             }
             BluetoothCommand::StopDiscovery => {
                 debug!("Stopping Bluetooth discovery");
@@ -175,116 +172,107 @@ impl ManagedService for BluetoothSubscriber {
     }
 
     fn memory_bytes(&self) -> usize {
-        let data = self.data.lock_ref();
-        size_of::<BluetoothData>()
-            + data
-                .devices
-                .iter()
-                .map(|device| {
-                    size_of::<BluetoothDevice>() + device.name.len() + device.path.as_str().len()
-                })
-                .sum::<usize>()
+        crate::memory::memory_bytes(&self.data)
     }
 
     fn start(&self) {
-        let token = self.lifecycle.begin();
         let data = self.data.clone();
-
-        let subscriber = self.clone();
-        let jobs_token = token.clone();
-        self.jobs.run(token.clone(), move |command| {
-            let subscriber = subscriber.clone();
-            let token = jobs_token.clone();
-            async move { subscriber.execute(command, &token).await }
-        });
-
-        token.supervise(self.name(), move |token| run(data.clone(), token));
+        self.begin(self.clone(), |this, command, token| async move {
+            this.execute(command, &token).await
+        })
+        .supervise(self.name(), move |token| run(data.clone(), token));
     }
 }
 
-/// One run: snapshot, then follow BlueZ until every stream ends.
+/// One run: snapshot, then follow BlueZ; an adapter or device that comes or
+/// goes rebuilds both.
 async fn run(data: Mutable<BluetoothData>, token: RunToken) -> anyhow::Result<()> {
     let conn = crate::bus::system()
         .await
         .context("connecting to the system bus")?;
-    let fetched = fetch_bluetooth_data(&conn)
-        .await
-        .context("fetching initial Bluetooth state")?;
-    data.set_neq(fetched);
-    token.active();
-    run_listener(data, conn).await
+    let (data, conn) = (&data, &conn);
+    crate::core::snapshot_then_listen(
+        data,
+        &token,
+        || async move {
+            fetch_bluetooth_data(conn)
+                .await
+                .context("fetching Bluetooth state")
+        },
+        || listen(data, conn),
+    )
+    .await
 }
 
-/// Run the Bluetooth service listener.
+/// Follow BlueZ until the topology changes (`Ok`) or the bus goes (`Err`).
 ///
-/// Every event triggers a full refetch, so the streams are merged into one
-/// stream of "something changed" ticks.
-async fn run_listener(data: Mutable<BluetoothData>, conn: zbus::Connection) -> anyhow::Result<()> {
-    let bluetooth = BluetoothDbus::new(&conn).await?;
-
-    let mut changes: Vec<BoxStream<'_, &'static str>> = vec![
+/// `discovering` is one property and is applied as it comes. Power and the
+/// rfkill block still refetch: the state combines both, and the devices'
+/// connected flags, which follow power, have no watch of their own.
+async fn listen(data: &Mutable<BluetoothData>, conn: &zbus::Connection) -> anyhow::Result<()> {
+    let bluetooth = BluetoothDbus::new(conn).await?;
+    let topology = futures_util::stream::select(
         bluetooth
             .bluez
             .receive_interfaces_added()
             .await?
-            .map(|_| "interfaces added")
-            .boxed(),
+            .map(|_| ()),
         bluetooth
             .bluez
             .receive_interfaces_removed()
             .await?
-            .map(|_| "interfaces removed")
-            .boxed(),
-    ];
+            .map(|_| ()),
+    );
 
+    let mut refetches: Vec<BoxStream<'static, &'static str>> = Vec::new();
+    let mut properties: Vec<BoxStream<'static, ()>> = Vec::new();
     if let Some(adapter) = &bluetooth.adapter {
-        changes.push(
+        refetches.push(
             adapter
                 .receive_powered_changed()
                 .await
                 .map(|_| "powered state changed")
                 .boxed(),
         );
-        changes.push(
-            adapter
-                .receive_discovering_changed()
-                .await
-                .map(|_| "discovering state changed")
-                .boxed(),
-        );
+        properties.push(crate::core::watch_property(
+            data,
+            adapter.receive_discovering_changed().await,
+            |data, discovering| data.discovering = discovering,
+        ));
     }
-
     if let Some(rfkill) = rfkill_changes() {
-        changes.push(rfkill);
+        refetches.push(rfkill);
     }
 
-    let mut changes = select_all(changes);
-    while let Some(change) = changes.next().await {
-        debug!("Bluetooth {change}");
-        if let Ok(new_data) = fetch_bluetooth_data(&conn).await {
-            data.set_neq(new_data);
+    let mut topology = std::pin::pin!(topology);
+    let mut refetches = select_all(refetches);
+    let mut properties = select_all(properties);
+    loop {
+        tokio::select! {
+            Some(()) = topology.next() => {
+                // A discovery burst adds many devices: resubscribe once.
+                crate::latest::debounce((), &mut topology, Duration::from_millis(200)).await;
+                debug!("Bluetooth topology changed");
+                return Ok(());
+            }
+            Some(change) = refetches.next() => {
+                debug!("Bluetooth {change}");
+                if let Ok(new_data) = fetch_bluetooth_data(conn).await {
+                    data.update_if_changed(|d| *d = new_data);
+                }
+            }
+            Some(()) = properties.next() => {}
+            else => anyhow::bail!("Bluetooth event streams ended"),
         }
     }
-
-    anyhow::bail!("Bluetooth event streams ended")
 }
 
 /// rfkill soft-block changes, watched with inotify on the tokio reactor so
 /// the watch goes away with the run instead of parking a thread.
 fn rfkill_changes() -> Option<BoxStream<'static, &'static str>> {
-    let inotify = Inotify::init().ok()?;
-    inotify
-        .watches()
-        .add("/dev/rfkill", WatchMask::MODIFY)
+    let events = crate::watcher::watch_path(Path::new("/dev/rfkill"), WatchMask::MODIFY)
+        .inspect_err(|e| error!("Error watching rfkill events: {}", e))
         .ok()?;
-
-    let events = match inotify.into_event_stream([0; 512]) {
-        Ok(events) => events,
-        Err(e) => {
-            error!("Error watching rfkill events: {}", e);
-            return None;
-        }
-    };
 
     Some(
         events

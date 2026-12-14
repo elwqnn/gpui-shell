@@ -11,8 +11,9 @@ use ui::patterns::bar::parts;
 
 use super::{BarCtx, BarWidget, BarWidgetDescriptor, BarWidgetMeta, boxed, style};
 use crate::config::ActiveConfig;
-use crate::state::AppState;
-use crate::state::watch;
+use crate::launcher::modules::config::schema::Field;
+use crate::state::{AppState, Watched};
+use crate::status::identity::{self, Kind};
 
 pub const fn descriptor() -> BarWidgetDescriptor {
     BarWidgetDescriptor::new(
@@ -25,33 +26,31 @@ pub const fn descriptor() -> BarWidgetDescriptor {
         },
         |cx| boxed(cx, ActiveWindow::new),
     )
+    .settings(|label| {
+        Field::nested(
+            "active_window",
+            label,
+            |m| &m.active_window,
+            |m| &mut m.active_window,
+        )
+    })
 }
 
 /// Widget that displays the currently focused window's title.
 pub struct ActiveWindow {
-    _compositor: services::CompositorSubscriber,
-    state: CompositorState,
+    state: Watched<CompositorState>,
 }
 
 impl ActiveWindow {
     /// Create a new active window widget.
     pub fn new(cx: &mut Context<Self>) -> Self {
-        let compositor = AppState::compositor(cx).clone();
-        let state = compositor.get();
-
-        watch(cx, compositor.subscribe(), |this, new_state, cx| {
-            this.state = new_state;
-            cx.notify();
-        });
-
         Self {
-            _compositor: compositor,
-            state,
+            state: Watched::new(cx, AppState::compositor, |this| &mut this.state),
         }
     }
 
     fn window_text(&self) -> &str {
-        let Some(window) = self.state.active_window.as_ref() else {
+        let Some(window) = self.state.active_window() else {
             return "";
         };
 
@@ -60,71 +59,23 @@ impl ActiveWindow {
             return title;
         }
 
-        window.class.trim()
+        window.app_id.trim()
     }
 
     /// `com.mitchellh.ghostty` reads as `Ghostty`.
     fn app_name(&self) -> Option<String> {
-        let class = self.state.active_window.as_ref()?.class.trim();
+        let class = self.state.active_window()?.app_id.trim();
         let last = class.rsplit('.').next().filter(|last| !last.is_empty())?;
         let mut chars = last.chars();
         let first = chars.next()?;
         Some(first.to_uppercase().chain(chars).collect())
     }
 
-    /// Substring to icon, in match order.
-    ///
-    /// Brand marks first, then the "what it *is*" fallbacks - an editor we
-    /// don't have a logo for is still a `<>`, a terminal is still a prompt.
-    /// Order carries real weight here: the haystack is class *and* title, so
-    /// a generic needle like "code" would otherwise swallow any window whose
-    /// title merely mentions it.
-    const WINDOW_ICON_HINTS: &[(&str, IconName)] = &[
-        ("firefox", IconName::Firefox),
-        // "chromium" does not contain "chrome", so both spellings are needed.
-        ("chrome", IconName::Chrome),
-        ("chromium", IconName::Chrome),
-        ("telegram", IconName::Telegram),
-        ("discord", IconName::Discord),
-        ("vesktop", IconName::Discord),
-        ("slack", IconName::Slack),
-        ("spotify", IconName::Spotify),
-        ("thunderbird", IconName::Thunderbird),
-        ("alacritty", IconName::Alacritty),
-        ("wezterm", IconName::Wezterm),
-        ("neovim", IconName::Neovim),
-        ("nvim", IconName::Neovim),
-        // Zed's app id, not a bare "zed": that is a substring of "optimized"
-        // and "analyzed", which any editor could have in a window title.
-        ("dev.zed", IconName::Zed),
-        ("code", IconName::VisualStudioCode),
-        ("kitty", IconName::SquareTerminal),
-        ("ghostty", IconName::SquareTerminal),
-        ("foot", IconName::SquareTerminal),
-        ("terminal", IconName::SquareTerminal),
-        ("nautilus", IconName::Folder),
-        ("thunar", IconName::Folder),
-        ("dolphin", IconName::Folder),
-        ("files", IconName::Folder),
-    ];
-
-    /// Icon for the focused window, keyed off its class/title.
-    ///
-    /// Anything unrecognised falls back to a generic window.
+    /// Keyed off class and title; anything unrecognised is a generic window.
     fn window_icon(&self) -> Option<IconName> {
-        let window = self.state.active_window.as_ref()?;
-        let haystack = format!(
-            "{} {}",
-            window.class.to_lowercase(),
-            window.title.to_lowercase()
-        );
-
-        Some(
-            Self::WINDOW_ICON_HINTS
-                .iter()
-                .find(|(needle, _)| haystack.contains(needle))
-                .map_or(IconName::Globe, |&(_, icon)| icon),
-        )
+        let window = self.state.active_window()?;
+        let haystack = format!("{} {}", window.app_id, window.title);
+        Some(identity::icon(&[Kind::App], &[&haystack], IconName::Globe))
     }
 
     fn has_window_content(&self) -> bool {
@@ -133,31 +84,7 @@ impl ActiveWindow {
 }
 
 impl BarWidget for ActiveWindow {
-    fn chrome(&self) -> Chrome {
-        Chrome::TITLE.hidden(!self.has_window_content())
-    }
-
-    fn render_vertical(
-        &mut self,
-        ctx: &BarCtx,
-        _window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        self.render(ctx, cx)
-    }
-
-    fn render_horizontal(
-        &mut self,
-        ctx: &BarCtx,
-        _window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        self.render(ctx, cx)
-    }
-}
-
-impl ActiveWindow {
-    fn render(&self, ctx: &BarCtx, cx: &mut Context<Self>) -> AnyElement {
+    fn render(&mut self, ctx: &BarCtx, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let config = &cx.config().bar.modules.active_window;
         let app = self.app_name();
         let title = match config.max_length {
@@ -172,4 +99,10 @@ impl ActiveWindow {
             .id("active-window")
             .into_any_element()
     }
+
+    fn chrome(&self) -> Chrome {
+        Chrome::TITLE.hidden(!self.has_window_content())
+    }
 }
+
+impl ActiveWindow {}

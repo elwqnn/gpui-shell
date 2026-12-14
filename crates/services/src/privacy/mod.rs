@@ -9,12 +9,17 @@ use std::fs;
 use std::path::Path;
 use std::rc::Rc;
 
-use futures_signals::signal::{Mutable, MutableSignalCloned};
+use futures_signals::signal::Mutable;
 use futures_util::StreamExt;
-use inotify::{EventMask, Inotify, WatchMask};
+use inotify::{EventMask, WatchMask};
 use tracing::{debug, warn};
 
+use crate::core::MutableExt;
 use crate::lifecycle::{Lifecycle, ManagedService, RunToken};
+use crate::memory::heap_size;
+
+heap_size!(ApplicationNode);
+heap_size!(PrivacyData { nodes });
 
 const WEBCAM_DEVICE_PATH: &str = "/dev/video0";
 
@@ -73,8 +78,15 @@ impl PrivacyData {
 /// usage via inotify, providing reactive state updates through `futures_signals`.
 #[derive(Debug, Clone, Default)]
 pub struct PrivacySubscriber {
-    data: Mutable<PrivacyData>,
-    lifecycle: Lifecycle,
+    core: crate::ServiceCore<PrivacyData, ()>,
+}
+
+impl std::ops::Deref for PrivacySubscriber {
+    type Target = crate::ServiceCore<PrivacyData, ()>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.core
+    }
 }
 
 impl PrivacySubscriber {
@@ -82,16 +94,6 @@ impl PrivacySubscriber {
     /// [`ManagedService::start`].
     pub fn new() -> Self {
         Self::default()
-    }
-
-    /// Get a signal that emits when privacy state changes.
-    pub fn subscribe(&self) -> MutableSignalCloned<PrivacyData> {
-        self.data.signal_cloned()
-    }
-
-    /// Get the current privacy data snapshot.
-    pub fn get(&self) -> PrivacyData {
-        self.data.get_cloned()
     }
 }
 
@@ -105,7 +107,7 @@ impl ManagedService for PrivacySubscriber {
     }
 
     fn memory_bytes(&self) -> usize {
-        size_of::<PrivacyData>() + self.data.lock_ref().nodes.len() * size_of::<ApplicationNode>()
+        crate::memory::memory_bytes(&self.data)
     }
 
     /// Both watchers share one run token: an error in either surfaces as the
@@ -132,19 +134,17 @@ fn captured_media(media_class: &str, capture_sink: Option<&str>) -> Option<Media
     }
 }
 
-/// Add or drop a node only on a change: each write wakes every subscriber.
+/// Add or drop a node, waking subscribers only on a change.
 fn track_node(data: &Mutable<PrivacyData>, id: u32, media: Option<Media>) {
-    let tracked = data.lock_ref().nodes.iter().any(|n| n.id == id);
-    match media {
-        Some(media) if !tracked => {
-            debug!("New media node: id={id}, media={media:?}");
-            data.lock_mut().nodes.push(ApplicationNode { id, media });
+    let changed = data.update_if_changed(|data| match media {
+        Some(media) if !data.nodes.iter().any(|n| n.id == id) => {
+            data.nodes.push(ApplicationNode { id, media });
         }
-        None if tracked => {
-            debug!("Removed tracked media node: {id}");
-            data.lock_mut().nodes.retain(|n| n.id != id);
-        }
-        _ => {}
+        Some(_) => {}
+        None => data.nodes.retain(|n| n.id != id),
+    });
+    if changed {
+        debug!("Media node {id}: {media:?}");
     }
 }
 
@@ -165,18 +165,8 @@ fn run_pipewire_listener(data: &Mutable<PrivacyData>, token: &RunToken) -> anyho
         let mainloop = mainloop.clone();
         move |()| mainloop.quit()
     });
-    // Dropped when this attempt returns, which retires the canceller with it.
-    let (_attempt, attempt_done) = tokio::sync::oneshot::channel::<()>();
-    tokio::spawn({
-        let token = token.clone();
-        async move {
-            tokio::select! {
-                _ = token.cancelled() => {
-                    let _ = quit_tx.send(());
-                }
-                _ = attempt_done => {}
-            }
-        }
+    let _wake = token.wake_on_cancel(move || {
+        let _ = quit_tx.send(());
     });
 
     let context = ContextRc::new(&mainloop, None)?;
@@ -276,21 +266,17 @@ async fn run_webcam_watcher(data: Mutable<PrivacyData>, token: RunToken) -> anyh
         return Ok(());
     }
 
-    let inotify = Inotify::init()?;
-
-    inotify.watches().add(
-        WEBCAM_DEVICE_PATH,
+    let mut events = crate::watcher::watch_path(
+        Path::new(WEBCAM_DEVICE_PATH),
         WatchMask::CLOSE_WRITE
             | WatchMask::CLOSE_NOWRITE
             | WatchMask::DELETE_SELF
             | WatchMask::OPEN
             | WatchMask::ATTRIB,
     )?;
-
-    let mut events = inotify.into_event_stream([0; 1024])?;
     // Watching first, so an open between the count and the watch is not lost.
     let in_use = tokio::task::spawn_blocking(|| is_device_in_use(WEBCAM_DEVICE_PATH)).await?;
-    data.lock_mut().webcam_access = in_use;
+    data.update_if_changed(|data| data.webcam_access = in_use);
     token.active();
 
     while let Some(event) = events.next().await {
@@ -298,14 +284,11 @@ async fn run_webcam_watcher(data: Mutable<PrivacyData>, token: RunToken) -> anyh
         debug!("Webcam event: {:?}", event.mask);
 
         if event.mask.contains(EventMask::OPEN) {
-            data.lock_mut().webcam_access += 1;
-            debug!("Webcam opened: {}", data.lock_ref().webcam_access);
+            data.update_if_changed(|data| data.webcam_access += 1);
         } else if event.mask.contains(EventMask::CLOSE_WRITE)
             || event.mask.contains(EventMask::CLOSE_NOWRITE)
         {
-            let mut guard = data.lock_mut();
-            guard.webcam_access = i32::max(guard.webcam_access - 1, 0);
-            debug!("Webcam closed: {}", guard.webcam_access);
+            data.update_if_changed(|data| data.webcam_access = (data.webcam_access - 1).max(0));
         } else if event.mask.contains(EventMask::DELETE_SELF) {
             warn!("Webcam device was deleted");
             return Ok(());

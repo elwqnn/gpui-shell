@@ -1,13 +1,11 @@
 //! Tooltip - a small chip shown when hovering an interactive element.
 
-use std::cell::Cell;
-use std::rc::Rc;
-
-use crate::theme::{ActiveTheme, Color, Radius, Spacing, TextRole, dimension, popover_shadow};
+use crate::patterns::SurfaceChrome;
+use crate::theme::{Color, Spacing, TextRole, dimension};
 use gpui::{
     AnyElement, AnyView, App, Bounds, Context, Div, ElementId, FontStyle, Hsla, IntoElement,
     ParentElement, Pixels, Point, Render, SharedString, Size, Stateful, Styled, TextRun, Window,
-    canvas, div, font, point, prelude::*, px, size,
+    div, font, point, prelude::*, px, size,
 };
 
 use crate::components::label::{Label, LabelCommon};
@@ -73,23 +71,20 @@ impl Tooltip {
     }
 
     fn chip(&self, cx: &App) -> Div {
-        let colors = cx.theme().colors();
         v_flex()
             .ui_font()
             .px(Spacing::Medium.pixels())
             .py(Spacing::XSmall.pixels())
-            .rounded(Radius::Large.pixels())
-            .bg(colors.elevated_surface_background)
-            .shadow(popover_shadow(colors.background))
+            .map(|chip| SurfaceChrome::card(cx).no_border().shadow(cx).paint(chip))
             .child(
                 Label::new(self.title.clone())
-                    .role(TextRole::Tag)
+                    .size(TextRole::Tag)
                     .single_line(),
             )
             .when_some(self.meta.clone(), |this, meta| {
                 this.child(
                     Label::new(meta)
-                        .role(TextRole::Tag)
+                        .size(TextRole::Tag)
                         .color(Color::Muted)
                         .single_line(),
                 )
@@ -159,21 +154,13 @@ pub fn tooltip_above(
     title: impl Into<SharedString>,
     child: impl IntoElement,
 ) -> Stateful<Div> {
-    let control = Rc::new(Cell::new(None));
-    let record = control.clone();
+    let control = crate::BoundsSlot::default();
     let title = title.into();
     h_flex()
         .id(id)
         .flex_none()
         .child(child)
-        .child(
-            canvas(
-                move |bounds, _, _| record.set(Some(bounds)),
-                |_, _, _, _| {},
-            )
-            .absolute()
-            .size_full(),
-        )
+        .child(crate::bounds_of(&control))
         .tooltip(move |window, cx| {
             let tooltip = Tooltip::new(title.clone());
             let tooltip = match control.get() {

@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use anyhow::Context;
@@ -12,7 +12,7 @@ use futures_util::StreamExt;
 use tracing::{debug, warn};
 use zbus::{
     Connection,
-    fdo::{DBusProxy, RequestNameFlags, RequestNameReply},
+    fdo::DBusProxy,
     interface,
     message::Header,
     names::{BusName, UniqueName, WellKnownName},
@@ -23,6 +23,8 @@ use zbus::{
 
 use crate::ServiceStatus;
 use crate::applications::icons::lookup_icon;
+use crate::core::MutableExt;
+use crate::latest::Latest;
 use crate::lifecycle::{Lifecycle, ManagedService, RunToken};
 
 const NAME: WellKnownName =
@@ -37,6 +39,25 @@ const MAX_NOTIFICATION_HISTORY: usize = 200;
 /// release tear down the new server.
 static REGISTRATION: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
+/// The spec's `urgency` hint.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Urgency {
+    Low,
+    #[default]
+    Normal,
+    Critical,
+}
+
+impl Urgency {
+    fn from_hint(hint: u8) -> Self {
+        match hint {
+            0 => Self::Low,
+            2 => Self::Critical,
+            _ => Self::Normal,
+        }
+    }
+}
+
 /// A single desktop notification.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Notification {
@@ -47,7 +68,7 @@ pub struct Notification {
     pub image_path: Option<PathBuf>,
     pub summary: String,
     pub body: String,
-    pub urgency: u8,
+    pub urgency: Urgency,
     pub timeout_ms: i32,
     pub timestamp_ms: i64,
     /// When the popup goes on its own, in unix ms, set only while it is the
@@ -79,11 +100,27 @@ impl Notification {
     }
 }
 
+crate::memory::heap_size!(Urgency);
+crate::memory::heap_size!(Notification {
+    app_name,
+    app_icon,
+    app_icon_path,
+    image_path,
+    summary,
+    body,
+    actions,
+    desktop_entry,
+});
+crate::memory::heap_size!(NotificationData {
+    notifications,
+    popup_ids,
+});
+
 /// Notification center state.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct NotificationData {
     /// Shared so a write hands each subscriber pointers, not copies.
-    pub notifications: Vec<Arc<Notification>>,
+    pub notifications: crate::Recent<Arc<Notification>, MAX_NOTIFICATION_HISTORY>,
     pub popup_ids: Vec<u32>,
     /// Set while the pointer holds the popups: their countdowns stand still
     /// at this instant.
@@ -105,10 +142,9 @@ impl NotificationData {
     /// Put `notification` on top, replacing any card with its id.
     fn push(&mut self, notification: Notification) {
         let id = notification.id;
-        self.notifications.retain(|n| n.id != id);
         self.popup_ids.retain(|n| *n != id);
-        self.notifications.insert(0, Arc::new(notification));
-        self.notifications.truncate(MAX_NOTIFICATION_HISTORY);
+        self.notifications
+            .push_by(Arc::new(notification), |old, new| old.id == new.id);
         if !self.dnd {
             self.popup_ids.insert(0, id);
         }
@@ -122,7 +158,7 @@ impl NotificationData {
     fn start_top_countdown(&mut self) {
         let top = self.popup_ids.first().copied();
         let start = self.popups_held_since_ms.unwrap_or_else(now_ms);
-        for item in &mut self.notifications {
+        for item in self.notifications.iter_mut() {
             let expires = (Some(item.id) == top && item.timeout_ms > 0).then(|| {
                 item.expires_at_ms
                     .unwrap_or(start + i64::from(item.timeout_ms))
@@ -220,7 +256,7 @@ impl NotificationSubscriber {
             app_name: "GPUi Shell".to_string(),
             summary,
             body,
-            urgency: 2,
+            urgency: Urgency::Critical,
             timeout_ms: 0,
             timestamp_ms: Utc::now().timestamp_millis(),
             ..Notification::default()
@@ -253,38 +289,41 @@ impl NotificationSubscriber {
     pub fn dispatch(&self, command: NotificationCommand) {
         match command {
             NotificationCommand::SetDnd(enabled) => {
-                let mut data = self.data.lock_mut();
-                data.dnd = enabled;
-                if enabled {
-                    data.popup_ids.clear();
-                }
+                self.data.update_if_changed(|data| {
+                    data.dnd = enabled;
+                    if enabled {
+                        data.popup_ids.clear();
+                    }
+                });
             }
             NotificationCommand::MarkAllRead => {
-                let mut data = self.data.lock_mut();
-                for item in data.notifications.iter_mut().filter(|n| !n.read) {
-                    Arc::make_mut(item).read = true;
-                }
-                data.recompute_unread();
+                self.data.update_if_changed(|data| {
+                    for item in data.notifications.iter_mut().filter(|n| !n.read) {
+                        Arc::make_mut(item).read = true;
+                    }
+                    data.recompute_unread();
+                });
             }
             NotificationCommand::HoldPopups(held) => {
-                let mut data = self.data.lock_mut();
-                if data.popups_held_since_ms.is_some() == held {
-                    return;
-                }
-                if held {
-                    data.popups_held_since_ms = Some(now_ms());
-                } else if let Some(since) = data.popups_held_since_ms.take() {
-                    // Deadlines move in the same write that wakes the timers.
-                    let shift = now_ms().saturating_sub(since);
-                    let popups = data.popup_ids.clone();
-                    for item in data.notifications.iter_mut() {
-                        if let Some(at) = item.expires_at_ms
-                            && popups.contains(&item.id)
-                        {
-                            Arc::make_mut(item).expires_at_ms = Some(at + shift);
+                self.data.update_if_changed(|data| {
+                    if data.popups_held_since_ms.is_some() == held {
+                        return;
+                    }
+                    if held {
+                        data.popups_held_since_ms = Some(now_ms());
+                    } else if let Some(since) = data.popups_held_since_ms.take() {
+                        // Deadlines move in the same write that wakes the timers.
+                        let shift = now_ms().saturating_sub(since);
+                        let popups = data.popup_ids.clone();
+                        for item in data.notifications.iter_mut() {
+                            if let Some(at) = item.expires_at_ms
+                                && popups.contains(&item.id)
+                            {
+                                Arc::make_mut(item).expires_at_ms = Some(at + shift);
+                            }
                         }
                     }
-                }
+                });
             }
             command if !self.lifecycle.is_up() => {
                 for id in self.target_ids(&command) {
@@ -373,50 +412,17 @@ impl ManagedService for NotificationSubscriber {
         &self.lifecycle
     }
 
-    /// Notification bodies and their action labels are kept in history, so
-    /// they dominate what this service retains.
     fn memory_bytes(&self) -> usize {
-        let data = self.data.lock_ref();
-        size_of::<NotificationData>()
-            + data.popup_ids.len() * size_of::<u32>()
-            + data
-                .notifications
-                .iter()
-                .map(|notification| {
-                    size_of::<Notification>()
-                        + notification.app_name.len()
-                        + notification.app_icon.len()
-                        + notification.summary.len()
-                        + notification.body.len()
-                        + notification
-                            .app_icon_path
-                            .as_ref()
-                            .map_or(0, |path| path.as_os_str().len())
-                        + notification
-                            .image_path
-                            .as_ref()
-                            .map_or(0, |path| path.as_os_str().len())
-                        + notification
-                            .actions
-                            .iter()
-                            .map(|(key, label)| key.len() + label.len())
-                            .sum::<usize>()
-                })
-                .sum::<usize>()
+        crate::memory::memory_bytes(&self.data)
     }
 
     fn start(&self) {
-        let token = self.lifecycle.begin();
-        let data = self.data.clone();
-
-        let subscriber = self.clone();
-        self.jobs.run(token.clone(), move |command| {
-            let subscriber = subscriber.clone();
-            async move { subscriber.execute(command).await }
-        });
-
         tokio::task::spawn_blocking(prune_image_cache);
-        token.supervise(self.name(), move |token| register(data.clone(), token));
+        let data = self.data.clone();
+        self.begin(self.clone(), |this, command, _| async move {
+            this.execute(command).await
+        })
+        .supervise(self.name(), move |token| register(data.clone(), token));
     }
 
     /// Releases the bus name as well: a stopped notification daemon must let
@@ -424,24 +430,12 @@ impl ManagedService for NotificationSubscriber {
     fn stop(&self) {
         self.lifecycle.stop();
 
-        let lifecycle = self.lifecycle.clone();
-        tokio::spawn(async move {
-            let _registration = REGISTRATION.lock().await;
-            // Started again before this ran: the new run owns the name now.
-            if !lifecycle.is_stopped() {
-                return;
-            }
-            let Ok(conn) = crate::bus::session().await else {
-                return;
-            };
-            let _ = conn
-                .object_server()
-                .remove::<NotificationServer, _>(OBJECT_PATH)
-                .await;
-            if let Ok(proxy) = DBusProxy::new(&conn).await {
-                let _ = proxy.release_name(NAME).await;
-            }
-        });
+        crate::bus::release_bus_name::<NotificationServer>(
+            self.lifecycle.clone(),
+            NAME,
+            OBJECT_PATH,
+            &REGISTRATION,
+        );
     }
 }
 
@@ -459,26 +453,16 @@ async fn register(data: Mutable<NotificationData>, token: RunToken) -> anyhow::R
         .remove::<NotificationServer, _>(OBJECT_PATH)
         .await;
 
-    let server = NotificationServer::new(data, conn.clone());
+    let server = NotificationServer::new(data, conn.clone(), token.clone());
     conn.object_server()
         .at(OBJECT_PATH, server)
         .await
         .context("serving the notification interface")?;
 
-    let dbus = DBusProxy::new(&conn).await?;
-    // Subscribed before the request, so no change of hands slips between.
-    let name = NAME;
-    let filter = [(0, name.as_str())];
-    let acquired = dbus.receive_name_acquired_with_args(&filter).await?;
-    let lost = dbus.receive_name_lost_with_args(&filter).await?;
-    let reply = dbus
-        .request_name(NAME, RequestNameFlags::AllowReplacement.into())
-        .await
-        .with_context(|| format!("requesting the bus name '{NAME}'"))?;
+    let (owned, changes) = crate::bus::claim_bus_name(&conn, NAME).await?;
     drop(registration);
 
-    let changes = futures_util::stream::select(acquired.map(|_| true), lost.map(|_| false));
-    follow_ownership(&token, reply != RequestNameReply::InQueue, changes).await
+    follow_ownership(&token, owned, changes).await
 }
 
 /// The bus hands us the name when its owner quits and takes it back when
@@ -508,19 +492,22 @@ struct NotificationServer {
     data: Mutable<NotificationData>,
     conn: Connection,
     next_id: u32,
-    next_timer_generation: u64,
-    timer_generations: Arc<Mutex<HashMap<u32, u64>>>,
+    /// The expiry timer of each notification; a replace renews it, a close
+    /// renews and drops it.
+    timers: Arc<Mutex<HashMap<u32, Latest>>>,
+    /// The run that serves this object: its popup timers end with it.
+    token: RunToken,
 }
 
 impl NotificationServer {
-    fn new(data: Mutable<NotificationData>, conn: Connection) -> Self {
+    fn new(data: Mutable<NotificationData>, conn: Connection, token: RunToken) -> Self {
         let next_id = first_free_id(&data.lock_ref());
         Self {
             data,
             conn,
             next_id,
-            next_timer_generation: 1,
-            timer_generations: Arc::new(Mutex::new(HashMap::new())),
+            timers: Arc::new(Mutex::new(HashMap::new())),
+            token,
         }
     }
 
@@ -602,7 +589,7 @@ impl NotificationServer {
         let urgency = hints
             .get("urgency")
             .and_then(|v| u8::try_from(v.clone()).ok())
-            .unwrap_or(1);
+            .map_or(Urgency::Normal, Urgency::from_hint);
         // Some senders (e.g. Chromium) write the icon/image to a temp file and
         // unlink it shortly after sending the notification, so only keep paths
         // that still exist by the time we parse the hints - otherwise gpui's
@@ -642,7 +629,7 @@ impl NotificationServer {
             hint_string(&hints, &["desktop-entry"]).and_then(|entry| lookup_icon(&entry))
         });
         // The spec: critical notifications don't expire on their own.
-        let timeout_ms = if urgency == 2 {
+        let timeout_ms = if urgency == Urgency::Critical {
             0
         } else if expire_timeout < 0 {
             DEFAULT_TIMEOUT_MS
@@ -681,16 +668,20 @@ impl NotificationServer {
         self.data.lock_mut().push(notification);
 
         if timeout_ms > 0 {
-            self.next_timer_generation = self.next_timer_generation.saturating_add(1);
-            let generation = self.next_timer_generation;
-            if let Ok(mut timers) = self.timer_generations.lock() {
-                timers.insert(id, generation);
-            }
+            let timer = self
+                .timers
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .entry(id)
+                .or_default()
+                .clone();
+            let ticket = timer.begin();
 
             let conn = self.conn.clone();
             let data = self.data.clone();
-            let timer_generations = self.timer_generations.clone();
-            tokio::spawn(async move {
+            let timers = self.timers.clone();
+            let token = self.token.clone();
+            let countdown = async move {
                 // Any write may move the deadline: a card above went, the
                 // popups were held or let go.
                 let mut changes = data.signal_ref(|_| ()).to_stream();
@@ -712,19 +703,13 @@ impl NotificationServer {
                     }
                 }
 
-                let should_close = timer_generations
-                    .lock()
-                    .ok()
-                    .and_then(|map| map.get(&id).copied())
-                    .map(|current_generation| current_generation == generation)
-                    .unwrap_or(false);
-                if !should_close {
+                if !timer.is_current(ticket) {
                     return;
                 }
-
-                if let Ok(mut timers) = timer_generations.lock() {
-                    timers.remove(&id);
-                }
+                timers
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .remove(&id);
 
                 if !deactivate_notification(&data, id) {
                     return;
@@ -739,7 +724,8 @@ impl NotificationServer {
                     let ctx = iface.signal_emitter();
                     let _ = NotificationServer::notification_closed(ctx, id, 1).await;
                 }
-            });
+            };
+            tokio::spawn(async move { token.run_until_cancelled(countdown).await });
         }
 
         id
@@ -751,8 +737,13 @@ impl NotificationServer {
         id: u32,
         #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
     ) {
-        if let Ok(mut timers) = self.timer_generations.lock() {
-            timers.remove(&id);
+        if let Some(timer) = self
+            .timers
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&id)
+        {
+            timer.begin();
         }
 
         if deactivate_notification(&self.data, id) {
@@ -786,21 +777,18 @@ fn first_free_id(data: &NotificationData) -> u32 {
         .min(LocalSlot::ThemeError.id())
         .min(LocalSlot::ConfigWriteError.id());
     data.notifications
-        .iter()
-        .map(|n| n.id)
-        .filter(|id| *id < lowest_slot)
-        .max()
-        .map_or(1, |id| id.saturating_add(1))
+        .next_id(|n| if n.id < lowest_slot { n.id.into() } else { 0 }) as u32
 }
 
 fn remove_notification(data: &Mutable<NotificationData>, id: u32) -> bool {
-    let mut state = data.lock_mut();
-    let len_before = state.notifications.len();
-    state.notifications.retain(|n| n.id != id);
-    state.popup_ids.retain(|x| *x != id);
-    state.recompute_unread();
-    state.start_top_countdown();
-    len_before != state.notifications.len()
+    let mut removed = false;
+    data.update_if_changed(|state| {
+        removed = !state.notifications.remove(|n| n.id == id).is_empty();
+        state.popup_ids.retain(|x| *x != id);
+        state.recompute_unread();
+        state.start_top_countdown();
+    });
+    removed
 }
 
 fn now_ms() -> i64 {
@@ -823,11 +811,13 @@ fn popup_deadline(data: &Mutable<NotificationData>, id: u32) -> Option<Option<i6
 }
 
 fn deactivate_notification(data: &Mutable<NotificationData>, id: u32) -> bool {
-    let mut state = data.lock_mut();
-    let had_popup = state.popup_ids.contains(&id);
-    state.popup_ids.retain(|x| *x != id);
-    state.start_top_countdown();
-    had_popup || state.notifications.iter().any(|n| n.id == id)
+    let mut known = false;
+    data.update_if_changed(|state| {
+        known = state.popup_ids.contains(&id) || state.notifications.iter().any(|n| n.id == id);
+        state.popup_ids.retain(|x| *x != id);
+        state.start_top_countdown();
+    });
+    known
 }
 
 fn hint_string(hints: &HashMap<String, OwnedValue>, keys: &[&str]) -> Option<String> {
@@ -895,50 +885,52 @@ trait Notifications {
 
 /// Senders unlink temp images right after `Notify` and `image-data` only
 /// lives in the message, so every image is copied here before it is shown.
-fn image_cache_dir() -> PathBuf {
-    let base = std::env::var_os("XDG_CACHE_HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            let home = std::env::var_os("HOME").unwrap_or_else(|| "/tmp".into());
-            PathBuf::from(home).join(".cache")
-        });
-    base.join("gpuishell").join("notifications")
+fn image_cache_dir() -> Option<PathBuf> {
+    crate::cache::dir("notifications")
 }
 
 /// Drop cached images older than a day; the history never keeps one longer.
 fn prune_image_cache() {
-    let Ok(entries) = std::fs::read_dir(image_cache_dir()) else {
-        return;
-    };
-    let cutoff = std::time::SystemTime::now() - Duration::from_secs(24 * 60 * 60);
-    for entry in entries.flatten() {
-        let stale = entry
-            .metadata()
-            .and_then(|meta| meta.modified())
-            .map(|modified| modified < cutoff)
-            .unwrap_or(false);
-        if stale {
-            let _ = std::fs::remove_file(entry.path());
-        }
+    if let Some(dir) = image_cache_dir() {
+        crate::cache::prune(&dir, Duration::from_secs(24 * 60 * 60));
     }
 }
 
+/// Image files a sender may name; anything else (a FIFO, `/dev/zero`, a key
+/// file) is never read.
+const IMAGE_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "gif", "bmp", "webp", "svg"];
+const MAX_IMAGE_BYTES: u64 = 16 * 1024 * 1024;
+
 fn cache_image_file(source: &Path, id: u32) -> Option<PathBuf> {
-    let bytes = std::fs::read(source).ok()?;
+    use std::io::Read;
+    use std::os::unix::fs::OpenOptionsExt;
+
     let ext = source
         .extension()
         .and_then(|ext| ext.to_str())
-        .unwrap_or("img");
+        .filter(|ext| IMAGE_EXTENSIONS.iter().any(|e| ext.eq_ignore_ascii_case(e)))?;
+    // O_NONBLOCK: a FIFO swapped in after the name check cannot block the open.
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(0o4000)
+        .open(source)
+        .ok()?;
+    let meta = file.metadata().ok()?;
+    if !meta.is_file() || meta.len() > MAX_IMAGE_BYTES {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    file.take(MAX_IMAGE_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    if bytes.len() as u64 > MAX_IMAGE_BYTES {
+        return None;
+    }
     write_cached(id, ext, &bytes)
 }
 
 fn write_cached(id: u32, ext: &str, bytes: &[u8]) -> Option<PathBuf> {
-    let dir = image_cache_dir();
-    std::fs::create_dir_all(&dir).ok()?;
-    // Unique per notification, so gpui's image cache never serves a replaced one.
-    let path = dir.join(format!("{id}-{}.{ext}", Utc::now().timestamp_millis()));
-    std::fs::write(&path, bytes).ok()?;
-    Some(path)
+    crate::cache::store_image(&image_cache_dir()?, id.into(), ext, bytes).ok()
 }
 
 /// `image-data` (`iibiiay`): width, height, row stride, has alpha, bits per
@@ -1041,7 +1033,7 @@ mod tests {
             .iter()
             .map(|n| n.id)
             .collect();
-        assert_eq!(surviving, vec![LocalSlot::ThemeError.id(), 7]);
+        assert_eq!(surviving, vec![7, LocalSlot::ThemeError.id()]);
     }
 
     #[test]

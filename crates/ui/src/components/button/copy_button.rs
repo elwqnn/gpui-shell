@@ -1,6 +1,6 @@
 //! [`CopyButton`] - an icon button that copies a string to the clipboard.
 
-use crate::theme::{Color, motion};
+use crate::theme::{Color, Level, motion};
 use std::time::Instant;
 
 use gpui::{
@@ -81,7 +81,11 @@ impl RenderOnce for CopyButton {
         let is_copied = state.read(cx).is_copied();
 
         let (icon, color, tooltip) = if is_copied {
-            (IconName::Check, Color::Success, "Copied!".into())
+            (
+                IconName::Check,
+                Color::Level(Level::Success),
+                "Copied!".into(),
+            )
         } else {
             (IconName::Copy, Color::Muted, self.tooltip_label)
         };

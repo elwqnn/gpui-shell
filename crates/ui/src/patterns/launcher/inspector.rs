@@ -1,10 +1,12 @@
+use crate::patterns::surface::well;
 use crate::theme::{border_width, dimension};
 use gpui::{AnyElement, App, IntoElement, Pixels, SharedString, Window, div, prelude::*};
 
-use super::{Hero, IndexRow, Lead, Meta, RowHandler, row_height};
+use super::{Hero, IndexRow, Lead, Meta, row_height};
+use crate::traits::UsizeHandler;
 use crate::{
-    ActiveTheme, Chip, ChipStyle, Color, Icon, IconName, IconSize, Indicator, Label, LabelCommon,
-    Radius, SectionLabel, Spacing, StyledExt, TextRole, motion,
+    ActiveTheme, Chip, Color, Icon, IconName, IconSize, Label, LabelCommon, Level, LevelDot,
+    SectionLabel, Spacing, StyledExt, TextRole, motion,
 };
 
 fn gap() -> Pixels {
@@ -15,7 +17,7 @@ fn gap() -> Pixels {
 pub struct Fact {
     pub label: SharedString,
     pub value: SharedString,
-    pub dot: Option<Color>,
+    pub dot: Option<Level>,
 }
 
 impl Fact {
@@ -27,8 +29,8 @@ impl Fact {
         }
     }
 
-    pub fn dot(mut self, color: Color) -> Self {
-        self.dot = Some(color);
+    pub fn dot(mut self, level: Level) -> Self {
+        self.dot = Some(level);
         self
     }
 }
@@ -110,7 +112,7 @@ impl<A> Related<A> {
 pub struct Inspector<A = ()> {
     pub hero: Option<Hero>,
     pub title: SharedString,
-    pub tag: Option<(SharedString, ChipStyle)>,
+    pub tag: Option<(SharedString, Level)>,
     pub subtitle: Option<SharedString>,
     pub facts: Vec<Fact>,
     pub related: Vec<Related<A>>,
@@ -133,8 +135,8 @@ impl<A> Inspector<A> {
         self
     }
 
-    pub fn tag(mut self, tag: impl Into<SharedString>, style: ChipStyle) -> Self {
-        self.tag = Some((tag.into(), style));
+    pub fn tag(mut self, tag: impl Into<SharedString>, level: Level) -> Self {
+        self.tag = Some((tag.into(), level));
         self
     }
 
@@ -168,8 +170,14 @@ impl<A> Inspector<A> {
         if self.subtitle.is_some() {
             title += Spacing::XSmall.pixels() + TextRole::Body.line_pixels();
         }
-        // The inspector's content height, less its padding.
-        (dimension(|s| s.inspector_room) - title).as_f32() - hero
+        // The launcher less its query and act rows, the inspector's padding and
+        // four borders: the rows already hold their rules, but four keeps the old 584 px.
+        let room = dimension(|s| s.launcher_height)
+            - dimension(|s| s.launcher_query_height)
+            - dimension(|s| s.launcher_act_height)
+            - border_width() * 4.
+            - Spacing::XLarge.pixels() * 2.;
+        ((room - title).as_f32() - hero).max(0.)
     }
 
     /// Height left under the facts: 4 facts leave room for 3 related rows.
@@ -213,16 +221,17 @@ pub struct MenuEntry {
 }
 
 pub struct MenuView {
-    pub filter: SharedString,
+    /// The filter's text field, drawn inside the filter box.
+    pub filter: AnyElement,
     pub entries: Vec<MenuEntry>,
     pub selected: usize,
-    pub on_click: Option<RowHandler>,
+    pub on_click: Option<UsizeHandler>,
 }
 
 pub fn render_inspector<A>(
     inspector: &Inspector<A>,
     menu: Option<MenuView>,
-    on_related: Option<RowHandler>,
+    on_related: Option<UsizeHandler>,
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
@@ -241,7 +250,7 @@ pub fn render_inspector<A>(
                 .child(
                     div().min_w_0().child(
                         Label::new(inspector.title.clone())
-                            .role(TextRole::Heading)
+                            .size(TextRole::Heading)
                             .truncate(),
                     ),
                 )
@@ -249,12 +258,12 @@ pub fn render_inspector<A>(
                     inspector
                         .tag
                         .clone()
-                        .map(|(tag, style)| Chip::new(tag).style(style)),
+                        .map(|(tag, level)| Chip::new(tag).level(level)),
                 ),
         )
         .children(inspector.subtitle.clone().map(|subtitle| {
             Label::new(subtitle)
-                .role(TextRole::Body)
+                .size(TextRole::Body)
                 .color(Color::Muted)
                 .truncate()
         }));
@@ -352,7 +361,7 @@ fn render_fact(fact: &Fact) -> impl IntoElement {
                 .flex_none()
                 .child(
                     Label::new(fact.label.clone())
-                        .role(TextRole::Tag)
+                        .size(TextRole::Tag)
                         .color(Color::Muted)
                         .truncate(),
                 ),
@@ -364,11 +373,11 @@ fn render_fact(fact: &Fact) -> impl IntoElement {
                 .flex()
                 .items_center()
                 .gap(Spacing::XSmall.pixels())
-                .children(fact.dot.map(|dot| Indicator::dot().color(dot)))
+                .children(fact.dot.map(LevelDot))
                 .child(
                     div().min_w_0().child(
                         Label::new(fact.value.clone())
-                            .role(TextRole::DataMd)
+                            .size(TextRole::DataMd)
                             .truncate(),
                     ),
                 ),
@@ -419,12 +428,6 @@ fn render_menu(menu: MenuView, room: f32, cx: &App) -> AnyElement {
         used <= room
     });
 
-    let filter_empty = menu.filter.is_empty();
-    let filter: SharedString = if filter_empty {
-        "Search actions…".into()
-    } else {
-        menu.filter.clone()
-    };
     let rows = visible
         .map(|line| match line {
             Line::Header(title, count) => SectionLabel::new(title.clone())
@@ -460,8 +463,7 @@ fn render_menu(menu: MenuView, room: f32, cx: &App) -> AnyElement {
                 .items_center()
                 .gap(Spacing::Medium.pixels())
                 .px(Spacing::Large.pixels())
-                .rounded(Radius::Large.pixels())
-                .bg(colors.background)
+                .map(|search| well(search, cx))
                 .border(border_width())
                 .border_color(colors.border)
                 .child(
@@ -471,17 +473,15 @@ fn render_menu(menu: MenuView, room: f32, cx: &App) -> AnyElement {
                 )
                 .child(
                     div()
+                        .flex_1()
+                        .min_w_0()
+                        .overflow_hidden()
                         .text_role(TextRole::Body)
-                        .text_color(if filter_empty {
-                            colors.text_placeholder
-                        } else {
-                            colors.text
-                        })
-                        .child(filter),
+                        .child(menu.filter),
                 ),
         )
         .child(div().w_full().flex().flex_col().children(rows));
-    motion::enter(menu, "launcher-menu").into_any_element()
+    motion::enter(menu, "launcher-menu", motion::Enter::Fade).into_any_element()
 }
 
 #[cfg(test)]

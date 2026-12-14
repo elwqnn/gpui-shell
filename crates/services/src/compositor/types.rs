@@ -17,8 +17,6 @@ pub struct Workspace {
     pub windows: u16,
     /// Whether this is a special/scratchpad workspace.
     pub is_special: bool,
-    /// Whether a window on this workspace asked for attention.
-    pub has_urgent: bool,
 }
 
 /// A monitor/output managed by the compositor.
@@ -42,17 +40,6 @@ pub struct Monitor {
     pub y: i32,
     /// Scale factor.
     pub scale: f32,
-}
-
-/// Information about the currently focused window.
-#[derive(Debug, Clone, PartialEq, Default)]
-pub struct ActiveWindow {
-    /// Window title.
-    pub title: String,
-    /// Window class (application identifier).
-    pub class: String,
-    /// Window address/handle.
-    pub address: String,
 }
 
 /// A single open window/toplevel tracked by the compositor.
@@ -100,10 +87,8 @@ pub struct CompositorState {
     pub workspaces: Vec<Workspace>,
     /// All monitors.
     pub monitors: Vec<Monitor>,
-    /// ID of the currently active workspace.
-    pub active_workspace_id: Option<i32>,
-    /// Currently focused window (if any).
-    pub active_window: Option<ActiveWindow>,
+    /// Name of the focused monitor; its active workspace is the active one.
+    pub focused_monitor: Option<String>,
     /// All currently open windows.
     pub windows: Vec<Window>,
     /// Current keyboard layout name.
@@ -113,10 +98,33 @@ pub struct CompositorState {
 }
 
 impl CompositorState {
+    /// The focused monitor's active workspace id.
+    pub fn active_workspace_id(&self) -> Option<i32> {
+        self.monitor_by_name(self.focused_monitor.as_deref()?)
+            .map(|m| m.active_workspace_id)
+    }
+
     /// Get the active workspace.
     pub fn active_workspace(&self) -> Option<&Workspace> {
-        self.active_workspace_id
-            .and_then(|id| self.workspaces.iter().find(|w| w.id == id))
+        let id = self.active_workspace_id()?;
+        self.workspaces.iter().find(|w| w.id == id)
+    }
+
+    /// The focused window.
+    pub fn active_window(&self) -> Option<&Window> {
+        self.windows.iter().find(|w| w.is_focused)
+    }
+
+    /// The windows on this workspace.
+    pub fn windows_on(&self, workspace_id: i32) -> impl Iterator<Item = &Window> {
+        self.windows
+            .iter()
+            .filter(move |w| w.workspace_id == workspace_id)
+    }
+
+    /// Whether a window on this workspace asked for attention.
+    pub fn has_urgent(&self, workspace_id: i32) -> bool {
+        self.windows_on(workspace_id).any(|w| w.is_urgent)
     }
 
     /// Get workspaces for a specific monitor.

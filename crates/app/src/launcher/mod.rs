@@ -11,45 +11,34 @@ use std::rc::Rc;
 use std::time::Instant;
 
 use gpui::{
-    AnimationExt as _, AnyElement, App, Bounds, ClickEvent, Context, ElementId, EntityId,
-    FocusHandle, Focusable, MouseButton, Point, SharedString, Size, Subscription, Window,
-    WindowBackgroundAppearance, WindowBounds, WindowKind, WindowOptions, div, layer_shell::*,
-    point, prelude::*, px,
+    AnimationExt as _, AnyElement, App, ClickEvent, Context, ElementId, Entity, EntityId,
+    FocusHandle, Focusable, MouseButton, SharedString, Size, Subscription, Window, div,
+    layer_shell::Anchor, point, prelude::*, px,
 };
 use ui::patterns::{
     ActionBar, ActionHint, Facets as FacetsView, IndexRow, LauncherFrame, MenuEntry, MenuView,
     ScopeChip, ThumbCell, cell_gap, cell_height, render_inspector, scope_count,
 };
 use ui::{
-    ActiveTheme, IconName, InputBuffer, SectionLabel, Spacing, ThumbnailCache, VariableList,
-    VariableListScrollHandle, motion, render_query_line,
+    ActiveTheme, IconName, SectionLabel, TextField, ThumbnailCache, VariableList,
+    VariableListScrollHandle, motion, step_selection, text_field,
 };
 
 use self::action::{Action, ActionPanel, Outcome};
 use self::content::{Content, EmptyView, Inspector, Item, Lead, List, Meta, Section};
 use self::matcher::{Ranked, Ranker};
-use self::modules::apps;
-use self::page::{ModuleDescriptor, ModuleMeta, Page};
+use self::modules::{REGISTRY, apps};
+use self::page::{Module, ModuleId, ModuleMeta, Page};
 use crate::config::Config;
 use crate::keybinds::{
-    Backspace, Cancel, Confirm, CursorDown, CursorLeft, CursorRight, CursorUp, DeleteWordBack,
-    PageDown, PageUp, SecondaryConfirm, SelectAll, SelectLeft, SelectRight, SelectWordLeft,
-    SelectWordRight, ToggleActions, WordLeft, WordRight,
+    Cancel, Confirm, CursorDown, CursorUp, PageDown, PageUp, SecondaryConfirm, ToggleActions,
 };
+use crate::windows::{Placement, ShellWindows, SurfaceKind};
 
 /// Rows to jump on Page Up/Down.
 const ROWS_PER_PAGE: usize = 7;
 const GRID_COLUMNS: usize = 2;
 const PLACEHOLDER: &str = "Search apps, modules and settings…";
-/// Universal search groups in order, with their row limit.
-const GROUPS: [(&str, usize); 5] = [
-    ("apps", 5),
-    ("calculator", 1),
-    ("config", 3),
-    ("workspaces", 3),
-    ("clipboard", 3),
-];
-const FALLBACKS: [&str; 2] = ["web", "shell"];
 
 /// `module` is `None` on the home.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -81,25 +70,27 @@ struct Pushed {
     crumb: SharedString,
 }
 
-#[derive(Default)]
 struct ActionMenu {
-    filter: String,
+    field: Entity<TextField>,
+    /// The filter `selected` was reset for.
+    seen: String,
     selected: usize,
+    _observe: Subscription,
 }
 
 pub struct Launcher {
     fit: crate::windows::WindowFit,
-    input: InputBuffer,
+    input: Entity<TextField>,
     focus_handle: FocusHandle,
     list: VariableListScrollHandle,
-    registry: Vec<ModuleDescriptor>,
     metas: Vec<ModuleMeta>,
     /// Built on first route, so modules nobody opens never start their services.
     modules: Vec<Option<Page>>,
     subscriptions: Vec<Subscription>,
     stack: Vec<Pushed>,
     scope: Option<usize>,
-    /// Input text the query was taken from, so it is parsed once per edit.
+    /// Committed input the query was taken from, so it is parsed once per
+    /// edit and an IME preedit never reaches the search.
     routed_input: String,
     route: Route,
     body: Option<Content>,
@@ -120,6 +111,8 @@ pub struct Launcher {
     modules_first: bool,
     /// Each module's ranked search group, kept until the module notifies.
     searched: Vec<Option<Section>>,
+    /// Modules with a group in the home body; only their notifies rebuild it.
+    home_groups: Vec<usize>,
     /// Only the rows of an `alone` section show: nothing matched.
     unmatched: bool,
     /// Bumped with each new body, so its rows cascade in once.
@@ -133,25 +126,50 @@ pub struct Launcher {
 }
 
 impl Launcher {
-    pub fn new(initial_input: Option<String>, cx: &mut Context<Self>) -> Self {
-        let config = Config::global(cx).launcher.clone();
-        let registry = modules::registry(&config.modules);
-        let metas: Vec<ModuleMeta> = registry.iter().map(|d| d.meta.clone()).collect();
+    fn new(start: Option<Start>, cx: &mut Context<Self>) -> Self {
+        let config = &Config::global(cx).launcher.modules;
+        let metas: Vec<ModuleMeta> = REGISTRY.iter().map(|d| d.meta(config)).collect();
         let route = Route {
             module: None,
             query: String::new(),
         };
 
+        let input = cx.new(|cx| TextField::new(cx).query());
+        let observe = cx.observe(&input, |this, _, cx| this.sync(cx));
+        let this = cx.weak_entity();
+        // Ahead of the text keys, so an item's alt-left or ctrl-x still runs.
+        let shortcuts = cx.intercept_keystrokes(move |event, window, cx| {
+            let m = event.keystroke.modifiers;
+            if !(m.control || m.alt || m.platform)
+                || crate::keybinds::shell_binds(
+                    &cx.key_bindings().borrow(),
+                    &event.keystroke,
+                    &window.context_stack(),
+                )
+            {
+                return;
+            }
+            let ran = this
+                .update(cx, |this, cx| {
+                    this.focus_handle.contains_focused(window, cx)
+                        && this.run_shortcut(&event.keystroke, window, cx)
+                })
+                .unwrap_or(false);
+            if ran {
+                cx.stop_propagation();
+            }
+        });
+
         let mut launcher = Launcher {
-            input: InputBuffer::default(),
+            input,
             focus_handle: cx.focus_handle(),
             list: VariableListScrollHandle::new(0),
-            modules: registry.iter().map(|_| None).collect(),
-            searched: registry.iter().map(|_| None).collect(),
+            modules: vec![None; REGISTRY.len()],
+            searched: vec![None; REGISTRY.len()],
+            home_groups: Vec::new(),
             unmatched: false,
-            registry,
             metas,
-            subscriptions: Vec::new(),
+            subscriptions: vec![observe, shortcuts],
             stack: Vec::new(),
             scope: None,
             routed_input: String::new(),
@@ -179,32 +197,51 @@ impl Launcher {
             ),
             inspector_fade: true,
         };
-        if let Some(input) = initial_input {
-            launcher.set_input(input, cx);
+        if let Some(start) = start {
+            launcher.apply(start, cx);
         }
         launcher
     }
 
-    pub fn set_input(&mut self, input: String, cx: &mut Context<Self>) {
-        self.pop_to_root(cx);
-        self.scope = None;
-        match route::scope(&input, &self.metas, true) {
-            Some((module, rest)) => {
-                self.scope = Some(module);
-                self.input.set_text(rest);
-            }
-            None => self.input.set_text(input),
+    fn apply(&mut self, start: Start, cx: &mut Context<Self>) {
+        match start {
+            Start::Input(input) => self.set_input(input, cx),
+            Start::Module(id) => self.open(id, String::new(), cx),
         }
-        self.take_help();
+    }
+
+    pub fn set_input(&mut self, input: String, cx: &mut Context<Self>) {
+        match route::scope(&input, &self.metas, true) {
+            Some((module, rest)) => self.enter(Some(module), rest, cx),
+            None => self.enter(None, input, cx),
+        }
+    }
+
+    /// Scope to a module by id, so a deep link survives a prefix change.
+    pub fn open(&mut self, id: ModuleId, query: String, cx: &mut Context<Self>) {
+        let module = self.metas.iter().position(|meta| meta.id == id);
+        self.enter(module, query, cx);
+    }
+
+    fn enter(&mut self, scope: Option<usize>, text: String, cx: &mut Context<Self>) {
+        self.pop_to_root(cx);
+        self.scope = scope;
+        self.set_text(text, cx);
+        self.take_help(cx);
         self.routed_input = String::from("\0");
         self.reroute(cx);
     }
 
-    fn take_help(&mut self) {
-        if self.scope.is_none() && self.input.text().trim() == "?" {
-            self.input.set_text(String::new());
+    fn set_text(&mut self, text: String, cx: &mut Context<Self>) {
+        self.input.update(cx, |input, cx| input.set_value(text, cx));
+    }
+
+    fn take_help(&mut self, cx: &mut Context<Self>) {
+        let text = self.input.read(cx).committed();
+        if self.scope.is_none() && text.trim() == "?" {
+            self.set_text(String::new(), cx);
             self.set_modules_first(true);
-        } else if !self.input.is_empty() {
+        } else if !text.is_empty() {
             self.set_modules_first(false);
         }
     }
@@ -219,7 +256,7 @@ impl Launcher {
 
     fn ensure_module(&mut self, ix: usize, cx: &mut Context<Self>) -> Option<Page> {
         if self.modules.get(ix).is_some_and(Option::is_none) {
-            let page = self.registry[ix].build(cx);
+            let page = (REGISTRY[ix].build)(&self.metas[ix], cx);
             self.subscriptions.push(page.observe(cx));
             self.modules[ix] = Some(page);
         }
@@ -249,14 +286,14 @@ impl Launcher {
         if self.stack.is_empty() {
             &self.route.query
         } else {
-            self.input.text()
+            &self.routed_input
         }
     }
 
     fn route_for_input(&self) -> Route {
         Route {
             module: self.scope,
-            query: self.input.text().trim().to_string(),
+            query: self.routed_input.trim().to_string(),
         }
     }
 
@@ -268,32 +305,41 @@ impl Launcher {
         {
             self.searched[ix] = None;
         }
-        if self.at_home() || self.current_page().map(Page::entity_id) == Some(page) {
+        let rebuilds_home = self.at_home()
+            && self
+                .home_groups
+                .iter()
+                .any(|&ix| self.modules[ix].as_ref().map(Page::entity_id) == Some(page));
+        if rebuilds_home || self.current_page().map(Page::entity_id) == Some(page) {
             self.dirty = true;
+            cx.notify();
+        } else if self.at_home() {
+            // Module previews in the inspector read live state.
             cx.notify();
         }
     }
 
     /// Re-route after an edit. Cheap when the text did not change.
     fn sync(&mut self, cx: &mut Context<Self>) {
-        if self.input.text() == self.routed_input {
+        let text = self.input.read(cx).committed();
+        if text == self.routed_input {
             return;
         }
         if self.stack.is_empty()
             && self.scope.is_none()
-            && let Some((module, rest)) = route::scope(self.input.text(), &self.metas, false)
+            && let Some((module, rest)) = route::scope(&text, &self.metas, false)
         {
             self.scope = Some(module);
-            self.input.set_text(rest);
+            self.set_text(rest, cx);
         }
         if self.stack.is_empty() {
-            self.take_help();
+            self.take_help(cx);
         }
         self.reroute(cx);
     }
 
     fn reroute(&mut self, cx: &mut Context<Self>) {
-        self.routed_input = self.input.text().to_string();
+        self.routed_input = self.input.read(cx).committed();
         cx.notify();
 
         if self.stack.is_empty() {
@@ -374,6 +420,9 @@ impl Launcher {
             pushed.crumb = title.clone();
         }
         self.body = Some(body);
+        let placeholder = self.placeholder();
+        self.input
+            .update(cx, |input, cx| input.set_placeholder(placeholder, cx));
         self.rank();
 
         if let Some(id) = keep
@@ -510,6 +559,7 @@ impl Launcher {
             Outcome::Pop => self.pop(cx),
             Outcome::PopToRoot => self.pop_to_root(cx),
             Outcome::SetQuery(text) => self.set_input(text, cx),
+            Outcome::Open(id, query) => self.open(id, query, cx),
         }
     }
 
@@ -522,13 +572,15 @@ impl Launcher {
         self.stack.push(Pushed {
             page,
             _observe: observe,
-            input: self.input.text().to_string(),
+            input: self.input.read(cx).committed(),
             selected: self.selected_item().map(|item| item.id.clone()),
             crumb,
         });
         let text = input.unwrap_or_default();
-        self.input.set_text(text.clone());
-        self.input.select_all();
+        self.input.update(cx, |input, cx| {
+            input.set_value(text.clone(), cx);
+            input.select_all(cx);
+        });
         self.routed_input = text;
         self.clear_body();
         self.invalidate(true, cx);
@@ -549,14 +601,15 @@ impl Launcher {
     }
 
     fn restore_below(&mut self, popped: Pushed, cx: &mut Context<Self>) {
-        self.input.set_text(popped.input.clone());
+        self.set_text(popped.input.clone(), cx);
         self.routed_input = popped.input;
         self.restore = popped.selected;
         self.clear_body();
         self.invalidate(false, cx);
     }
 
-    fn navigate(&mut self, key: NavKey, window: &mut Window, cx: &mut Context<Self>) {
+    /// False when the key is left to the text field: a caret move.
+    fn navigate(&mut self, key: NavKey, window: &mut Window, cx: &mut Context<Self>) -> bool {
         self.refresh(cx);
         if self.menu.is_some() {
             return self.navigate_menu(key, window, cx);
@@ -565,7 +618,10 @@ impl Launcher {
         let grid = self.is_grid();
         let count = self.entries.len();
         match key {
-            NavKey::Enter => return self.activate(0, window, cx),
+            NavKey::Enter => {
+                self.activate(0, window, cx);
+                return true;
+            }
             NavKey::Left | NavKey::Right => {
                 let left = key == NavKey::Left;
                 let row =
@@ -576,35 +632,34 @@ impl Launcher {
                             _ => None,
                         });
                 let facets = self.body.as_ref().and_then(|b| b.facets.as_deref());
-                match sideways(
-                    left,
-                    self.selected,
-                    row,
-                    self.input.is_empty() && facets.is_some(),
-                ) {
+                let empty = self.input.read(cx).value().is_empty();
+                match sideways(left, self.selected, row, empty && facets.is_some()) {
                     Sideways::Select(ix) => self.selected = ix,
                     Sideways::Facet(step) => {
                         if let Some(facets) = facets
-                            && let Some(value) = facets.step(step)
+                            && let Some(value) = facets.step(step > 0)
                         {
                             let on_change = facets.on_change.clone();
                             on_change(value, window, cx);
                         }
                     }
-                    Sideways::Cursor if left => self.input.move_left(false),
-                    Sideways::Cursor => self.input.move_right(false),
+                    Sideways::Cursor => return false,
                     Sideways::Stay => {}
                 }
             }
             _ if count == 0 => {}
             // A list wraps; a grid stops at its edges.
-            NavKey::Up if !grid => self.selected = (self.selected + count - 1) % count,
-            NavKey::Down if !grid => self.selected = (self.selected + 1) % count,
+            NavKey::Up | NavKey::Down if !grid => {
+                let forward = key == NavKey::Down;
+                self.selected =
+                    step_selection(Some(self.selected), count, forward, |_| true).unwrap_or(0);
+            }
             NavKey::Up => self.move_row(false),
             NavKey::Down => self.move_row(true),
         }
         self.scroll_to_selected();
         cx.notify();
+        true
     }
 
     /// Move to the same column in the next or previous row of items.
@@ -652,48 +707,30 @@ impl Launcher {
         self.list.scroll_to_item(row);
     }
 
-    fn edit(&mut self, cx: &mut Context<Self>, edit: impl FnOnce(&mut InputBuffer)) {
-        if self.menu.is_some() {
-            return;
+    /// Backspace on an empty query steps back; false leaves it to the field.
+    fn backspace(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.menu.is_some() || !self.input.read(cx).value().is_empty() {
+            return false;
         }
-        edit(&mut self.input);
-        self.sync(cx);
-        cx.notify();
-    }
-
-    fn type_text(&mut self, text: &str, cx: &mut Context<Self>) {
-        match &mut self.menu {
-            Some(menu) => {
-                menu.filter.push_str(text);
-                menu.selected = 0;
-                cx.notify();
-            }
-            None => self.edit(cx, |input| input.insert_str(text)),
-        }
-    }
-
-    fn backspace(&mut self, cx: &mut Context<Self>) {
-        if let Some(menu) = &mut self.menu {
-            menu.filter.pop();
-            menu.selected = 0;
-            cx.notify();
-        } else if self.input.is_empty() && !self.stack.is_empty() {
+        if !self.stack.is_empty() {
             self.pop(cx);
-        } else if self.input.is_empty() && self.scope.is_some() {
+        } else if self.scope.is_some() {
             self.clear_scope(cx);
-        } else if self.input.is_empty() && self.modules_first {
+        } else if self.modules_first {
             self.set_modules_first(false);
             self.reroute(cx);
         } else {
-            self.edit(cx, InputBuffer::backspace);
+            return false;
         }
+        true
     }
 
     fn cancel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.menu.take().is_some() {
             cx.notify();
-        } else if !self.input.is_empty() {
-            self.edit(cx, InputBuffer::clear);
+        } else if !self.input.read(cx).value().is_empty() {
+            self.set_text(String::new(), cx);
+            self.sync(cx);
         } else if !self.stack.is_empty() {
             self.pop(cx);
         } else if self.scope.is_some() {
@@ -713,16 +750,35 @@ impl Launcher {
             None => self
                 .current_actions()
                 .is_some_and(|actions| !actions.is_empty())
-                .then(ActionMenu::default),
+                .then(|| {
+                    let field =
+                        cx.new(|cx| TextField::new(cx).bare().placeholder("Search actions…"));
+                    let _observe = cx.observe(&field, |this, field, cx| {
+                        let filter = field.read(cx).committed();
+                        if let Some(menu) = &mut this.menu
+                            && menu.seen != filter
+                        {
+                            menu.seen = filter;
+                            menu.selected = 0;
+                            cx.notify();
+                        }
+                    });
+                    ActionMenu {
+                        field,
+                        seen: String::new(),
+                        selected: 0,
+                        _observe,
+                    }
+                }),
         };
         cx.notify();
     }
 
-    fn menu_actions(&self) -> Vec<(Option<SharedString>, usize, Action)> {
+    fn menu_actions(&self, cx: &App) -> Vec<(Option<SharedString>, usize, Action)> {
         let filter = self
             .menu
             .as_ref()
-            .map(|menu| menu.filter.to_lowercase())
+            .map(|menu| menu.field.read(cx).committed().to_lowercase())
             .unwrap_or_default();
         let Some(actions) = self.current_actions() else {
             return Vec::new();
@@ -742,23 +798,30 @@ impl Launcher {
             .collect()
     }
 
-    fn navigate_menu(&mut self, key: NavKey, window: &mut Window, cx: &mut Context<Self>) {
-        let actions = self.menu_actions();
-        let Some(menu) = &mut self.menu else { return };
+    fn navigate_menu(&mut self, key: NavKey, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let actions = self.menu_actions(cx);
+        let Some(menu) = &mut self.menu else {
+            return false;
+        };
         let count = actions.len();
         match key {
             NavKey::Enter => {
                 if let Some((_, _, action)) = actions.get(menu.selected) {
                     self.run(action, window, cx);
                 }
-                return;
+                return true;
             }
+            // The filter's caret.
+            NavKey::Left | NavKey::Right => return false,
             _ if count == 0 => {}
-            NavKey::Up => menu.selected = (menu.selected + count - 1) % count,
-            NavKey::Down => menu.selected = (menu.selected + 1) % count,
-            NavKey::Left | NavKey::Right => {}
+            NavKey::Up | NavKey::Down => {
+                let forward = key == NavKey::Down;
+                menu.selected =
+                    step_selection(Some(menu.selected), count, forward, |_| true).unwrap_or(0);
+            }
         }
         cx.notify();
+        true
     }
 
     /// Run the current action bound to `keystroke`, if any.
@@ -790,12 +853,19 @@ impl Launcher {
     }
 
     fn home_content(&mut self, query: &str, cx: &mut Context<Self>) -> Content {
+        self.home_groups.clear();
         let list = List::new().placeholder(PLACEHOLDER);
         let all = 0..self.metas.len();
         if query.is_empty() && self.modules_first {
             return list.unit("module").section(self.module_section(all));
         }
         if query.is_empty() {
+            // Recent is the apps module's group; build it so its notifies arrive.
+            let apps = apps::AppsModule::DESCRIPTOR.id;
+            if let Some(ix) = self.metas.iter().position(|meta| meta.id == apps) {
+                self.ensure_module(ix, cx);
+                self.home_groups.push(ix);
+            }
             let recent = Section::new("Recent")
                 .exact()
                 .items(apps::recent_items(apps::RECENT, cx));
@@ -816,13 +886,13 @@ impl Launcher {
             .exact()
             .items(modules.into_iter().map(|ix| {
                 let meta = self.metas[ix].clone();
-                let preview = self.registry[ix].preview;
-                let prefix = meta.prefix.to_string();
+                let preview = REGISTRY[ix].preview;
+                let id = meta.id;
                 Item::new(format!("module:{}", meta.id), meta.name)
                     .icon(Lead::glyph(meta.icon))
                     .meta(Meta::text(meta.prefix.clone()))
                     .action(
-                        Action::new("Enter Scope", move |_, _| Outcome::SetQuery(prefix.clone()))
+                        Action::new("Enter Scope", move |_, _| Outcome::Open(id, String::new()))
                             .icon(IconName::ArrowRight),
                     )
                     .inspect(move |cx| match preview {
@@ -834,6 +904,7 @@ impl Launcher {
 
     fn group(&mut self, id: &str, query: &str, cx: &mut Context<Self>) -> Option<Section> {
         let ix = self.metas.iter().position(|meta| meta.id == id)?;
+        self.home_groups.push(ix);
         if let Some(section) = self.searched[ix].clone() {
             return Some(section);
         }
@@ -849,28 +920,43 @@ impl Launcher {
     }
 
     fn universal(&mut self, query: &str, mut list: List, cx: &mut Context<Self>) -> List {
-        for (id, limit) in GROUPS {
-            if let Some(section) = self.group(id, query, cx) {
-                list = list.section(section.limit(limit));
-            }
-        }
+        let mut searched: Vec<_> = REGISTRY.iter().filter(|d| d.search.is_some()).collect();
+        searched.sort_by_key(|d| d.search.map(|s| s.position));
 
         let mut fallbacks: Vec<Item> = Vec::new();
-        for id in FALLBACKS {
-            if let Some(section) = self.group(id, query, cx) {
-                fallbacks.extend(section.items.iter().cloned());
+        // The first fallback row also offers each other fallback's main action.
+        let mut borrowed: Vec<Action> = Vec::new();
+        for d in searched {
+            let rows = d.search.map_or(0, |s| s.rows);
+            let Some(section) = self.group(d.id, query, cx) else {
+                continue;
+            };
+            if !d.fallback {
+                list = list.section(section.limit(rows));
+                continue;
+            }
+            for item in section.items.iter().take(rows) {
+                if !fallbacks.is_empty()
+                    && let Some(main) = item.actions.get(0)
+                {
+                    let title = format!("{} in {}", main.title, d.name);
+                    borrowed.push(main.clone().title(title));
+                }
+                fallbacks.push(item.clone());
             }
         }
-        if let [web, shell, ..] = fallbacks.as_mut_slice()
-            && let (Some(search), Some(run)) = (web.actions.get(0), shell.actions.get(0))
+        if let Some(first) = fallbacks.first_mut()
+            && let Some(main) = first.actions.get(0)
+            && !borrowed.is_empty()
         {
-            let mut actions = ActionPanel::new()
-                .action(search.clone())
-                .action(run.clone().title("Run in Shell"));
-            for action in web.actions.iter().skip(1) {
-                actions = actions.action(action.clone());
+            let mut actions = ActionPanel::new().action(main.clone());
+            for action in borrowed
+                .into_iter()
+                .chain(first.actions.iter().skip(1).cloned())
+            {
+                actions = actions.action(action);
             }
-            web.actions = actions;
+            first.actions = actions;
         }
         let all_modules = Item::new("fallback:modules", "Show all modules")
             .icon(Lead::glyph(IconName::GlyphRing))
@@ -920,8 +1006,7 @@ impl Launcher {
         } else {
             self.entries.len()
         };
-        let plural = if n == 1 { "" } else { "s" };
-        format!("{n} {unit}{plural}").into()
+        ui::format::plural(n, unit).into()
     }
 
     fn render_trailing(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -954,7 +1039,12 @@ impl Launcher {
         };
         let since = self.cascade_since.unwrap_or_else(Instant::now);
         // How far a row rises as it cascades in.
-        let rise = point(px(0.), Spacing::XSmall.pixels());
+        let rise = point(px(0.), motion::lift());
+        let enter = |step| motion::Enter::Cascade {
+            since,
+            step,
+            from: rise,
+        };
         let row_id = (
             SharedString::from(format!("launcher-row-{}", self.cascade)),
             ix,
@@ -963,7 +1053,7 @@ impl Launcher {
             Row::Header(section, count) => {
                 let title = body.sections[*section].title.clone().unwrap_or_default();
                 let label = div().child(SectionLabel::new(title).count(count.clone()));
-                return motion::cascade(label, row_id, since, ix, rise).into_any_element();
+                return motion::enter(label, row_id, enter(ix)).into_any_element();
             }
             Row::Items(range) => range.clone(),
         };
@@ -1015,7 +1105,7 @@ impl Launcher {
                     entry_ix,
                 );
                 let step = ix + entry_ix - first;
-                motion::cascade(entry, cell_id, since, step, rise).into_any_element()
+                motion::enter(entry, cell_id, enter(step)).into_any_element()
             } else {
                 entry.into_any_element()
             }
@@ -1028,7 +1118,7 @@ impl Launcher {
                 .children(cells)
                 .into_any_element()
         } else {
-            motion::cascade(div().children(cells), row_id, since, ix, rise).into_any_element()
+            motion::enter(div().children(cells), row_id, enter(ix)).into_any_element()
         }
     }
 
@@ -1061,19 +1151,16 @@ impl Launcher {
         } else {
             "No results"
         });
-        let empty = body.and_then(|body| body.empty.clone()).unwrap_or(fallback);
-        let inspector = Inspector::new(empty.title);
-        match empty.description {
-            Some(description) => inspector.subtitle(description),
-            None => inspector,
-        }
+        body.and_then(|body| body.empty.clone())
+            .unwrap_or(fallback)
+            .inspector()
     }
 
     fn render_inspector(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let mut inspector = self.inspector(cx);
         let this = cx.entity().downgrade();
         let menu = self.menu.as_ref().map(|menu| {
-            let actions = self.menu_actions();
+            let actions = self.menu_actions(cx);
             inspector.subtitle = Some(
                 format!(
                     "{} actions. Type to filter, enter runs the selected action.",
@@ -1093,7 +1180,7 @@ impl Launcher {
             let runs: Vec<Action> = actions.into_iter().map(|(_, _, action)| action).collect();
             let this = this.clone();
             MenuView {
-                filter: menu.filter.clone().into(),
+                filter: menu.field.clone().into_any_element(),
                 entries,
                 selected: menu.selected,
                 on_click: Some(Rc::new(move |ix, window, cx| {
@@ -1144,8 +1231,9 @@ impl Launcher {
             ActionBar::new(self.breadcrumb()).on_back(move |window, cx| back(&(), window, cx));
         let toggle = cx.listener(|this, _: &(), _, cx| this.toggle_menu(cx));
         if self.menu.is_some() {
-            let run =
-                cx.listener(|this, _: &(), window, cx| this.navigate(NavKey::Enter, window, cx));
+            let run = cx.listener(|this, _: &(), window, cx| {
+                this.navigate(NavKey::Enter, window, cx);
+            });
             return bar
                 .secondary(
                     ActionHint::new("Close Menu", "tab")
@@ -1213,8 +1301,7 @@ enum NavKey {
     Enter,
 }
 
-fn close(window: &mut Window, cx: &mut App) {
-    crate::windows::ShellWindows::set_launcher(cx, None);
+fn close(window: &mut Window, _cx: &mut App) {
     window.remove_window();
 }
 
@@ -1230,15 +1317,16 @@ impl Render for Launcher {
         // A theme reload that changes the launcher tokens resizes it in place.
         let wanted = launcher_size(&Config::global(cx).launcher, cx);
         self.fit.request(window, wanted);
-        if !self.focus_handle.is_focused(window) {
-            self.focus_handle.focus(window, cx);
+        let field = self.menu.as_ref().map_or(&self.input, |menu| &menu.field);
+        let focus = field.read(cx).focus_handle(cx);
+        if !focus.is_focused(window) {
+            focus.focus(window, cx);
         }
         self.refresh(cx);
         if self.cascade_since.is_none() && !self.rows.is_empty() {
             self.cascade_since = Some(Instant::now());
         }
 
-        let query = render_query_line(&self.input, &self.placeholder(), cx);
         let trailing = self.render_trailing(cx);
         let index = self.render_index(cx);
         let key = self
@@ -1273,60 +1361,28 @@ impl Render for Launcher {
             .on_action(cx.listener(|this, _: &CursorDown, window, cx| {
                 this.navigate(NavKey::Down, window, cx);
             }))
-            .on_action(cx.listener(|this, _: &CursorLeft, window, cx| {
-                this.navigate(NavKey::Left, window, cx);
-            }))
-            .on_action(cx.listener(|this, _: &CursorRight, window, cx| {
-                this.navigate(NavKey::Right, window, cx);
-            }))
             .on_action(cx.listener(|this, _: &PageUp, _, cx| this.page(false, cx)))
             .on_action(cx.listener(|this, _: &PageDown, _, cx| this.page(true, cx)))
-            .on_action(cx.listener(|this, _: &Backspace, _, cx| this.backspace(cx)))
-            .on_action(cx.listener(|this, _: &DeleteWordBack, _, cx| {
-                this.edit(cx, InputBuffer::delete_word_back);
-            }))
-            .on_action(cx.listener(|this, _: &WordLeft, _, cx| {
-                this.edit(cx, |input| input.move_word_left(false));
-            }))
-            .on_action(cx.listener(|this, _: &WordRight, _, cx| {
-                this.edit(cx, |input| input.move_word_right(false));
-            }))
-            .on_action(cx.listener(|this, _: &SelectWordLeft, _, cx| {
-                this.edit(cx, |input| input.move_word_left(true));
-            }))
-            .on_action(cx.listener(|this, _: &SelectWordRight, _, cx| {
-                this.edit(cx, |input| input.move_word_right(true));
-            }))
-            .on_action(cx.listener(|this, _: &SelectLeft, _, cx| {
-                this.edit(cx, |input| input.move_left(true));
-            }))
-            .on_action(cx.listener(|this, _: &SelectRight, _, cx| {
-                this.edit(cx, |input| input.move_right(true));
-            }))
-            .on_action(cx.listener(|this, _: &SelectAll, _, cx| {
-                this.edit(cx, InputBuffer::select_all);
-            }))
-            .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
-                let keystroke = &event.keystroke;
-                let m = keystroke.modifiers;
-                if m.control || m.alt || m.platform {
-                    if this.run_shortcut(keystroke, window, cx) {
-                        cx.stop_propagation();
-                    }
-                    return;
+            // Ahead of the field: these keys move the selection or step back
+            // unless only the caret has somewhere to go.
+            .capture_action(cx.listener(|this, _: &text_field::Left, window, cx| {
+                if this.navigate(NavKey::Left, window, cx) {
+                    cx.stop_propagation();
                 }
-                let typed = keystroke.key_char.clone().or_else(|| {
-                    (keystroke.key.chars().count() == 1).then(|| keystroke.key.clone())
-                });
-                if let Some(text) = typed
-                    && !text.chars().any(char::is_control)
-                {
-                    this.type_text(&text, cx);
+            }))
+            .capture_action(cx.listener(|this, _: &text_field::Right, window, cx| {
+                if this.navigate(NavKey::Right, window, cx) {
+                    cx.stop_propagation();
+                }
+            }))
+            .capture_action(cx.listener(|this, _: &text_field::Backspace, _, cx| {
+                if this.backspace(cx) {
+                    cx.stop_propagation();
                 }
             }))
             .size_full()
             .child(
-                LauncherFrame::new(self.scope_chip(), query)
+                LauncherFrame::new(self.scope_chip(), self.input.clone())
                     .trailing(trailing)
                     .index(index)
                     .inspector(inspector)
@@ -1336,7 +1392,7 @@ impl Render for Launcher {
 }
 
 pub fn init(cx: &mut App) {
-    ThumbnailCache::init(cx);
+    ThumbnailCache::init(cx, services::cache::dir("thumbs"));
 }
 
 fn launcher_size(cfg: &config::LauncherConfig, cx: &App) -> Size<gpui::Pixels> {
@@ -1347,63 +1403,57 @@ fn launcher_size(cfg: &config::LauncherConfig, cx: &App) -> Size<gpui::Pixels> {
     ))
 }
 
+/// What a freshly opened launcher shows.
+enum Start {
+    Input(String),
+    Module(ModuleId),
+}
+
+/// Open the launcher scoped to a module, closing any open panel first.
+pub fn open(id: ModuleId, cx: &mut App) {
+    crate::windows::ShellWindows::close_panel(cx);
+    show(Some(Start::Module(id)), cx);
+}
+
 /// Toggle the launcher window with optional prefilled input.
 ///
 /// - Closed: opens it, with `input` if given.
 /// - Open with `input`: replaces the input.
 /// - Open without `input`: closes it.
 pub fn toggle(input: Option<String>, cx: &mut App) {
-    if let Some(handle) = crate::windows::ShellWindows::take_launcher(cx) {
-        if let Some(input_text) = input {
-            let update_result = handle.update(cx, |launcher, _, cx| {
-                launcher.set_input(input_text, cx);
-            });
-            if update_result.is_ok() {
-                crate::windows::ShellWindows::set_launcher(cx, Some(handle));
-                return;
-            }
+    show(input.map(Start::Input), cx);
+}
+
+fn show(start: Option<Start>, cx: &mut App) {
+    let kind = SurfaceKind::LAUNCHER;
+    if let Some(handle) = ShellWindows::single::<Launcher>(cx, kind, None) {
+        if let Some(start) = start
+            && handle
+                .update(cx, |launcher, _, cx| launcher.apply(start, cx))
+                .is_ok()
+        {
+            return;
         }
-        let _ = handle.update(cx, |_, window, _| {
-            window.remove_window();
-        });
+        let _ = handle.update(cx, |_, window, _| window.remove_window());
         return;
     }
 
-    let cfg = Config::global(cx).launcher.clone();
-    crate::windows::ShellWindows::open_single(
-        cx,
-        crate::windows::SingleWindow::Launcher,
-        WindowOptions {
-            titlebar: None,
-            window_bounds: Some(WindowBounds::Windowed(Bounds {
-                origin: Point::new(px(0.), px(0.)),
-                size: launcher_size(&cfg, cx),
-            })),
-            app_id: Some("gpuishell-launcher".to_string()),
-            window_background: WindowBackgroundAppearance::Transparent,
-            kind: WindowKind::LayerShell(LayerShellOptions {
-                namespace: "launcher".to_string(),
-                layer: Layer::Overlay,
-                anchor: Anchor::TOP,
-                exclusive_zone: None,
-                margin: Some((
-                    px(cfg.margin_top),
-                    px(cfg.margin_right),
-                    px(cfg.margin_bottom),
-                    px(cfg.margin_left),
-                )),
-                keyboard_interactivity: KeyboardInteractivity::Exclusive,
-                ..Default::default()
-            }),
-            focus: true,
-            ..Default::default()
-        },
-        move |window, cx| {
-            let handle = window.window_handle().downcast();
-            crate::windows::ShellWindows::set_launcher(cx, handle);
-            cx.new(|cx| Launcher::new(input, cx))
-        },
-    );
+    let cfg = &Config::global(cx).launcher;
+    let placement = Placement {
+        size: launcher_size(cfg, cx),
+        anchor: Anchor::TOP,
+        margin: Some((
+            px(cfg.margin_top),
+            px(cfg.margin_right),
+            px(cfg.margin_bottom),
+            px(cfg.margin_left),
+        )),
+        exclusive_zone: None,
+    };
+    ShellWindows::open(cx, kind, None, placement, move |_, cx| {
+        cx.new(|cx| Launcher::new(start, cx))
+    })
+    .detach();
 }
 
 #[cfg(test)]

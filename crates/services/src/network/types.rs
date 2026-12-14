@@ -50,6 +50,21 @@ pub enum DeviceState {
     Unknown,
 }
 
+impl DeviceState {
+    /// PREPARE through SECONDARIES: the device is still working on it.
+    pub fn is_activating(self) -> bool {
+        matches!(
+            self,
+            Self::Prepare
+                | Self::Config
+                | Self::NeedAuth
+                | Self::IpConfig
+                | Self::IpCheck
+                | Self::Secondaries
+        )
+    }
+}
+
 impl From<u32> for DeviceState {
     fn from(device_state: u32) -> Self {
         match device_state {
@@ -114,22 +129,19 @@ pub struct AccessPoint {
     pub device_path: ObjectPath<'static>,
 }
 
-/// Information about an active network connection.
+/// Information about an active network connection. VPNs are not listed:
+/// [`VpnProfile::active`] says which one is up.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ActiveConnectionInfo {
     Wired {
         name: String,
         speed: u32,
     },
+    /// Its signal strength lives on the matching [`AccessPoint`].
     WiFi {
         id: String,
         name: String,
-        strength: u8,
         device: String,
-        object_path: OwnedObjectPath,
-    },
-    Vpn {
-        name: String,
         object_path: OwnedObjectPath,
     },
 }
@@ -140,44 +152,6 @@ impl ActiveConnectionInfo {
         match self {
             Self::Wired { name, .. } => name,
             Self::WiFi { name, .. } => name,
-            Self::Vpn { name, .. } => name,
-        }
-    }
-}
-
-/// Network traffic statistics for a device.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct NetworkStatistics {
-    pub(crate) prev_tx: u64,
-    pub(crate) prev_rx: u64,
-    pub(crate) prev_tx_time: i64,
-    pub(crate) prev_rx_time: i64,
-    pub(crate) tx: u64,
-    pub(crate) rx: u64,
-    pub(crate) tx_time: i64,
-    pub(crate) rx_time: i64,
-    /// Device path.
-    pub device: String,
-}
-
-impl NetworkStatistics {
-    /// Calculate receive speed in bytes per second.
-    pub fn rx_speed(&self) -> f64 {
-        let elapsed = self.rx_time - self.prev_rx_time;
-        if elapsed == 0 {
-            0.0
-        } else {
-            (self.rx - self.prev_rx) as f64 / elapsed as f64
-        }
-    }
-
-    /// Calculate transmit speed in bytes per second.
-    pub fn tx_speed(&self) -> f64 {
-        let elapsed = self.tx_time - self.prev_tx_time;
-        if elapsed == 0 {
-            0.0
-        } else {
-            (self.tx - self.prev_tx) as f64 / elapsed as f64
         }
     }
 }
@@ -219,8 +193,6 @@ pub struct NetworkData {
     pub wireless_access_points: Vec<AccessPoint>,
     /// Current connectivity state.
     pub connectivity: ConnectivityState,
-    /// Network traffic statistics per device.
-    pub network_statistics: Vec<NetworkStatistics>,
     /// A WiFi scan was requested and has not reported back yet.
     pub scanning: bool,
     /// Saved VPN profiles, by name.
@@ -236,7 +208,6 @@ impl Default for NetworkData {
             active_connections: Vec::new(),
             wireless_access_points: Vec::new(),
             connectivity: ConnectivityState::Unknown,
-            network_statistics: Vec::new(),
             scanning: false,
             vpn_profiles: Vec::new(),
             wifi_attempt: None,
@@ -253,6 +224,18 @@ impl NetworkData {
     /// Get the primary connection info.
     pub fn primary_connection(&self) -> Option<&ActiveConnectionInfo> {
         self.active_connections.first()
+    }
+
+    /// Name of the active WiFi connection.
+    pub fn wifi_ssid(&self) -> Option<&str> {
+        self.active_connections.iter().find_map(|c| match c {
+            ActiveConnectionInfo::WiFi { name, .. } => Some(name.as_str()),
+            ActiveConnectionInfo::Wired { .. } => None,
+        })
+    }
+
+    pub fn active_vpns(&self) -> impl Iterator<Item = &VpnProfile> {
+        self.vpn_profiles.iter().filter(|v| v.active)
     }
 }
 

@@ -11,14 +11,13 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::Context as _;
 use gpui::{App, AppContext, Global};
 use serde::{Deserialize, Serialize};
-use services::ServiceMode;
+use services::{Latest, ServiceMode};
 use toml_edit::DocumentMut;
 
 use super::persistence::{config_dir, parse_toml, write_atomic};
@@ -33,8 +32,7 @@ pub struct State {
     pinned: Option<Vec<String>>,
     /// Overrides `[services]`, per service.
     services: BTreeMap<String, ServiceMode>,
-    /// Most recent first.
-    launches: Vec<Launch>,
+    launches: Launches,
     /// `state.toml` did not parse: a save would overwrite what it holds.
     #[serde(skip)]
     read_only: bool,
@@ -54,22 +52,20 @@ impl Launch {
 
     /// Older entries hold the full path of the desktop file.
     pub fn id(&self) -> &str {
-        desktop_id(&self.app)
+        services::applications::desktop_id(&self.app)
     }
-}
-
-fn desktop_id(app: &str) -> &str {
-    app.rsplit('/').next().unwrap_or(app)
 }
 
 const LAUNCHES: usize = 30;
 
+type Launches = services::Recent<Launch, LAUNCHES>;
+
 impl Global for State {}
 
-/// Last save generation handed out, and the last one written. Saves run on
-/// the background executor, so an older one finishing late must not land.
-static NEXT_SAVE: AtomicU64 = AtomicU64::new(0);
-static WRITTEN_SAVE: Mutex<u64> = Mutex::new(0);
+/// Saves run on the background executor, one at a time, and only the newest
+/// writes: an older one finishing late must not land.
+static SAVES: LazyLock<Latest> = LazyLock::new(Latest::new);
+static WRITING: Mutex<()> = Mutex::new(());
 
 impl State {
     /// Load `state.toml` into the global. A broken one is not worth a fuss:
@@ -135,17 +131,16 @@ impl State {
         if state.read_only {
             return;
         }
-        let generation = NEXT_SAVE.fetch_add(1, Ordering::Relaxed) + 1;
+        let ticket = SAVES.begin();
         cx.background_spawn(async move {
-            let Ok(mut written) = WRITTEN_SAVE.lock() else {
+            let Ok(_writing) = WRITING.lock() else {
                 return;
             };
-            if *written > generation {
+            if !SAVES.is_current(ticket) {
                 return;
             }
-            match state_path().and_then(|path| write_state(&path, &state)) {
-                Ok(()) => *written = generation,
-                Err(err) => tracing::warn!("Failed to persist state: {err:#}"),
+            if let Err(err) = state_path().and_then(|path| write_state(&path, &state)) {
+                tracing::warn!("Failed to persist state: {err:#}");
             }
         })
         .detach();
@@ -166,17 +161,9 @@ fn resolve_mode(
         .unwrap_or_default()
 }
 
-fn push_launch(launches: &mut Vec<Launch>, app: &str, at: u64) {
-    let app = desktop_id(app);
-    launches.retain(|launch| launch.id() != app);
-    launches.insert(
-        0,
-        Launch {
-            app: app.to_string(),
-            at,
-        },
-    );
-    launches.truncate(LAUNCHES);
+fn push_launch(launches: &mut Launches, app: &str, at: u64) {
+    let app = services::applications::desktop_id(app).to_string();
+    launches.push_by(Launch { app, at }, |old, new| old.id() == new.id());
 }
 
 pub(super) fn state_path() -> anyhow::Result<PathBuf> {
@@ -245,7 +232,8 @@ mod tests {
             launches: vec![Launch {
                 app: "/usr/share/applications/firefox.desktop".to_string(),
                 at: 42,
-            }],
+            }]
+            .into(),
             read_only: false,
         };
 
@@ -280,7 +268,7 @@ mod tests {
 
     #[test]
     fn a_launch_moves_to_the_front_once_and_the_history_stays_bounded() {
-        let mut launches = Vec::new();
+        let mut launches = Launches::default();
         for at in 0..LAUNCHES as u64 + 5 {
             push_launch(&mut launches, &format!("app{at}"), at);
         }
@@ -299,13 +287,13 @@ mod tests {
 
     #[test]
     fn a_launch_replaces_an_older_entry_that_holds_the_full_path() {
-        let mut launches = vec![Launch {
+        let mut launches = Launches::from(vec![Launch {
             app: "/usr/share/applications/kitty.desktop".into(),
             at: 1,
-        }];
+        }]);
         push_launch(&mut launches, "kitty.desktop", 2);
         assert_eq!(
-            launches,
+            *launches,
             [Launch {
                 app: "kitty.desktop".into(),
                 at: 2

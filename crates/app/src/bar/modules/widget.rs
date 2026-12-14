@@ -1,31 +1,38 @@
 //! The bar widget contract and the host that renders one.
 //!
-//! A widget is an entity with two render methods, one per orientation, that
-//! take the [`BarCtx`] the bar hands it. It declares its [`Chrome`] and the
+//! A widget is an entity that renders with the [`BarCtx`] the bar hands it,
+//! per orientation if it needs to. It declares its [`Chrome`] and the
 //! bar's section draws it: the widget never builds a chip.
-//! Each widget directory exposes a [`BarWidgetDescriptor`]; `mod.rs` lists
-//! them once.
 
 use gpui::{AnyElement, App, AppContext, Context, Entity, IntoElement, Window, div};
 use ui::IconName;
 use ui::patterns::{BarCtx, Chrome, IslandMember, Shell};
 
+use crate::bar::config::ModulesConfig;
+use crate::launcher::modules::config::schema::Field;
+
 /// What a bar widget renders. `Self` is an entity, so handlers come from
 /// `cx.listener`; it never implements `Render`, the host does.
 pub(crate) trait BarWidget: Sized + 'static {
+    fn render(&mut self, ctx: &BarCtx, window: &mut Window, cx: &mut Context<Self>) -> AnyElement;
+
     fn render_vertical(
         &mut self,
         ctx: &BarCtx,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> AnyElement;
+    ) -> AnyElement {
+        self.render(ctx, window, cx)
+    }
 
     fn render_horizontal(
         &mut self,
         ctx: &BarCtx,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> AnyElement;
+    ) -> AnyElement {
+        self.render(ctx, window, cx)
+    }
 
     /// The box the bar draws the widget in.
     fn chrome(&self) -> Chrome;
@@ -49,9 +56,13 @@ impl BarWidgetMeta {
     }
 }
 
+/// A widget's `;cfg` row under bar widgets, given its label.
+pub type BarWidgetSettings = fn(&'static str) -> Field<ModulesConfig>;
+
 /// A widget the bar can build by name.
 pub struct BarWidgetDescriptor {
     pub meta: BarWidgetMeta,
+    pub settings: Option<BarWidgetSettings>,
     build: fn(&mut App) -> Box<dyn DynWidget>,
 }
 
@@ -61,7 +72,16 @@ impl BarWidgetDescriptor {
         meta: BarWidgetMeta,
         build: fn(&mut App) -> Box<dyn DynWidget>,
     ) -> Self {
-        Self { meta, build }
+        Self {
+            meta,
+            settings: None,
+            build,
+        }
+    }
+
+    pub(crate) const fn settings(mut self, settings: BarWidgetSettings) -> Self {
+        self.settings = Some(settings);
+        self
     }
 
     pub(crate) fn build(&'static self, ctx: BarCtx, cx: &mut App) -> Widget {

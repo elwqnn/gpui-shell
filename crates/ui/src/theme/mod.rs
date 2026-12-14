@@ -9,6 +9,7 @@ mod base16;
 mod color_string;
 mod colors;
 mod contrast;
+mod level;
 pub mod motion;
 #[macro_use]
 mod refineable;
@@ -19,16 +20,19 @@ mod typography;
 
 pub use base16::{Base16Palette, WallpaperPalettes};
 pub use colors::{Color, StatusColors, ThemeColors};
-pub use contrast::{composite, contrast_ratio, contrast_violations, state_backgrounds};
+pub use contrast::{
+    CONTRAST_PAIRS, composite, contrast_ratio, contrast_violations, state_backgrounds,
+};
+pub use level::{Level, LevelColors, Thresholds};
 pub use refinement::{StatusColorsRefinement, ThemeColorsRefinement};
 pub use schemes::{DEFAULT_SCHEME, ThemeScheme, builtin_schemes};
 pub use tokens::{
-    BarLook, BorderTokens, Clamped, Fade, GridTokens, IconSize, IconTokens, Leaf, MotionTokens,
-    Opacity, OpacityTokens, Profile, Radius, RadiusTokens, RoleSpec, RoleTokens, ShadowTokens,
-    SizeTokens, Slot, Spacing, SpacingTokens, SpringTokens, StateTokens, SurfaceTokens, TextSize,
-    TextTokens, Token, Tokens, TokensPartial, TransitionTokens, Weight, WeightTokens, border_width,
-    dimension, dimension_opt, edge_alpha, edge_shadow, glow_shadow, grid, inset_radius,
-    nested_radius, popover_shadow, profiles, radius_px, radius_scale, tokens,
+    BarLook, BorderTokens, Clamped, Fade, GridTokens, IconFill, IconSize, IconTokens, Leaf,
+    MotionTokens, Opacity, OpacityTokens, Profile, Radius, RadiusTokens, RoleSpec, RoleTokens,
+    ShadowTokens, SizeTokens, Slot, Spacing, SpacingTokens, SpringTokens, StateTokens,
+    SurfaceTokens, TextSize, TextTokens, Token, Tokens, TokensPartial, TransitionTokens, Weight,
+    WeightTokens, border_width, dimension, dimension_opt, edge_alpha, edge_shadow, glow_shadow,
+    grid, inset_radius, nested_radius, popover_shadow, profiles, radius_px, radius_scale, tokens,
 };
 pub use typography::{FontFamily, TextRole};
 
@@ -51,7 +55,7 @@ impl Appearance {
 }
 
 /// A shell surface with its own `tokens.surface` opacity.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, strum::EnumIter)]
 pub enum Surface {
     Bar,
     Launcher,
@@ -60,6 +64,32 @@ pub enum Surface {
     Notification,
     Dock,
     Frame,
+}
+
+impl SurfaceTokens {
+    /// `surface`'s own entry; an unset frame matches the bar it extends.
+    pub fn entry(&self, surface: Surface) -> Option<f32> {
+        match surface {
+            Surface::Bar => self.bar,
+            Surface::Launcher => self.launcher,
+            Surface::Panel => self.panel,
+            Surface::Osd => self.osd,
+            Surface::Notification => self.notification,
+            Surface::Dock => self.dock,
+            Surface::Frame => self.frame.or(self.bar),
+        }
+    }
+
+    /// An entry, or the shell-wide opacity when unset. The one place the
+    /// `0.0..=1.0` clamp lives.
+    fn resolve(&self, entry: Option<f32>) -> f32 {
+        entry.unwrap_or(self.opacity).clamp(0.0, 1.0)
+    }
+
+    /// The opacity `surface` draws at.
+    pub fn of(&self, surface: Surface) -> f32 {
+        self.resolve(self.entry(surface))
+    }
 }
 
 /// The active theme, stored as a gpui [`Global`].
@@ -93,9 +123,6 @@ pub struct Theme {
 impl Global for Theme {}
 
 impl Theme {
-    /// Default base font size, matching what the shell shipped before sizes
-    /// became configurable tokens.
-    pub const DEFAULT_FONT_SIZE: Pixels = px(13.0);
     pub const DEFAULT_RADIUS_SCALE: f32 = 1.0;
     pub const DEFAULT_OPACITY: f32 = 1.0;
     /// The least OSD fill alpha that keeps its label and gauge legible over
@@ -201,7 +228,7 @@ impl Theme {
 
     /// The fill of a shell surface (bar, panel, launcher, OSD, popup, dock):
     /// the surface background at `opacity`, or at the theme's own opacity when
-    /// a surface sets none. The one place the `0.0..=1.0` clamp lives.
+    /// a surface sets none.
     pub fn surface(&self, opacity: Option<f32>) -> Hsla {
         self.colors
             .surface_background
@@ -210,22 +237,12 @@ impl Theme {
 
     /// The fill of `surface` from its own `tokens.surface` entry.
     pub fn surface_for(&self, surface: Surface) -> Hsla {
-        let s = &self.tokens.surface;
-        self.surface(match surface {
-            Surface::Bar => s.bar,
-            Surface::Launcher => s.launcher,
-            Surface::Panel => s.panel,
-            Surface::Osd => s.osd,
-            Surface::Notification => s.notification,
-            Surface::Dock => s.dock,
-            // An unset frame matches the bar it extends.
-            Surface::Frame => s.frame.or(s.bar),
-        })
+        self.surface(self.tokens.surface.entry(surface))
     }
 
     /// The opacity [`surface`](Self::surface) would use.
     pub fn surface_opacity(&self, opacity: Option<f32>) -> f32 {
-        opacity.unwrap_or(self.opacity()).clamp(0.0, 1.0)
+        self.tokens.surface.resolve(opacity)
     }
 
     /// The resolved semantic tokens.
@@ -369,7 +386,32 @@ impl StoredTheme {
         file.text.base_size = file.text.base_size.or(self.font_size);
         file.radius.scale = file.radius.scale.or(self.radius_scale);
         file.surface.opacity = file.surface.opacity.or(self.opacity);
+        file.icon.tray = file.icon.tray.or(file.size.tray_icon);
+        file.size.inspector_room = None;
+        file.size.toast_min_width = None;
+        file.size.tray_icon = None;
         file
+    }
+
+    /// Keys still read but no longer used, for the log and `--validate`.
+    pub fn retired(&self) -> Vec<String> {
+        let size = &self.tokens.size;
+        let room = size.inspector_room.map(|_| {
+            "tokens.size.inspector_room is retired and ignored, and dropped on the next \
+             theme save: the inspector's room follows launcher_height"
+                .to_string()
+        });
+        let toast = size.toast_min_width.map(|_| {
+            "tokens.size.toast_min_width is retired and ignored, and dropped on the next \
+             theme save: the toast is the notification popup, sized by its window"
+                .to_string()
+        });
+        let tray = size.tray_icon.map(|_| {
+            "tokens.size.tray_icon moved to tokens.icon.tray: still read, and written there \
+             on the next theme save"
+                .to_string()
+        });
+        room.into_iter().chain(toast).chain(tray).collect()
     }
 
     /// The token values out of range, for `--validate`.
@@ -379,6 +421,9 @@ impl StoredTheme {
 
     pub fn into_theme(self) -> Theme {
         let file = self.token_file();
+        for note in self.retired() {
+            tracing::warn!("theme.toml: {note}");
+        }
         let mut theme = match schemes::retired_palette(&self.name) {
             Some(retired) if retired == self.base16 => {
                 tracing::warn!(
@@ -509,6 +554,26 @@ mod tests {
         assert_eq!(restored.radius_scale(), 0.0);
         assert_eq!(restored.opacity(), 0.8);
         assert!(!restored.animations);
+    }
+
+    #[test]
+    fn a_retired_token_still_loads_and_is_dropped() {
+        let stored: StoredTheme =
+            toml::from_str("[tokens.size]\ninspector_room = 146.0\ntoast_min_width = 70.0\n")
+                .unwrap();
+        assert_eq!(stored.retired().len(), 2);
+        assert_eq!(stored.token_file(), TokensPartial::default());
+    }
+
+    #[test]
+    fn a_moved_token_loads_under_its_new_key() {
+        let stored: StoredTheme = toml::from_str("[tokens.size]\ntray_icon = 5.0\n").unwrap();
+        assert_eq!(stored.retired().len(), 1);
+        let file = stored.token_file();
+        assert_eq!((file.icon.tray, file.size.tray_icon), (Some(5.0), None));
+        let both: StoredTheme =
+            toml::from_str("[tokens.size]\ntray_icon = 5.0\n[tokens.icon]\ntray = 6.0\n").unwrap();
+        assert_eq!(both.token_file().icon.tray, Some(6.0));
     }
 
     #[test]

@@ -13,7 +13,19 @@ use crate::{
 };
 
 /// How the bar meets the screen.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Default,
+    Serialize,
+    Deserialize,
+    strum::Display,
+    strum::EnumIter,
+    strum::IntoStaticStr,
+)]
 #[serde(rename_all = "lowercase")]
 pub enum BarStyle {
     /// Flush against the screen edge.
@@ -28,19 +40,6 @@ pub enum BarStyle {
     /// The stock look.
     #[default]
     Bubbles,
-}
-
-impl BarStyle {
-    pub const ALL: [Self; 3] = [Self::Attached, Self::Floating, Self::Bubbles];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Attached => "Attached",
-            Self::Floating => "Floating",
-            Self::Frame => "Frame",
-            Self::Bubbles => "Bubbles",
-        }
-    }
 }
 
 /// An island's corner radius under `tokens`: the surface radius, a pill at
@@ -94,11 +93,7 @@ impl BarSpec {
 
     /// Set the keys `look` owns.
     pub fn apply(&mut self, look: &BarLook) {
-        self.style = if look.attached {
-            BarStyle::Attached
-        } else {
-            BarStyle::Bubbles
-        };
+        self.style = look.style;
         self.show_border = look.show_border;
         self.widget_stretch = look.widget_stretch;
         if let Some(chips) = look.chips {
@@ -138,11 +133,16 @@ impl BarSpec {
         dimension_opt(|s| s.bar_padding).map(f32::from)
     }
 
-    /// A floating bar's distance from the screen edges, read at use time so
-    /// it follows the theme's spacing.
+    /// A floating bar's gap to the screen when `bar.floating.gap` is unset,
+    /// read at use time so it follows the theme's spacing.
+    pub fn default_floating_gap() -> f32 {
+        Spacing::Medium.value()
+    }
+
+    /// A floating bar's distance from the screen edges.
     pub fn floating_gap(&self) -> f32 {
         // The island margin's range: an infinite gap would reach every layout sum.
-        let gap = self.floating_gap.unwrap_or_else(|| Spacing::Medium.value());
+        let gap = self.floating_gap.unwrap_or_else(Self::default_floating_gap);
         gap.max(0.)
             .min(Self::MAX_FLOATING_GAP * crate::tokens().grid.unit)
     }
@@ -254,13 +254,13 @@ impl BarSpec {
 
     /// How the bar meets the screen. A side of the screen frame draws no
     /// hairline of its own: the frame outlines the whole work area.
-    pub fn shape(&self) -> BarShape {
+    pub fn shape(&self, tokens: &Tokens) -> BarShape {
         match self.style {
             BarStyle::Attached | BarStyle::Frame if self.framed => BarShape::Framed,
             BarStyle::Attached | BarStyle::Frame => BarShape::Attached,
             BarStyle::Bubbles => BarShape::Islands,
             BarStyle::Floating => BarShape::Floating {
-                radius: px(self.radius_in(&crate::tokens())),
+                radius: px(self.radius_in(tokens)),
             },
         }
     }
@@ -285,10 +285,10 @@ impl BarSpec {
         }
     }
 
-    /// The bar's surface for `ctx`, without its sections.
-    pub fn surface(&self, ctx: &BarCtx) -> BarSurface {
+    /// The bar's surface for `ctx` under `tokens`, without its sections.
+    pub fn surface(&self, ctx: &BarCtx, tokens: &Tokens) -> BarSurface {
         BarSurface::new(self.edge)
-            .shape(self.shape())
+            .shape(self.shape(tokens).scaled(ctx.scale))
             .border(self.show_border)
             .padding(ctx.end_padding)
             .inset(ctx.segment.inset)
@@ -311,7 +311,7 @@ impl BarSpec {
         ctx.segment = SegmentStyle {
             fill: Some(theme.surface_for(crate::Surface::Bar)),
             border: self.show_border.then_some(colors.border),
-            radius: px(island_radius(&crate::tokens(), f32::from(thickness))),
+            radius: px(island_radius(theme.tokens(), f32::from(thickness))),
             thickness,
             padding: dimension_opt(|s| s.bar_segment_padding),
             gap: px(spacing.gap),
@@ -585,7 +585,7 @@ mod tests {
     fn the_default_ctx_is_the_islands() {
         let theme = Theme::default();
         let spec = BarSpec::default();
-        assert_eq!(spec.shape(), BarShape::Islands);
+        assert_eq!(spec.shape(&crate::tokens()), BarShape::Islands);
         assert_eq!(spec.fit(f32::INFINITY), (0., 60.));
         let ctx = spec.ctx(&theme);
         let mut islands = BarCtx::islands(false, &theme);
@@ -600,7 +600,7 @@ mod tests {
     fn the_blocky_ctx_is_flush() {
         let mut spec = BarSpec::default();
         spec.apply(&profile("Blocky").bar);
-        assert_eq!(spec.shape(), BarShape::Attached);
+        assert_eq!(spec.shape(&crate::tokens()), BarShape::Attached);
         assert_eq!(spec.fit(f32::INFINITY), (0., 36.));
         assert_eq!(spec.segment_thickness(), spec.size());
         assert_eq!(
@@ -647,12 +647,41 @@ mod tests {
             ..stock
         };
         assert_eq!(
-            floating.shape(),
+            floating.shape(&tokens),
             BarShape::Floating {
                 radius: px(floating.radius_in(&tokens))
             }
         );
         assert_eq!(attached().radius_in(&tokens), 0.);
+    }
+
+    /// A profile's preview draws the corners of the theme it is given, not
+    /// the live one: Blocky square, Sharp round, Floating a pill.
+    #[test]
+    fn a_preview_follows_its_themes_radius() {
+        let preview = |name: &str| {
+            let profile = profile(name);
+            let mut spec = BarSpec::default();
+            spec.apply(&profile.bar);
+            let mut theme = Theme::default();
+            theme.set_token_file((profile.tokens)().to_partial());
+            (spec, theme)
+        };
+        let (blocky, theme) = preview("Blocky");
+        assert_eq!(blocky.shape(theme.tokens()), BarShape::Attached);
+        let floating = BarSpec {
+            style: BarStyle::Floating,
+            ..blocky
+        };
+        let radius = px(0.);
+        assert_eq!(
+            floating.shape(theme.tokens()),
+            BarShape::Floating { radius }
+        );
+        let (sharp, theme) = preview("Sharp");
+        assert_eq!(sharp.ctx(&theme).segment.radius, px(8.));
+        let (stock, theme) = preview("Floating");
+        assert_eq!(stock.ctx(&theme).segment.radius, px(18.));
     }
 
     /// Parts in an island nest in its corner: pills at the stock radius,
@@ -801,14 +830,14 @@ mod tests {
             framed: true,
             ..attached()
         };
-        assert_eq!(framed.shape(), BarShape::Framed);
-        assert_eq!(attached().shape(), BarShape::Attached);
+        assert_eq!(framed.shape(&crate::tokens()), BarShape::Framed);
+        assert_eq!(attached().shape(&crate::tokens()), BarShape::Attached);
         // Islands and floating bars are never a frame side.
         let bubbles = BarSpec {
             framed: true,
             ..BarSpec::default()
         };
-        assert_eq!(bubbles.shape(), BarShape::Islands);
+        assert_eq!(bubbles.shape(&crate::tokens()), BarShape::Islands);
     }
 
     /// The `;cfg` miniatures scale every extent of the shell's ctx and shape.
@@ -867,10 +896,10 @@ mod tests {
             let want: Vec<f32> = extents(&ctx).iter().map(|extent| extent * 0.5).collect();
             assert_eq!(extents(&half), want, "{style:?}");
             assert_eq!(half.ink, ctx.ink, "{style:?}: a scale leaves the colours");
-            if let BarShape::Floating { radius } = spec.shape() {
+            if let BarShape::Floating { radius } = spec.shape(theme.tokens()) {
                 assert!(radius > px(0.));
                 assert_eq!(
-                    spec.shape().scaled(0.5),
+                    spec.shape(theme.tokens()).scaled(0.5),
                     BarShape::Floating {
                         radius: radius * 0.5
                     }

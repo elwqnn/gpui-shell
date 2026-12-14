@@ -1,17 +1,18 @@
-use crate::theme::border_width;
 use std::time::{Duration, Instant};
 
 use gpui::{
-    AnimationExt as _, AnyElement, App, Div, ImageSource, IntoElement, ParentElement, Pixels,
-    RenderOnce, ScrollHandle, SharedString, Stateful, Window, div, prelude::*, px, size,
+    AnimationExt as _, AnyElement, App, Corners, Div, Edges, ImageSource, IntoElement,
+    ParentElement, Pixels, RenderOnce, ScrollHandle, SharedString, Stateful, Window, div,
+    prelude::*, px, size,
 };
 
-use super::launcher::{Handler, Lead, render_picture};
-use super::surface::{card, on_click, panel_part, panel_since};
+use super::launcher::{Lead, render_picture};
+use super::surface::{SurfaceChrome, artwork, card, on_click, panel_part, panel_since};
 use super::{PanelSurface, panel_scrollbar, surface_gap, surface_padding};
+use crate::traits::Handler;
 use crate::{
     ActiveTheme, Avatar, AvatarSize, Button, ButtonCommon, ButtonSize, ButtonStyle, Clickable,
-    Color, EmptyState, IconButton, IconSource, Label, LabelCommon, PanelHeader, ProgressBar,
+    Color, EmptyState, IconButton, IconSource, Label, LabelCommon, Level, PanelHeader, ProgressBar,
     Radius, Spacing, StyledExt, Surface, TextRole, Toggleable, dimension, h_flex, motion,
     tooltip_above, v_flex,
 };
@@ -29,7 +30,7 @@ pub struct NotificationItem {
     pub body: SharedString,
     pub image: Option<Lead>,
     pub actions: Vec<(SharedString, Handler)>,
-    pub critical: bool,
+    pub level: Level,
     pub close_icon: IconSource,
     pub on_dismiss: Option<Handler>,
     pub on_click: Option<Handler>,
@@ -48,18 +49,17 @@ fn body(item: NotificationItem, compact: bool, window: &mut Window, cx: &mut App
         .child(
             div().flex_1().min_w_0().child(
                 Label::new(item.app_name)
-                    .role(TextRole::Tag)
-                    .color(if item.critical {
-                        Color::Error
-                    } else {
-                        Color::Muted
+                    .size(TextRole::Tag)
+                    .color(match item.level {
+                        Level::Neutral => Color::Muted,
+                        level => Color::Level(level),
                     })
                     .truncate(),
             ),
         )
         .child(
             Label::new(item.time)
-                .role(TextRole::DataSm)
+                .size(TextRole::DataSm)
                 .color(Color::Muted),
         )
         .child(
@@ -103,12 +103,7 @@ fn body(item: NotificationItem, compact: bool, window: &mut Window, cx: &mut App
     let image = item.image.map(|lead| {
         let radius = Radius::Large.pixels();
         let side = dimension(|s| s.artwork);
-        div()
-            .flex_none()
-            .size(side)
-            .rounded(radius)
-            .overflow_hidden()
-            .child(render_picture(&lead, size(side, side), radius, window, cx))
+        artwork(side).child(render_picture(&lead, size(side, side), radius, window, cx))
     });
 
     v_flex()
@@ -164,7 +159,7 @@ impl RenderOnce for NotificationCard {
             .read(cx);
         let card = card(cx)
             .id(("notification-card", item.id))
-            .when(item.critical, |card| card.error_tone(cx));
+            .when(item.level == Level::Error, |card| card.error_tone(cx));
         let on_click = item.on_click.clone();
         let id = item.id;
         let card = clickable(card, on_click).child(body(item, false, window, cx));
@@ -196,7 +191,7 @@ impl RenderOnce for NotificationPopup {
             .p(surface_padding())
             .gap(surface_gap())
             .panel_surface_for(Surface::Notification, cx)
-            .when(item.critical, |popup| popup.error_tone(cx));
+            .when(item.level == Level::Error, |popup| popup.error_tone(cx));
         let on_click = item.on_click.clone();
         let id = item.id;
         let popup = clickable(popup, on_click)
@@ -205,8 +200,9 @@ impl RenderOnce for NotificationPopup {
                 popup.child(ProgressBar::new(left, 1.).thickness(Spacing::XXSmall.pixels()))
             });
         if !self.leaving {
-            return motion::enter(popup, ("notification-popup-enter", id));
+            return motion::enter(popup, ("notification-popup-enter", id), motion::Enter::Fade);
         }
+        // A leave, not an enter: it rises out a full gap, faster, and a compact one stops taking room.
         let compact = self.compact;
         let leave = motion::animation(motion::Transition::Fade, popup_leave(), motion::ease_out());
         popup.with_animation(("notification-popup-leave", id), leave, move |popup, t| {
@@ -224,11 +220,28 @@ pub fn peek(depth: usize, cx: &App) -> Div {
     div()
         .h(dimension(|s| s.notification_peek_height))
         .mx(dimension(|s| s.notification_peek_inset) * (depth + 1) as f32)
-        .bg(cx.theme().surface_for(Surface::Notification))
-        .border(border_width())
-        .border_t_0()
-        .border_color(cx.theme().colors().border)
-        .rounded_b(PEEK_RADIUS.pixels())
+        .map(|peek| {
+            let r = PEEK_RADIUS.pixels();
+            SurfaceChrome::shell(Surface::Notification, cx)
+                .corners(Corners {
+                    bottom_right: r,
+                    bottom_left: r,
+                    ..Corners::default()
+                })
+                .sides(Edges {
+                    top: false,
+                    ..Edges::all(true)
+                })
+                .paint(peek)
+        })
+}
+
+/// The notification center window.
+pub fn center_size() -> gpui::Size<Pixels> {
+    size(
+        dimension(|s| s.notification_center_width),
+        dimension(|s| s.notification_center_height),
+    )
 }
 
 /// The popup window: the popups and a transparent edge of

@@ -15,8 +15,8 @@ pub type StringHandler = Rc<dyn Fn(&str, &mut Window, &mut App) + 'static>;
 /// Toggle flip. Receives the state *after* the flip.
 pub type ToggleHandler = Rc<dyn Fn(&ToggleState, &mut Window, &mut App) + 'static>;
 
-/// Overlay close request. No payload - fired from both backdrop click and Escape.
-pub type DismissHandler = Rc<dyn Fn(&mut Window, &mut App) + 'static>;
+/// No payload: an overlay dismiss, a menu entry, a control press.
+pub type Handler = Rc<dyn Fn(&mut Window, &mut App) + 'static>;
 
 /// Hover enter (`true`) / leave (`false`), matching gpui's `Div::on_hover`.
 pub type HoverHandler = Rc<dyn Fn(&bool, &mut Window, &mut App) + 'static>;

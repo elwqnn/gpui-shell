@@ -1,14 +1,15 @@
 //! On-screen display: the pill that flashes up on a volume or brightness change.
 
-use crate::theme::{border_width, dimension};
+use super::surface::SurfaceChrome;
+use crate::theme::dimension;
 use gpui::{
     AnimationExt as _, AnyElement, App, Hsla, IntoElement, Pixels, RenderOnce, Size, Window, div,
     prelude::*, px,
 };
 
 use crate::{
-    ActiveTheme, Color, Icon, IconName, IconSize, ProgressBar, ProgressTone, Radius, Spacing,
-    StyledExt, Surface, TextRole, Theme, motion,
+    ActiveTheme, Color, Icon, IconName, IconSize, Level, ProgressBar, Radius, Spacing, StyledExt,
+    Surface, TextRole, Theme, motion,
 };
 
 /// The glyph shown, the one it replaced, and how many swaps came before.
@@ -101,15 +102,18 @@ impl OsdIndicator {
     }
 }
 
-/// The track tone and the icon colour for a level.
-fn tones(level: u8, muted: bool) -> (ProgressTone, Color) {
+/// The track level and the icon colour for a reading.
+fn tones(level: u8, muted: bool) -> (Level, Color) {
     if muted {
         // Not error red: it misses 3:1 on the fill in several schemes.
-        (ProgressTone::Muted, Color::Muted)
-    } else if level > 100 {
-        (ProgressTone::Warning, Color::Default)
+        (Level::Muted, Color::Muted)
     } else {
-        (ProgressTone::Accent, Color::Default)
+        let tone = if level > 100 {
+            Level::Warning
+        } else {
+            Level::Accent
+        };
+        (tone, Color::Default)
     }
 }
 
@@ -122,10 +126,10 @@ pub fn pill_chrome<S: Styled>(pill: S, cx: &App) -> S {
         a: background.a.max(Theme::OSD_MIN_OPACITY),
         ..background
     };
-    pill.bg(background)
-        .border(border_width())
-        .border_color(theme.colors().border)
-        .rounded(Radius::Full.pixels())
+    SurfaceChrome::shell(Surface::Osd, cx)
+        .fill(background)
+        .corner(Radius::Full.pixels())
+        .paint(pill)
 }
 
 impl RenderOnce for OsdIndicator {
@@ -139,12 +143,12 @@ impl RenderOnce for OsdIndicator {
             .flex_none()
             .text_role(TextRole::DataMd)
             .text_color(colors.text)
-            .child(crate::format_percent(self.level));
+            .child(crate::format::percent(self.level));
 
         // Clamped so the tone above, not the bar's own overflow rule, decides the colour.
         let track = ProgressBar::new(f32::from(self.level.min(100)), 100.)
             .id("osd-level")
-            .tone(tone)
+            .level(tone)
             .thickness(dimension(|s| s.track_thickness));
 
         // Room for the widest value (`100%`), so the pill does not twitch.
@@ -170,16 +174,7 @@ impl RenderOnce for OsdIndicator {
                         .child(value.w(value_width).text_right())
                 }
             });
-        // Lift only: a fade would let the window below show through the pill.
-        let pill = pill.with_animation(
-            "osd-enter",
-            motion::animation(
-                motion::Transition::Enter,
-                motion::slow(),
-                motion::ease_out(),
-            ),
-            |el, t| el.relative().top(px((1. - t) * 4.)),
-        );
+        let pill = motion::enter(pill, "osd-enter", motion::Enter::Lift);
         div().size_full().p(inset()).child(pill)
     }
 }
@@ -187,20 +182,28 @@ impl RenderOnce for OsdIndicator {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::theme::{StateTokens, builtin_schemes, composite, contrast_ratio};
+    use crate::theme::{CONTRAST_PAIRS, StateTokens, builtin_schemes, composite, contrast_ratio};
     use gpui::{black, white};
 
     /// The least alpha from which every higher one keeps every colour the
     /// OSD draws (label, icons, each gauge tone) at its minimum over white and black.
     fn least_legible_alpha(colors: &crate::ThemeColors, state: &StateTokens) -> Option<f32> {
-        let pairs = [
-            (colors.text, state.min_text_contrast),
-            (colors.icon, state.min_icon_contrast),
-            (colors.icon_muted, state.min_icon_contrast),
+        let mut pairs: Vec<_> = CONTRAST_PAIRS
+            .iter()
+            .map(|pair| {
+                // The OSD draws text_muted only as an icon, so the icon floor holds.
+                let min = if pair.name == "text_muted" {
+                    state.min_icon_contrast
+                } else {
+                    (pair.min)(state)
+                };
+                (pair.color(colors), min)
+            })
+            .collect();
+        pairs.extend([
             (colors.accent, state.min_icon_contrast),
-            (colors.status.warning, state.min_icon_contrast),
-            (colors.text_muted, state.min_icon_contrast),
-        ];
+            (colors.level(Level::Warning).fg, state.min_icon_contrast),
+        ]);
         let legible = |alpha: f32| {
             [white(), black()].into_iter().all(|backdrop| {
                 let fill = composite(colors.surface_background.opacity(alpha), backdrop);
@@ -240,9 +243,9 @@ mod tests {
 
     #[test]
     fn muted_wins_over_the_overflow_tone() {
-        assert_eq!(tones(64, false), (ProgressTone::Accent, Color::Default));
-        assert_eq!(tones(125, false), (ProgressTone::Warning, Color::Default));
-        assert_eq!(tones(64, true), (ProgressTone::Muted, Color::Muted));
-        assert_eq!(tones(125, true), (ProgressTone::Muted, Color::Muted));
+        assert_eq!(tones(64, false), (Level::Accent, Color::Default));
+        assert_eq!(tones(125, false), (Level::Warning, Color::Default));
+        assert_eq!(tones(64, true), (Level::Muted, Color::Muted));
+        assert_eq!(tones(125, true), (Level::Muted, Color::Muted));
     }
 }

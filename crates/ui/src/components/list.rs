@@ -6,9 +6,9 @@ use crate::theme::{
     ActiveTheme, Color, Radius, Spacing, TextRole, border_width, dimension, motion,
 };
 use gpui::{
-    AnyElement, AnyView, App, ClickEvent, CursorStyle, Div, ElementId, IntoElement, MouseButton,
-    MouseDownEvent, ParentElement, Pixels, RenderOnce, SharedString, Window, div, prelude::*,
-    relative,
+    AnyElement, AnyView, App, ClickEvent, CursorStyle, Div, ElementId, Hsla, IntoElement,
+    MouseButton, MouseDownEvent, ParentElement, Pixels, RenderOnce, SharedString, Stateful, Window,
+    div, prelude::*, relative,
 };
 use smallvec::SmallVec;
 
@@ -260,7 +260,7 @@ impl RenderOnce for ListItem {
                 .when_some(self.label, |this, label| {
                     this.child(
                         Label::new(label)
-                            .role(TextRole::Body)
+                            .size(TextRole::Body)
                             .color(label_color)
                             .truncate(),
                     )
@@ -268,7 +268,7 @@ impl RenderOnce for ListItem {
                 .when_some(self.sublabel, |this, sublabel| {
                     this.child(
                         Label::new(sublabel)
-                            .role(TextRole::Tag)
+                            .size(TextRole::Tag)
                             .color(sublabel_color)
                             .truncate(),
                     )
@@ -350,25 +350,83 @@ impl RenderOnce for ListItem {
                     handler(event, window, cx)
                 })
             });
-        let inner = motion::hover_toggle_with(
-            inner,
-            self.on_hover,
-            self.selected,
-            window,
-            cx,
-            move |this, hovered, on| {
-                let on = on.clamp(0., 1.);
-                let rest = motion::mix(gpui::transparent_black(), fill, on);
-                let hover = if interactive { fill } else { rest };
-                this.bg(motion::mix(rest, hover, hovered))
-                    .when(on > 0., |this| this.child(accent_bar(on)))
-            },
-        );
+        let inner = RowLook {
+            selected: self.selected,
+            fill,
+            interactive,
+            on_hover: self.on_hover,
+        }
+        .apply_with(inner, window, cx, move |this, on| {
+            this.when(on > 0., |this| this.child(accent_bar(on)))
+        });
 
         div()
             .when(self.inset && self.indent_level > 0, |this| this.ml(indent))
             .child(inner)
     }
+}
+
+/// The one selected and hover look of a row ([`ListItem`], [`MenuRow`](super::menu::MenuRow),
+/// [`TreeViewItem`](super::tree_view_item::TreeViewItem)): `fill` eases in with
+/// selection, `element_hover` on hover unless the row is inert.
+pub(crate) struct RowLook {
+    pub selected: bool,
+    pub fill: Hsla,
+    pub interactive: bool,
+    pub on_hover: Option<HoverHandler>,
+}
+
+impl RowLook {
+    pub fn apply(self, row: Stateful<Div>, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        self.apply_with(row, window, cx, |this, _| this)
+    }
+
+    /// `decorate` gets the selection phase, 0 to 1.
+    pub fn apply_with(
+        self,
+        row: Stateful<Div>,
+        window: &mut Window,
+        cx: &mut App,
+        decorate: impl FnOnce(Stateful<Div>, f32) -> Stateful<Div> + 'static,
+    ) -> impl IntoElement {
+        let hover_fill = cx.theme().colors().element_hover;
+        let Self {
+            selected,
+            fill,
+            interactive,
+            on_hover,
+        } = self;
+        motion::hover_toggle_with(
+            row,
+            on_hover,
+            selected,
+            window,
+            cx,
+            move |this, hovered, on| {
+                let on = on.clamp(0., 1.);
+                let rest = motion::mix(gpui::transparent_black(), fill, on);
+                let hover = if interactive { hover_fill } else { rest };
+                decorate(this.bg(motion::mix(rest, hover, hovered)), on)
+            },
+        )
+    }
+}
+
+/// The one keyboard selection step: the next (or previous) selectable index
+/// after `current`, wrapping at the ends; from `None`, the first (or last).
+pub fn step_selection(
+    current: Option<usize>,
+    len: usize,
+    forward: bool,
+    selectable: impl Fn(usize) -> bool,
+) -> Option<usize> {
+    if len == 0 {
+        return None;
+    }
+    let start = current.unwrap_or(if forward { len - 1 } else { 0 }) % len;
+    (1..=len)
+        .map(|k| (if forward { start + k } else { start + len - k }) % len)
+        .find(|&ix| selectable(ix))
 }
 
 /// `rest`, swapped for `hovered` while its [`ListItem`] is hovered. The slot
@@ -456,5 +514,22 @@ impl RenderOnce for List {
                     this.children(self.children)
                 }
             })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::step_selection;
+
+    #[test]
+    fn step_wraps_and_skips() {
+        let odd = |ix: usize| ix % 2 == 1;
+        assert_eq!(step_selection(None, 5, true, odd), Some(1));
+        assert_eq!(step_selection(None, 5, false, odd), Some(3));
+        assert_eq!(step_selection(Some(3), 5, true, odd), Some(1));
+        assert_eq!(step_selection(Some(1), 5, false, odd), Some(3));
+        assert_eq!(step_selection(Some(0), 3, false, |_| true), Some(2));
+        assert_eq!(step_selection(Some(0), 0, true, |_| true), None);
+        assert_eq!(step_selection(Some(0), 2, true, |_| false), None);
     }
 }

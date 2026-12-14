@@ -1,111 +1,68 @@
 mod appearance;
-pub mod config;
 mod registry;
 
 use std::collections::{HashMap, HashSet};
 use std::time::SystemTime;
 
-use gpui::{App, AppContext, Context, Hsla, SharedString};
-use services::{LocalSlot, THEME_PROVIDERS, ThemeProvider, ThemeRepository, load_stylix_scheme};
-use ui::patterns::theme_thumbnail;
-use ui::{ActiveTheme, Base16Palette, ChipStyle, IconName, Theme, builtin_schemes};
+use strum::IntoEnumIterator;
 
-use self::config::ThemesConfig;
+use gpui::{App, AppContext, Context, Hsla, SharedString};
+use services::{
+    Latest, LocalSlot, THEME_PROVIDERS, ThemeProvider, ThemeRepository, load_stylix_scheme,
+};
+use ui::patterns::theme_thumbnail;
+use ui::{ActiveTheme, Base16Palette, IconName, Level, Theme, builtin_schemes};
+
 use self::registry::RegistryPage;
 use crate::config::{Config, one_line};
 use crate::launcher::action::{Action, ActionPanel, Outcome};
 use crate::launcher::content::{
-    Content, EmptyView, Facet, Facets, Hero, Inspector, Item, Lead, List, Meta, Related,
-    RelatedRow, Section,
+    Content, EmptyView, Filter, Hero, Inspector, Item, Lead, List, Meta, Related, RelatedRow,
+    Section,
 };
+use crate::launcher::modules::config::schema::Field;
 use crate::launcher::modules::wallpaper::{
     GeneratedTheme, generated_palettes, generated_theme_name, wallpaper_of_theme_name,
 };
-use crate::launcher::page::{LauncherPage, ModuleDescriptor, ModuleMeta};
+use crate::launcher::page::{Descriptor, LauncherPage, Module, Page};
 use crate::state::AppState;
+use crate::status::{RegistryState, Status};
 
-pub fn descriptor(config: &ThemesConfig) -> ModuleDescriptor {
-    ModuleDescriptor::new(
-        ModuleMeta {
-            id: "themes",
-            prefix: config.prefix.clone().into(),
-            aliases: config.aliases.clone(),
-            name: "Themes",
-            icon: IconName::GlyphRings,
-            description: "Browse and apply themes",
-        },
-        ThemeModule::new,
-    )
+impl Module for ThemeModule {
+    const DESCRIPTOR: Descriptor = Descriptor {
+        id: "themes",
+        name: "Themes",
+        icon: IconName::GlyphRings,
+        description: "Browse and apply themes",
+        prefix: ";theme",
+        aliases: &["~"],
+        fallback: false,
+        search: None,
+        build: |_, cx| Page::new(cx.new(ThemeModule::new)),
+        preview: None,
+        keys: |c| c.themes.get(),
+        settings: |d| Field::nested(d.id, d.name, |c| &c.themes, |c| &mut c.themes),
+    };
 }
 
 /// Where a scheme comes from; also the order of the filter chips.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, strum::Display, strum::IntoStaticStr, strum::EnumIter)]
 enum Source {
+    #[strum(to_string = "Built-in")]
     BuiltIn,
+    #[strum(to_string = "Tinted")]
     Registry,
     Wallpaper,
     Stylix,
 }
 
 impl Source {
-    const ALL: [Source; 4] = [
-        Source::BuiltIn,
-        Source::Registry,
-        Source::Wallpaper,
-        Source::Stylix,
-    ];
-
-    fn label(self) -> &'static str {
-        match self {
-            Source::BuiltIn => "Built-in",
-            Source::Registry => "Tinted",
-            Source::Wallpaper => "Wallpaper",
-            Source::Stylix => "Stylix",
-        }
-    }
-
     fn icon(self) -> IconName {
         match self {
             Source::BuiltIn => IconName::Layers,
             Source::Registry => IconName::Globe,
             Source::Wallpaper => IconName::Image,
             Source::Stylix => IconName::Sparkles,
-        }
-    }
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Filter {
-    All,
-    Source(Source),
-}
-
-impl Filter {
-    fn value(self) -> &'static str {
-        match self {
-            Filter::All => "all",
-            Filter::Source(source) => source.label(),
-        }
-    }
-
-    fn label(self) -> &'static str {
-        match self {
-            Filter::All => "All",
-            Filter::Source(source) => source.label(),
-        }
-    }
-
-    fn from_value(value: &str) -> Self {
-        Source::ALL
-            .into_iter()
-            .find(|source| source.label() == value)
-            .map_or(Filter::All, Filter::Source)
-    }
-
-    fn accepts(self, source: Source) -> bool {
-        match self {
-            Filter::All => true,
-            Filter::Source(wanted) => wanted == source,
         }
     }
 }
@@ -154,11 +111,13 @@ pub struct ThemeModule {
     /// index into this.
     entries: Vec<Entry>,
     registries: Vec<Registry>,
-    filter: Filter,
+    filter: Filter<Source>,
     /// Providers being cloned or pulled right now.
     fetching: HashSet<&'static str>,
     /// Why the last fetch of a provider failed, by provider id.
     fetch_errors: HashMap<&'static str, SharedString>,
+    /// The disk scan in flight; only the newest lands.
+    scan: Latest,
 }
 
 impl ThemeModule {
@@ -182,6 +141,7 @@ impl ThemeModule {
             filter: Filter::All,
             fetching: HashSet::new(),
             fetch_errors: HashMap::new(),
+            scan: Latest::new(),
         };
         module.rebuild(cx);
         module.reload(cx);
@@ -206,16 +166,11 @@ impl ThemeModule {
     }
 
     fn reload(&self, cx: &mut Context<Self>) {
-        cx.spawn(async move |this, cx| {
-            let loaded = cx.background_spawn(async { load() }).await;
-            this.update(cx, |this, cx| {
-                this.loaded = loaded.entries;
-                this.registries = loaded.registries;
-                this.rebuild(cx);
-            })
-            .ok();
-        })
-        .detach();
+        Content::load(cx, &self.scan, async { load() }, |this, loaded, cx| {
+            this.loaded = loaded.entries;
+            this.registries = loaded.registries;
+            this.rebuild(cx);
+        });
     }
 
     fn fetch(&mut self, provider: &'static ThemeProvider, cx: &mut Context<Self>) {
@@ -224,30 +179,29 @@ impl ThemeModule {
         }
         self.fetch_errors.remove(provider.id);
         cx.notify();
-        cx.spawn(async move |this, cx| {
-            let result = cx
-                .background_spawn(async move { ThemeRepository::new(provider).fetch_and_cache() })
-                .await;
-            let error = match result {
-                Ok(schemes) => {
-                    tracing::info!("Fetched {} schemes from {}", schemes.len(), provider.name);
-                    None
+        // `fetching` already refuses a second fetch of one provider.
+        Content::load_once(
+            cx,
+            async move {
+                match ThemeRepository::new(provider).fetch_and_cache() {
+                    Ok(schemes) => {
+                        tracing::info!("Fetched {} schemes from {}", schemes.len(), provider.name);
+                        None
+                    }
+                    Err(err) => {
+                        tracing::error!("Failed to fetch from {}: {err}", provider.name);
+                        Some(first_line(&err.to_string()).to_string())
+                    }
                 }
-                Err(err) => {
-                    tracing::error!("Failed to fetch from {}: {err}", provider.name);
-                    Some(first_line(&err.to_string()).to_string())
-                }
-            };
-            this.update(cx, |this, cx| {
+            },
+            move |this, error, cx| {
                 this.fetching.remove(provider.id);
                 if let Some(error) = error {
                     this.fetch_errors.insert(provider.id, error.into());
                 }
                 this.reload(cx);
-            })
-            .ok();
-        })
-        .detach();
+            },
+        );
     }
 
     fn count(&self, source: Source) -> usize {
@@ -259,18 +213,11 @@ impl ThemeModule {
 
     /// The chips on offer: stylix only appears once a palette exists, the
     /// rest always, so their empty states can say how to fill them.
-    fn filters(&self) -> Vec<Filter> {
-        let mut filters = vec![Filter::All];
-        filters.extend(
-            Source::ALL
-                .into_iter()
-                .filter(|source| *source != Source::Stylix || self.count(*source) > 0)
-                .map(Filter::Source),
-        );
-        filters
+    fn filters(&self) -> impl Iterator<Item = Source> + '_ {
+        Source::iter().filter(|source| *source != Source::Stylix || self.count(*source) > 0)
     }
 
-    fn set_filter(&mut self, filter: Filter, cx: &mut Context<Self>) {
+    fn set_filter(&mut self, filter: Filter<Source>, cx: &mut Context<Self>) {
         if self.filter == filter {
             return;
         }
@@ -288,16 +235,13 @@ impl ThemeModule {
         .icon(Source::Registry.icon())
     }
 
-    fn registry_label(&self) -> (&'static str, IconName) {
-        if !self.fetching.is_empty() {
-            ("Updating…", IconName::Refresh)
-        } else if !self.fetch_errors.is_empty() {
-            ("Update failed", IconName::CircleAlert)
-        } else if self.registries.iter().all(|registry| !registry.cached) {
-            ("Download themes", IconName::Download)
-        } else {
-            ("Registries", Source::Registry.icon())
-        }
+    /// Every registry at once, for the row that opens their page.
+    fn registry_state(&self) -> RegistryState {
+        RegistryState::new(
+            !self.fetching.is_empty(),
+            self.fetch_errors.values().next(),
+            self.registries.iter().any(|registry| registry.cached),
+        )
     }
 }
 
@@ -423,16 +367,15 @@ fn colors_match(a: Hsla, b: Hsla) -> bool {
 
 impl LauncherPage for ThemeModule {
     fn content(&mut self, _query: &str, cx: &mut Context<Self>) -> Content {
-        let facets = Facets::new(self.filter.value(), cx, |this: &mut Self, value, _, cx| {
-            this.set_filter(Filter::from_value(&value), cx);
-        })
-        .items(self.filters().into_iter().map(|filter| {
-            let count = match filter {
+        let facets = self.filter.facets(
+            self.filters(),
+            |filter| match filter {
                 Filter::All => self.entries.len(),
-                Filter::Source(source) => self.count(source),
-            };
-            Facet::new(filter.value(), filter.label(), count)
-        }));
+                Filter::Only(source) => self.count(source),
+            },
+            cx,
+            Self::set_filter,
+        );
 
         let mut list = List::new()
             .grid(true)
@@ -440,9 +383,9 @@ impl LauncherPage for ThemeModule {
             .unit("theme")
             .facets(facets)
             .empty(self.empty_view())
-            .inspector(self.empty_inspector(cx));
+            .inspector(self.empty_view().inspector().related(self.more(cx)));
         let more = self.more(cx);
-        for source in Source::ALL.into_iter().filter(|s| self.filter.accepts(*s)) {
+        for source in Source::iter().filter(|s| self.filter.keeps(*s)) {
             let items: Vec<Item> = self
                 .entries
                 .iter()
@@ -451,7 +394,7 @@ impl LauncherPage for ThemeModule {
                 .map(|(ix, entry)| self.item(ix, entry, &more, cx))
                 .collect();
             if !items.is_empty() {
-                list = list.section(Section::new(source.label()).items(items));
+                list = list.section(Section::new(source.to_string()).items(items));
             }
         }
         list
@@ -468,8 +411,8 @@ fn inspector(entry: &Entry, more: Related, cx: &App) -> Inspector {
     };
     let inspector = Inspector::new(entry.title())
         .hero(Hero::Theme(palette))
-        .subtitle(format!("{} · {}", entry.source.label(), entry.detail))
-        .fact("Source", entry.source.label().to_lowercase())
+        .subtitle(format!("{} · {}", entry.source, entry.detail))
+        .fact("Source", entry.source.to_string().to_lowercase())
         .fact("Variant", variant)
         .fact("Colours", "16")
         .fact(
@@ -478,7 +421,7 @@ fn inspector(entry: &Entry, more: Related, cx: &App) -> Inspector {
         )
         .related(more);
     if palette_is_active(&palette, theme) {
-        inspector.tag("Active", ChipStyle::Accent)
+        inspector.tag("Active", Level::Accent)
     } else {
         inspector
     }
@@ -503,55 +446,43 @@ impl ThemeModule {
         let (shown, more) = (entry.clone(), more.clone());
 
         Item::new(ix.to_string(), entry.title())
-            .keywords(format!("{} {}", entry.source.label(), entry.detail))
-            .icon(Lead::picture(move |_, _| theme_thumbnail(&palette)))
-            .meta(if active {
-                Meta::text("Active").accent()
-            } else {
-                Meta::default()
-            })
+            .keywords(format!("{} {}", entry.source, entry.detail))
+            .icon(Lead::picture(move |_, cx| theme_thumbnail(&palette, cx)))
+            .meta(Meta::chosen(active, "Active"))
             .inspect(move |cx| inspector(&shown, more.clone(), cx))
             .actions(actions)
     }
 
     fn more(&self, cx: &Context<Self>) -> Related {
-        let (title, _) = self.registry_label();
+        let registries = self.registry_state();
         Related::new("More")
             .row(
                 RelatedRow::new("Appearance")
                     .lead(IconName::Sliders)
-                    .meta(Meta::text(appearance::summary(cx.theme())))
+                    .meta(Meta::text(appearance::summary(cx)))
                     .action(
                         Action::new("Appearance", |_, cx| {
-                            Outcome::push(cx.new(|_| appearance::AppearancePage))
+                            Outcome::push(cx.new(appearance::AppearancePage::new))
                         })
                         .icon(IconName::Sliders),
                     ),
             )
             .row(
-                RelatedRow::new(title)
+                RelatedRow::new("Registries")
                     .lead(IconName::Download)
+                    .meta(registries.meta())
                     .action(self.registry_action(cx)),
             )
-    }
-
-    fn empty_inspector(&self, cx: &Context<Self>) -> Inspector {
-        let empty = self.empty_view();
-        let mut inspector = Inspector::new(empty.title).related(self.more(cx));
-        if let Some(description) = empty.description {
-            inspector = inspector.subtitle(description);
-        }
-        inspector
     }
 
     fn empty_view(&self) -> EmptyView {
         let registry = self.registries.first();
         match self.filter {
-            Filter::Source(Source::Registry) if registry.is_some_and(|r| !r.cached) => {
+            Filter::Only(Source::Registry) if registry.is_some_and(|r| !r.cached) => {
                 EmptyView::new("No registry schemes yet")
                     .description("Download themes to fill this facet")
             }
-            Filter::Source(Source::Wallpaper) if self.count(Source::Wallpaper) == 0 => {
+            Filter::Only(Source::Wallpaper) if self.count(Source::Wallpaper) == 0 => {
                 EmptyView::new("No wallpaper themes")
                     .description("Apply a wallpaper with matugen enabled to generate one")
             }

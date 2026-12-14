@@ -1,39 +1,40 @@
 //! Services module - inspect and control the shell's background services.
 
-pub mod config;
-
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gpui::{App, AppContext, Context};
 use services::{ServiceMode, ServiceStatus};
-use ui::{ChipStyle, Color, IconName};
+use ui::{IconName, format};
 
-use self::config::ServicesConfig;
 use crate::config::State;
 use crate::launcher::action::{Action, ActionPanel, Outcome};
 use crate::launcher::content::{
     Content, EmptyView, Fact, Hero, Inspector, Item, Lead, List, Meta, Section, action_rows,
 };
-use crate::launcher::page::{LauncherPage, ModuleDescriptor, ModuleMeta};
-use crate::state::{AppState, watch};
+use crate::launcher::modules::config::schema::Field;
+use crate::launcher::page::{Descriptor, LauncherPage, Module, ModuleMeta, Page};
+use crate::state::{SERVICES, watch};
+use crate::status::Status;
 
 const GLYPH: IconName = IconName::GlyphDots;
 
 const RSS_INTERVAL: Duration = Duration::from_secs(1);
 
-pub fn descriptor(config: &ServicesConfig) -> ModuleDescriptor {
-    ModuleDescriptor::new(
-        ModuleMeta {
-            id: "services",
-            prefix: config.prefix.clone().into(),
-            aliases: config.aliases.clone(),
-            name: "Services",
-            icon: GLYPH,
-            description: "Inspect, restart and configure services",
-        },
-        ServicesModule::new,
-    )
-    .preview(preview)
+impl Module for ServicesModule {
+    const DESCRIPTOR: Descriptor = Descriptor {
+        id: "services",
+        name: "Services",
+        icon: GLYPH,
+        description: "Inspect, restart and configure services",
+        prefix: ";svc",
+        aliases: &[";s"],
+        fallback: false,
+        search: None,
+        build: |_, cx| Page::new(cx.new(ServicesModule::new)),
+        preview: Some(preview),
+        keys: |c| c.services.get(),
+        settings: |d| Field::nested(d.id, d.name, |c| &c.services, |c| &mut c.services),
+    };
 }
 
 fn preview(meta: &ModuleMeta, cx: &App) -> Inspector {
@@ -54,10 +55,11 @@ fn preview(meta: &ModuleMeta, cx: &App) -> Inspector {
 /// Snapshot of one service.
 #[derive(Clone)]
 struct ServiceInfo {
+    id: &'static str,
     name: &'static str,
     status: ServiceStatus,
     mode: ServiceMode,
-    memory: usize,
+    memory: u64,
     controllable: bool,
 }
 
@@ -112,11 +114,8 @@ impl ServiceAction {
         }
     }
 
-    fn run(self, name: &str, cx: &mut App) {
-        let Some(service) = AppState::managed_services(cx)
-            .into_iter()
-            .find(|service| service.name() == name)
-        else {
+    fn run(self, id: &str, cx: &mut App) {
+        let Some(service) = SERVICES.iter().find(|d| d.id == id).map(|d| d.get(cx)) else {
             return;
         };
         match self {
@@ -130,31 +129,32 @@ impl ServiceAction {
                 if mode == ServiceMode::Off {
                     service.stop();
                 }
-                State::set_service_mode(name, mode, cx);
+                State::set_service_mode(id, mode, cx);
             }
         }
     }
 }
 
 fn snapshot(cx: &App) -> Vec<ServiceInfo> {
-    AppState::managed_services(cx)
-        .into_iter()
-        .map(|service| ServiceInfo {
-            name: service.name(),
-            status: service.status(),
-            mode: service.mode(),
-            memory: service.memory_bytes(),
-            controllable: service.controllable(),
+    SERVICES
+        .iter()
+        .map(|d| {
+            let service = d.get(cx);
+            ServiceInfo {
+                id: d.id,
+                name: service.name(),
+                status: service.status(),
+                mode: service.mode(),
+                memory: service.memory_bytes() as u64,
+                controllable: service.controllable(),
+            }
         })
         .collect()
 }
 
 /// Redraw the page whenever any service changes status.
 fn watch_statuses<V: 'static>(cx: &mut Context<V>) {
-    let signals: Vec<_> = AppState::managed_services(cx)
-        .into_iter()
-        .map(|service| service.status_signal())
-        .collect();
+    let signals: Vec<_> = SERVICES.iter().map(|d| d.get(cx).status_signal()).collect();
     for signal in signals {
         watch(cx, signal, |_, _, cx| cx.notify());
     }
@@ -164,76 +164,77 @@ fn watch_statuses<V: 'static>(cx: &mut Context<V>) {
 /// change fires no status signal.
 fn service_action<V: 'static>(
     action: ServiceAction,
-    name: &'static str,
+    id: &'static str,
     title: &str,
     cx: &Context<V>,
 ) -> Action {
     Action::listener(title.to_string(), cx, move |_, _, cx| {
-        action.run(name, cx);
+        action.run(id, cx);
         cx.notify();
         Outcome::Stay
     })
     .icon(action.icon())
 }
 
-fn status_color(status: &ServiceStatus) -> Color {
-    match status {
-        ServiceStatus::Active => Color::Success,
-        ServiceStatus::Initializing => Color::Accent,
-        ServiceStatus::Error(_) => Color::Error,
-        ServiceStatus::Stopped | ServiceStatus::Unavailable => Color::Disabled,
-    }
-}
-
-fn status_tag(status: &ServiceStatus) -> ChipStyle {
-    match status {
-        ServiceStatus::Active => ChipStyle::Success,
-        ServiceStatus::Initializing => ChipStyle::Accent,
-        ServiceStatus::Error(_) => ChipStyle::Error,
-        ServiceStatus::Stopped | ServiceStatus::Unavailable => ChipStyle::Default,
-    }
-}
-
 fn status_hero(service: &ServiceInfo) -> Hero {
     Hero::Status {
         glyph: GLYPH,
-        color: status_color(&service.status),
-        label: service.status.label().into(),
+        level: service.status.level(),
+        label: service.status.label(),
         lines: vec![
-            format!("{} retained", format_bytes(service.memory)).into(),
+            format!("{} retained", format::bytes(service.memory)).into(),
             format!("start mode {}", service.mode.label()).into(),
         ],
     }
 }
 
 pub struct ServicesModule {
-    rss: Option<usize>,
+    rss: Option<u64>,
+    rss_at: Option<Instant>,
+    /// Set while a read is scheduled, so a rebuild does not start another.
+    rss_pending: bool,
 }
 
 impl ServicesModule {
     fn new(cx: &mut Context<Self>) -> Self {
         watch_statuses(cx);
-        cx.spawn(async move |this, cx| {
-            loop {
-                let rss = cx.background_spawn(async { process_rss_bytes() }).await;
-                let alive = this.update(cx, |this, cx| {
-                    this.rss = rss;
-                    cx.notify();
-                });
-                if alive.is_err() {
-                    break;
-                }
-                cx.background_executor().timer(RSS_INTERVAL).await;
-            }
-        })
-        .detach();
-        Self { rss: None }
+        Self {
+            rss: None,
+            rss_at: None,
+            rss_pending: false,
+        }
     }
 
-    fn item(&self, service: &ServiceInfo, retained: usize, cx: &Context<Self>) -> Item {
-        let name = service.name;
+    /// Reads RSS one interval after the last read. Called from `content`, so
+    /// the refresh runs only while this page is shown: each read notifies,
+    /// which rebuilds the page, which schedules the next.
+    fn read_rss(&mut self, cx: &mut Context<Self>) {
+        if std::mem::replace(&mut self.rss_pending, true) {
+            return;
+        }
+        let delay = self.rss_at.map_or(Duration::ZERO, |at| {
+            RSS_INTERVAL.saturating_sub(at.elapsed())
+        });
+        let timer = cx.background_executor().timer(delay);
+        Content::load_once(
+            cx,
+            async move {
+                timer.await;
+                process_rss_bytes()
+            },
+            |this, rss, cx| {
+                this.rss = rss;
+                this.rss_at = Some(Instant::now());
+                this.rss_pending = false;
+                cx.notify();
+            },
+        );
+    }
+
+    fn item(&self, service: &ServiceInfo, retained: u64, cx: &Context<Self>) -> Item {
+        let (id, name) = (service.id, service.name);
         let mut actions = ActionPanel::new().action(
-            Action::push("Manage", move |cx| ServicePage::new(name, cx))
+            Action::push("Manage", move |cx| ServicePage::new(id, name, cx))
                 .icon(IconName::Settings)
                 .shortcut("ctrl-o"),
         );
@@ -243,7 +244,7 @@ impl ServicesModule {
                 _ => "ctrl-s",
             };
             actions =
-                actions.action(service_action(action, name, action.label(), cx).shortcut(shortcut));
+                actions.action(service_action(action, id, action.label(), cx).shortcut(shortcut));
         }
         if let Some(error) = service.status.error_message() {
             actions = actions.action(Action::copy(error.to_string()).title("Copy Error"));
@@ -251,19 +252,16 @@ impl ServicesModule {
 
         let mut inspector = Inspector::new(name)
             .hero(status_hero(service))
-            .tag(service.status.label(), status_tag(&service.status))
+            .tag(service.status.label(), service.status.level())
             .facts([
-                Fact::new("Status", service.status.label()).dot(status_color(&service.status)),
+                service.status.fact(),
                 Fact::new("Start mode", service.mode.label()),
-                Fact::new("Retained", format_bytes(service.memory)),
-                Fact::new(
-                    "Controllable",
-                    if service.controllable { "yes" } else { "no" },
-                ),
-                Fact::new("All retained", format_bytes(retained)),
+                Fact::new("Retained", format::bytes(service.memory)),
+                Fact::new("Controllable", format::yes_no(service.controllable)),
+                Fact::new("All retained", format::bytes(retained)),
                 Fact::new(
                     "Resident",
-                    self.rss.map_or("unknown".to_string(), format_bytes),
+                    self.rss.map_or("unknown".to_string(), format::bytes),
                 ),
             ])
             .related(action_rows(&actions));
@@ -278,7 +276,7 @@ impl ServicesModule {
                 service.status.label(),
                 service.mode.label()
             ))
-            .meta(Meta::text(service.mode.label()).dot(status_color(&service.status)))
+            .meta(Meta::text(service.mode.label()).dot(service.status.level()))
             .inspector(inspector)
             .actions(actions)
     }
@@ -286,12 +284,13 @@ impl ServicesModule {
 
 impl LauncherPage for ServicesModule {
     fn content(&mut self, _query: &str, cx: &mut Context<Self>) -> Content {
+        self.read_rss(cx);
         let services = snapshot(cx);
         let running = services
             .iter()
             .filter(|service| service.status.is_operational())
             .count();
-        let retained: usize = services.iter().map(|service| service.memory).sum();
+        let retained: u64 = services.iter().map(|service| service.memory).sum();
         List::new()
             .placeholder("Filter services…")
             .unit("service")
@@ -308,33 +307,25 @@ impl LauncherPage for ServicesModule {
 }
 
 pub struct ServicePage {
+    id: &'static str,
     name: &'static str,
 }
 
 impl ServicePage {
-    fn new(name: &'static str, cx: &mut Context<Self>) -> Self {
+    fn new(id: &'static str, name: &'static str, cx: &mut Context<Self>) -> Self {
         watch_statuses(cx);
-        Self { name }
+        Self { id, name }
     }
 
     fn info(&self, cx: &App) -> Option<ServiceInfo> {
         snapshot(cx)
             .into_iter()
-            .find(|service| service.name == self.name)
+            .find(|service| service.id == self.id)
     }
 
     fn row(&self, service: &ServiceInfo, action: ServiceAction, cx: &Context<Self>) -> Item {
-        let current = action == ServiceAction::SetMode(service.mode);
-        let lead = match action {
-            ServiceAction::SetMode(_) if current => {
-                Lead::Glyph(IconName::GlyphCircle, Some(Color::Accent))
-            }
-            ServiceAction::SetMode(_) => Lead::glyph(IconName::GlyphRing),
-            _ => Lead::from(action.icon()),
-        };
-        let mut item = Item::new(action.label(), action.label())
-            .icon(lead)
-            .action(service_action(action, self.name, "Run", cx))
+        let item = Item::new(action.label(), action.label())
+            .action(service_action(action, self.id, "Run", cx))
             .inspector(
                 Inspector::new(match action {
                     ServiceAction::SetMode(mode) => format!("Start mode {}", mode.label()),
@@ -344,18 +335,17 @@ impl ServicePage {
                 .subtitle(action.description(self.name))
                 .facts([
                     Fact::new("Service", self.name),
-                    Fact::new("Status", service.status.label()).dot(status_color(&service.status)),
+                    service.status.fact(),
                     Fact::new("Start mode", service.mode.label()),
-                    Fact::new("Retained", format_bytes(service.memory)),
+                    Fact::new("Retained", format::bytes(service.memory)),
                 ]),
             );
-        if let ServiceAction::SetMode(_) = action {
-            item = item.subtitle(action.description(self.name));
+        match action {
+            ServiceAction::SetMode(mode) => item
+                .option(mode == service.mode)
+                .subtitle(action.description(self.name)),
+            _ => item.icon(action.icon()),
         }
-        if current {
-            item = item.meta(Meta::text("current").accent());
-        }
-        item
     }
 }
 
@@ -385,39 +375,14 @@ impl LauncherPage for ServicePage {
     }
 }
 
-fn format_bytes(bytes: usize) -> String {
-    const KB: f64 = 1024.0;
-    let bytes = bytes as f64;
-
-    if bytes >= KB * KB {
-        format!("{:.1} MB", bytes / (KB * KB))
-    } else if bytes >= KB {
-        format!("{:.1} KB", bytes / KB)
-    } else {
-        format!("{bytes:.0} B")
-    }
-}
-
 /// Resident set size of the whole shell process.
 ///
 /// Services share one heap, so this is the only true memory figure available;
 /// per-service numbers are the state each one retains.
-fn process_rss_bytes() -> Option<usize> {
+fn process_rss_bytes() -> Option<u64> {
     // ponytail: 4 KiB pages, true for every Linux target this shell runs on.
     // Read `sysconf(_SC_PAGESIZE)` if that ever stops holding.
     let statm = std::fs::read_to_string("/proc/self/statm").ok()?;
-    let resident: usize = statm.split_whitespace().nth(1)?.parse().ok()?;
+    let resident: u64 = statm.split_whitespace().nth(1)?.parse().ok()?;
     Some(resident * 4096)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn bytes_are_formatted_by_magnitude() {
-        assert_eq!(format_bytes(512), "512 B");
-        assert_eq!(format_bytes(2048), "2.0 KB");
-        assert_eq!(format_bytes(3 * 1024 * 1024), "3.0 MB");
-    }
 }

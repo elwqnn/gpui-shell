@@ -122,7 +122,7 @@ fn scrolled() -> ScrollHandle {
 fn section(title: impl Into<SharedString>) -> impl IntoElement {
     v_flex()
         .gap(Spacing::XSmall.pixels())
-        .child(Headline::new(title).size(HeadlineSize::Small))
+        .child(Headline::new(title).size(TextSize::Default))
         .child(Divider::horizontal())
 }
 
@@ -208,18 +208,7 @@ impl Render for ShellPage {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = cx.theme().colors();
         let surface = &cx.theme().tokens().surface;
-        let translucent = surface.opacity < 1.
-            || [
-                surface.bar,
-                surface.launcher,
-                surface.panel,
-                surface.osd,
-                surface.notification,
-                surface.dock,
-                surface.frame,
-            ]
-            .iter()
-            .any(|o| o.is_some_and(|o| o < 1.));
+        let translucent = ui::Surface::iter().any(|s| surface.of(s) < 1.);
         let weak = cx.entity().downgrade();
         h_flex()
             .size_full()
@@ -579,14 +568,6 @@ fn contrast_table(colors: &ThemeColors, tokens: &Tokens) -> impl IntoElement {
         tokens.state.min_text_contrast,
         tokens.state.min_icon_contrast,
     );
-    let pairs = [
-        ("text", colors.text, text_min),
-        ("text_muted", colors.text_muted, text_min),
-        ("text_accent", colors.text_accent, text_min),
-        ("icon", colors.icon, icon_min),
-        ("icon_muted", colors.icon_muted, icon_min),
-        ("icon_accent", colors.icon_accent, icon_min),
-    ];
     let status = &colors.status;
     let statuses = [
         (
@@ -622,9 +603,10 @@ fn contrast_table(colors: &ThemeColors, tokens: &Tokens) -> impl IntoElement {
             "Contrast · text ≥ {text_min}, icons and borders ≥ {icon_min}"
         )))
         .child(header_row(labels))
-        .children(pairs.map(|(name, fg, min)| {
+        .children(CONTRAST_PAIRS.map(|pair| {
+            let (fg, min) = (pair.color(colors), (pair.min)(&tokens.state));
             h_flex()
-                .child(div().w(px(110.)).child(caption(name)))
+                .child(div().w(px(110.)).child(caption(pair.name)))
                 .children(
                     backgrounds
                         .iter()

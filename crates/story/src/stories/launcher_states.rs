@@ -1,8 +1,8 @@
 use gpui::{AnyElement, Hsla, div, rgb};
 use ui::patterns::{
-    ActionBar, ActionHint, BarCorners, Facets, Fact, Hero, IndexRow, Inspector, LauncherFrame,
-    Lead, MediaControls, MenuEntry, MenuView, Meta, Related, RelatedRow, ScopeChip, ThumbCell,
-    cell_gap, cell_height, render_inspector, scope_count, theme_thumbnail,
+    ActionBar, ActionHint, BarSpec, Facets, Fact, Hero, IndexRow, Inspector, LauncherFrame, Lead,
+    MediaControls, MenuEntry, MenuView, Meta, Related, RelatedRow, ScopeChip, ThumbCell, cell_gap,
+    cell_height, render_inspector, scope_count, theme_thumbnail,
 };
 
 use crate::prelude::*;
@@ -48,12 +48,15 @@ struct State {
 
 type Build = fn(&App) -> State;
 
-pub struct LauncherState(Build);
+pub struct LauncherState {
+    build: Build,
+    query: Entity<TextField>,
+    filter: Entity<TextField>,
+}
 
 impl Render for LauncherState {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let state = (self.0)(cx);
-        let query = render_query_line(&InputBuffer::new(state.query), state.placeholder, cx);
+        let state = (self.build)(cx);
         let trailing = match state.trailing {
             Trailing::Count(text) => scope_count(text),
             Trailing::Facets(items, selected) => Facets::new(
@@ -73,7 +76,7 @@ impl Render for LauncherState {
                 .map(|(ix, line)| render_line(ix, line)),
         );
         let menu = state.menu.map(|entries| MenuView {
-            filter: "".into(),
+            filter: self.filter.clone().into_any_element(),
             entries,
             selected: 0,
             on_click: None,
@@ -88,7 +91,7 @@ impl Render for LauncherState {
             .max_w_full()
             .max_h_full()
             .child(
-                LauncherFrame::new(scope_chip(state.scope), query)
+                LauncherFrame::new(scope_chip(state.scope), self.query.clone())
                     .trailing(trailing)
                     .index(index)
                     .inspector(inspector)
@@ -132,8 +135,20 @@ fn render_line(ix: usize, line: Line) -> AnyElement {
     }
 }
 
-fn build(cx: &mut App, state: Build) -> AnyView {
-    cx.new(|_| LauncherState(state)).into()
+fn build(cx: &mut App, build: Build) -> AnyView {
+    let state = build(cx);
+    let query = cx.new(|cx| {
+        TextField::with_value(cx, state.query)
+            .query()
+            .placeholder(state.placeholder)
+    });
+    let filter = cx.new(|cx| TextField::new(cx).bare().placeholder("Search actions…"));
+    cx.new(|_| LauncherState {
+        build,
+        query,
+        filter,
+    })
+    .into()
 }
 
 fn row(lead: impl Into<Lead>, title: &'static str, meta: &'static str) -> Line {
@@ -662,7 +677,7 @@ pub fn shell(_: &mut Window, cx: &mut App) -> AnyView {
             .subtitle("Runs in Ghostty. Last run 4 m ago, exit 0.")
             .fact("Terminal", "ghostty")
             .fact("Directory", "~")
-            .facts([Fact::new("Last exit", "0").dot(Color::Success)])
+            .facts([Fact::new("Last exit", "0").dot(Level::Success)])
             .fact("Last run", "4 m ago")
             .related(related(
                 "Similar",
@@ -713,7 +728,7 @@ pub fn web(_: &mut Window, cx: &mut App) -> AnyView {
                 url_query: "rust+lifetimes".into(),
                 note: "Opens in Firefox".into(),
             })
-            .tag("default", ChipStyle::Default)
+            .tag("default", Level::Muted)
             .subtitle("Searches “rust lifetimes” in Firefox")
             .fact("Shebang", "!ddg")
             .fact("Browser", "firefox")
@@ -757,7 +772,7 @@ pub fn workspaces(_: &mut Window, cx: &mut App) -> AnyView {
             row_with(
                 IconName::GlyphPills,
                 "Workspace 3",
-                Meta::text("2 windows").dot(Color::Success),
+                Meta::text("2 windows").dot(Level::Success),
             ),
             Line::Header("HDMI-A-1", "2"),
             row(IconName::GlyphPills, "Workspace 4", "1 window"),
@@ -827,7 +842,7 @@ pub fn wallpaper_state(_: &mut Window, cx: &mut App) -> AnyView {
         ],
         inspector: Inspector::new("field.png")
             .hero(Hero::Image(wallpaper("Earthy", true)))
-            .tag("current", ChipStyle::Accent)
+            .tag("current", Level::Accent)
             .subtitle("Set on both screens")
             .fact("Size", "2560 × 1440")
             .fact("Format", "PNG")
@@ -849,7 +864,7 @@ pub fn wallpaper_state(_: &mut Window, cx: &mut App) -> AnyView {
 fn theme_cell(scheme: &'static str, name: &'static str, active: bool) -> Cell {
     let p = palette(scheme);
     cell(
-        Lead::picture(move |_, _| theme_thumbnail(&p)),
+        Lead::picture(move |_, cx| theme_thumbnail(&p, cx)),
         name,
         active.then_some("Active"),
         active,
@@ -888,7 +903,7 @@ pub fn themes(_: &mut Window, cx: &mut App) -> AnyView {
         ],
         inspector: Inspector::new("palette-v1")
             .hero(Hero::Theme(cx.theme().palette))
-            .tag("Active", ChipStyle::Accent)
+            .tag("Active", Level::Accent)
             .subtitle("Built-in · Dark")
             .fact("Source", "built-in")
             .fact("Variant", "dark")
@@ -906,14 +921,14 @@ pub fn themes(_: &mut Window, cx: &mut App) -> AnyView {
     })
 }
 
-fn service(name: &'static str, mode: &'static str, dot: Color) -> Line {
+fn service(name: &'static str, mode: &'static str, dot: Level) -> Line {
     row_with(IconName::GlyphDots, name, Meta::text(mode).dot(dot))
 }
 
 fn status_hero() -> Hero {
     Hero::Status {
         glyph: IconName::GlyphDots,
-        color: Color::Success,
+        level: Level::Success,
         label: "Active".into(),
         lines: vec!["since 09:02:11 · run 3".into(), "start mode eager".into()],
     }
@@ -927,25 +942,25 @@ pub fn services(_: &mut Window, cx: &mut App) -> AnyView {
         trailing: Trailing::Count("13 services"),
         index: vec![
             Line::Header("Services", "11/13 running"),
-            selected(service("Audio", "eager", Color::Success)),
-            service("Network", "eager", Color::Success),
-            service("Bluetooth", "eager", Color::Success),
-            service("UPower", "eager", Color::Success),
-            service("MPRIS", "eager", Color::Success),
-            service("Notifications", "eager", Color::Success),
-            service("Tray", "eager", Color::Success),
-            service("Sysinfo", "lazy", Color::Success),
-            service("Privacy", "eager", Color::Success),
-            service("Compositor", "eager", Color::Success),
-            service("Clipboard", "eager", Color::Success),
-            service("Wallpaper", "lazy", Color::Disabled),
+            selected(service("Audio", "eager", Level::Success)),
+            service("Network", "eager", Level::Success),
+            service("Bluetooth", "eager", Level::Success),
+            service("UPower", "eager", Level::Success),
+            service("MPRIS", "eager", Level::Success),
+            service("Notifications", "eager", Level::Success),
+            service("Tray", "eager", Level::Success),
+            service("System Info", "lazy", Level::Success),
+            service("Privacy", "eager", Level::Success),
+            service("Compositor", "eager", Level::Success),
+            service("Clipboard", "eager", Level::Success),
+            service("Wallpaper", "lazy", Level::Muted),
         ],
         inspector: Inspector::new("Audio")
             .hero(status_hero())
-            .tag("Active", ChipStyle::Success)
+            .tag("Active", Level::Success)
             .subtitle("PipeWire and PulseAudio: devices and volume")
             .facts([
-                Fact::new("Status", "Active").dot(Color::Success),
+                Fact::new("Status", "Active").dot(Level::Success),
                 Fact::new("Start mode", "eager"),
                 Fact::new("Retained", "4 B"),
                 Fact::new("Controllable", "yes"),
@@ -991,7 +1006,7 @@ pub fn service_page(_: &mut Window, cx: &mut App) -> AnyView {
             .subtitle("Stop the current run of Audio and start a fresh one")
             .facts([
                 Fact::new("Service", "Audio"),
-                Fact::new("Status", "Active").dot(Color::Success),
+                Fact::new("Status", "Active").dot(Level::Success),
                 Fact::new("Start mode", "eager"),
                 Fact::new("Retained", "4 B"),
             ])
@@ -1000,10 +1015,10 @@ pub fn service_page(_: &mut Window, cx: &mut App) -> AnyView {
                 vec![
                     RelatedRow::new("Run 3")
                         .lead(IconName::GlyphDots)
-                        .meta(Meta::text("since 09:02").dot(Color::Success)),
+                        .meta(Meta::text("since 09:02").dot(Level::Success)),
                     RelatedRow::new("Run 2")
                         .lead(IconName::GlyphDots)
-                        .meta(Meta::text("08:58 to 09:02").dot(Color::Disabled)),
+                        .meta(Meta::text("08:58 to 09:02").dot(Level::Muted)),
                 ],
             )),
         menu: None,
@@ -1060,7 +1075,7 @@ pub fn system_info(_: &mut Window, cx: &mut App) -> AnyView {
     })
 }
 
-fn noop() -> ui::patterns::Handler {
+fn noop() -> ui::Handler {
     std::rc::Rc::new(|_, _| {})
 }
 
@@ -1076,7 +1091,7 @@ pub fn media(_: &mut Window, cx: &mut App) -> AnyView {
                 row_with(
                     Lead::Icon(IconName::Spotify.into()),
                     "Spotify",
-                    Meta::text("playing").dot(Color::Success),
+                    Meta::text("playing").dot(Level::Success),
                 ),
                 "Contact",
             )),
@@ -1084,7 +1099,7 @@ pub fn media(_: &mut Window, cx: &mut App) -> AnyView {
                 row_with(
                     Lead::Icon(IconName::Firefox.into()),
                     "Firefox",
-                    Meta::text("paused").dot(Color::Accent),
+                    Meta::text("paused").dot(Level::Accent),
                 ),
                 "YouTube",
             ),
@@ -1123,7 +1138,7 @@ pub fn media(_: &mut Window, cx: &mut App) -> AnyView {
             })
             .subtitle("Daft Punk · Random Access Memories")
             .fact("Player", "Spotify")
-            .facts([Fact::new("Status", "Playing").dot(Color::Success)])
+            .facts([Fact::new("Status", "Playing").dot(Level::Success)])
             .fact("Position", "2:41 / 6:21")
             .fact("Volume", "100%")
             .related(related(
@@ -1217,10 +1232,16 @@ fn option(label: &'static str, current: bool) -> RelatedRow<()> {
     }
 }
 
+/// The default bar as profile `name` leaves it.
+fn profile_bar(name: &str) -> Hero {
+    let profile = ui::profiles().iter().find(|p| p.name == name);
+    Hero::Bar(BarSpec::default(), profile)
+}
+
 fn profile_inspector(key: &'static str) -> Inspector {
     Inspector::new("Profile")
-        .hero(Hero::Bar(BarCorners::Pill))
-        .tag("Floating", ChipStyle::Default)
+        .hero(profile_bar("Floating"))
+        .tag("Floating", Level::Muted)
         .subtitle(
             "A full set of sizes, corners and motion, plus the bar's style and chrome. \
              Widgets and their order are kept",
@@ -1316,7 +1337,7 @@ pub fn config_choice(_: &mut Window, cx: &mut App) -> AnyView {
                 }))
                 .collect(),
             inspector: Inspector::new(calm.name)
-                .hero(Hero::Bar(BarCorners::Pill))
+                .hero(profile_bar(calm.name))
                 .subtitle(calm.description)
                 .fact("Key", "bar.profile")
                 .fact("Option", calm.name)
@@ -1362,9 +1383,10 @@ pub fn config_preview(_: &mut Window, cx: &mut App) -> AnyView {
                     ui::patterns::preview::screen(cx).child(ui::patterns::preview::bar(
                         spec,
                         px(0.),
-                        cx,
+                        cx.theme().clone(),
+                        1.,
                     )),
-                    format!("{:?} · {}", spec.edge, spec.style.label()),
+                    format!("{:?} · {}", spec.edge, spec.style),
                 )
             }))
             .subtitle("Where the bar sits and how it meets the screen")

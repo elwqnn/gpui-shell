@@ -1,18 +1,28 @@
 //! Content helpers for bar widgets that need service data; the drawing is
 //! in `ui::patterns::bar::parts`.
 
-use gpui::Div;
-use services::{PowerProfile, UPowerData};
-use ui::IconName;
+use gpui::{App, ClickEvent, Div, ElementId, Window};
+use services::UPowerData;
+use ui::patterns::BarCtx;
 use ui::patterns::bar::parts;
-use ui::patterns::{BarCtx, BatteryTone};
+use ui::{ButtonCommon, ButtonLike, ButtonStyle, Clickable};
+
+/// The click target a widget wraps its part in.
+pub fn button(
+    id: impl Into<ElementId>,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> ButtonLike {
+    ButtonLike::new(id)
+        .style(ButtonStyle::Transparent)
+        .on_click(on_click)
+}
 
 /// `62%` on a horizontal bar, `62` on a vertical one.
 pub fn compact_percent(ctx: &BarCtx, value: u32) -> String {
     if ctx.vertical {
         value.to_string()
     } else {
-        ui::format_percent(value)
+        ui::format::percent(value)
     }
 }
 
@@ -24,21 +34,11 @@ pub fn battery(
     show_percentage: bool,
 ) -> Option<Div> {
     let battery = upower.battery.as_ref()?;
-    let tone = if battery.is_critical() {
-        BatteryTone::Critical
-    } else if battery.is_low() {
-        BatteryTone::Low
-    } else {
-        BatteryTone::Normal
-    };
-    let profile = match upower.power_profile {
-        PowerProfile::PowerSaver => Some(IconName::Leaf),
-        PowerProfile::Performance => Some(IconName::Zap),
-        PowerProfile::Balanced | PowerProfile::Unknown => None,
-    };
+    let profile = crate::status::icons::power_profile_badge(upower.power_profile);
     let charge = show_percentage.then(|| compact_percent(ctx, battery.percentage.into()).into());
-    let icon = show_icon.then(|| crate::icons::battery_data_icon(Some(battery)));
-    Some(parts::battery(ctx, profile, icon, charge, tone))
+    let icon = show_icon.then(|| crate::status::icons::battery_data_icon(Some(battery)));
+    let level = crate::status::battery(battery.level());
+    Some(parts::battery(ctx, profile, icon, charge, level))
 }
 
 /// `text` cut to at most `max_chars` characters at a word boundary, with an

@@ -67,7 +67,6 @@ pub fn osd_preview(path: &ConfigPath<OsdConfig>, cx: &App) -> AnyElement {
     let screen = hit_zones(
         screen(cx).child(layer),
         "osd-preview",
-        &OsdPosition::ALL,
         position,
         osd_zone,
         move |position, cx| {
@@ -76,7 +75,7 @@ pub fn osd_preview(path: &ConfigPath<OsdConfig>, cx: &App) -> AnyElement {
         cx,
     );
 
-    captioned(screen, format!("{} edge", position.label()))
+    captioned(screen, format!("{position} edge"))
 }
 
 fn osd_zone(position: OsdPosition) -> Zone {

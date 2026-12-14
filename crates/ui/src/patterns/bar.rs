@@ -5,30 +5,82 @@ pub mod parts;
 mod spec;
 
 pub use ctx::{BarChipStyle, BarCtx, BarInk, BarMetrics, CellMetrics, IslandEnds, SegmentStyle};
-pub use parts::{BatteryTone, Chrome, IslandMember, Shell};
+pub use parts::{Chrome, IslandMember, Shell};
 pub use spec::{BarSpec, BarStyle, island_radius};
 
 use gpui::{
-    AnyElement, App, ElementId, FontWeight, Hsla, IntoElement, Pixels, Point, RenderOnce, Window,
-    div, point, prelude::*, px,
+    AnyElement, App, Edges, ElementId, Hsla, IntoElement, Pixels, Point, RenderOnce, Window, div,
+    point, prelude::*, px,
 };
 
 use crate::motion::{self, mix};
 use crate::theme::border_width;
-use crate::{ActiveTheme, Spacing, StyledExt, Surface, TextSize};
+use crate::{ActiveTheme, Spacing, StyledExt, Surface, TextSize, Theme};
 
-/// Which screen edge the bar is anchored to.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+use super::surface::SurfaceChrome;
+
+/// A screen edge: where the bar, the dock or a panel sits. Config spells it
+/// in lowercase (`bar.position`, `dock.position`).
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Eq,
+    Hash,
+    Default,
+    serde::Serialize,
+    serde::Deserialize,
+    strum::Display,
+    strum::EnumIter,
+    strum::IntoStaticStr,
+)]
+#[serde(rename_all = "lowercase")]
 pub enum BarEdge {
-    Top,
-    Bottom,
+    /// Left edge of the screen.
     Left,
+    /// Right edge of the screen.
     Right,
+    /// Top edge of the screen.
+    #[default]
+    Top,
+    /// Bottom edge of the screen.
+    Bottom,
 }
 
 impl BarEdge {
     pub fn is_vertical(self) -> bool {
         matches!(self, BarEdge::Left | BarEdge::Right)
+    }
+
+    /// This edge's side of `edges`.
+    pub fn of(self, edges: &mut Edges<Pixels>) -> &mut Pixels {
+        match self {
+            BarEdge::Top => &mut edges.top,
+            BarEdge::Right => &mut edges.right,
+            BarEdge::Bottom => &mut edges.bottom,
+            BarEdge::Left => &mut edges.left,
+        }
+    }
+
+    /// `style` offset `distance` from this edge.
+    pub fn offset<S: Styled>(self, style: S, distance: Pixels) -> S {
+        match self {
+            BarEdge::Bottom => style.bottom(distance),
+            BarEdge::Top => style.top(distance),
+            BarEdge::Left => style.left(distance),
+            BarEdge::Right => style.right(distance),
+        }
+    }
+
+    /// Only the side away from this edge, where an attached surface's hairline runs.
+    pub fn inner_side(self) -> Edges<bool> {
+        Edges {
+            top: self == BarEdge::Bottom,
+            right: self == BarEdge::Left,
+            bottom: self == BarEdge::Top,
+            left: self == BarEdge::Right,
+        }
     }
 
     /// `distance` toward this edge of the screen.
@@ -86,6 +138,8 @@ pub struct BarSurface {
     padding: Pixels,
     inset: Pixels,
     segment_gap: Pixels,
+    /// A theme other than the live one, for a miniature of another palette.
+    theme: Option<Theme>,
     start: Vec<AnyElement>,
     center: Vec<AnyElement>,
     end: Vec<AnyElement>,
@@ -106,6 +160,7 @@ impl BarSurface {
             padding: px(0.),
             inset: px(0.),
             segment_gap: px(0.),
+            theme: None,
             start: Vec::new(),
             center: Vec::new(),
             end: Vec::new(),
@@ -141,6 +196,12 @@ impl BarSurface {
         self
     }
 
+    /// Paint under `theme` rather than the live one.
+    pub fn theme(mut self, theme: Theme) -> Self {
+        self.theme = Some(theme);
+        self
+    }
+
     pub fn start(mut self, widgets: impl IntoIterator<Item = AnyElement>) -> Self {
         self.start.extend(widgets);
         self
@@ -159,33 +220,30 @@ impl BarSurface {
 
 impl RenderOnce for BarSurface {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let theme = cx.theme();
-        let colors = theme.colors();
+        let theme = self.theme.as_ref().unwrap_or_else(|| cx.theme());
+        let colors = *theme.colors();
         let vertical = self.edge.is_vertical();
         let edge = self.edge;
-        // A floating bar's border runs all around; only an attached one has an edge hairline.
-        let border = self.border && self.shape == BarShape::Attached;
-
         let islands = self.shape == BarShape::Islands;
-        let root = div()
+        // A floating bar's border runs all around; an attached one has an edge hairline.
+        let chrome = SurfaceChrome::shell_for(Surface::Bar, theme);
+        let chrome = match self.shape {
+            BarShape::Floating { radius } => chrome.corner(radius).sides(Edges::all(self.border)),
+            BarShape::Attached => chrome.corner(px(0.)).sides(if self.border {
+                edge.inner_side()
+            } else {
+                Edges::default()
+            }),
+            BarShape::Framed => chrome.corner(px(0.)).no_border(),
+            BarShape::Islands => chrome.corner(px(0.)).no_border().fill(None),
+        };
+        let root = chrome
+            .paint(div())
             .size_full()
             .flex()
             .ui_font()
-            .text_size(TextSize::Small.rems())
-            .font_weight(FontWeight::MEDIUM)
-            .text_color(colors.text)
-            .when(!islands, |el| el.bg(theme.surface_for(Surface::Bar)))
-            .border_color(colors.border)
-            .when_some(
-                match self.shape {
-                    BarShape::Floating { radius } => Some(radius),
-                    BarShape::Attached | BarShape::Framed | BarShape::Islands => None,
-                },
-                |el, radius| {
-                    el.rounded(radius)
-                        .when(self.border, |el| el.border(border_width()))
-                },
-            );
+            .text_role(TextSize::Small)
+            .text_color(colors.text);
 
         let root = if islands {
             root.when(vertical, |el| el.flex_col())
@@ -202,22 +260,8 @@ impl RenderOnce for BarSurface {
                 .items_center()
                 .px(Self::vertical_edge_padding() + self.inset)
                 .py(Spacing::Medium.pixels())
-                .when(border && edge == BarEdge::Left, |el| {
-                    el.border_r(border_width())
-                })
-                .when(border && edge == BarEdge::Right, |el| {
-                    el.border_l(border_width())
-                })
         } else {
-            root.items_center()
-                .px(self.padding)
-                .py(self.inset)
-                .when(border && edge == BarEdge::Top, |el| {
-                    el.border_b(border_width())
-                })
-                .when(border && edge == BarEdge::Bottom, |el| {
-                    el.border_t(border_width())
-                })
+            root.items_center().px(self.padding).py(self.inset)
         };
 
         let gap = self.segment_gap;

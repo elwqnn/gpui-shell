@@ -4,53 +4,11 @@ pub use ui::patterns::bar::BarStyle;
 
 use super::modules::{
     ActiveWindowConfig, BatteryConfig, ClockConfig, KeyboardLayoutConfig, LauncherBtnConfig,
-    MprisConfig, SettingsConfig, SysInfoConfig, TrayConfig, WorkspacesConfig,
+    MprisConfig, SettingsConfig, SysInfoConfig, WorkspacesConfig,
 };
 
-/// Bar screen position.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum BarPosition {
-    /// Left edge of the screen.
-    Left,
-    /// Right edge of the screen.
-    Right,
-    /// Top edge of the screen.
-    #[default]
-    Top,
-    /// Bottom edge of the screen.
-    Bottom,
-}
-
-impl BarPosition {
-    pub const ALL: [Self; 4] = [Self::Left, Self::Right, Self::Top, Self::Bottom];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Left => "Left",
-            Self::Right => "Right",
-            Self::Top => "Top",
-            Self::Bottom => "Bottom",
-        }
-    }
-
-    #[inline(always)]
-    pub fn is_vertical(self) -> bool {
-        matches!(self, Self::Left | Self::Right)
-    }
-
-    /// The same edge, as the UI layer names it. Config keeps its own enum
-    /// because it carries the serde spelling.
-    pub fn edge(self) -> ui::patterns::BarEdge {
-        use ui::patterns::BarEdge;
-        match self {
-            Self::Left => BarEdge::Left,
-            Self::Right => BarEdge::Right,
-            Self::Top => BarEdge::Top,
-            Self::Bottom => BarEdge::Bottom,
-        }
-    }
-}
+/// Bar screen position: the UI layer's edge, with its config spelling.
+use ui::patterns::BarEdge;
 
 /// The retired Rounded look was a bubbles bar, so `rounded` still loads as one.
 fn style_or_rounded<'de, D: serde::Deserializer<'de>>(d: D) -> Result<BarStyle, D::Error> {
@@ -71,36 +29,6 @@ pub struct BarFloatingConfig {
     /// Distance in px between the bar and the screen edges; unset, the
     /// theme's medium spacing.
     pub gap: Option<f32>,
-    /// Deprecated: `[tokens.radius] bar_floating` in theme.toml.
-    #[serde(skip_serializing)]
-    pub radius: Option<f32>,
-}
-
-/// Geometry of the screen frame of `style = "frame"`, now in theme.toml.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
-#[serde(default)]
-pub struct BarFrameConfig {
-    /// Deprecated: `[tokens.size] bar_frame_thickness` in theme.toml.
-    #[serde(skip_serializing)]
-    pub thickness: Option<f32>,
-    /// Deprecated: `[tokens.radius] bar_frame` in theme.toml.
-    #[serde(skip_serializing)]
-    pub radius: Option<f32>,
-}
-
-/// The old `[bar.segments]` knobs, now `[tokens.size]` keys in theme.toml.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
-#[serde(default)]
-pub struct BarSegmentsConfig {
-    /// Deprecated: `bar_island_gap`.
-    #[serde(skip_serializing)]
-    pub gap: Option<f32>,
-    /// Deprecated: `bar_island_margin`.
-    #[serde(skip_serializing)]
-    pub inset: Option<f32>,
-    /// Deprecated: `bar_segment_padding`.
-    #[serde(skip_serializing)]
-    pub padding: Option<f32>,
 }
 
 /// A section entry: one widget, or several sharing a bubble.
@@ -130,29 +58,13 @@ impl From<&str> for BarItem {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct BarConfig {
-    /// Deprecated: `[tokens.size] bar_thickness` in theme.toml.
-    #[serde(skip_serializing)]
-    pub size: Option<f32>,
-    /// Deprecated: `[tokens.size] bar_padding` in theme.toml.
-    #[serde(skip_serializing)]
-    pub padding: Option<f32>,
     /// Screen edge where the bar is placed.
-    pub position: BarPosition,
+    pub position: BarEdge,
     /// `bubbles`, `attached`, `floating` or `frame`.
     #[serde(deserialize_with = "style_or_rounded")]
     pub style: BarStyle,
-    /// Deprecated: `[tokens.surface] bar` in theme.toml. `background` is
-    /// an older spelling.
-    #[serde(alias = "background", skip_serializing)]
-    pub opacity: Option<f32>,
     /// Used when `style = "floating"`.
     pub floating: BarFloatingConfig,
-    /// Deprecated, read for `style = "frame"`.
-    #[serde(skip_serializing)]
-    pub frame: BarFrameConfig,
-    /// Deprecated: the `bar_island_*` and `bar_segment_padding` tokens.
-    #[serde(skip_serializing)]
-    pub segments: BarSegmentsConfig,
     /// Whether the bar draws a border: the screen-facing edge when attached,
     /// all around when floating, the inner outline when framed, around each
     /// pill with bubbles.
@@ -183,7 +95,6 @@ pub struct ModulesConfig {
     pub clock: ClockConfig,
     pub battery: BatteryConfig,
     pub workspaces: WorkspacesConfig,
-    pub tray: TrayConfig,
     pub sysinfo: SysInfoConfig,
     pub mpris: MprisConfig,
     pub active_window: ActiveWindowConfig,
@@ -195,14 +106,9 @@ pub struct ModulesConfig {
 impl Default for BarConfig {
     fn default() -> Self {
         Self {
-            size: None,
-            padding: None,
-            position: BarPosition::default(),
+            position: BarEdge::default(),
             style: BarStyle::default(),
-            opacity: None,
             floating: BarFloatingConfig::default(),
-            frame: BarFrameConfig::default(),
-            segments: BarSegmentsConfig::default(),
             show_border: true,
             widget_background: true,
             widget_border: true,
@@ -229,7 +135,7 @@ impl BarConfig {
     /// The bar's look, as the shell and the stories render it.
     pub fn spec(&self) -> BarSpec {
         BarSpec {
-            edge: self.position.edge(),
+            edge: self.position,
             style: self.style,
             // The old spelling always drew a frame.
             framed: self.style == BarStyle::Frame,
@@ -279,23 +185,11 @@ mod tests {
         );
     }
 
-    /// `background` was the opacity's name before the theme got one; a
-    /// config that still uses it keeps its bar.
-    #[test]
-    fn background_is_an_alias_for_opacity() {
-        let bar: BarConfig = toml::from_str("background = 0.8\n").expect("bar config parses");
-        assert_eq!(bar.opacity, Some(0.8));
-        let bar: BarConfig = toml::from_str("opacity = 0.5\n").expect("bar config parses");
-        assert_eq!(bar.opacity, Some(0.5));
-        assert_eq!(BarConfig::default().opacity, None);
-    }
-
     /// An old `[segments]` key is folded into the theme, never read here.
     #[test]
     fn old_segment_keys_are_never_read() {
         let bar: BarConfig = toml::from_str("style = \"bubbles\"\n[segments]\ngap = 12\n")
             .expect("bar config parses");
-        assert_eq!(bar.segments.gap, Some(12.0));
         assert_eq!(bar.spec(), BarSpec::default());
     }
 
@@ -337,7 +231,6 @@ mod tests {
         ))
         .expect("blocky config parses");
         assert!(blocky.widget_stretch);
-        assert_eq!(blocky.padding, Some(0.0));
         assert_eq!(blocky.end.len(), 5);
         assert_eq!(
             blocky.spec(),
@@ -372,16 +265,10 @@ mod tests {
         assert_eq!(rounded.end[2].names().len(), 2);
     }
 
-    /// `Frame` is read for old files but no longer offered: the frame is
-    /// its own section.
+    /// Old configs still say `style = "frame"`.
     #[test]
-    fn position_and_style_catalogues_are_complete() {
-        assert_eq!(BarPosition::ALL.len(), 4);
-        assert_eq!(BarStyle::ALL.len(), 3);
-        assert!(!BarStyle::ALL.contains(&BarStyle::Frame));
-        assert!(BarPosition::ALL.iter().all(|p| !p.label().is_empty()));
-        assert!(BarStyle::ALL.iter().all(|s| !s.label().is_empty()));
-        let legacy: BarConfig = toml::from_str("style = \"frame\"").expect("still parses");
-        assert_eq!(legacy.style, BarStyle::Frame);
+    fn the_legacy_frame_style_parses() {
+        let bar: BarConfig = toml::from_str("style = \"frame\"").expect("bar config parses");
+        assert_eq!(bar.style, BarStyle::Frame);
     }
 }

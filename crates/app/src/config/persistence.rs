@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, anyhow};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
+use services::FileWatcher;
 
 use super::Config;
 
@@ -30,7 +31,7 @@ pub fn config_path() -> anyhow::Result<PathBuf> {
 /// only: on a reload an absent file is a save in flight, see [`load`].
 pub fn load_or_create() -> anyhow::Result<Config> {
     let path = config_path()?;
-    match parse_toml(&path)? {
+    match parse_toml_with(&path, Config::parse)? {
         Some(config) => Ok(config),
         None => {
             let config = Config::default();
@@ -45,20 +46,29 @@ pub fn load_or_create() -> anyhow::Result<Config> {
 /// defaults then would silently move the bar and drop every setting.
 pub fn load() -> anyhow::Result<Config> {
     let path = config_path()?;
-    parse_toml(&path)?.ok_or_else(|| anyhow!("{} does not exist", path.display()))
+    parse_toml_with(&path, Config::parse)?
+        .ok_or_else(|| anyhow!("{} does not exist", path.display()))
 }
 
 /// Read and parse a TOML file. `Ok(None)` when it isn't there, so every caller
 /// decides for itself what an absent file means.
 pub(super) fn parse_toml<T: DeserializeOwned>(path: &Path) -> anyhow::Result<Option<T>> {
+    parse_toml_with(path, |text| toml::from_str(text))
+}
+
+/// [`parse_toml`] through `parse`.
+pub(super) fn parse_toml_with<T>(
+    path: &Path,
+    parse: impl FnOnce(&str) -> Result<T, toml::de::Error>,
+) -> anyhow::Result<Option<T>> {
     if !path.exists() {
         return Ok(None);
     }
 
     let raw =
         fs::read_to_string(path).with_context(|| format!("Failed to read {}", path.display()))?;
-    let parsed =
-        toml::from_str(&raw).with_context(|| format!("Failed to parse {}", path.display()))?;
+    let parsed = parse(&raw).with_context(|| format!("Failed to parse {}", path.display()))?;
+    FileWatcher::read(path, &raw);
     Ok(Some(parsed))
 }
 
@@ -81,11 +91,20 @@ pub(super) fn write_atomic(path: &Path, text: &str) -> anyhow::Result<()> {
     fs::create_dir_all(parent)
         .with_context(|| format!("Failed to create directory: {}", parent.display()))?;
 
+    // Recorded before the rename, so the watcher never sees the file first.
+    FileWatcher::writing(path, text);
     let tmp = path.with_extension("toml.tmp");
-    fs::write(&tmp, text).with_context(|| format!("Failed to write file: {}", tmp.display()))?;
-    fs::rename(&tmp, path)
-        .with_context(|| format!("Failed to move {} over {}", tmp.display(), path.display()))?;
-    Ok(())
+    let result = fs::write(&tmp, text)
+        .with_context(|| format!("Failed to write file: {}", tmp.display()))
+        .and_then(|()| {
+            fs::rename(&tmp, path).with_context(|| {
+                format!("Failed to move {} over {}", tmp.display(), path.display())
+            })
+        });
+    if result.is_err() {
+        FileWatcher::forget(path);
+    }
+    result
 }
 
 #[cfg(test)]

@@ -1,17 +1,18 @@
-use crate::theme::{border_width, dimension};
-use std::rc::Rc;
+use crate::theme::{IconFill, border_width, dimension};
 
 use gpui::{
-    AnimationExt as _, AnyElement, App, Div, ElementId, ImageSource, IntoElement, Pixels,
-    RenderOnce, SharedString, Size, Stateful, Styled, Window, div, img, prelude::*, px, relative,
+    AnimationExt as _, AnyElement, App, Corners, Div, Edges, ElementId, ImageSource, IntoElement,
+    Pixels, RenderOnce, SharedString, Size, Stateful, Styled, Window, div, img, prelude::*, px,
     size,
 };
 
 use serde::{Deserialize, Serialize};
 
 use super::bar::BarEdge;
-use super::{Handler, PanelSurface, surface_gap, surface_padding, surface_radius};
+use super::surface::SurfaceChrome;
+use super::{PanelSurface, surface_gap, surface_padding, surface_radius};
 use crate::motion::{self, Transition, bouncy, mix, smooth};
+use crate::traits::{Handler, UsizeHandler};
 use crate::{
     ActiveTheme, Avatar, AvatarSize, Color, Divider, Icon, IconName, IconSize, IconSource, Label,
     LabelCommon, MenuCheck, MenuRow, Radius, Spacing, Surface, TextRole, h_flex, nested_radius,
@@ -21,13 +22,20 @@ use crate::{
 const MAX_SEGMENTS: usize = 5;
 /// Share of the icon a magnified cell grows by.
 const MAGNIFY: f32 = 0.3;
-/// Share of the cell an app image fills.
-const ICON_FILL: f32 = 0.75;
-/// Share of the cell a glyph fills.
-const GLYPH_FILL: f32 = 0.6;
 
 /// Hover effect applied to a dock item under the cursor.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Serialize,
+    Deserialize,
+    Default,
+    strum::EnumIter,
+    strum::IntoStaticStr,
+)]
 #[serde(rename_all = "kebab-case")]
 pub enum DockHoverEffect {
     /// No hover effect.
@@ -40,28 +48,11 @@ pub enum DockHoverEffect {
     /// Icon gets a themed accent-color ring under the cursor.
     Glow,
     /// Icon both grows and rises under the cursor.
+    #[strum(to_string = "Magnify + lift")]
     MagnifyLift,
 }
 
 impl DockHoverEffect {
-    pub const ALL: [Self; 5] = [
-        Self::None,
-        Self::Lift,
-        Self::Magnify,
-        Self::Glow,
-        Self::MagnifyLift,
-    ];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::None => "None",
-            Self::Lift => "Lift",
-            Self::Magnify => "Magnify",
-            Self::Glow => "Glow",
-            Self::MagnifyLift => "Magnify + lift",
-        }
-    }
-
     fn lifts(self) -> bool {
         matches!(self, Self::Lift | Self::MagnifyLift)
     }
@@ -72,7 +63,18 @@ impl DockHoverEffect {
 }
 
 /// Where the icons sit along the dock's edge.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Serialize,
+    Deserialize,
+    Default,
+    strum::EnumIter,
+    strum::IntoStaticStr,
+)]
 #[serde(rename_all = "lowercase")]
 pub enum DockAlign {
     /// Left, or top on a vertical dock.
@@ -84,16 +86,6 @@ pub enum DockAlign {
 }
 
 impl DockAlign {
-    pub const ALL: [Self; 3] = [Self::Start, Self::Center, Self::End];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Start => "Start",
-            Self::Center => "Center",
-            Self::End => "End",
-        }
-    }
-
     /// Packs a row's children where this puts them along the edge.
     pub fn justify<S: Styled>(self, row: S) -> S {
         match self {
@@ -104,6 +96,29 @@ impl DockAlign {
     }
 }
 
+/// How the dock meets the screen edge, like `bar.style`.
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Serialize,
+    Deserialize,
+    Default,
+    strum::Display,
+    strum::EnumIter,
+    strum::IntoStaticStr,
+)]
+#[serde(rename_all = "lowercase")]
+pub enum DockStyle {
+    /// Inset from the edge with rounded corners all around.
+    #[default]
+    Floating,
+    /// Flush against the edge; only the corners facing the screen are rounded.
+    Attached,
+}
+
 /// The size in px of a dock icon, from the `dock_icon` token.
 pub fn icon_size() -> f32 {
     f32::from(dimension(|s| s.dock_icon))
@@ -111,11 +126,10 @@ pub fn icon_size() -> f32 {
 
 /// Distance from the screen edge to the dock: the floating inset, or nothing
 /// when attached. Also the gap a stretched dock keeps at its ends.
-pub fn edge_gap(attached: bool) -> f32 {
-    if attached {
-        0.0
-    } else {
-        Spacing::Large.value()
+pub fn edge_gap(style: DockStyle) -> f32 {
+    match style {
+        DockStyle::Attached => 0.0,
+        DockStyle::Floating => Spacing::Large.value(),
     }
 }
 
@@ -209,15 +223,6 @@ pub struct DockCell {
     pub bounce: bool,
 }
 
-fn edge_offset<S: Styled>(style: S, edge: BarEdge, distance: Pixels) -> S {
-    match edge {
-        BarEdge::Bottom => style.bottom(distance),
-        BarEdge::Top => style.top(distance),
-        BarEdge::Left => style.left(distance),
-        BarEdge::Right => style.right(distance),
-    }
-}
-
 /// The hover effect at `t`, 0 at rest to 1 hovered; a lift follows `t` past 1.
 fn hover_style<S: Styled>(
     style: S,
@@ -227,7 +232,7 @@ fn hover_style<S: Styled>(
     t: f32,
 ) -> S {
     let style = if hover.lifts() {
-        edge_offset(style, edge, dimension(|s| s.dock_lift) * t.max(0.))
+        edge.offset(style, dimension(|s| s.dock_lift) * t.max(0.))
     } else {
         style
     };
@@ -264,27 +269,30 @@ impl DockCell {
         let id = id.into();
         let colors = *cx.theme().colors();
         let (edge, hover, icon_size) = (self.edge, self.hover, self.icon_size);
-        let pointer = window.use_keyed_state((id.clone(), "hovered"), cx, |_, _| false);
-        let hovered = self.hovered || *pointer.read(cx);
+        let (pointer, track) = motion::hover_state(&id, window, cx);
+        let hovered = self.hovered || pointer;
         let radius = nested_radius(surface_radius(), dock_padding());
 
         let lead: AnyElement = match self.content {
-            CellContent::Image(source) => img(source).size(relative(ICON_FILL)).into_any_element(),
+            CellContent::Image(source) => img(source)
+                .size(IconFill::Image.relative())
+                .into_any_element(),
             CellContent::Letter(letter) => h_flex()
-                .size(relative(ICON_FILL))
+                .size(IconFill::Image.relative())
                 .justify_center()
                 .rounded(Radius::Large.pixels())
                 .bg(colors.elevated_surface_background)
-                .child(Label::new(letter).role(TextRole::Title))
+                .child(Label::new(letter).size(TextRole::Title))
                 .into_any_element(),
             CellContent::Glyph(icon) => div()
-                .size(relative(GLYPH_FILL))
+                .size(IconFill::Glyph.relative())
                 .child(Icon::new(icon).size(IconSize::Fill).color(Color::Accent))
                 .into_any_element(),
         };
 
         let glow = hover == DockHoverEffect::Glow;
-        let cell = edge_offset(div().absolute(), edge, px(0.))
+        let cell = edge
+            .offset(div().absolute(), px(0.))
             .map(|cell| {
                 if edge.is_vertical() {
                     cell.top_0()
@@ -298,13 +306,10 @@ impl DockCell {
             .justify_center()
             .rounded(radius)
             .child(lead)
+            // Unclamped, so a lift overshoots with the bouncy spring.
             .with_spring(
                 (id.clone(), "lift"),
-                motion::spring_to(
-                    Transition::Hover,
-                    if hovered { bouncy() } else { smooth() },
-                    hovered,
-                ),
+                motion::hover_spring(hovered, bouncy()),
                 move |cell, phase| {
                     let t = phase.0;
                     let ring = glow.then(|| {
@@ -335,7 +340,7 @@ impl DockCell {
                     if bounce { bouncy() } else { smooth() },
                     bounce,
                 ),
-                move |area, phase| edge_offset(area, edge, dimension(|s| s.dock_lift) * phase.0),
+                move |area, phase| edge.offset(area, dimension(|s| s.dock_lift) * phase.0),
             );
 
         let vertical = edge.is_vertical();
@@ -384,58 +389,48 @@ impl DockCell {
             BarEdge::Top | BarEdge::Left => item.child(row).child(cell_area),
         }
         .id(id)
-        .on_hover(move |hovered, _, cx| {
-            pointer.update(cx, |state, cx| {
-                if *state != *hovered {
-                    *state = *hovered;
-                    cx.notify();
-                }
-            })
-        })
+        // On the whole item, not the moving cell, so the hover area holds still.
+        .on_hover(track)
     }
 }
 
 #[derive(Debug, Clone, Copy)]
 pub struct ChromeStyle {
     pub edge: BarEdge,
-    pub attached: bool,
+    pub style: DockStyle,
     pub stretch: bool,
     pub align: DockAlign,
 }
 
 impl ChromeStyle {
-    fn corners<S: Styled>(self, style: S, scale: f32) -> S {
-        let radius = surface_radius() * scale;
-        match (self.attached, self.stretch) {
-            (false, false) => style.rounded(radius),
-            (false, true) | (true, true) => style,
-            (true, false) => match self.edge {
-                BarEdge::Top => style.rounded_b(radius),
-                BarEdge::Bottom => style.rounded_t(radius),
-                BarEdge::Left => style.rounded_r(radius),
-                BarEdge::Right => style.rounded_l(radius),
-            },
-        }
-    }
-
-    fn hairline<S: Styled>(self, style: S) -> S {
-        if !self.attached && !self.stretch {
-            return style.border(border_width());
-        }
-        let style = match self.edge {
-            BarEdge::Top => style.border_b(border_width()),
-            BarEdge::Bottom => style.border_t(border_width()),
-            BarEdge::Left => style.border_r(border_width()),
-            BarEdge::Right => style.border_l(border_width()),
+    /// Attached, only the corners away from the screen round; stretched, none do.
+    fn surface(self, scale: f32, cx: &App) -> SurfaceChrome {
+        let chrome = SurfaceChrome::shell(Surface::Dock, cx).scale(scale);
+        let r = chrome.corners.top_left;
+        let inner = self.edge.inner_side();
+        let round = |a: bool, b: bool| if a || b { r } else { px(0.) };
+        let chrome = match (self.style == DockStyle::Attached, self.stretch) {
+            (false, false) => chrome,
+            (_, true) => chrome.corner(px(0.)),
+            (true, false) => chrome.corners(Corners {
+                top_left: round(inner.top, inner.left),
+                top_right: round(inner.top, inner.right),
+                bottom_right: round(inner.bottom, inner.right),
+                bottom_left: round(inner.bottom, inner.left),
+            }),
         };
-        if self.stretch {
-            return style;
+        if self.style == DockStyle::Floating && !self.stretch {
+            return chrome;
         }
-        if self.edge.is_vertical() {
-            style.border_t(border_width()).border_b(border_width())
-        } else {
-            style.border_l(border_width()).border_r(border_width())
-        }
+        // The inner hairline, and the two across the edge unless it runs screen-wide.
+        let across = !self.stretch;
+        let (v, h) = (self.edge.is_vertical(), !self.edge.is_vertical());
+        chrome.sides(Edges {
+            top: inner.top || (across && v),
+            bottom: inner.bottom || (across && v),
+            left: inner.left || (across && h),
+            right: inner.right || (across && h),
+        })
     }
 }
 
@@ -472,14 +467,12 @@ pub fn dock_row_at(
 }
 
 fn dock_chrome(style: ChromeStyle, scale: f32, cx: &App) -> Div {
+    let chrome = style.surface(scale, cx);
     // The hairline is an overlay, so it does not push the cells inward.
-    let hairline = style.hairline(
-        style
-            .corners(div().absolute().inset_0(), scale)
-            .border_color(cx.theme().colors().border),
-    );
-    style
-        .corners(div(), scale)
+    let hairline = chrome.fill(None).paint(div().absolute().inset_0());
+    chrome
+        .no_border()
+        .paint(div())
         .relative()
         .flex()
         .flex_none()
@@ -487,7 +480,6 @@ fn dock_chrome(style: ChromeStyle, scale: f32, cx: &App) -> Div {
         .items_center()
         .gap(surface_gap() * scale)
         .p(dock_padding() * scale)
-        .bg(cx.theme().surface_for(Surface::Dock))
         .child(hairline)
 }
 
@@ -553,8 +545,6 @@ pub fn menu_size(rows: usize) -> Size<Pixels> {
     size(dimension(|s| s.dock_menu_width), px(height))
 }
 
-pub type IndexHandler = Rc<dyn Fn(usize, &mut Window, &mut App)>;
-
 pub struct DockMenuWindow {
     pub title: SharedString,
     pub focused: bool,
@@ -569,7 +559,7 @@ pub struct DockMenu {
     /// `None` when the app cannot be pinned.
     pub pinned: Option<bool>,
     pub on_launch: Handler,
-    pub on_focus: IndexHandler,
+    pub on_focus: UsizeHandler,
     pub on_pin: Handler,
     pub on_close: Handler,
 }
@@ -602,9 +592,9 @@ impl RenderOnce for DockMenu {
                 v_flex()
                     .flex_1()
                     .min_w_0()
-                    .child(Label::new(self.name).role(TextRole::Action).truncate())
+                    .child(Label::new(self.name).size(TextRole::Action).truncate())
                     .children(subtitle.map(|subtitle| {
-                        Label::new(subtitle).role(TextRole::Tag).color(Color::Muted)
+                        Label::new(subtitle).size(TextRole::Tag).color(Color::Muted)
                     })),
             );
 
@@ -624,11 +614,7 @@ impl RenderOnce for DockMenu {
                     let on_focus = self.on_focus.clone();
                     let window = &self.windows[index];
                     MenuRow::new(("dock-menu-window", index), window.title.clone())
-                        .check(if window.focused {
-                            MenuCheck::Check
-                        } else {
-                            MenuCheck::Off
-                        })
+                        .check(MenuCheck::Check(window.focused.into()))
                         .on_click(move |_, window, cx| on_focus(index, window, cx))
                 }
                 DockMenuRow::Pin => {
@@ -673,8 +659,8 @@ mod tests {
     #[test]
     fn the_dock_extents_keep_the_shell_defaults() {
         assert_eq!(icon_size(), 40.);
-        assert_eq!(edge_gap(false), 12.);
-        assert_eq!(edge_gap(true), 0.);
+        assert_eq!(edge_gap(DockStyle::Floating), 12.);
+        assert_eq!(edge_gap(DockStyle::Attached), 0.);
     }
 
     #[test]

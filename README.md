@@ -47,7 +47,7 @@ in `theme.toml`, and a Base16 palette.
 | ![Apps](./docs/public/showcase/launcher-apps.png) | ![Wallpapers](./docs/public/showcase/launcher-wallpaper.png) |
 | **Themes `~`** | **Config editor `;cfg`** |
 | ![Themes](./docs/public/showcase/launcher-themes.png) | ![Config editor](./docs/public/showcase/launcher-config-editor.png) |
-| **Services `;s`** | **System info `;sys`** |
+| **Services `;svc` (`;s`)** | **System info `;sys`** |
 | ![Services](./docs/public/showcase/launcher-services.png) | ![System info](./docs/public/showcase/launcher-sysinfo.png) |
 | **Media `;m`** | **Calculator `=`** |
 | ![Media](./docs/public/showcase/launcher-media.png) | ![Calculator](./docs/public/showcase/launcher-calculator.png) |

@@ -2,12 +2,12 @@
 //! apply whole.
 
 use super::model::{SpacingTokens, Tokens, spring};
+use crate::patterns::bar::BarStyle;
 
 /// The `[bar]` keys a profile sets; the app maps them onto its bar config.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BarLook {
-    /// `style = "attached"`; otherwise `"bubbles"`, one island per entry.
-    pub attached: bool,
+    pub style: BarStyle,
     pub show_border: bool,
     /// `widget_background` and `widget_border`; `None` leaves them, since
     /// islands draw no chips.
@@ -20,13 +20,13 @@ pub struct BarLook {
 pub struct Profile {
     pub name: &'static str,
     pub description: &'static str,
-    /// The full token set it writes.
+    /// Its token set; applying writes only what differs from the defaults.
     pub tokens: fn() -> Tokens,
     pub bar: BarLook,
 }
 
 const ISLANDS: BarLook = BarLook {
-    attached: false,
+    style: BarStyle::Bubbles,
     show_border: true,
     chips: None,
     widget_stretch: false,
@@ -44,7 +44,7 @@ static PROFILES: [Profile; 6] = [
         description: "Square corners, attached bar, flush full-height segments",
         tokens: blocky,
         bar: BarLook {
-            attached: true,
+            style: BarStyle::Attached,
             show_border: false,
             chips: Some(false),
             widget_stretch: true,

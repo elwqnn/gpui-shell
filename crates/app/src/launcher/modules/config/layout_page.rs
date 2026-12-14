@@ -2,10 +2,10 @@
 //! move, change slot or go; a trailing row per slot adds one.
 
 use gpui::{App, AppContext, Context};
-use ui::{Color, IconName};
+use ui::{IconName, Level};
 
 use super::schema::{ConfigPath, to_value};
-use super::section_page::{file_actions, file_facts, watch_revision};
+use super::section_page::{file_actions, setting_facts, watch_revision};
 use crate::bar::config::{BarConfig, BarItem};
 use crate::bar::modules::{self as widgets, BarWidgetMeta};
 use crate::launcher::action::{Action, ActionPanel, Outcome};
@@ -110,13 +110,13 @@ impl LayoutPage {
     fn inspector(&self, title: String, slot: Slot, ix: Option<usize>, cx: &App) -> Inspector {
         let bar = self.path.read(cx);
         let items = slot.items(bar);
-        Inspector::new(title)
+        let inspector = Inspector::new(title)
             .subtitle(format!(
                 "Start {} · Center {} · End {} · {} bar",
                 bar.start.len(),
                 bar.center.len(),
                 bar.end.len(),
-                bar.style.label()
+                bar.style
             ))
             .fact("Slot", slot.label())
             .fact(
@@ -126,17 +126,19 @@ impl LayoutPage {
                     |ix| format!("{} of {}", ix + 1, items.len()),
                 ),
             )
-            .fact("Key", self.path.key_string(slot.key()))
-            .facts(file_facts(&["config.toml"]))
             .related(
                 Related::new(slot.label()).rows(items.iter().enumerate().map(|(other, item)| {
-                    let mut row = RelatedRow::new(item_label(item)).lead(item_icon(item));
-                    if Some(other) == ix {
-                        row = row.meta(Meta::text("selected").accent());
-                    }
-                    row
+                    RelatedRow::new(item_label(item))
+                        .lead(item_icon(item))
+                        .meta(Meta::chosen(Some(other) == ix, "selected"))
                 })),
-            )
+            );
+        setting_facts(
+            inspector,
+            self.path.key_string(slot.key()),
+            [],
+            &["config.toml"],
+        )
     }
 
     fn widget_row(&self, slot: Slot, ix: usize, item: &BarItem, len: usize, cx: &App) -> Item {
@@ -155,7 +157,7 @@ impl LayoutPage {
             BarItem::Widget(name) => row.subtitle(name.clone()),
         };
         if unknown {
-            row = row.meta(Meta::text("unknown").dot(Color::Warning));
+            row = row.meta(Meta::text("unknown").dot(Level::Warning));
         }
 
         let mut panel = ActionPanel::new();

@@ -1,16 +1,14 @@
 //! Sheet - a panel overlay that slides in from a window edge.
 
-use crate::theme::{ActiveTheme, Fade, Opacity, Spacing, border_width, dimension};
+use crate::patterns::SurfaceChrome;
+use crate::theme::{Spacing, dimension};
 use gpui::{
-    AnyElement, App, FocusHandle, IntoElement, ParentElement, Pixels, RenderOnce, SharedString,
-    Window, prelude::*,
+    AnyElement, App, IntoElement, ParentElement, Pixels, RenderOnce, SharedString, Window,
+    prelude::*,
 };
 use smallvec::SmallVec;
 
 use crate::components::label::{Label, LabelCommon};
-use crate::components::overlay::{
-    OVERLAY_PRIORITY_MODAL, OverlayConfig, OverlayPlacement, overlay_shell,
-};
 use crate::components::stack::v_flex;
 use crate::theme::TextSize;
 
@@ -83,14 +81,10 @@ impl ParentElement for Sheet {
 
 impl RenderOnce for Sheet {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let colors = cx.theme().colors();
-
         let panel = v_flex()
             .gap(Spacing::Medium.pixels())
             .p(Spacing::Large.pixels())
-            .bg(colors.elevated_surface_background)
-            .border(border_width())
-            .border_color(colors.border)
+            .map(|sheet| SurfaceChrome::card(cx).corner(gpui::px(0.)).paint(sheet))
             .when_some(self.title, |this, title| {
                 this.child(Label::new(title).size(TextSize::Large))
             })
@@ -106,26 +100,4 @@ impl RenderOnce for Sheet {
             SheetSide::Bottom => panel.w_full().h(self.height),
         }
     }
-}
-
-/// Wrap a [`Sheet`] in a full-window backdrop layer, similar to
-/// [`modal_overlay`](super::modal::modal_overlay).
-pub fn sheet_overlay(
-    focus_handle: FocusHandle,
-    sheet: Sheet,
-    on_dismiss: impl Fn(&mut Window, &mut App) + 'static,
-    cx: &App,
-) -> impl IntoElement {
-    let side = sheet.side;
-    overlay_shell(
-        OverlayConfig {
-            id: "sheet-backdrop",
-            focus_handle,
-            priority: OVERLAY_PRIORITY_MODAL,
-            backdrop: Some(cx.theme().ink().fade(Opacity::Scrim)),
-            placement: OverlayPlacement::Edge(side),
-        },
-        on_dismiss,
-        sheet,
-    )
 }

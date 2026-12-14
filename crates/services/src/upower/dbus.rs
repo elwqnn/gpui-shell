@@ -70,20 +70,6 @@ pub enum WarningLevel {
     Action = 5,
 }
 
-/// Battery level from UPower (coarse-grained).
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Default, OwnedValue)]
-#[repr(u32)]
-pub enum BatteryLevel {
-    #[default]
-    Unknown = 0,
-    None = 1,
-    Low = 3,
-    Critical = 4,
-    Normal = 6,
-    High = 7,
-    Full = 8,
-}
-
 /// UPower Device D-Bus proxy with all properties.
 #[proxy(
     interface = "org.freedesktop.UPower.Device",
@@ -219,10 +205,6 @@ pub trait Device {
     #[zbus(property)]
     fn warning_level(&self) -> zbus::Result<WarningLevel>;
 
-    /// Battery level (coarse).
-    #[zbus(property)]
-    fn battery_level(&self) -> zbus::Result<BatteryLevel>;
-
     /// Icon name.
     #[zbus(property)]
     fn icon_name(&self) -> zbus::Result<String>;
@@ -351,7 +333,7 @@ impl<'a> Deref for UPowerService<'a> {
 
 impl<'a> UPowerService<'a> {
     /// Create a new UPower service connection.
-    pub async fn new(conn: &'a Connection) -> zbus::Result<Self> {
+    pub async fn new(conn: &Connection) -> zbus::Result<Self> {
         UPowerProxy::new(conn).await.map(Self)
     }
 }

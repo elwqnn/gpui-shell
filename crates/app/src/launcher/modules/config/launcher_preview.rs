@@ -2,10 +2,10 @@
 //! like the real layer-shell surface, sized and pushed in by the live config.
 
 use gpui::{AnyElement, App, div, prelude::*};
+use ui::patterns::SurfaceChrome;
 use ui::patterns::launcher::query_rule;
 use ui::patterns::preview::{captioned, screen, stand_in_line, unit};
-use ui::patterns::surface::surface_chrome;
-use ui::{Opacity, Surface};
+use ui::{Opacity, StyledExt, Surface};
 
 use super::preview::scale_to_display;
 use super::schema::ConfigPath;
@@ -27,7 +27,10 @@ pub fn launcher_preview(path: &ConfigPath<LauncherConfig>, cx: &App) -> AnyEleme
     let faint = |share: f32| line(share).opacity(Opacity::Soft.value());
     // The launcher's own chrome, its corner at the window's scale.
     let k = f32::from(width) / config_width.max(1.);
-    let window = surface_chrome(div(), Surface::Launcher, k, cx)
+    let window = SurfaceChrome::shell(Surface::Launcher, cx)
+        .scale(k)
+        .paint(div())
+        .ui_font()
         .flex_none()
         .flex()
         .flex_col()

@@ -1,7 +1,7 @@
 //! [`StyledExt`] - layout, border and font shorthands on top of [`gpui::Styled`].
 
 use crate::theme::{ActiveTheme, FontFamily, TextRole};
-use gpui::{App, FontWeight, Styled};
+use gpui::{App, Styled};
 
 /// Shorthand methods on top of [`gpui::Styled`].
 pub trait StyledExt: Styled + Sized {
@@ -33,10 +33,14 @@ pub trait StyledExt: Styled + Sized {
     fn ui_font(self) -> Self {
         self.font_family(FontFamily::Sans.name())
             .font_features(FontFamily::Sans.features())
-            .font_weight(FontWeight::MEDIUM)
+            .font_weight(TextRole::Body.weight())
     }
 
-    fn text_role(self, role: TextRole) -> Self {
+    fn text_role(self, role: impl Into<TextRole>) -> Self {
+        let role = role.into();
+        if let TextRole::Step(_) = role {
+            return self.text_size(role.size());
+        }
         let family = role.family();
         self.font_family(family.name())
             .font_features(family.features())

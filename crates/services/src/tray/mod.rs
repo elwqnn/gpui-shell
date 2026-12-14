@@ -19,7 +19,37 @@ use futures_util::stream::select_all;
 use tracing::{debug, info};
 use zbus::proxy::CacheProperties;
 
+use crate::core::MutableExt;
 use crate::lifecycle::{Lifecycle, ManagedService, RunToken};
+use crate::memory::heap_size;
+
+heap_size!(TrayData { items });
+heap_size!(TrayItem {
+    name,
+    title,
+    id,
+    icon,
+    menu,
+    dest,
+    menu_path
+});
+heap_size!(MenuLayout { 1, 2 });
+heap_size!(MenuLayoutProps {
+    children_display,
+    label,
+    type_,
+    toggle_type,
+    icon_name,
+});
+
+impl crate::memory::HeapSize for TrayIcon {
+    fn heap_size(&self) -> usize {
+        match self {
+            Self::Name(name) => name.heap_size(),
+            Self::Pixmap { data, .. } => data.heap_size(),
+        }
+    }
+}
 
 /// Interface the item proxies below talk to.
 const ITEM_INTERFACE: &str = "org.kde.StatusNotifierItem";
@@ -156,10 +186,7 @@ impl TraySubscriber {
 
     async fn refresh_menu(&self, menu_proxy: &DBusMenuProxy<'_>, item_name: &str) {
         if let Ok((_, new_layout)) = menu_proxy.get_layout(0, -1, &[]).await {
-            let mut data = self.data.lock_mut();
-            if let Some(item) = data.items.iter_mut().find(|i| i.name == item_name) {
-                item.menu = Some(Arc::new(new_layout));
-            }
+            set_menu(&self.data, item_name, new_layout);
         }
     }
 
@@ -281,26 +308,6 @@ async fn fetch_icon(proxy: &StatusNotifierItemProxy<'_>) -> Option<TrayIcon> {
     }
 }
 
-/// Whether two icons carry the same picture.
-fn same_icon(a: &TrayIcon, b: &TrayIcon) -> bool {
-    match (a, b) {
-        (TrayIcon::Name(a), TrayIcon::Name(b)) => a == b,
-        (
-            TrayIcon::Pixmap {
-                width: aw,
-                height: ah,
-                data: ad,
-            },
-            TrayIcon::Pixmap {
-                width: bw,
-                height: bh,
-                data: bd,
-            },
-        ) => aw == bw && ah == bh && (Arc::ptr_eq(ad, bd) || ad == bd),
-        _ => false,
-    }
-}
-
 /// Re-read one item's icon and store it.
 async fn refresh_icon(
     proxy: &StatusNotifierItemProxy<'_>,
@@ -312,23 +319,20 @@ async fn refresh_icon(
     };
 
     // Apps announce an icon change twice as often as not (NewIcon *and*
-    // PropertiesChanged), and dropping a `lock_mut` guard wakes every
-    // subscriber whether or not anything changed - which costs a full clone of
-    // the tray state and a repaint. So compare under a read lock first, and let
-    // it go before taking the write lock: holding both deadlocks.
-    {
-        let guard = data.lock_ref();
-        match guard.items.iter().find(|i| i.name == item_name) {
-            Some(item) if item.icon.as_ref().is_some_and(|old| same_icon(old, &icon)) => return,
-            Some(_) => {}
-            None => return,
+    // PropertiesChanged), so only a real change may wake the subscribers.
+    data.update_if_changed(|data| {
+        if let Some(item) = data.items.iter_mut().find(|i| i.name == item_name) {
+            item.icon = Some(icon);
         }
-    }
+    });
+}
 
-    let mut guard = data.lock_mut();
-    if let Some(item) = guard.items.iter_mut().find(|i| i.name == item_name) {
-        item.icon = Some(icon);
-    }
+fn set_menu(data: &Mutable<TrayData>, item_name: &str, layout: MenuLayout) {
+    data.update_if_changed(|data| {
+        if let Some(item) = data.items.iter_mut().find(|i| i.name == item_name) {
+            item.menu = Some(Arc::new(layout));
+        }
+    });
 }
 
 /// Whether a PropertiesChanged signal touches the item's icon.
@@ -408,42 +412,27 @@ impl ManagedService for TraySubscriber {
         &self.lifecycle
     }
 
-    /// Tray icons are RGBA pixmaps, usually the largest state the shell
-    /// holds, so they are counted byte for byte.
     fn memory_bytes(&self) -> usize {
-        let data = self.data.lock_ref();
-        size_of::<TrayData>()
-            + data
-                .items
-                .iter()
-                .map(|item| {
-                    let icon = match &item.icon {
-                        Some(TrayIcon::Name(name)) => name.len(),
-                        Some(TrayIcon::Pixmap { data, .. }) => data.len(),
-                        None => 0,
-                    };
-                    let menu = item.menu.as_deref().map_or(0, menu_layout_bytes);
-                    size_of::<TrayItem>()
-                        + item.name.len()
-                        + item.title.as_ref().map_or(0, String::len)
-                        + item.id.as_ref().map_or(0, String::len)
-                        + icon
-                        + menu
-                })
-                .sum::<usize>()
+        crate::memory::memory_bytes(&self.data)
     }
 
     fn start(&self) {
-        let token = self.lifecycle.begin();
         let data = self.data.clone();
+        self.begin(self.clone(), |this, command, _| async move {
+            this.execute(command).await
+        })
+        .supervise(self.name(), move |token| run(data.clone(), token));
+    }
 
-        let subscriber = self.clone();
-        self.jobs.run(token.clone(), move |command| {
-            let subscriber = subscriber.clone();
-            async move { subscriber.execute(command).await }
-        });
-
-        token.supervise(self.name(), move |token| run(data.clone(), token));
+    /// Releases the bus name as well, so another tray host can take over.
+    fn stop(&self) {
+        self.lifecycle.stop();
+        crate::bus::release_bus_name::<StatusNotifierWatcher>(
+            self.lifecycle.clone(),
+            dbus::NAME,
+            dbus::OBJECT_PATH,
+            &dbus::CLAIM,
+        );
     }
 }
 
@@ -454,34 +443,22 @@ async fn run(data: Mutable<TrayData>, token: RunToken) -> anyhow::Result<()> {
         .await
         .context("starting the StatusNotifierWatcher server")?;
 
-    loop {
-        let fetched = fetch_tray_data(&server.connection)
-            .await
-            .context("fetching tray items")?;
-        info!("Tray service started with {} items", fetched.items.len());
-        data.set_neq(fetched);
-        token.active();
-
-        run_listener(&data, &server.connection).await?;
-        debug!("Tray topology changed, rebuilding item streams");
-    }
-}
-
-/// Retained size of a menu layout, including its submenus.
-fn menu_layout_bytes(layout: &MenuLayout) -> usize {
-    let props = &layout.1;
-    size_of::<MenuLayout>()
-        + [
-            &props.children_display,
-            &props.label,
-            &props.type_,
-            &props.toggle_type,
-            &props.icon_name,
-        ]
-        .iter()
-        .map(|field| field.as_ref().map_or(0, String::len))
-        .sum::<usize>()
-        + layout.2.iter().map(menu_layout_bytes).sum::<usize>()
+    let (conn, data) = (&server.connection, &data);
+    crate::core::snapshot_then_listen(
+        data,
+        &token,
+        || async move {
+            let fetched = fetch_tray_data(conn).await.context("fetching tray items")?;
+            info!("Tray service started with {} items", fetched.items.len());
+            Ok(fetched)
+        },
+        || async move {
+            run_listener(data, conn).await?;
+            debug!("Tray topology changed, rebuilding item streams");
+            Ok(())
+        },
+    )
+    .await
 }
 
 /// Run the tray event listener.
@@ -503,12 +480,12 @@ async fn run_listener(data: &Mutable<TrayData>, conn: &zbus::Connection) -> anyh
                     debug!("Tray item registered: {}", name);
 
                     if let Ok(item) = create_tray_item(&conn, &name).await {
-                        let mut guard = data.lock_mut();
-                        if let Some(existing) = guard.items.iter_mut().find(|i| i.name == name) {
-                            *existing = item;
-                        } else {
-                            guard.items.push(item);
-                        }
+                        data.update_if_changed(|data| {
+                            match data.items.iter_mut().find(|i| i.name == name) {
+                                Some(existing) => *existing = item,
+                                None => data.items.push(item),
+                            }
+                        });
                         return Some(true);
                     }
                 }
@@ -528,7 +505,7 @@ async fn run_listener(data: &Mutable<TrayData>, conn: &zbus::Connection) -> anyh
                 if let Ok(args) = e.args() {
                     let name = args.service.to_string();
                     debug!("Tray item unregistered: {}", name);
-                    data.lock_mut().items.retain(|item| item.name != name);
+                    data.update_if_changed(|data| data.items.retain(|item| item.name != name));
                     return Some(true);
                 }
                 Some(false)
@@ -617,12 +594,7 @@ async fn run_listener(data: &Mutable<TrayData>, conn: &zbus::Connection) -> anyh
                             let proxy = proxy_clone.clone();
                             async move {
                                 if let Ok((_, layout)) = proxy.get_layout(0, -1, &[]).await {
-                                    let mut guard = data.lock_mut();
-                                    if let Some(item) =
-                                        guard.items.iter_mut().find(|i| i.name == name)
-                                    {
-                                        item.menu = Some(Arc::new(layout));
-                                    }
+                                    set_menu(&data, &name, layout);
                                 }
                                 Some(false)
                             }

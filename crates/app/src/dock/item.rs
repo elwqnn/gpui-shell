@@ -22,18 +22,6 @@ pub struct DockItem {
     pub exec: Option<String>,
 }
 
-/// The stable identity used to key a pinned entry: the desktop file's own
-/// file name (e.g. `"firefox.desktop"`), falling back to the app's display
-/// name if the path has no file name for some reason (shouldn't happen in
-/// practice - `desktop_file` always comes from a real directory scan).
-pub fn desktop_file_id(app: &services::Application) -> String {
-    app.desktop_file
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or(&app.name)
-        .to_string()
-}
-
 /// Build the dock's item list: pinned entries first (in configured order),
 /// then any running window whose resolved (or raw) identity isn't already
 /// present, in first-seen order.
@@ -45,7 +33,7 @@ pub fn build_dock_items(
     let mut items: Vec<DockItem> = Vec::new();
 
     for pin_id in pinned {
-        if let Some(app) = apps.iter().find(|a| desktop_file_id(a) == *pin_id) {
+        if let Some(app) = apps.iter().find(|a| a.desktop_id() == *pin_id) {
             items.push(DockItem {
                 key: pin_id.clone(),
                 name: app.name.clone(),
@@ -60,7 +48,7 @@ pub fn build_dock_items(
     for window in windows {
         let matched = match_app_id(apps, &window.app_id);
         let key = matched
-            .map(desktop_file_id)
+            .map(services::Application::desktop_id)
             .unwrap_or_else(|| window.app_id.clone());
 
         if let Some(item) = items.iter_mut().find(|i| i.key == key) {
@@ -84,7 +72,7 @@ pub fn build_dock_items(
 
 #[cfg(test)]
 mod tests {
-    use super::{build_dock_items, desktop_file_id};
+    use super::build_dock_items;
     use std::path::PathBuf;
 
     fn app(name: &str, exec: &str, desktop_file: &str) -> services::Application {
@@ -150,11 +138,5 @@ mod tests {
         assert_eq!(items[0].name, "some-unknown-app");
         assert_eq!(items[0].exec, None);
         assert!(!items[0].is_pinned);
-    }
-
-    #[test]
-    fn desktop_file_id_uses_the_file_name() {
-        let a = app("Firefox", "firefox", "firefox.desktop");
-        assert_eq!(desktop_file_id(&a), "firefox.desktop");
     }
 }

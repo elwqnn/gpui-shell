@@ -208,12 +208,14 @@ macro_rules! plain_token {
 plain_token!(bool => Bool, Slot => Slot, Weight => Weight);
 
 /// Declares token families: `name: Type = default, [min, max];` per key.
+/// `[retired a, b]` after the partial's name keeps old keys loadable: read,
+/// ignored, never written.
 macro_rules! families {
     (@range) => { None };
     (@range $min:expr, $max:expr) => { Some(($min, $max)) };
     ($(
         $(#[$meta:meta])*
-        $name:ident / $partial:ident {
+        $name:ident / $partial:ident $([retired $($old:ident),*])? {
             $( $(#[$fmeta:meta])* $field:ident : $ty:ty = $default:expr $(, [$min:expr, $max:expr])? ; )*
         }
     )*) => {$(
@@ -237,6 +239,11 @@ macro_rules! families {
                 #[serde(skip_serializing_if = "crate::theme::refineable::is_default")]
                 pub $field: <$ty as Token>::Partial,
             )*
+            $($(
+                #[doc(hidden)]
+                #[serde(skip_serializing)]
+                pub $old: Option<f32>,
+            )*)?
         }
 
         impl Token for $name {
@@ -254,11 +261,11 @@ macro_rules! families {
             }
 
             fn diff(&self, base: &Self) -> $partial {
-                $partial { $( $field: self.$field.diff(&base.$field), )* }
+                $partial { $( $field: self.$field.diff(&base.$field), )* $($( $old: None, )*)? }
             }
 
             fn fill(&self) -> $partial {
-                $partial { $( $field: self.$field.fill(), )* }
+                $partial { $( $field: self.$field.fill(), )* $($( $old: None, )*)? }
             }
 
             fn walk(&mut self, key: &str, _: Option<(f32, f32)>, f: &mut Walker<'_>) {
@@ -324,6 +331,7 @@ pub enum Weight {
     Bold,
 }
 
+/// The base font size in px: `text.base_size`'s default and the roles' reference.
 const BASE: f32 = 13.0;
 
 /// A text role at `size` px with a `line` px line height (`None` auto),
@@ -406,7 +414,7 @@ families! {
     /// `[tokens.text]`: [`TextSize`](super::TextSize) ratios over the base size.
     TextTokens / TextTokensPartial {
         /// px, the window rem, 6..=32. Also read from the old top-level `font_size`.
-        base_size: f32 = 13.0, [6.0, 32.0];
+        base_size: f32 = BASE, [6.0, 32.0];
         xsmall: f32 = 0.77, [0.25, 4.0];
         small: f32 = 0.85, [0.25, 4.0];
         medium: f32 = 1.08, [0.25, 4.0];
@@ -471,11 +479,14 @@ families! {
         large: f32 = 5.0, [0.0, 64.0];
         xlarge: f32 = 6.0, [0.0, 64.0];
         xxlarge: f32 = 12.0, [0.0, 64.0];
+        /// A tray icon in the bar. Was `size.tray_icon`, and before that
+        /// `bar.modules.tray.icon_size`.
+        tray: f32 = 4.0, [1.0, 50.0];
     }
 
     /// `[tokens.size]`: named component dimensions in grid units, 0..=500; a
     /// size that sets a window or an exclusive zone has a tighter range.
-    SizeTokens / SizeTokensPartial {
+    SizeTokens / SizeTokensPartial [retired inspector_room, toast_min_width, tray_icon] {
         /// The bar, or each island of a bubbles bar, across. Was `bar.size`.
         bar_thickness: f32 = 9.0, [1.0, 50.0];
         /// Padding at the bar's two ends; unset, the bar's rhythm decides.
@@ -501,8 +512,6 @@ families! {
         launcher_thumb_height: f32 = 21.0, [0.0, 500.0];
         launcher_hero_width: f32 = 128.0, [0.0, 500.0];
         launcher_hero_height: f32 = 36.0, [0.0, 500.0];
-        /// `launcher_height` less the query, the act zone and the padding.
-        inspector_room: f32 = 146.0, [0.0, 500.0];
         inspector_gap: f32 = 4.0, [0.0, 500.0];
         inspector_fact_width: f32 = 62.0, [0.0, 500.0];
         inspector_fact_label: f32 = 23.0, [0.0, 500.0];
@@ -515,8 +524,6 @@ families! {
         tray_width: f32 = 65.0, [0.0, 500.0];
         tray_max_height: f32 = 130.0, [0.0, 500.0];
         tray_submenu_indent: f32 = 3.0, [0.0, 500.0];
-        /// A tray icon in the bar. Was `bar.modules.tray.icon_size`.
-        tray_icon: f32 = 4.0, [1.0, 50.0];
         /// Was `notification.center_width` and `notification.center_height`.
         notification_center_width: f32 = 105.0, [1.0, 500.0];
         notification_center_height: f32 = 135.0, [1.0, 500.0];
@@ -548,6 +555,7 @@ families! {
         tooltip_anchor_gap: f32 = 2.0, [0.0, 500.0];
         tooltip_window_edge: f32 = 1.0, [0.0, 500.0];
         popover_offset: f32 = 1.0, [0.0, 500.0];
+        // Every enter's rise (`motion::lift`), not only the panels'.
         panel_enter: f32 = 1.0, [0.0, 500.0];
         scrollbar_thickness: f32 = 2.0, [0.0, 500.0];
         control_xsmall: f32 = 5.0, [0.0, 500.0];
@@ -578,7 +586,6 @@ families! {
         skeleton_height: f32 = 4.0, [0.0, 500.0];
         skeleton_line_height: f32 = 3.0, [0.0, 500.0];
         text_field_width: f32 = 55.0, [0.0, 500.0];
-        toast_min_width: f32 = 70.0, [0.0, 500.0];
         /// A toast and a notification popup. Was `notification.popup_width`.
         toast_width: f32 = 90.0, [1.0, 500.0];
     }
@@ -611,6 +618,18 @@ families! {
         hint: Slot = Slot::Base0d;
         hidden: Slot = Slot::Base03;
         ignored: Slot = Slot::Base03;
+        /// The bar's launcher glyph.
+        bar_launcher: Slot = Slot::Base09;
+        /// A media cover with no artwork, and its glyph.
+        bar_cover: Slot = Slot::Base0e;
+        bar_cover_glyph: Slot = Slot::Base0c;
+        /// Workspace glyphs, by number; the seventh takes the first again.
+        bar_workspace_1: Slot = Slot::Base09;
+        bar_workspace_2: Slot = Slot::Base0c;
+        bar_workspace_3: Slot = Slot::Base0a;
+        bar_workspace_4: Slot = Slot::Base0b;
+        bar_workspace_5: Slot = Slot::Base05;
+        bar_workspace_6: Slot = Slot::Base04;
         /// Text alpha laid over `element_hover` on a hovered filled element.
         element_hover_alpha: f32 = 0.06, [0.0, 1.0];
         /// Accent alpha of a selected filled element.
@@ -747,6 +766,40 @@ impl Tokens {
     /// Every leaf by dotted key, in file order; a value `f` returns replaces it.
     pub fn visit(&mut self, mut f: impl FnMut(&str, Option<(f32, f32)>, Leaf) -> Option<Leaf>) {
         self.walk("", None, &mut f);
+    }
+
+    /// `key`'s `[min, max]` in the families table, as [`visit`](Self::visit)
+    /// reports it.
+    pub fn range(key: &str) -> Option<(f32, f32)> {
+        let mut found = None;
+        Self::default().visit(|k, range, _| {
+            if k == key {
+                found = range;
+            }
+            None
+        });
+        found
+    }
+
+    /// What one step of an editor moves `key` by: half a grid unit for
+    /// dimensions, a hundredth for ratios and alphas. Every family is named,
+    /// so a new one panics here until it gets a step.
+    pub fn step(key: &str) -> f32 {
+        let (family, field) = key.split_once('.').unwrap_or((key, ""));
+        let pick = |cond: bool, yes: f32, no: f32| if cond { yes } else { no };
+        match family {
+            "grid" | "spacing" | "border" | "icon" | "size" => 0.5,
+            "radius" => pick(field == "scale", 0.05, 0.5),
+            "text" => pick(field == "base_size", 0.5, 0.01),
+            "roles" => pick(field.ends_with("line_height"), 0.05, 0.01),
+            "weight" => 50.,
+            "state" => pick(field.starts_with("min_"), 0.1, 0.01),
+            "opacity" | "surface" => 0.01,
+            "shadow" => pick(field.ends_with("alpha"), 0.01, 0.5),
+            "motion" if field.ends_with("_ms") => 5.,
+            "motion" => pick(field == "stagger_steps", 1., 0.01),
+            _ => panic!("no editor step for token family `{family}`"),
+        }
     }
 
     /// Every key as a `[tokens]` file, numbers as written, not widened from f32.

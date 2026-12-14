@@ -32,8 +32,10 @@ state. `crates/app` turns that state into GPUI layer-shell windows built from
 
 Every service works the same way (the strip at the bottom of the diagram):
 
-- **Read:** `AppState::audio(cx).subscribe()`, passed to `state::watch`, which
-  updates the widget and calls `cx.notify()`. Use `.get()` for a one-off read.
+- **Read:** a view holds `state::Watched<T>`
+  (`Watched::new(cx, AppState::audio, |this| &mut this.audio)`), which keeps
+  the snapshot current and calls `cx.notify()` on a change. Use `.get()` for a
+  one-off read.
 - **Write:** widgets call `dispatch(Command)`, never mutate state. It queues
   the command on the service's `JobQueue` (`services/src/jobs.rs`), whose
   worker runs commands one at a time; the result comes back through the same
@@ -43,7 +45,7 @@ Every service works the same way (the strip at the bottom of the diagram):
   `start()` gets a fresh `RunToken`; the run, and its command worker, end
   the moment it is stopped or restarted (`token.run_until_cancelled`), not at
   the next event. Startup mode per service is `eager`, `lazy` or
-  `off` (`[services]` in config), and the `;s` launcher module controls them
+  `off` (`[services]` in config), and the `;svc` launcher module controls them
   at runtime.
 
 The compositor is the exception: it connects at startup, can't be stopped,
@@ -70,21 +72,128 @@ Windows are matched to compositor monitors by output name
 - The shell writes `config.toml` only from the `;cfg` editor, through
   `config::store`: only the edited keys change (`toml_edit`), so comments and
   formatting survive. What it persists on its own (dock pins, service modes)
-  goes to `state.toml`, which overrides config. The theme module also saves
-  `theme.toml`.
+  goes to `state.toml`, which overrides config. Theme saves merge into
+  `theme.toml` the same way (`config/theme/persistence.rs`).
 - Both files hot-reload. A broken file keeps the last good value and raises a
   notification, and `gpuishell --validate` shows the error.
 - A second `gpuishell` invocation talks to the running one over
   `$XDG_RUNTIME_DIR/gpuishell.sock` (it toggles the launcher).
 
+## Concepts
+
+Each shared idea has one home. Reach for it before writing a local copy.
+
+### Level
+
+`ui::Level` (`ui/src/theme/level.rs`): Neutral, Accent, Success, Warning,
+Error, Muted. Colour comes from `colors.level(l)` (`fg`, `bg`, `border`) or
+`Color::Level(l)`; a dot is `LevelDot(l)`, a meter `ProgressBar::meter` with
+`Thresholds` (`USAGE`, `TEMPERATURE`, `METER`). Rule: never pick a status
+colour by hand.
+
+### Status
+
+`app/src/status/`: the `Status` trait gives label, icon and level for each
+service state (`meta()` and `fact()` for launcher rows), `battery()` and
+`urgency()` map domain levels to `Level`, and `identity.rs` is the one
+name→icon table. Rule: domain → `Level` only happens here.
+
+### Task
+
+`services::Latest` (`services/src/latest.rs`) drops stale async results;
+`crate::task::{spawn_latest, after, every}` (`app/src/task.rs`) run loads and
+timers; launcher pages use `Content::load`/`load_once`. Rule: no bare
+`cx.spawn` timer loop.
+
+### Service
+
+`ServiceCore<T, C>` (`services/src/core.rs`) holds state and commands, with
+`snapshot_then_listen`, `watch_property` and `update_if_changed`; views read
+through `state::Watched<T>`. Rule: write only on a real change
+(`update_if_changed`, `token.write`), never `lock_mut` in a handler.
+
+### Recent
+
+`services::Recent<T, CAP>` (`services/src/recent.rs`): newest first, capped,
+`push_by` to keep an item once. Launches, shell and calculator history,
+clips, notifications and sysinfo samples use it; the owner decides
+persistence (launches in `state.toml`). Rule: one history type for every
+bounded list.
+
+### Launch
+
+`state::launch(Target)` starts an app and records it in Recent, from any
+surface; `state::focus_or_launch` focuses an open window first. Other
+processes go through `services::process::{spawn, output}`
+(`services/src/process.rs`), images and files through
+`services::cache::{dir, write_private, store_image}`. Rule: `ui` spawns
+nothing, and the cache never falls back to `/tmp`.
+
+### Registry
+
+Launcher modules: `impl Module { const DESCRIPTOR }` (`launcher/page.rs`),
+listed in `launcher/modules/mod.rs::REGISTRY`, opened by id with
+`launcher::open(M::DESCRIPTOR.id, cx)` or `Outcome::open::<M>(query)`. Bar
+widgets: `REGISTRY` in `bar/modules/mod.rs`. Services: the `services!` table
+in `state.rs`, named by `ManagedService::name()`. Rule: one list, one name;
+`app/src/docs.rs` checks the reference tables against them.
+
+### Setting
+
+`Field`/`Editor` (`launcher/modules/config/schema.rs`) describe the `;cfg`
+rows; number editors take `Tokens::range`/`step`
+(`ui/src/theme/tokens/model.rs`). Moved and retired keys are data
+(`config/legacy.rs`, `[retired ...]` in the token families). Rule: no
+hand-written editor or range table.
+
+### Text input
+
+`ui::TextField` (`ui/src/components/text_field.rs`) is the one editor:
+`.bare()`, `.query()`, `.masked(char)`, `committed()`. Its keys are bound
+once by `ui::init`. Rule: no second input buffer.
+
+### Shell window
+
+`app/src/windows.rs`: a `SurfaceKind` const holds layer, namespace, displays,
+singleton and click-through; `window_options` builds it, `ShellWindows`
+opens and syncs every window, and `PanelId` with `toggle_panel` keeps one
+panel at a time. Rule: a new surface is a `SurfaceKind`, not a builder.
+
+### Surface
+
+`ui::patterns::SurfaceChrome` (`ui/src/patterns/surface.rs`: `shell`,
+`popover`, `card`, `inner_card`) paints fill, border, radius and shadow;
+`motion::enter(el, id, Enter::..)` (`ui/src/theme/motion.rs`) is the one
+enter, lifted by `size.panel_enter`; `TextRole` (`ui/src/theme/typography.rs`)
+the one text scale; bar inks come from `BarInk` (`[tokens.state] bar_*`).
+The one toast is `patterns::NotificationPopup`. Rule: never style a surface
+or text size by hand.
+
+### Format
+
+`ui::format` (`ui/src/components/format.rs`): `percent`, `rate`, `bytes`
+(base 1024, one decimal), `duration`, `clock`, `relative`, `plural`,
+`truncate` and more, called as `format::bytes(n)`. Rule: services hand out
+raw numbers; only `ui::format` turns them into text.
+
+### Lists
+
+`ui::step_selection(current, len, forward, selectable)`
+(`ui/src/components/list.rs`) moves every keyboard selection, with wrap and
+skip; `RowLook` gives `ListItem`, `MenuRow` and `TreeViewItem` one hover and
+selected look, and `scroll_metrics` (`ThumbMetrics`, `track`) is the one
+scrollbar geometry and drag. Rule: no local step, row styling or thumb maths.
+
 ## Adding things
 
-- **Bar module:** a directory in `app/src/bar/modules/` exposing a
-  `BarWidgetDescriptor`, listed once in `modules/mod.rs`.
-- **Launcher module:** a directory in `app/src/launcher/modules/` implementing
-  `LauncherPage`, registered in `modules/mod.rs`.
+- **Bar module:** a directory in `app/src/bar/modules/` with a
+  `descriptor()` returning a `BarWidgetDescriptor`, listed once in
+  `REGISTRY` (`modules/mod.rs`).
+- **Launcher module:** a directory in `app/src/launcher/modules/` with
+  `impl Module for X { const DESCRIPTOR: Descriptor }`, listed once in
+  `REGISTRY` (`modules/mod.rs`).
 - **Service:** a module in `services/src/` implementing `ManagedService`,
-  registered in `app/src/state.rs` and the `[services]` config.
+  one row in the `services!` table (`app/src/state.rs`).
 - **Component or pattern:** in `crates/ui`, with a story in `crates/story`.
 
 ## Stories follow the shell

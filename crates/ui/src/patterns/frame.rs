@@ -69,7 +69,7 @@ impl FrameSides {
     ) -> Self {
         let mut depths = Edges::all(band.max(px(0.)));
         for (edge, depth) in bar.into_iter().chain(dock) {
-            *edge_mut(&mut depths, edge) = depth;
+            *edge.of(&mut depths) = depth;
         }
         Self {
             depths,
@@ -89,7 +89,7 @@ impl FrameSides {
 
     pub fn depth(&self, edge: BarEdge) -> Pixels {
         let mut depths = self.depths;
-        *edge_mut(&mut depths, edge)
+        *edge.of(&mut depths)
     }
 
     /// The depth of the free edges; zero when the bar and dock take them all.
@@ -110,14 +110,14 @@ impl FrameSides {
             let mut insets = self.depths;
             for edge in [BarEdge::Top, BarEdge::Bottom, BarEdge::Left, BarEdge::Right] {
                 if !self.is_band(edge) {
-                    *edge_mut(&mut insets, edge) = px(0.);
+                    *edge.of(&mut insets) = px(0.);
                 }
             }
             cutouts.push(edge_strip(bounds, bar, depth(bar), insets));
         }
         if let Some(dock) = self.dock {
             let mut insets = self.depths;
-            *edge_mut(&mut insets, dock) = px(0.);
+            *dock.of(&mut insets) = px(0.);
             cutouts.push(edge_strip(bounds, dock, depth(dock), insets));
         }
         cutouts
@@ -127,7 +127,7 @@ impl FrameSides {
 /// `bounds` without the bar's strip on `edge`.
 pub fn outside_bar(bounds: Bounds<Pixels>, edge: BarEdge, depth: Pixels) -> Bounds<Pixels> {
     let mut depths = Edges::all(px(0.));
-    *edge_mut(&mut depths, edge) = depth;
+    *edge.of(&mut depths) = depth;
     frame_hole(bounds, depths)
 }
 
@@ -173,15 +173,6 @@ pub fn edge_strip(
             };
             Bounds::new(point(x, top + y), size(depth, h))
         }
-    }
-}
-
-pub fn edge_mut(edges: &mut Edges<Pixels>, edge: BarEdge) -> &mut Pixels {
-    match edge {
-        BarEdge::Top => &mut edges.top,
-        BarEdge::Right => &mut edges.right,
-        BarEdge::Bottom => &mut edges.bottom,
-        BarEdge::Left => &mut edges.left,
     }
 }
 

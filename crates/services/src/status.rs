@@ -25,17 +25,6 @@ impl ServiceStatus {
         matches!(self, ServiceStatus::Active)
     }
 
-    /// Get a human-readable label for the status.
-    pub fn label(&self) -> &'static str {
-        match self {
-            ServiceStatus::Active => "Active",
-            ServiceStatus::Initializing => "Starting",
-            ServiceStatus::Error(_) => "Error",
-            ServiceStatus::Stopped => "Stopped",
-            ServiceStatus::Unavailable => "Unavailable",
-        }
-    }
-
     /// Get the error message if this is an error status.
     pub fn error_message(&self) -> Option<&str> {
         match self {

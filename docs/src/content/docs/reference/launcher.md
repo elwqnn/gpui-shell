@@ -19,7 +19,7 @@ A prefix that a longer prefix or alias can still become waits for the next chara
 
 With no scope and an empty input, the launcher shows the home:
 
-- **RECENT**: the last 5 apps that you launched from the launcher, with the time since the launch.
+- **RECENT**: the last 5 apps that you launched from the launcher or the dock, with the time since the launch.
 - **MODULES**: the 12 modules, each with its glyph and its prefix. The inspector shows a live preview of the module: the recent apps for Applications, the player for Media, CPU and memory for System Info, the last 3 clips for Clipboard, the running services for Services.
 
 `Enter` on a recent app opens it. `Enter` on a module enters its scope.
@@ -52,7 +52,7 @@ When no section matches, the count shows `0 results`, the fallbacks are the only
 
 ## Launch history
 
-Each app that you open from the launcher goes to the start of the launch history in `state.toml`, next to `config.toml`, by its desktop file id (for example `org.gnome.Nautilus.desktop`). The shell writes this file, never `config.toml`, and changes only its own keys: other top-level keys and comments stay. The history keeps the 30 last apps, each one time. An app that is no longer installed does not show. If `state.toml` is missing, the history is empty. If it does not parse, the history is empty, the shell logs a warning and does not write the file until the next start.
+Each app that you open from the launcher or the dock goes to the start of the launch history in `state.toml`, next to `config.toml`, by its desktop file id (for example `org.gnome.Nautilus.desktop`). The shell writes this file, never `config.toml`, and changes only its own keys: other top-level keys and comments stay. The history keeps the 30 last apps, each one time. An app that is no longer installed does not show. If `state.toml` is missing, the history is empty. If it does not parse, the history is empty, the shell logs a warning and does not write the file until the next start.
 
 The history gives the RECENT section, the time on each app row, the **Launched** fact in the app inspector and the time on the similar apps.
 
@@ -98,13 +98,15 @@ The `[launcher.modules.help]` section is no longer used. A config that still has
 | Web Search | `!` | | The providers with their shebang | The query and the URL; other providers under "Try with" |
 | Workspaces | `;win` | `;ws` | One section per monitor | A preview of the workspace and its windows |
 | Wallpaper | `;wall` | `;wp` | A grid of thumbnails | The wallpaper, its size, "Theme from Wallpaper" |
-| Themes | `;theme` | `~` | Facets All, Built-in, Tinted, Wallpaper; a grid of previews | The 16 colours; Appearance and the registries |
+| Themes | `;theme` | `~` | Facets All, Built-in, Tinted, Wallpaper; a grid of previews | The 16 colours; Appearance and the registries. A dot shows each registry's state; updating, cloning and not downloaded are grey |
 | Services | `;svc` | `;s` | Each service with a status dot and its start mode | Status, memory; `Enter` opens the service page |
 | System Info | `;sys` | | Each metric with a meter | The value as a ring and the last 60 s as a chart |
-| Media | `;media` | `;m` | Each player with a status dot | Cover, progress and controls |
+| Media | `;media` | `;m` | Each player with a status dot; a track with no title shows the player's name | Cover, progress and controls |
 | Calculator | `=` | | The result, the steps, the results you copied | The result in large digits |
 | Clipboard | `;clip` | `;c` | Facets All, Text, Images; Images shows a grid | The clip, its characters and lines |
 | Config | `;cfg` | | Sections, then keys, then options | A preview, the key facts, the values as rows |
+
+Sizes (clips, memory, disk) read in base 1024 with one decimal, from B to GB: `3.0 KB`, `102.4 MB`, `1.5 GB`.
 
 ### Wallpaper Module
 
@@ -122,7 +124,7 @@ Browse and apply wallpapers from a directory. Optionally generates a color schem
 
 The grid has two columns. The `columns` key is no longer used: a config that sets it still loads, and the shell logs a warning.
 
-Thumbnails are decoded once and cached in `$XDG_CACHE_HOME/gpuishell/thumbs/`.
+Thumbnails are decoded once and cached in `thumbs/` under the [cache directory](/gpui-shell/reference/configuration/#cache).
 
 #### Example
 
@@ -135,7 +137,7 @@ directory = "~/Pictures/Wallpapers"
 
 ### Services Module
 
-View the health status of all system services (Audio, Network, Bluetooth, UPower, MPRIS, Notifications, Tray, Sysinfo, Privacy, Wallpaper, Brightness, Clipboard, and Compositor). The section header shows how many run. `Enter` opens the service page: restart, stop or start, and the start mode.
+View the health status of all system services (Audio, Network, Bluetooth, UPower, MPRIS, Notifications, Tray, System Info, Privacy, Wallpaper, Brightness, Clipboard, and Compositor). The section header shows how many run. `Enter` opens the service page: restart, stop or start, and the start mode.
 
 **Invoke with:** `;svc` (alias `;s`)
 
@@ -156,7 +158,7 @@ aliases = [";s"]
 
 Edit `config.toml` from the launcher. The root lists the config sections; `Enter` opens a section as rows grouped by topic. The inspector of a setting shows its preview, its key, value, default and file, and its values as rows: the options of a choice, on and off, or the settings of a section. Click a row to set it. In the index, `Enter` toggles a boolean, picks from a list, or turns the search line into the value for numbers and text. The bar's **Layout** entry opens a custom editor to reorder widgets, move them between slots, add or remove them.
 
-The first entry, **Profile** (also under Bar), applies one of six profiles: Floating (the stock look), Blocky, Compact, Comfortable, Sharp and Calm. Each option shows its description, and the current one is marked; Custom means the tokens or bar keys differ from every profile. A profile writes the whole token set to `theme.toml` at once and its bar keys as unsaved edits; see [Profiles](/gpui-shell/reference/theme/#profiles).
+The first entry, **Profile** (also under Bar), applies one of six profiles: Floating (the stock look), Blocky, Compact, Comfortable, Sharp and Calm. Each option shows its description, and the current one is marked; Custom means the tokens or bar keys differ from every profile. A profile writes to `theme.toml` at once only the tokens that differ from the defaults, and its bar keys as unsaved edits; see [Profiles](/gpui-shell/reference/theme/#profiles).
 
 Edits apply immediately so you can preview them, and stay in memory until you save with `Ctrl+S` (or discard with `Ctrl+Shift+D`). Saving rewrites only the changed keys, so comments and formatting are preserved; a file that no longer parses is never written.
 
@@ -207,3 +209,15 @@ The launcher supports vim-style navigation via Ctrl key combinations alongside s
 | `Shift+Right`      |                        | Select right        |
 | `Ctrl+Shift+Left`  |                        | Select word left    |
 | `Ctrl+Shift+Right` |                        | Select word right   |
+| `Home` / `End`     |                        | Move to the start or end |
+| `Delete`           |                        | Delete character forward |
+| `Ctrl+Delete`      |                        | Delete word forward |
+| `Ctrl+C` / `Ctrl+X` / `Ctrl+V` |            | Copy, cut, paste    |
+| `Ctrl+Z`           |                        | Undo                |
+| `Ctrl+Shift+Z`     | `Ctrl+Y`              | Redo                |
+
+`Alt` works in place of `Ctrl` for the word moves and deletes. The action
+menu filter and the Wi-Fi password field edit with the same keys. A shortcut
+that the current item lists beats these text keys, so `Alt+Left` skips to the
+previous track in the media module; the launcher keys above still win, so
+`Ctrl+D` pages down in `;clip`.

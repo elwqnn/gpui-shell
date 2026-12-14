@@ -5,6 +5,7 @@ use std::rc::Rc;
 
 use gpui::{App, Div, Pixels, SharedString, div, prelude::*, px};
 use serde::Serialize;
+use strum::IntoEnumIterator;
 use ui::patterns::preview::{SCREEN_WIDTH, unit};
 use ui::{ActiveTheme, Fade, Opacity};
 
@@ -72,18 +73,17 @@ impl Zone {
 pub fn hit_zones<P>(
     mut screen: Div,
     id: &str,
-    all: &[P],
     current: P,
     zone: fn(P) -> Zone,
     set: impl Fn(P, &mut App) + 'static,
     cx: &App,
 ) -> Div
 where
-    P: Copy + PartialEq + 'static,
+    P: IntoEnumIterator + Copy + PartialEq + 'static,
 {
     let colors = cx.theme().colors();
     let set = Rc::new(set);
-    for &position in all {
+    for position in P::iter() {
         let set = set.clone();
         let zone = zone(position);
         let hit = div()

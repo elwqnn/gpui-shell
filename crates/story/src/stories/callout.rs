@@ -12,7 +12,7 @@ impl Render for CalloutStory {
                     example(
                         "Info",
                         Callout::new()
-                            .severity(Severity::Info)
+                            .level(Level::Muted)
                             .title("Heads up")
                             .description("This is an informational message.")
                             .into_any_element(),
@@ -20,7 +20,7 @@ impl Render for CalloutStory {
                     example(
                         "Success",
                         Callout::new()
-                            .severity(Severity::Success)
+                            .level(Level::Success)
                             .title("All good")
                             .description("Operation completed successfully.")
                             .into_any_element(),
@@ -28,7 +28,7 @@ impl Render for CalloutStory {
                     example(
                         "Warning",
                         Callout::new()
-                            .severity(Severity::Warning)
+                            .level(Level::Warning)
                             .title("Caution")
                             .description("Please review your settings before continuing.")
                             .into_any_element(),
@@ -36,7 +36,7 @@ impl Render for CalloutStory {
                     example(
                         "Error",
                         Callout::new()
-                            .severity(Severity::Error)
+                            .level(Level::Error)
                             .title("Something went wrong")
                             .description("Failed to connect to the server. Check your network.")
                             .into_any_element(),
@@ -49,7 +49,7 @@ impl Render for CalloutStory {
                     example(
                         "Top (default)",
                         Callout::new()
-                            .severity(Severity::Info)
+                            .level(Level::Muted)
                             .title("Top border")
                             .border_position(BorderPosition::Top)
                             .into_any_element(),
@@ -57,7 +57,7 @@ impl Render for CalloutStory {
                     example(
                         "Bottom",
                         Callout::new()
-                            .severity(Severity::Warning)
+                            .level(Level::Warning)
                             .title("Bottom border")
                             .border_position(BorderPosition::Bottom)
                             .into_any_element(),

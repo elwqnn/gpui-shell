@@ -1,6 +1,6 @@
 //! Indicator - small status marker (dot, bar, or icon).
 
-use crate::theme::{ActiveTheme, Color, Radius, border_width, dimension};
+use crate::theme::{ActiveTheme, Color, Level, Radius, border_width, dimension};
 use gpui::{App, IntoElement, RenderOnce, Window, div, prelude::*};
 
 use crate::components::icon::{Icon, IconSize};
@@ -84,5 +84,26 @@ impl RenderOnce for Indicator {
                 .child(icon.size(IconSize::XSmall).color(self.color))
                 .into_any_element(),
         }
+    }
+}
+
+/// The one status dot of a [`Level`]: a muted level reads disabled, so it
+/// stays quieter than the muted text beside it.
+#[derive(IntoElement)]
+#[must_use = "LevelDot does nothing unless rendered"]
+pub struct LevelDot(pub Level);
+
+impl LevelDot {
+    pub fn color(level: Level) -> Color {
+        match level {
+            Level::Muted => Color::Disabled,
+            level => Color::Level(level),
+        }
+    }
+}
+
+impl RenderOnce for LevelDot {
+    fn render(self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
+        Indicator::dot().color(Self::color(self.0))
     }
 }

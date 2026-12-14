@@ -6,15 +6,23 @@ use gpui::{
     div, prelude::*,
 };
 
-use super::launcher::Handler;
 use super::surface::{card, on_click};
+use crate::traits::Handler;
 use crate::{
     ActiveTheme, Banner, Button, ButtonCommon, ButtonSize, ButtonStyle, Chip, Clickable, Color,
-    Disableable, Divider, EmptyState, F32Handler, Icon, IconButton, IconName, IconSize, Indicator,
-    InputField, Label, LabelCommon, ListItem, PanelHeader, Radius, SectionLabel, Severity, Slider,
-    Spacing, Spinner, TextRole, ToggleTile, Toggleable, dimension, h_flex, swap_on_row_hover,
-    tooltip_above, v_flex,
+    Disableable, Divider, EmptyState, F32Handler, Icon, IconButton, IconName, IconSize, InputField,
+    Label, LabelCommon, Level, LevelDot, ListItem, PanelHeader, Radius, SectionLabel, Slider,
+    Spacing, Spinner, Stepper, TextRole, ToggleTile, Toggleable, dimension, h_flex,
+    swap_on_row_hover, tooltip_above, v_flex,
 };
+
+/// The control center window: its width and the height its content fits under.
+pub fn panel_size() -> gpui::Size<gpui::Pixels> {
+    gpui::size(
+        dimension(|s| s.control_center_width),
+        dimension(|s| s.control_center_max_height),
+    )
+}
 
 pub fn icon_button(
     id: impl Into<SharedString>,
@@ -118,10 +126,10 @@ impl RenderOnce for Header {
                         v_flex()
                             .flex_1()
                             .min_w_0()
-                            .child(Label::new(self.level).role(TextRole::DataMd))
+                            .child(Label::new(self.level).size(TextRole::DataMd))
                             .child(
                                 Label::new(self.status)
-                                    .role(TextRole::Tag)
+                                    .size(TextRole::Tag)
                                     .color(Color::Muted)
                                     .truncate(),
                             ),
@@ -157,7 +165,7 @@ impl RenderOnce for Header {
 }
 
 #[derive(IntoElement)]
-pub struct Level {
+pub struct LevelSlider {
     pub id: SharedString,
     pub icon: IconName,
     pub value: u8,
@@ -165,14 +173,13 @@ pub struct Level {
     pub tooltip: SharedString,
     pub on_icon: Option<Handler>,
     pub on_change: Option<F32Handler>,
-    pub on_decrease: Option<Handler>,
-    pub on_increase: Option<Handler>,
+    /// The -/+ buttons, with the signed step of 5.
+    pub on_step: Option<F32Handler>,
 }
 
-impl RenderOnce for Level {
+impl RenderOnce for LevelSlider {
     fn render(self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
         let id = |part: &str| SharedString::from(format!("{}-{part}", self.id));
-        let sm = ButtonSize::Compact;
         h_flex()
             .w_full()
             .gap(Spacing::Medium.pixels())
@@ -189,7 +196,7 @@ impl RenderOnce for Level {
                             ButtonSize::Default,
                             self.on_icon,
                         )
-                        .when(self.muted, |button| button.icon_color(Color::Error)),
+                        .when(self.muted, |button| button.icon_color(Color::Muted)),
                     )
                     .child(
                         div().flex_1().min_w_0().child(
@@ -198,7 +205,7 @@ impl RenderOnce for Level {
                                 .show_value(true)
                                 .unit("%")
                                 .muted(self.muted)
-                                .when_some(self.on_change, |slider, handler| {
+                                .when_some(self.on_change.clone(), |slider, handler| {
                                     slider.on_change(move |value, window, cx| {
                                         handler(value, window, cx)
                                     })
@@ -207,24 +214,20 @@ impl RenderOnce for Level {
                     ),
             )
             .child(
-                h_flex()
-                    .flex_none()
-                    .gap(Spacing::XXSmall.pixels())
-                    .child(
-                        IconButton::new(id("decrease"), IconName::Dash)
-                            .size(sm)
-                            .when_some(on_click(self.on_decrease), Clickable::on_click),
-                    )
-                    .child(
-                        IconButton::new(id("increase"), IconName::Plus)
-                            .size(sm)
-                            .when_some(on_click(self.on_increase), Clickable::on_click),
-                    ),
+                Stepper::new(id("step"), f64::from(self.value))
+                    .step(5.)
+                    .inline()
+                    .when_some(self.on_step, |stepper, handler| {
+                        let value = f64::from(self.value);
+                        stepper.on_change(move |next, window, cx| {
+                            handler((next - value) as f32, window, cx)
+                        })
+                    }),
             )
     }
 }
 
-pub fn levels_card(levels: impl IntoIterator<Item = Level>, cx: &App) -> Div {
+pub fn levels_card(levels: impl IntoIterator<Item = LevelSlider>, cx: &App) -> Div {
     card(cx).children(levels)
 }
 
@@ -331,12 +334,16 @@ fn scan_button(
         .into_any_element()
 }
 
-struct RowParts {
+/// One status line of a list: icon, label, the busy (or failed) word under
+/// it, and a level. A non-neutral level draws the row selected in its tone.
+#[derive(IntoElement)]
+struct StatusRow {
     id: SharedString,
     icon: IconName,
     label: SharedString,
-    sublabel: Option<SharedString>,
-    selected: bool,
+    busy: Option<SharedString>,
+    level: Level,
+    /// Pins the hover, for a story.
     hovered: bool,
     on_click: Option<Handler>,
     trailing: Vec<AnyElement>,
@@ -344,43 +351,45 @@ struct RowParts {
     hover: Option<Vec<AnyElement>>,
 }
 
-/// `hovered` pins the hover, for a story.
-fn row(parts: RowParts, cx: &App) -> AnyElement {
-    let items = |items: Vec<AnyElement>| h_flex().gap(Spacing::Medium.pixels()).children(items);
-    let end = match parts.hover {
-        Some(hover) if parts.hovered => Some(items(hover).into_any_element()),
-        Some(hover) => {
-            Some(swap_on_row_hover(items(parts.trailing), items(hover)).into_any_element())
-        }
-        None => (!parts.trailing.is_empty()).then(|| items(parts.trailing).into_any_element()),
-    };
-    let pinned = parts.hovered && !parts.selected;
-    let hover_fill = cx.theme().colors().element_hover;
+impl RenderOnce for StatusRow {
+    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let items = |items: Vec<AnyElement>| h_flex().gap(Spacing::Medium.pixels()).children(items);
+        let selected = self.level != Level::Neutral;
+        let end = match self.hover {
+            Some(hover) if self.hovered => Some(items(hover).into_any_element()),
+            Some(hover) => {
+                Some(swap_on_row_hover(items(self.trailing), items(hover)).into_any_element())
+            }
+            None => (!self.trailing.is_empty()).then(|| items(self.trailing).into_any_element()),
+        };
+        let pinned = self.hovered && !selected;
+        let hover_fill = cx.theme().colors().element_hover;
 
-    let item = ListItem::new(ElementId::Name(parts.id))
-        .start_slot(
-            Icon::new(parts.icon)
-                .size(IconSize::Medium)
-                .color(if parts.selected {
-                    Color::Accent
-                } else {
-                    Color::Default
-                }),
-        )
-        .label(parts.label)
-        .when_some(parts.sublabel, ListItem::sublabel)
-        .toggle_state(parts.selected)
-        .when_some(parts.on_click, |item, handler| {
-            item.on_click(move |_, window, cx| handler(window, cx))
-        })
-        .when_some(end, ListItem::end_slot);
+        let item = ListItem::new(ElementId::Name(self.id))
+            .start_slot(
+                Icon::new(self.icon)
+                    .size(IconSize::Medium)
+                    .color(Color::Level(self.level)),
+            )
+            .label(self.label)
+            .when_some(self.busy, ListItem::sublabel)
+            .toggle_state(selected)
+            .when_some(self.on_click, |item, handler| {
+                item.on_click(move |_, window, cx| handler(window, cx))
+            })
+            .when_some(end, ListItem::end_slot);
 
-    div()
-        .w_full()
-        .rounded(Radius::Large.pixels())
-        .when(pinned, |row| row.bg(hover_fill))
-        .child(item)
-        .into_any_element()
+        div()
+            .w_full()
+            .rounded(Radius::Large.pixels())
+            .when(pinned, |row| row.bg(hover_fill))
+            .child(item)
+    }
+}
+
+/// The level of a row that is on (connected, active) or idle.
+fn on(on: bool) -> Level {
+    if on { Level::Accent } else { Level::Neutral }
 }
 
 fn spinner() -> AnyElement {
@@ -434,8 +443,8 @@ pub struct NetworkRow {
 }
 
 impl RenderOnce for NetworkRow {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let sublabel = match self.state {
+    fn render(self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
+        let busy = match self.state {
             NetworkState::Connecting => Some("Connecting...".into()),
             NetworkState::Failed => Some("Connection failed".into()),
             _ => None,
@@ -458,9 +467,7 @@ impl RenderOnce for NetworkRow {
                 ),
                 NetworkState::Open => None,
                 NetworkState::Connecting => Some(spinner()),
-                NetworkState::Failed => {
-                    Some(Indicator::dot().color(Color::Error).into_any_element())
-                }
+                NetworkState::Failed => Some(LevelDot(Level::Error).into_any_element()),
             };
             let forget = hovered
                 .then(|| {
@@ -475,18 +482,17 @@ impl RenderOnce for NetworkRow {
                 .flatten();
             item.into_iter().chain(forget).collect()
         };
-        let parts = RowParts {
+        StatusRow {
             id: self.id.clone(),
             icon: self.signal,
             label: self.ssid.clone(),
-            sublabel,
-            selected: self.state == NetworkState::Connected,
+            busy,
+            level: on(self.state == NetworkState::Connected),
             hovered: self.hovered,
             on_click: self.on_click.clone(),
             trailing: trailing(false),
             hover: self.on_forget.is_some().then(|| trailing(true)),
-        };
-        row(parts, cx)
+        }
     }
 }
 
@@ -497,8 +503,8 @@ pub struct DeviceRow {
     pub icon: IconName,
     pub connected: bool,
     pub paired: bool,
-    /// The battery icon and level of a connected device.
-    pub battery: Option<(IconName, u8)>,
+    /// The battery icon, charge and level of a connected device.
+    pub battery: Option<(IconName, u8, Level)>,
     /// "Pairing...", "Removing..." while the queue works on it.
     pub busy: Option<SharedString>,
     pub hovered: bool,
@@ -510,7 +516,7 @@ pub struct DeviceRow {
 }
 
 impl RenderOnce for DeviceRow {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
         let removable = self.busy.is_none() && self.paired && self.on_remove.is_some();
         let trailing = |hovered: bool| -> Vec<AnyElement> {
             let mut items = Vec::new();
@@ -519,20 +525,19 @@ impl RenderOnce for DeviceRow {
                 return items;
             }
             if self.connected
-                && let Some((icon, level)) = self.battery
+                && let Some((icon, charge, level)) = self.battery
             {
                 let color = match level {
-                    0..=20 => Color::Error,
-                    21..=40 => Color::Warning,
-                    _ => Color::Muted,
+                    Level::Neutral => Color::Muted,
+                    level => Color::Level(level),
                 };
                 items.push(
                     h_flex()
                         .gap(Spacing::Medium.pixels())
                         .child(Icon::new(icon).size(IconSize::Medium).color(color))
                         .child(
-                            Label::new(crate::format_percent(level))
-                                .role(TextRole::DataSm)
+                            Label::new(crate::format::percent(charge))
+                                .size(TextRole::DataSm)
                                 .color(color),
                         )
                         .into_any_element(),
@@ -567,18 +572,17 @@ impl RenderOnce for DeviceRow {
             }
             items
         };
-        let parts = RowParts {
+        StatusRow {
             id: self.id.clone(),
             icon: self.icon,
             label: self.name.clone(),
-            sublabel: self.busy.clone(),
-            selected: self.connected,
+            busy: self.busy.clone(),
+            level: on(self.connected),
             hovered: self.hovered,
             on_click: self.on_click.clone(),
             trailing: trailing(false),
             hover: removable.then(|| trailing(true)),
-        };
-        row(parts, cx)
+        }
     }
 }
 
@@ -593,7 +597,7 @@ pub struct VpnRow {
 }
 
 impl RenderOnce for VpnRow {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
         let trailing = if self.busy.is_some() {
             Some(spinner())
         } else if self.active {
@@ -607,20 +611,17 @@ impl RenderOnce for VpnRow {
         } else {
             None
         };
-        row(
-            RowParts {
-                id: self.id,
-                icon: IconName::Shield,
-                label: self.name,
-                sublabel: self.busy,
-                selected: self.active,
-                hovered: false,
-                on_click: self.on_click,
-                trailing: trailing.into_iter().collect(),
-                hover: None,
-            },
-            cx,
-        )
+        StatusRow {
+            id: self.id,
+            icon: IconName::Shield,
+            label: self.name,
+            busy: self.busy,
+            level: on(self.active),
+            hovered: false,
+            on_click: self.on_click,
+            trailing: trailing.into_iter().collect(),
+            hover: None,
+        }
     }
 }
 
@@ -677,10 +678,10 @@ impl RenderOnce for PasswordPrompt {
                         v_flex()
                             .flex_1()
                             .min_w_0()
-                            .child(Label::new(self.ssid).role(TextRole::Title).truncate())
+                            .child(Label::new(self.ssid).size(TextRole::Title).truncate())
                             .child(
                                 Label::new(self.detail)
-                                    .role(TextRole::Tag)
+                                    .size(TextRole::Tag)
                                     .color(Color::Muted)
                                     .truncate(),
                             ),
@@ -700,7 +701,7 @@ impl RenderOnce for PasswordPrompt {
                     .error(self.error.is_some()),
             )
             .when_some(self.error, |prompt, error| {
-                prompt.child(Banner::new(Severity::Error, error))
+                prompt.child(Banner::new(Level::Error, error))
             })
             .child(
                 h_flex().w_full().justify_end().child(

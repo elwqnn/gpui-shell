@@ -3,31 +3,23 @@
 use std::rc::Rc;
 
 use gpui::{App, EntityId};
-use services::{CompositorCommand, Notification, NotificationCommand, NotificationSubscriber};
+use services::{Notification, NotificationCommand, NotificationSubscriber};
+use ui::Handler;
+use ui::patterns::Lead;
 use ui::patterns::notification::NotificationItem;
-use ui::patterns::{Handler, Lead};
 use ui::thumbnail;
 
 use crate::config::ActiveConfig;
-use crate::state::AppState;
+use crate::state::{AppState, Command};
 use crate::windows::ShellWindows;
 
 /// A click on a card with a default action. Wayland apps can't raise their
 /// own window without an activation token, so the compositor focuses it.
 fn activate_notification(notification: &Notification, cx: &mut App) {
-    let compositor = AppState::compositor(cx);
-    if let Some(window) = compositor
-        .get()
-        .app_window(notification.sender_pid, &notification.app_ids())
-    {
-        compositor.dispatch(CompositorCommand::FocusWindow(window.id.clone()));
-    }
+    let compositor = AppState::compositor(cx).get();
+    let window = compositor.app_window(notification.sender_pid, &notification.app_ids());
+    crate::state::focus_or_launch(window, None, cx);
     AppState::notification(cx).dispatch(NotificationCommand::Activate(notification.id));
-}
-
-pub(super) fn send(subscriber: &NotificationSubscriber, command: NotificationCommand) -> Handler {
-    let subscriber = subscriber.clone();
-    Rc::new(move |_, _| subscriber.dispatch(command.clone()))
 }
 
 /// `in_panel` closes the center after a click, out of the way of the window it focused.
@@ -67,16 +59,13 @@ pub(super) fn notification_item(
             .map(|(key, label)| {
                 (
                     label.clone().into(),
-                    send(
-                        subscriber,
-                        NotificationCommand::InvokeAction(id, key.clone()),
-                    ),
+                    subscriber.command(NotificationCommand::InvokeAction(id, key.clone())),
                 )
             })
             .collect(),
-        critical: notification.urgency == 2,
+        level: crate::status::urgency(notification.urgency),
         close_icon: cx.config().notification.icons.close(),
-        on_dismiss: Some(send(subscriber, NotificationCommand::Dismiss(id))),
+        on_dismiss: Some(subscriber.command(NotificationCommand::Dismiss(id))),
         on_click: notification.has_default_action().then(|| -> Handler {
             Rc::new(move |_, cx| {
                 activate_notification(&clicked, cx);
@@ -100,11 +89,11 @@ fn icon_fallback(app_name: &str, app_icon_name: &str) -> String {
 }
 
 fn format_notification_time(timestamp_ms: i64) -> String {
-    use chrono::{Local, TimeZone};
+    use chrono::{Local, TimeZone, Timelike};
 
     Local
         .timestamp_millis_opt(timestamp_ms)
         .single()
-        .map(|dt| dt.format("%H:%M").to_string())
+        .map(|dt| ui::format::clock(dt.hour(), dt.minute()))
         .unwrap_or_default()
 }

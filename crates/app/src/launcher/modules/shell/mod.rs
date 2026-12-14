@@ -1,21 +1,20 @@
 //! Shell module: run the typed command in a terminal or in the background.
 
-pub mod config;
+mod config;
+pub use config::ShellConfig;
 
-use std::collections::VecDeque;
-use std::process::Command;
 use std::time::SystemTime;
 
-use gpui::{App, Context, Global};
-use ui::IconName;
+use gpui::{App, AppContext, Context, Global};
+use ui::{IconName, format};
 
-use self::config::ShellConfig;
+use crate::config::ActiveConfig;
 use crate::launcher::action::{Action, ActionPanel, Outcome};
 use crate::launcher::content::{
-    Content, EmptyView, Hero, Inspector, Item, Lead, List, Meta, Related, RelatedRow, Section, age,
-    age_ago,
+    Content, EmptyView, Hero, Inspector, Item, Lead, List, Meta, Related, RelatedRow, Section,
 };
-use crate::launcher::page::{LauncherPage, ModuleDescriptor, ModuleMeta};
+use crate::launcher::modules::config::schema::Field;
+use crate::launcher::page::{Descriptor, LauncherPage, Module, Page, Search};
 
 const GLYPH: IconName = IconName::GlyphCorner;
 const HISTORY: usize = 30;
@@ -35,35 +34,44 @@ const TERMINALS: &[(&str, &[&str])] = &[
     ("x-terminal-emulator", &["-e", "sh", "-c"]),
 ];
 
-pub fn descriptor(config: &ShellConfig) -> ModuleDescriptor {
-    let terminal = config.terminal.clone();
-    let prefix = config.prefix.clone();
-    ModuleDescriptor::new(
-        ModuleMeta {
-            id: "shell",
-            prefix: config.prefix.clone().into(),
-            aliases: config.aliases.clone(),
-            name: "Shell",
-            icon: GLYPH,
-            description: "Run shell commands in terminal",
+impl Module for ShellModule {
+    const DESCRIPTOR: Descriptor = Descriptor {
+        id: "shell",
+        name: "Shell",
+        icon: GLYPH,
+        description: "Run shell commands in terminal",
+        prefix: "$",
+        aliases: &[],
+        fallback: true,
+        search: Some(Search {
+            position: 6,
+            rows: 1,
+        }),
+        build: |meta, cx| {
+            let config = &cx.config().launcher.modules.shell;
+            let module = ShellModule {
+                terminal: config.terminal.clone(),
+                prefix: meta.prefix.to_string(),
+            };
+            Page::new(cx.new(|_| module))
         },
-        move |_| ShellModule {
-            terminal: terminal.clone(),
-            prefix: prefix.clone(),
-        },
-    )
+        preview: None,
+        keys: |c| (&c.shell.prefix, &c.shell.aliases),
+        settings: |d| Field::nested(d.id, d.name, |c| &c.shell, |c| &mut c.shell),
+    };
 }
 
 #[derive(Default)]
-struct History(VecDeque<(String, SystemTime)>);
+struct History(services::Recent<(String, SystemTime), HISTORY>);
 
 impl Global for History {}
 
 fn remember(command: &str, cx: &mut App) {
-    let history = &mut cx.default_global::<History>().0;
-    history.retain(|(seen, _)| seen != command);
-    history.push_front((command.to_string(), SystemTime::now()));
-    history.truncate(HISTORY);
+    cx.default_global::<History>()
+        .0
+        .push_by((command.to_string(), SystemTime::now()), |old, new| {
+            old.0 == new.0
+        });
 }
 
 pub struct ShellModule {
@@ -97,11 +105,7 @@ impl ShellModule {
             .action(
                 Action::new("Run in Background", move |_, cx| {
                     remember(&in_background, cx);
-                    let mut sh = Command::new("sh");
-                    sh.args(["-c", &in_background]);
-                    if let Err(err) = services::spawn_reaped(sh, in_background.clone()) {
-                        tracing::warn!("Failed to run `{in_background}`: {err}");
-                    }
+                    crate::state::launch(services::Target::Command(in_background.clone()), cx);
                     Outcome::Close
                 })
                 .icon(IconName::Play),
@@ -109,7 +113,7 @@ impl ShellModule {
             .action(Action::copy(command.to_string()).title("Copy Command"))
     }
 
-    fn inspector(&self, command: &str, history: &VecDeque<(String, SystemTime)>) -> Inspector {
+    fn inspector(&self, command: &str, history: &[(String, SystemTime)]) -> Inspector {
         let last = history
             .iter()
             .find(|(seen, _)| seen == command)
@@ -122,7 +126,7 @@ impl ShellModule {
             Some(at) => format!(
                 "Runs in {}. Last run {}.",
                 self.terminal_name(),
-                age_ago(at)
+                format::relative_ago(at)
             ),
             None => format!("Runs in {}.", self.terminal_name()),
         };
@@ -137,12 +141,12 @@ impl ShellModule {
             .fact("Shell", "sh -c")
             .fact(
                 "Last run",
-                last.map_or_else(|| "never".to_string(), age_ago),
+                last.map_or_else(|| "never".to_string(), format::relative_ago),
             )
             .related(Related::new("Similar").rows(similar.map(|(seen, at)| {
                 RelatedRow::new(seen.clone())
                     .lead(Lead::glyph(GLYPH))
-                    .meta(Meta::text(age(*at)))
+                    .meta(Meta::since(*at))
                     .action(self.run(seen))
             })))
     }
@@ -191,11 +195,14 @@ impl LauncherPage for ShellModule {
             .iter()
             .filter(|(seen, _)| command.is_empty() || seen.contains(command.as_str()));
         list.section(Section::new("History").items(matching.map(|(seen, at)| {
-            Item::new(format!("history:{seen}"), seen.clone())
-                .icon(Lead::glyph(GLYPH))
-                .meta(Meta::text(age(*at)))
-                .actions(self.actions(seen))
-                .inspector(self.inspector(seen, &history))
+            Item::recent(
+                format!("history:{seen}"),
+                seen.clone(),
+                Lead::glyph(GLYPH),
+                Some(*at),
+            )
+            .actions(self.actions(seen))
+            .inspector(self.inspector(seen, &history))
         })))
     }
 }
@@ -207,9 +214,7 @@ fn run_in_terminal(command: String, preferred: String) {
         (!preferred.is_empty()).then(|| (preferred.as_str(), ["-e", "sh", "-c"].as_slice()));
 
     for (terminal, args) in preferred.into_iter().chain(TERMINALS.iter().copied()) {
-        let mut cmd = Command::new(terminal);
-        cmd.args(args).arg(&script);
-        if services::spawn_reaped(cmd, terminal).is_ok() {
+        if services::process::spawn(terminal, &[args, &[script.as_str()]].concat()).is_ok() {
             return;
         }
         tracing::debug!("Terminal '{terminal}' not available, trying the next");

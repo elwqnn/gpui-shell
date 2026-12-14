@@ -5,7 +5,6 @@
 
 use std::fs;
 use std::path::PathBuf;
-use std::process::Command;
 
 use anyhow::{Context, Result};
 use serde::Deserialize;
@@ -25,8 +24,9 @@ pub struct Base16Scheme {
     pub palette: Base16Palette,
 }
 
-/// The 16-color palette from a Base16 scheme. Values are hex strings like "#1e1e2e".
-#[derive(Debug, Clone)]
+/// The 16-color palette from a Base16 scheme, as the YAML schemes and Stylix's
+/// `palette.json` both spell it. Values are hex strings like "#1e1e2e".
+#[derive(Debug, Clone, Deserialize)]
 pub struct Base16Palette {
     pub base00: String,
     pub base01: String,
@@ -38,42 +38,26 @@ pub struct Base16Palette {
     pub base07: String,
     pub base08: String,
     pub base09: String,
+    #[serde(alias = "base0A")]
     pub base0a: String,
+    #[serde(alias = "base0B")]
     pub base0b: String,
+    #[serde(alias = "base0C")]
     pub base0c: String,
+    #[serde(alias = "base0D")]
     pub base0d: String,
+    #[serde(alias = "base0E")]
     pub base0e: String,
+    #[serde(alias = "base0F")]
     pub base0f: String,
 }
 
-// Serde types for YAML parsing
 #[derive(Deserialize)]
 struct Base16Yaml {
     name: Option<String>,
     author: Option<String>,
     variant: Option<String>,
-    palette: Base16PaletteYaml,
-}
-
-#[derive(Deserialize)]
-#[allow(non_snake_case)]
-struct Base16PaletteYaml {
-    base00: String,
-    base01: String,
-    base02: String,
-    base03: String,
-    base04: String,
-    base05: String,
-    base06: String,
-    base07: String,
-    base08: String,
-    base09: String,
-    base0A: String,
-    base0B: String,
-    base0C: String,
-    base0D: String,
-    base0E: String,
-    base0F: String,
+    palette: Base16Palette,
 }
 
 // =============================================================================
@@ -116,13 +100,13 @@ pub struct ThemeRepository {
     repo: String,
     branch: String,
     subdirectory: String,
-    cache_dir: PathBuf,
+    cache_dir: Option<PathBuf>,
 }
 
 impl ThemeRepository {
     /// Create a repository handle for the given provider.
     pub fn new(provider: &ThemeProvider) -> Self {
-        let cache_dir = base_cache_directory().join(provider.id);
+        let cache_dir = crate::cache::dir("themes").map(|dir| dir.join(provider.id));
         Self {
             repo: provider.repo.to_string(),
             branch: provider.branch.to_string(),
@@ -133,30 +117,32 @@ impl ThemeRepository {
 
     /// Whether this provider has already been cloned locally.
     pub fn is_cached(&self) -> bool {
-        self.cache_dir.join(".git").exists()
+        self.cache_dir
+            .as_ref()
+            .is_some_and(|dir| dir.join(".git").exists())
     }
 
     /// When the clone was last fetched; `FETCH_HEAD` is rewritten by every
     /// pull, `HEAD` only exists from the clone.
     pub fn last_updated(&self) -> Option<std::time::SystemTime> {
+        let git = self.cache_dir.as_ref()?.join(".git");
         ["FETCH_HEAD", "HEAD"].iter().find_map(|name| {
-            fs::metadata(self.cache_dir.join(".git").join(name))
+            fs::metadata(git.join(name))
                 .and_then(|meta| meta.modified())
                 .ok()
         })
     }
 
     /// Directory containing Base16 YAML files inside the cloned repo.
-    fn schemes_dir(&self) -> PathBuf {
-        self.cache_dir.join(&self.subdirectory)
+    fn schemes_dir(&self) -> Option<PathBuf> {
+        Some(self.cache_dir.as_ref()?.join(&self.subdirectory))
     }
 
     /// Load all cached Base16 schemes from the local clone.
     pub fn load_cached(&self) -> Vec<Base16Scheme> {
-        let dir = self.schemes_dir();
-        if !dir.exists() {
+        let Some(dir) = self.schemes_dir().filter(|dir| dir.exists()) else {
             return Vec::new();
-        }
+        };
 
         let mut schemes = Vec::new();
         let entries = match fs::read_dir(&dir) {
@@ -187,13 +173,15 @@ impl ThemeRepository {
     /// Clone or update the schemes repository, then load all Base16 schemes.
     pub fn fetch_and_cache(&self) -> Result<Vec<Base16Scheme>> {
         let clone_url = format!("https://github.com/{}.git", self.repo);
+        let cache_dir = self
+            .cache_dir
+            .as_ref()
+            .context("No cache directory for themes")?;
 
-        if self.cache_dir.join(".git").exists() {
+        if cache_dir.join(".git").exists() {
             debug!("Updating existing theme repo clone");
-            let output = Command::new("git")
-                .args(["pull", "--ff-only"])
-                .current_dir(&self.cache_dir)
-                .output()
+            let dir = cache_dir.to_string_lossy();
+            let output = crate::process::output("git", &["-C", &dir, "pull", "--ff-only"])
                 .context("Failed to execute git pull")?;
 
             if !output.status.success() {
@@ -201,24 +189,25 @@ impl ThemeRepository {
                 warn!("git pull failed, continuing with cached data: {}", stderr);
             }
         } else {
-            if let Some(parent) = self.cache_dir.parent() {
+            if let Some(parent) = cache_dir.parent() {
                 fs::create_dir_all(parent)
                     .context("Failed to create theme cache parent directory")?;
             }
 
             debug!("Cloning theme repo: {}", clone_url);
-            let output = Command::new("git")
-                .args([
+            let output = crate::process::output(
+                "git",
+                &[
                     "clone",
                     "--depth",
                     "1",
                     "--branch",
                     &self.branch,
                     &clone_url,
-                    &self.cache_dir.to_string_lossy(),
-                ])
-                .output()
-                .context("Failed to execute git clone")?;
+                    &cache_dir.to_string_lossy(),
+                ],
+            )
+            .context("Failed to execute git clone")?;
 
             if !output.status.success() {
                 let stderr = String::from_utf8_lossy(&output.stderr);
@@ -236,29 +225,14 @@ impl ThemeRepository {
 
 const STYLIX_PALETTE_PATH: &str = "/etc/stylix/palette.json";
 
-/// Serde type for the Stylix palette.json flat format.
+/// Stylix's flat `palette.json`: the scheme facts beside the palette.
 #[derive(Deserialize)]
-#[allow(non_snake_case)]
-struct StylixPalette {
-    base00: String,
-    base01: String,
-    base02: String,
-    base03: String,
-    base04: String,
-    base05: String,
-    base06: String,
-    base07: String,
-    base08: String,
-    base09: String,
-    base0A: String,
-    base0B: String,
-    base0C: String,
-    base0D: String,
-    base0E: String,
-    base0F: String,
+struct StylixMeta {
     scheme: Option<String>,
     author: Option<String>,
     slug: Option<String>,
+    #[serde(flatten)]
+    palette: Base16Palette,
 }
 
 /// Load the active Stylix theme from `/etc/stylix/palette.json`, if present.
@@ -276,40 +250,24 @@ pub fn load_stylix_scheme() -> Option<Base16Scheme> {
         }
     };
 
-    let palette: StylixPalette = match serde_json::from_str(&content) {
-        Ok(p) => p,
+    match parse_stylix(&content) {
+        Ok(scheme) => Some(scheme),
         Err(e) => {
             warn!("Failed to parse Stylix palette: {}", e);
-            return None;
+            None
         }
-    };
+    }
+}
 
-    let slug = palette.slug.unwrap_or_else(|| "stylix".to_string());
-    let name = palette.scheme.unwrap_or_else(|| slug.clone());
-
-    Some(Base16Scheme {
-        name,
-        author: palette.author.unwrap_or_default(),
+fn parse_stylix(content: &str) -> Result<Base16Scheme> {
+    let meta: StylixMeta = serde_json::from_str(content)?;
+    let slug = meta.slug.unwrap_or_else(|| "stylix".to_string());
+    Ok(Base16Scheme {
+        name: meta.scheme.unwrap_or_else(|| slug.clone()),
+        author: meta.author.unwrap_or_default(),
         variant: "dark".to_string(),
         slug,
-        palette: Base16Palette {
-            base00: palette.base00,
-            base01: palette.base01,
-            base02: palette.base02,
-            base03: palette.base03,
-            base04: palette.base04,
-            base05: palette.base05,
-            base06: palette.base06,
-            base07: palette.base07,
-            base08: palette.base08,
-            base09: palette.base09,
-            base0a: palette.base0A,
-            base0b: palette.base0B,
-            base0c: palette.base0C,
-            base0d: palette.base0D,
-            base0e: palette.base0E,
-            base0f: palette.base0F,
-        },
+        palette: meta.palette,
     })
 }
 
@@ -317,50 +275,67 @@ pub fn load_stylix_scheme() -> Option<Base16Scheme> {
 // Helpers
 // =============================================================================
 
-fn base_cache_directory() -> PathBuf {
-    let base = std::env::var("XDG_CACHE_HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| {
-            let home = std::env::var("HOME").unwrap_or_else(|_| "/tmp".to_string());
-            PathBuf::from(home).join(".cache")
-        });
-    base.join("gpuishell").join("themes")
-}
-
 fn parse_scheme_file(path: &std::path::Path) -> Result<Base16Scheme> {
-    let content = fs::read_to_string(path)?;
-    let yaml: Base16Yaml = serde_saphyr::from_str(&content)?;
-
     let slug = path
         .file_stem()
         .and_then(|s| s.to_str())
         .unwrap_or("unknown")
         .to_string();
+    parse_scheme(&fs::read_to_string(path)?, slug)
+}
 
-    let name = yaml.name.unwrap_or_else(|| slug.clone());
-
+fn parse_scheme(content: &str, slug: String) -> Result<Base16Scheme> {
+    let yaml: Base16Yaml = serde_saphyr::from_str(content)?;
     Ok(Base16Scheme {
-        name,
+        name: yaml.name.unwrap_or_else(|| slug.clone()),
         author: yaml.author.unwrap_or_default(),
         variant: yaml.variant.unwrap_or_else(|| "dark".to_string()),
         slug,
-        palette: Base16Palette {
-            base00: yaml.palette.base00,
-            base01: yaml.palette.base01,
-            base02: yaml.palette.base02,
-            base03: yaml.palette.base03,
-            base04: yaml.palette.base04,
-            base05: yaml.palette.base05,
-            base06: yaml.palette.base06,
-            base07: yaml.palette.base07,
-            base08: yaml.palette.base08,
-            base09: yaml.palette.base09,
-            base0a: yaml.palette.base0A,
-            base0b: yaml.palette.base0B,
-            base0c: yaml.palette.base0C,
-            base0d: yaml.palette.base0D,
-            base0e: yaml.palette.base0E,
-            base0f: yaml.palette.base0F,
-        },
+        palette: yaml.palette,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SLOTS: [&str; 16] = [
+        "00", "01", "02", "03", "04", "05", "06", "07", "08", "09", "0A", "0B", "0C", "0D", "0E",
+        "0F",
+    ];
+
+    #[test]
+    fn a_yaml_scheme_and_a_stylix_palette_read_the_same_slots() {
+        let yaml: String = SLOTS
+            .iter()
+            .map(|n| format!("  base{n}: \"#0000{n}\"\n"))
+            .collect();
+        let yaml =
+            format!("system: \"base16\"\nname: \"Mine\"\nvariant: \"light\"\npalette:\n{yaml}");
+        let scheme = parse_scheme(&yaml, "mine".into()).unwrap();
+        assert_eq!(
+            (scheme.name.as_str(), scheme.variant.as_str()),
+            ("Mine", "light")
+        );
+
+        let json: Vec<String> = SLOTS
+            .iter()
+            .map(|n| format!("\"base{n}\": \"#0000{n}\""))
+            .collect();
+        let json = format!(
+            "{{{}, \"scheme\": \"Mine\", \"slug\": \"mine\"}}",
+            json.join(", ")
+        );
+        let stylix = parse_stylix(&json).unwrap();
+        assert_eq!(
+            (stylix.name.as_str(), stylix.slug.as_str()),
+            ("Mine", "mine")
+        );
+
+        for p in [&scheme.palette, &stylix.palette] {
+            assert_eq!(p.base00, "#000000");
+            assert_eq!(p.base0a, "#00000A");
+            assert_eq!(p.base0f, "#00000F");
+        }
+    }
 }

@@ -2,12 +2,14 @@
 //! redrawn from the live config. Clicking an edge moves the bar there.
 
 use gpui::{AnyElement, App, prelude::*, px};
+use ui::ActiveTheme;
 use ui::patterns::preview;
 
 use super::preview::{Zone, hit_zones, set_field};
 use super::schema::ConfigPath;
-use crate::bar::config::{BarConfig, BarPosition};
+use crate::bar::config::BarConfig;
 use crate::config::Config;
+use ui::patterns::BarEdge;
 
 pub fn bar_preview(path: &ConfigPath<BarConfig>, cx: &App) -> AnyElement {
     let bar = path.read(cx).clone();
@@ -25,13 +27,12 @@ pub fn bar_preview(path: &ConfigPath<BarConfig>, cx: &App) -> AnyElement {
         band = sides.band();
         screen = screen.child(preview::frame(sides, spec.show_border));
     }
-    screen = screen.child(preview::bar(spec, band, cx));
+    screen = screen.child(preview::bar(spec, band, cx.theme().clone(), 1.));
 
     let setter = path.clone();
     screen = hit_zones(
         screen,
         "bar-preview",
-        &BarPosition::ALL,
         bar.position,
         bar_zone,
         move |position, cx| {
@@ -40,17 +41,14 @@ pub fn bar_preview(path: &ConfigPath<BarConfig>, cx: &App) -> AnyElement {
         cx,
     );
 
-    preview::captioned(
-        screen,
-        format!("{} · {}", bar.position.label(), bar.style.label()),
-    )
+    preview::captioned(screen, format!("{} · {}", bar.position, bar.style))
 }
 
-pub fn bar_zone(position: BarPosition) -> Zone {
+pub fn bar_zone(position: BarEdge) -> Zone {
     match position {
-        BarPosition::Left => Zone::Left,
-        BarPosition::Right => Zone::Right,
-        BarPosition::Top => Zone::Top,
-        BarPosition::Bottom => Zone::Bottom,
+        BarEdge::Left => Zone::Left,
+        BarEdge::Right => Zone::Right,
+        BarEdge::Top => Zone::Top,
+        BarEdge::Bottom => Zone::Bottom,
     }
 }

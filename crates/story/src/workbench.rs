@@ -105,7 +105,7 @@ impl Render for Workbench {
                     .py(Spacing::Medium.pixels())
                     .border_b_1()
                     .border_color(colors.border_variant)
-                    .child(Headline::new("Token workbench").size(HeadlineSize::XSmall))
+                    .child(Headline::new("Token workbench").size(TextSize::Small))
                     .child(h_flex().gap(Spacing::XSmall.pixels()).children(tabs))
                     .child(div().flex_1())
                     .child(

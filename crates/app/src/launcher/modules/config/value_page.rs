@@ -4,10 +4,10 @@
 use gpui::Context;
 use ui::IconName;
 
-use super::schema::{ConfigPath, Editable, Editor, Field, ThemeToken};
-use super::section_page::{file_actions, file_facts, watch_revision};
+use super::schema::{ConfigPath, Editable, Editor, Field};
+use super::section_page::{file_actions, setting_facts, watch_revision};
 use crate::launcher::action::{Action, ActionPanel, Outcome};
-use crate::launcher::content::{Content, EmptyView, Inspector, Item, List};
+use crate::launcher::content::{Content, EmptyView, Fact, Inspector, Item, List};
 use crate::launcher::page::LauncherPage;
 
 pub struct ValuePage<S: Editable> {
@@ -34,7 +34,6 @@ impl<S: Editable> ValuePage<S> {
         let field = self.field.clone();
         match &self.field.editor {
             Editor::Number {
-                lens,
                 min,
                 max,
                 integer,
@@ -50,7 +49,6 @@ impl<S: Editable> ValuePage<S> {
                 if value < *min || value > *max {
                     return Err(format!("Must be between {min} and {max}"));
                 }
-                let lens = *lens;
                 let shown = match unit {
                     Some(unit) => format!("{query} {unit}"),
                     None => query.to_string(),
@@ -59,10 +57,7 @@ impl<S: Editable> ValuePage<S> {
                     title: format!("Set to {shown}"),
                     subtitle: None,
                     action: Action::new("Set", move |_, cx| {
-                        match field.token {
-                            Some(token) => ThemeToken::write(&[(token, Some(value))], cx),
-                            None => path.write(&field, |s| (lens.set)(s, value), cx),
-                        }
+                        field.set_number(&path, value, cx);
                         Outcome::Pop
                     }),
                 })
@@ -90,11 +85,15 @@ impl<S: Editable> LauncherPage for ValuePage<S> {
         let current = self.field.display(self.path.read(cx));
         let key = self.path.field_key(&self.field);
         let inspector = |title: String| {
-            let inspector = Inspector::new(title)
-                .fact("Key", key.clone())
-                .fact("Current", current.clone())
-                .fact("Default", self.field.display_default())
-                .facts(file_facts(&self.field.files()));
+            let inspector = setting_facts(
+                Inspector::new(title),
+                key.clone(),
+                [
+                    Fact::new("Current", current.clone()),
+                    Fact::new("Default", self.field.display_default()),
+                ],
+                &self.field.files(),
+            );
             if self.field.description.is_empty() {
                 inspector
             } else {

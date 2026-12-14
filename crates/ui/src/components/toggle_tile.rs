@@ -4,6 +4,7 @@ use std::rc::Rc;
 
 use gpui::{App, ClickEvent, ElementId, IntoElement, RenderOnce, SharedString, Window, prelude::*};
 
+use crate::components::disclosure::Expands;
 use crate::components::icon::{Icon, IconName, IconSize};
 use crate::components::label::{Label, LabelCommon};
 use crate::components::stack::{h_flex, v_flex};
@@ -115,14 +116,14 @@ impl RenderOnce for ToggleTile {
                                 .min_w_0()
                                 .child(
                                     Label::new(self.label)
-                                        .role(TextRole::Action)
+                                        .size(TextRole::Action)
                                         .color(ink(colors.text))
                                         .truncate(),
                                 )
                                 .when_some(self.status, |this, status| {
                                     this.child(
                                         Label::new(status)
-                                            .role(TextRole::Tag)
+                                            .size(TextRole::Tag)
                                             .color(ink(colors.text_muted))
                                             .truncate(),
                                     )
@@ -133,11 +134,6 @@ impl RenderOnce for ToggleTile {
                         }),
                 )
                 .when_some(self.expanded, |this, open| {
-                    let icon = if open {
-                        IconName::ChevronUp
-                    } else {
-                        IconName::ChevronDown
-                    };
                     this.child(
                         h_flex()
                             .id("expand")
@@ -146,7 +142,7 @@ impl RenderOnce for ToggleTile {
                             .justify_center()
                             .cursor_pointer()
                             .child(
-                                Icon::new(icon)
+                                Icon::new(Expands::Below.chevron(open))
                                     .size(IconSize::Medium)
                                     .color(ink(colors.text)),
                             )

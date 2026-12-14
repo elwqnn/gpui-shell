@@ -1,23 +1,7 @@
-//! Shell-wide icon vocabulary.
-//!
-//! Every widget draws from [`ui::IconName`] - the embedded Lucide set - so
-//! the shell has no font dependency for its iconography.
-//!
-//! What lives here is only the part that takes a *decision*: mapping service
-//! state (a volume level, a battery charge, a power profile) onto an icon,
-//! so the bar, the control center and the OSD can't drift apart on what
-//! "low battery" looks like. Icons that are just themselves - a close button
-//! is [`IconName::Close`] - are named at the call site; a `CLOSE = Close`
-//! alias would only add a hop.
-//!
-//! [`ConfigIcon`] is the icon type config files speak, which is a separate
-//! concern: it has to tolerate values this set doesn't know.
+//! Level ramps: a value (volume, charge, signal) mapped onto an icon, so the
+//! bar, the control center and the OSD agree on what "low" looks like.
 
-mod config;
-
-pub use config::{ConfigIcon, deserialize_lenient, source_or};
-
-use services::{BatteryData, PowerProfile, ServiceStatus};
+use services::{BatteryData, PowerProfile};
 use ui::IconName;
 
 /// Wi-Fi icon for a signal strength (0-100).
@@ -85,14 +69,12 @@ pub fn power_profile_icon(profile: PowerProfile) -> IconName {
     }
 }
 
-/// Icon for a service's health, as shown in the `;s` launcher view.
-pub fn service_status_icon(status: &ServiceStatus) -> IconName {
-    match status {
-        ServiceStatus::Active => IconName::CheckCircle,
-        ServiceStatus::Initializing => IconName::LoaderCircle,
-        ServiceStatus::Error(_) => IconName::XCircle,
-        ServiceStatus::Stopped => IconName::Play,
-        ServiceStatus::Unavailable => IconName::CircleAlert,
+/// The battery badge for a power profile; none for the default one.
+pub fn power_profile_badge(profile: PowerProfile) -> Option<IconName> {
+    match profile {
+        PowerProfile::PowerSaver => Some(IconName::Leaf),
+        PowerProfile::Performance => Some(IconName::Zap),
+        PowerProfile::Balanced | PowerProfile::Unknown => None,
     }
 }
 

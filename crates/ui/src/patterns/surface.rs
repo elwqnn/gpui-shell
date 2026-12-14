@@ -1,19 +1,20 @@
 //! Chrome for the shell's floating surfaces.
 
-use crate::theme::{border_width, dimension};
+use crate::theme::{border_width, dimension, popover_shadow};
 use std::time::Instant;
 
 use gpui::{
-    AnimationElement, AnyElement, App, Div, ElementId, Global, Hsla, IntoElement, ParentElement,
-    Pixels, RenderOnce, ScrollHandle, Styled, Window, div, prelude::*, px,
+    AnimationElement, AnyElement, App, Corners, Div, Edges, ElementId, Global, Hsla, IntoElement,
+    ParentElement, Pixels, RenderOnce, ScrollHandle, Styled, Window, div, prelude::*, px,
 };
 use smallvec::SmallVec;
 
 use super::bar::BarEdge;
-use super::launcher::Handler;
+use crate::traits::Handler;
 
 use crate::{
-    ActiveTheme, Radius, Scrollbar, Spacing, StyledExt, Surface, motion, nested_radius, v_flex,
+    ActiveTheme, Level, Radius, Scrollbar, Spacing, StyledExt, Surface, Theme, motion,
+    nested_radius, v_flex,
 };
 
 /// The bar edge the open panel hangs from; the app sets it as a panel opens.
@@ -38,59 +39,179 @@ pub(super) fn panel_part(
     cx: &App,
 ) -> AnimationElement<Div> {
     let edge = cx.try_global::<PanelEdge>().map_or(BarEdge::Top, |e| e.0);
-    motion::cascade(
+    motion::enter(
         div().child(part),
         id,
-        since,
-        step,
-        edge.toward(dimension(|s| s.panel_enter).as_f32()),
+        motion::Enter::Cascade {
+            since,
+            step,
+            from: edge.toward(motion::lift().as_f32()),
+        },
     )
+}
+
+/// The one recipe for a shell surface or floating card: fill, corner,
+/// hairline and shadow, resolved from tokens. Sets no padding.
+#[derive(Clone, Copy, Debug)]
+pub struct SurfaceChrome {
+    pub fill: Option<Hsla>,
+    pub corners: Corners<Pixels>,
+    /// The sides with a hairline and its colour.
+    pub border: Option<(Edges<bool>, Hsla)>,
+    /// The popover shadow's base colour, for a card with no hairline to set it apart.
+    pub shadow: Option<Hsla>,
+}
+
+impl SurfaceChrome {
+    /// A top-level shell surface, filled as the shell fills `surface`.
+    pub fn shell(surface: Surface, cx: &App) -> Self {
+        Self::shell_for(surface, cx.theme())
+    }
+
+    /// [`Self::shell`] under `theme` rather than the live one.
+    pub fn shell_for(surface: Surface, theme: &Theme) -> Self {
+        Self {
+            fill: Some(theme.surface_for(surface)),
+            corners: Corners::all(surface_radius()),
+            border: Some((Edges::all(true), theme.colors().border)),
+            shadow: None,
+        }
+    }
+
+    /// A floating popover, filled at the theme's surface opacity.
+    pub fn popover(cx: &App) -> Self {
+        Self::shell(Surface::Panel, cx).fill(cx.theme().surface(None))
+    }
+
+    /// A card floating over content: hover card, modal, sheet, tooltip.
+    pub fn card(cx: &App) -> Self {
+        let colors = cx.theme().colors();
+        Self {
+            fill: Some(colors.elevated_surface_background),
+            corners: Corners::all(Radius::Large.pixels()),
+            border: Some((Edges::all(true), colors.border)),
+            shadow: None,
+        }
+    }
+
+    /// A card *inside* a panel, padded from its edge by [`surface_padding`].
+    pub fn inner_card(cx: &App) -> Self {
+        Self {
+            fill: Some(cx.theme().colors().background),
+            corners: Corners::all(card_radius()),
+            border: None,
+            shadow: None,
+        }
+    }
+
+    pub fn fill(mut self, fill: impl Into<Option<Hsla>>) -> Self {
+        self.fill = fill.into();
+        self
+    }
+
+    pub fn corner(self, radius: Pixels) -> Self {
+        self.corners(Corners::all(radius))
+    }
+
+    pub fn corners(mut self, corners: Corners<Pixels>) -> Self {
+        self.corners = corners;
+        self
+    }
+
+    /// Corners at `scale`, for a miniature.
+    pub fn scale(mut self, scale: f32) -> Self {
+        self.corners = self.corners.map(|r| *r * scale);
+        self
+    }
+
+    /// The hairline on `sides` only; none if no side is set.
+    pub fn sides(mut self, sides: Edges<bool>) -> Self {
+        let any = sides.top || sides.right || sides.bottom || sides.left;
+        self.border = self.border.filter(|_| any).map(|(_, color)| (sides, color));
+        self
+    }
+
+    pub fn no_border(mut self) -> Self {
+        self.border = None;
+        self
+    }
+
+    /// The popover shadow under it.
+    pub fn shadow(mut self, cx: &App) -> Self {
+        self.shadow = Some(cx.theme().colors().background);
+        self
+    }
+
+    pub fn paint<S: Styled>(self, s: S) -> S {
+        let Corners {
+            top_left,
+            top_right,
+            bottom_right,
+            bottom_left,
+        } = self.corners;
+        let mut s = s;
+        for (r, set) in [
+            (top_left, S::rounded_tl as fn(S, Pixels) -> S),
+            (top_right, S::rounded_tr),
+            (bottom_right, S::rounded_br),
+            (bottom_left, S::rounded_bl),
+        ] {
+            if r > px(0.) {
+                s = set(s, r);
+            }
+        }
+        if let Some(fill) = self.fill {
+            s = s.bg(fill);
+        }
+        if let Some((sides, color)) = self.border {
+            let w = border_width();
+            for (on, set) in [
+                (sides.top, S::border_t as fn(S, Pixels) -> S),
+                (sides.right, S::border_r),
+                (sides.bottom, S::border_b),
+                (sides.left, S::border_l),
+            ] {
+                if on {
+                    s = set(s, w);
+                }
+            }
+            s = s.border_color(color);
+        }
+        match self.shadow {
+            Some(base) => s.shadow(popover_shadow(base)),
+            None => s,
+        }
+    }
 }
 
 /// The two surface levels the shell paints with.
 ///
 /// Neither sets padding.
 pub trait PanelSurface: Styled + Sized {
+    // Both set the UI font so a fitted panel measures its text in the same font.
     /// A floating popover, filled at the theme's surface opacity.
     fn panel_surface(self, cx: &App) -> Self {
-        panel_chrome(self, cx.theme().surface(None), 1., cx)
+        SurfaceChrome::popover(cx).paint(self).ui_font()
     }
 
     /// [`panel_surface`](Self::panel_surface) filled as the shell fills `surface`.
     fn panel_surface_for(self, surface: Surface, cx: &App) -> Self {
-        surface_chrome(self, surface, 1., cx)
+        SurfaceChrome::shell(surface, cx).paint(self).ui_font()
     }
 
-    /// A card *inside* a panel - one slider, one expanded section - padded
-    /// from the panel's edge by [`surface_padding`].
+    /// A card *inside* a panel - one slider, one expanded section.
     fn panel_card(self, cx: &App) -> Self {
-        self.bg(cx.theme().colors().background)
-            .rounded(card_radius())
+        SurfaceChrome::inner_card(cx).paint(self)
     }
 
     /// A critical notification.
     fn error_tone(self, cx: &App) -> Self {
         self.border(border_width())
-            .border_color(cx.theme().colors().status.error)
+            .border_color(cx.theme().colors().level(Level::Error).fg)
     }
 }
 
 impl<T: Styled> PanelSurface for T {}
-
-/// `surface`'s chrome with its corner at `scale`, for a miniature of it.
-pub fn surface_chrome<S: Styled>(s: S, surface: Surface, scale: f32, cx: &App) -> S {
-    panel_chrome(s, cx.theme().surface_for(surface), scale, cx)
-}
-
-fn panel_chrome<S: Styled>(surface: S, fill: Hsla, scale: f32, cx: &App) -> S {
-    surface
-        .bg(fill)
-        .border(border_width())
-        .border_color(cx.theme().colors().border)
-        .rounded(surface_radius() * scale)
-        // Set here so a fitted panel measures its text in the same font.
-        .ui_font()
-}
 
 /// For a `relative()` panel: 2px above its content box, as the design draws it.
 pub fn panel_scrollbar(handle: ScrollHandle) -> impl IntoElement {
@@ -121,6 +242,21 @@ pub fn surface_gap() -> Pixels {
 /// concentric with it, never sharper than the large token.
 pub fn card_radius() -> Pixels {
     nested_radius(surface_radius(), surface_padding())
+}
+
+/// An inset well sunk into a surface: the page background behind a large corner.
+pub fn well<S: Styled>(s: S, cx: &App) -> S {
+    s.rounded(Radius::Large.pixels())
+        .bg(cx.theme().colors().background)
+}
+
+/// The frame cover art and pictures sit in: `side` square, a large corner, clipped.
+pub fn artwork(side: Pixels) -> Div {
+    div()
+        .flex_none()
+        .size(side)
+        .rounded(Radius::Large.pixels())
+        .overflow_hidden()
 }
 
 /// The panel chrome. Its content scrolls once the window stops growing.

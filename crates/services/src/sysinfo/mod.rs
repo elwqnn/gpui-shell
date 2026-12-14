@@ -3,14 +3,20 @@
 //! This module provides a reactive subscriber for monitoring system resources
 //! using the sysinfo crate.
 
-use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
-use futures_signals::signal::{Mutable, MutableSignalCloned};
+use futures_signals::signal::{Mutable, Signal};
 use sysinfo::{Components, Disks, Networks, System};
 use tracing::debug;
 
 use crate::lifecycle::{Lifecycle, ManagedService, RunToken};
+use crate::memory::heap_size;
+use crate::{Percent, Recent};
+
+heap_size!(Sample);
+heap_size!(NetworkInfo { ip });
+heap_size!(DiskInfo { mount_point });
+heap_size!(SysInfoData { disks, network });
 
 /// Network speed and IP data.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -23,18 +29,6 @@ pub struct NetworkInfo {
     pub upload_speed: u32,
 }
 
-impl NetworkInfo {
-    /// Format download speed as human-readable string.
-    pub fn download_str(&self) -> String {
-        format_speed(self.download_speed)
-    }
-
-    /// Format upload speed as human-readable string.
-    pub fn upload_str(&self) -> String {
-        format_speed(self.upload_speed)
-    }
-}
-
 /// Disk usage data.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DiskInfo {
@@ -42,20 +36,10 @@ pub struct DiskInfo {
     pub mount_point: String,
     /// Usage percentage (0-100).
     pub usage_percent: u32,
-    /// Total space in GB.
-    pub total_gb: f64,
-    /// Used space in GB.
-    pub used_gb: f64,
-}
-
-impl DiskInfo {
-    /// Format as human-readable string.
-    pub fn usage_str(&self) -> String {
-        format!(
-            "{:.1}/{:.1} GB ({}%)",
-            self.used_gb, self.total_gb, self.usage_percent
-        )
-    }
+    /// Total space in bytes.
+    pub total: u64,
+    /// Used space in bytes.
+    pub used: u64,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -86,10 +70,10 @@ pub struct SysInfoData {
     pub cpu_usage: u32,
     /// Memory usage percentage (0-100).
     pub memory_usage: u32,
-    /// Total memory in GB.
-    pub memory_total_gb: f64,
-    /// Used memory in GB.
-    pub memory_used_gb: f64,
+    /// Total memory in bytes.
+    pub memory_total: u64,
+    /// Used memory in bytes.
+    pub memory_used: u64,
     /// Swap usage percentage (0-100).
     pub swap_usage: u32,
     /// CPU temperature in Celsius.
@@ -100,41 +84,26 @@ pub struct SysInfoData {
     pub network: NetworkInfo,
 }
 
-impl SysInfoData {
-    /// Get CPU usage as a formatted string.
-    pub fn cpu_str(&self) -> String {
-        format!("{}%", self.cpu_usage)
-    }
-
-    /// Get memory usage as a formatted string.
-    pub fn memory_str(&self) -> String {
-        format!("{}%", self.memory_usage)
-    }
-
-    /// Get memory usage with details.
-    pub fn memory_details_str(&self) -> String {
-        format!(
-            "{:.1}/{:.1} GB ({}%)",
-            self.memory_used_gb, self.memory_total_gb, self.memory_usage
-        )
-    }
-
-    /// Get temperature as a formatted string.
-    pub fn temperature_str(&self) -> Option<String> {
-        self.temperature.map(|t| format!("{}°C", t))
-    }
-}
-
 /// Event-driven system information subscriber.
 ///
 /// This subscriber monitors system resources via sysinfo
 /// and provides reactive state updates through `futures_signals`.
 #[derive(Debug, Clone, Default)]
 pub struct SysInfoSubscriber {
-    data: Mutable<SysInfoData>,
+    core: crate::ServiceCore<SysInfoData, ()>,
     /// Apart from `data`, so a new sample alone does not redraw the bar.
-    history: Mutable<Vec<Sample>>,
-    lifecycle: Lifecycle,
+    history: Mutable<History>,
+}
+
+/// Newest first.
+type History = Recent<Sample, HISTORY_LEN>;
+
+impl std::ops::Deref for SysInfoSubscriber {
+    type Target = crate::ServiceCore<SysInfoData, ()>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.core
+    }
 }
 
 impl SysInfoSubscriber {
@@ -144,28 +113,19 @@ impl SysInfoSubscriber {
         Self::default()
     }
 
-    /// Get a signal that emits when system info changes.
-    pub fn subscribe(&self) -> MutableSignalCloned<SysInfoData> {
-        self.data.signal_cloned()
-    }
-
-    /// Get the current system info snapshot.
-    pub fn get(&self) -> SysInfoData {
-        self.data.get_cloned()
-    }
-
+    /// Oldest first, as a graph draws it.
     pub fn history(&self) -> Vec<Sample> {
-        self.history.get_cloned()
+        oldest_first(&self.history.lock_ref())
     }
 
-    pub fn history_signal(&self) -> MutableSignalCloned<Vec<Sample>> {
-        self.history.signal_cloned()
+    pub fn history_signal(&self) -> impl Signal<Item = Vec<Sample>> + Unpin + use<> {
+        self.history.signal_ref(oldest_first)
     }
 }
 
 impl ManagedService for SysInfoSubscriber {
     fn name(&self) -> &'static str {
-        "Sysinfo"
+        "System Info"
     }
 
     fn lifecycle(&self) -> &Lifecycle {
@@ -173,22 +133,14 @@ impl ManagedService for SysInfoSubscriber {
     }
 
     fn memory_bytes(&self) -> usize {
-        let data = self.data.lock_ref();
-        size_of::<SysInfoData>()
-            + data
-                .disks
-                .iter()
-                .map(|disk| size_of::<DiskInfo>() + disk.mount_point.len())
-                .sum::<usize>()
-            + data.network.ip.as_ref().map_or(0, String::len)
-            + self.history.lock_ref().len() * size_of::<Sample>()
+        crate::memory::memory_bytes(&self.data) + crate::memory::memory_bytes(&self.history)
     }
 
     fn start(&self) {
         let (data, history) = (self.data.clone(), self.history.clone());
         self.lifecycle
             .begin()
-            .supervise_blocking("Sysinfo", move |token| poll(&data, &history, token));
+            .supervise_blocking(self.name(), move |token| poll(&data, &history, token));
     }
 }
 
@@ -198,26 +150,14 @@ const POLL_INTERVAL: Duration = Duration::from_secs(5);
 /// 60 s at the 5 s poll.
 const HISTORY_LEN: usize = 12;
 
-fn record(history: &mut VecDeque<Sample>, sample: Sample) {
-    history.push_back(sample);
-    while history.len() > HISTORY_LEN {
-        history.pop_front();
-    }
-}
-
-/// Format speed in KB/s or MB/s.
-fn format_speed(kb_per_sec: u32) -> String {
-    if kb_per_sec >= 1000 {
-        format!("{} MB/s", kb_per_sec / 1000)
-    } else {
-        format!("{} KB/s", kb_per_sec)
-    }
+fn oldest_first(history: &History) -> Vec<Sample> {
+    history.iter().rev().copied().collect()
 }
 
 /// Poll until the run ends. Reads cannot fail, so this never retries.
 fn poll(
     data: &Mutable<SysInfoData>,
-    history: &Mutable<Vec<Sample>>,
+    history: &Mutable<History>,
     token: &RunToken,
 ) -> anyhow::Result<()> {
     let mut system = System::new();
@@ -227,7 +167,8 @@ fn poll(
     let mut last_check: Option<Instant> = None;
     let mut last_received: u64 = 0;
     let mut last_transmitted: u64 = 0;
-    let mut samples = VecDeque::with_capacity(HISTORY_LEN + 1);
+    // A restart draws a fresh minute, as before.
+    token.write(history, |history| *history = History::default());
     token.active();
 
     loop {
@@ -240,25 +181,33 @@ fn poll(
             &mut last_received,
             &mut last_transmitted,
         );
-        record(&mut samples, Sample::of(&new_data));
         token.write(history, |history| {
-            *history = samples.iter().copied().collect();
+            history.push(Sample::of(&new_data));
         });
 
-        // Only update if changed. Through the token: a stop can land during
-        // the sleep, and this thread must not publish after it.
-        if *data.lock_ref() != new_data {
-            debug!(
-                "SysInfo updated: CPU {}%, MEM {}%, TEMP {:?}°C",
-                new_data.cpu_usage, new_data.memory_usage, new_data.temperature
-            );
-            token.write(data, |data| *data = new_data);
+        // Through the token: a stop can land during the sleep, and this
+        // thread must not publish after it.
+        let line = format!(
+            "CPU {}%, MEM {}%, TEMP {:?}°C",
+            new_data.cpu_usage, new_data.memory_usage, new_data.temperature
+        );
+        if token.write(data, |data| *data = new_data) {
+            debug!("SysInfo updated: {line}");
         }
 
         if !token.sleep_blocking(POLL_INTERVAL) {
             return Ok(());
         }
     }
+}
+
+/// `part` of `whole` in whole percent, 0 for an empty whole.
+fn share(part: u64, whole: u64) -> u32 {
+    percent(Percent::from_ratio(part as f64 / whole as f64))
+}
+
+fn percent(value: Percent) -> u32 {
+    u32::from(value.round())
 }
 
 /// Fetch current system information.
@@ -277,22 +226,13 @@ fn fetch_system_info(
     disks.refresh(true);
     networks.refresh(true);
 
-    let cpu_usage = system.global_cpu_usage().floor() as u32;
+    let cpu_usage = percent(Percent::new(f64::from(system.global_cpu_usage())));
 
-    let total_memory = system.total_memory() as f64;
-    let available_memory = system.available_memory() as f64;
-    let used_memory = total_memory - available_memory;
-    let memory_usage = ((used_memory / total_memory) * 100.0) as u32;
-    let memory_total_gb = total_memory / 1_073_741_824.0; // bytes to GB
-    let memory_used_gb = used_memory / 1_073_741_824.0;
-
-    let total_swap = system.total_swap() as f64;
-    let free_swap = system.free_swap() as f64;
-    let swap_usage = if total_swap > 0.0 {
-        (((total_swap - free_swap) / total_swap) * 100.0) as u32
-    } else {
-        0
-    };
+    let memory_total = system.total_memory();
+    let memory_used = memory_total.saturating_sub(system.available_memory());
+    let memory_usage = share(memory_used, memory_total);
+    let total_swap = system.total_swap();
+    let swap_usage = share(total_swap.saturating_sub(system.free_swap()), total_swap);
 
     // Try common temperature sensors
     let temperature = components
@@ -310,14 +250,13 @@ fn fetch_system_info(
         .iter()
         .filter(|d| !d.is_removable() && d.total_space() > 0)
         .map(|d| {
-            let total = d.total_space() as f64;
-            let available = d.available_space() as f64;
-            let used = total - available;
+            let total = d.total_space();
+            let used = total.saturating_sub(d.available_space());
             DiskInfo {
                 mount_point: d.mount_point().to_string_lossy().to_string(),
-                usage_percent: ((used / total) * 100.0) as u32,
-                total_gb: total / 1_073_741_824.0,
-                used_gb: used / 1_073_741_824.0,
+                usage_percent: share(used, total),
+                total,
+                used,
             }
         })
         .collect();
@@ -365,8 +304,8 @@ fn fetch_system_info(
     SysInfoData {
         cpu_usage,
         memory_usage,
-        memory_total_gb,
-        memory_used_gb,
+        memory_total,
+        memory_used,
         swap_usage,
         temperature,
         disks: disk_data,
@@ -384,18 +323,16 @@ mod tests {
 
     #[test]
     fn the_history_keeps_the_last_minute() {
-        let mut history = VecDeque::new();
+        let mut history = History::default();
         for cpu_usage in 0..100 {
-            record(
-                &mut history,
-                Sample {
-                    cpu_usage,
-                    ..Sample::default()
-                },
-            );
+            history.push(Sample {
+                cpu_usage,
+                ..Sample::default()
+            });
         }
-        assert_eq!(history.len(), HISTORY_LEN);
-        assert_eq!(history.back().map(|s| s.cpu_usage), Some(99));
+        let oldest_first = oldest_first(&history);
+        assert_eq!(oldest_first.len(), HISTORY_LEN);
+        assert_eq!(oldest_first.last().map(|s| s.cpu_usage), Some(99));
         assert_eq!(HISTORY_LEN, 12);
     }
 }

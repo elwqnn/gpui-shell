@@ -3,7 +3,7 @@
 use std::rc::Rc;
 
 use gpui::{App, Div};
-use ui::patterns::Handler;
+use ui::Handler;
 use ui::patterns::control_center::{PowerActions, power_card};
 
 use crate::config::ActiveConfig;
@@ -30,35 +30,7 @@ fn run_power_command(command: String) {
         return;
     }
 
-    std::thread::spawn(move || {
-        if let Err(err) = std::process::Command::new("sh")
-            .args(["-c", &command])
-            .spawn()
-        {
-            tracing::warn!("Failed to run power action '{}': {}", command, err);
-        }
-    });
-}
-
-/// Format time remaining for battery
-pub(crate) fn format_time_remaining(battery: &services::BatteryData) -> Option<String> {
-    let duration = if battery.is_charging() {
-        battery.time_to_full.as_ref()
-    } else {
-        battery.time_to_empty.as_ref()
-    };
-
-    let seconds = duration?.as_secs();
-    if seconds == 0 {
-        return None;
+    if let Err(err) = services::process::spawn("sh", &["-c", &command]) {
+        tracing::warn!("Failed to run power action '{}': {}", command, err);
     }
-
-    let hours = seconds / 3600;
-    let minutes = (seconds % 3600) / 60;
-
-    Some(if hours > 0 {
-        format!("{}h {}m", hours, minutes)
-    } else {
-        format!("{}m", minutes)
-    })
 }

@@ -1,54 +1,51 @@
-pub mod config;
 mod eval;
 
-use std::collections::VecDeque;
+use gpui::{App, AppContext, ClipboardItem, Context, Global, SharedString};
+use ui::{IconName, Level};
 
-use gpui::{App, ClipboardItem, Context, Global, SharedString};
-use ui::{ChipStyle, IconName};
-
-use self::config::CalculatorConfig;
 use self::eval::{Evaluation, evaluate, format_number};
 use crate::launcher::action::{Action, ActionPanel, Outcome};
 use crate::launcher::content::{
     Content, EmptyView, Hero, Inspector, Item, Lead, List, Meta, Section, action_rows,
 };
-use crate::launcher::page::{LauncherPage, ModuleDescriptor, ModuleMeta};
+use crate::launcher::modules::config::schema::Field;
+use crate::launcher::page::{Descriptor, LauncherPage, Module, Page, Search};
 
 const GLYPH: IconName = IconName::GlyphSoftCross;
 const HISTORY: usize = 20;
 
-pub fn descriptor(config: &CalculatorConfig) -> ModuleDescriptor {
-    let prefix = config.prefix.clone();
-    ModuleDescriptor::new(
-        ModuleMeta {
-            id: "calculator",
-            prefix: config.prefix.clone().into(),
-            aliases: config.aliases.clone(),
-            name: "Calculator",
-            icon: GLYPH,
-            description: "Evaluate arithmetic: + - * / % ^ ( )",
-        },
-        move |_| CalculatorModule {
-            prefix: prefix.clone(),
-        },
-    )
+impl Module for CalculatorModule {
+    const DESCRIPTOR: Descriptor = Descriptor {
+        id: "calculator",
+        name: "Calculator",
+        icon: GLYPH,
+        description: "Evaluate arithmetic: + - * / % ^ ( )",
+        prefix: "=",
+        aliases: &[],
+        fallback: false,
+        search: Some(Search {
+            position: 1,
+            rows: 1,
+        }),
+        build: |_, cx| Page::new(cx.new(|_| CalculatorModule)),
+        preview: None,
+        keys: |c| c.calculator.get(),
+        settings: |d| Field::nested(d.id, d.name, |c| &c.calculator, |c| &mut c.calculator),
+    };
 }
 
 #[derive(Default)]
-struct History(VecDeque<(String, String)>);
+struct History(services::Recent<(String, String), HISTORY>);
 
 impl Global for History {}
 
 fn remember(expression: String, result: String, cx: &mut App) {
-    let history = &mut cx.default_global::<History>().0;
-    history.retain(|(seen, _)| *seen != expression);
-    history.push_front((expression, result));
-    history.truncate(HISTORY);
+    cx.default_global::<History>()
+        .0
+        .push_by((expression, result), |old, new| old.0 == new.0);
 }
 
-pub struct CalculatorModule {
-    prefix: String,
-}
+pub struct CalculatorModule;
 
 fn copy_result(expression: String, result: String) -> Action {
     Action::new("Copy Result", move |_, cx| {
@@ -63,7 +60,7 @@ fn inspector(expression: &str, eval: &Evaluation) -> Inspector {
     let Ok(value) = eval.result else {
         let error = eval.result.err().unwrap_or("Error");
         return Inspector::new(error)
-            .tag("error", ChipStyle::Error)
+            .tag("error", Level::Error)
             .subtitle(format!("In {expression}"));
     };
     let result = format_number(value);
@@ -173,20 +170,19 @@ impl LauncherPage for CalculatorModule {
 
         let history = cx
             .try_global::<History>()
-            .map(|history| history.0.clone())
+            .map(|history| history.0.to_vec())
             .unwrap_or_default();
-        let prefix = self.prefix.clone();
         list.section(
             Section::new("History").items(history.into_iter().enumerate().map(
                 |(ix, (expression, result))| {
-                    let query = format!("{prefix}{expression}");
                     Item::new(format!("history:{ix}"), expression.clone())
                         .icon(Lead::glyph(GLYPH))
                         .meta(Meta::text(result.clone()))
                         .inspector(inspector_for_history(&expression))
                         .action(
-                            Action::new("Use Expression", move |_, _| {
-                                Outcome::SetQuery(query.clone())
+                            Action::new("Use Expression", {
+                                let expression = expression.clone();
+                                move |_, _| Outcome::open::<CalculatorModule>(expression.clone())
                             })
                             .icon(IconName::CornerDownLeft),
                         )

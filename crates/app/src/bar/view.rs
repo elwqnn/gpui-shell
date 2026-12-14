@@ -3,19 +3,18 @@
 //! This module provides a configurable shell bar for any screen edge.
 
 use futures::StreamExt;
+use futures_signals::map_ref;
 use futures_signals::signal::SignalExt;
-use gpui::{
-    AnyElement, App, Bounds, Context, DisplayId, Size, Task, Window, WindowBackgroundAppearance,
-    WindowBounds, WindowHandle, WindowKind, WindowOptions, layer_shell::*, point, prelude::*, px,
-};
+use gpui::{AnyElement, App, Context, DisplayId, Pixels, Size, Task, Window, prelude::*, px};
 use ui::ActiveTheme;
 use ui::patterns::bar::parts;
 
-use super::config::{BarItem, BarPosition, BarStyle};
+use super::config::{BarItem, BarStyle};
 use super::modules::{self, BarCtx, Widget};
 use crate::config::{ActiveConfig, ConfigSignals};
 use crate::state::watch;
-use crate::windows::{open_window, replace_windows};
+use crate::windows::{Placement, ShellWindows, SurfaceKind, edge_anchor};
+use ui::patterns::BarEdge;
 
 /// One of the bar's three widget lists, kept with the entries it was built from.
 struct Section {
@@ -68,7 +67,7 @@ impl Section {
 
 /// The main bar view.
 struct Bar {
-    position: BarPosition,
+    position: BarEdge,
     start: Section,
     center: Section,
     end: Section,
@@ -110,21 +109,17 @@ impl Render for Bar {
         }
 
         // The window keeps its edge until the layout signal reopens it.
-        let edge = self.position.edge();
+        let edge = self.position;
         ui::patterns::BarSpec { edge, ..spec }
-            .surface(&ctx)
+            .surface(&ctx, cx.theme().tokens())
             .start(self.start.render(&ctx, false, cx))
             .center(self.center.render(&ctx, true, cx))
             .end(self.end.render(&ctx, false, cx))
     }
 }
 
-/// Returns window options for the bar.
-pub fn window_options(
-    // config: &BarConfig,
-    display_id: Option<DisplayId>,
-    cx: &App,
-) -> WindowOptions {
+/// Where the bar window goes on `display_id`.
+fn placement(display_id: Option<DisplayId>, cx: &App) -> Placement {
     // The bar spans the screen on its long axis, so it needs the real
     // logical screen extent. `PlatformDisplay::bounds()` does not give it:
     // gpui derives those from the integer `wl_output.scale`, and Wayland's
@@ -136,72 +131,58 @@ pub fn window_options(
     // between the anchors would be the protocol-blessed alternative, but
     // gpui sets a `wp_viewport` destination from these bounds before the
     // configure arrives, and a zero there is a protocol error.
-    let display_size = crate::state::display_extent(display_id, cx);
-    let config = cx.config();
-    let half = f32::from(crate::state::max_zone(
-        display_id,
-        config.bar.is_vertical(),
-        cx,
-    ));
+    let extent = crate::state::display_extent(display_id, cx);
+    let bar = &cx.config().bar;
+    let half = f32::from(crate::state::max_zone(display_id, bar.is_vertical(), cx));
     // A floating bar keeps `gap` from every edge, so it is that much shorter at both ends.
-    let (gap, thickness) = config.bar.fit(half);
+    let (gap, thickness) = bar.fit(half);
     let thickness = px(thickness);
-    let length = |extent: gpui::Pixels| (extent - px(gap * 2.)).max(px(1.));
-    let (window_size, anchor) = match config.bar.position {
-        BarPosition::Left => (
-            Size::new(thickness, length(display_size.height)),
-            Anchor::LEFT | Anchor::TOP | Anchor::BOTTOM,
-        ),
-        BarPosition::Right => (
-            Size::new(thickness, length(display_size.height)),
-            Anchor::RIGHT | Anchor::TOP | Anchor::BOTTOM,
-        ),
-        BarPosition::Top => (
-            Size::new(length(display_size.width), thickness),
-            Anchor::LEFT | Anchor::RIGHT | Anchor::TOP,
-        ),
-        BarPosition::Bottom => (
-            Size::new(length(display_size.width), thickness),
-            Anchor::LEFT | Anchor::RIGHT | Anchor::BOTTOM,
-        ),
-    };
-
-    WindowOptions {
-        display_id,
-        titlebar: None,
-        window_bounds: Some(WindowBounds::Windowed(Bounds {
-            origin: point(px(0.), px(0.)),
-            size: window_size,
-        })),
-        app_id: Some("gpuishell-bar".to_string()),
-        window_background: WindowBackgroundAppearance::Transparent,
-        kind: WindowKind::LayerShell(LayerShellOptions {
-            namespace: "bar".to_string(),
-            layer: Layer::Top,
-            anchor,
-            // Compositors add the margin on the anchored edge to this zone.
-            exclusive_zone: Some(thickness),
-            margin: (gap > 0.).then(|| (px(gap), px(gap), px(gap), px(gap))),
-            keyboard_interactivity: KeyboardInteractivity::None,
-            ..Default::default()
-        }),
-        ..Default::default()
+    let length = |extent: Pixels| (extent - px(gap * 2.)).max(px(1.));
+    Placement {
+        size: if bar.is_vertical() {
+            Size::new(thickness, length(extent.height))
+        } else {
+            Size::new(length(extent.width), thickness)
+        },
+        anchor: edge_anchor(bar.position, None),
+        margin: (gap > 0.).then_some((px(gap), px(gap), px(gap), px(gap))),
+        // Compositors add the margin on the anchored edge to this zone.
+        exclusive_zone: Some(thickness),
     }
 }
 
-/// Initialize the bar using the current global config.
+/// What reopens the frame, bar and dock windows: their anchors, exclusive
+/// zones, margins and outputs. Each window applies the rest in place.
+#[derive(PartialEq)]
+struct EdgeLayout {
+    frame: crate::frame::Layout,
+    bar: (BarEdge, f32, f32, Option<f32>),
+    dock: crate::dock::Layout,
+}
+
+impl EdgeLayout {
+    fn new(config: &crate::config::Config) -> Self {
+        let bar = &config.bar;
+        let spec = bar.spec();
+        let gap = (bar.style == BarStyle::Floating).then(|| spec.floating_gap());
+        Self {
+            frame: crate::frame::Layout::new(config),
+            bar: (bar.position, spec.size(), spec.depth(), gap),
+            dock: crate::dock::Layout::new(&config.dock),
+        }
+    }
+}
+
+/// Open the frame, bar and dock, and reopen them when their layout changes.
 pub fn init(cx: &mut App) {
-    // Only the anchor, exclusive zone and margins need new windows; `Bar`
-    // applies the rest in place.
-    let layout = ConfigSignals::global(cx)
-        .bar
-        .signal_ref(|bar| {
-            let spec = bar.spec();
-            let gap = (bar.style == BarStyle::Floating).then(|| spec.floating_gap());
-            (bar.position, spec.size(), spec.depth(), gap)
-        })
-        .dedupe()
-        .to_stream();
+    let signals = ConfigSignals::global(cx);
+    let changes = map_ref! {
+        let _bar = signals.bar.signal_cloned(),
+        let _dock = signals.dock.signal_cloned(),
+        let _frame = signals.frame.signal_cloned(),
+        let _panels = signals.panels.signal_cloned() => ()
+    }
+    .to_stream();
 
     cx.spawn(async move |cx| {
         // Small delay to allow Wayland to enumerate displays
@@ -209,73 +190,48 @@ pub fn init(cx: &mut App) {
             .timer(std::time::Duration::from_millis(100))
             .await;
 
-        tracing::info!("Bar opened");
+        tracing::info!("Opening the edge windows");
+        let (opening, mut current) =
+            cx.update(|cx| (open_frame_and_bar(cx), EdgeLayout::new(cx.config())));
+        opening.await;
+        // The dock opens whether the bar did or not.
+        cx.update(crate::dock::reload);
 
-        // Frame strips first, so a floating bar sits inside the frame; the
-        // dock last, so it sits beside the bar. See `reload`.
-        cx.update(|cx| {
-            crate::frame::reopen(cx);
-            open_all_bar_windows(cx).into_iter().for_each(Task::detach);
-            crate::dock::reload(cx);
-        });
-
-        let mut layout = layout.skip(1);
-        while layout.next().await.is_some() {
-            tracing::info!("Bar layout changed; reopening bar windows");
-            cx.update(reload);
+        let mut changes = Box::pin(changes.skip(1));
+        while changes.next().await.is_some() {
+            cx.update(|cx| {
+                let next = EdgeLayout::new(cx.config());
+                if next.frame != current.frame || next.bar != current.bar {
+                    tracing::info!("Bar layout changed; reopening the edge windows");
+                    reload(cx);
+                } else if next.dock != current.dock {
+                    tracing::info!("Dock layout changed; reopening dock windows");
+                    crate::dock::reload(cx);
+                }
+                current = next;
+            });
         }
     })
     .detach();
 }
 
-/// Open the bar with custom configuration.
-fn open_with_config(
-    display_id: Option<DisplayId>,
-    cx: &mut App,
-) -> Task<Option<WindowHandle<Bar>>> {
-    open_window(
-        cx,
-        "bar",
-        window_options(display_id, cx),
-        move |window, cx| {
-            crate::state::record_window_display(window.window_handle(), display_id, cx);
-            cx.new(Bar::new)
-        },
-    )
-}
-
-fn open_all_bar_windows(cx: &mut App) -> Vec<Task<Option<WindowHandle<Bar>>>> {
-    let displays = cx.displays();
-    if displays.is_empty() {
-        tracing::info!("No displays found, opening bar on default display");
-        return vec![open_with_config(None, cx)];
-    }
-    tracing::info!("Opening bar on {} displays", displays.len());
-    displays
-        .iter()
-        .map(|d| {
-            tracing::info!("Opening bar on display {:?}", d.id());
-            open_with_config(Some(d.id()), cx)
-        })
-        .collect()
-}
-
-/// Rebuild all bar windows using the latest config.
 /// Reopen the shell's edge windows in layout order. Compositors hand out
 /// exclusive zones in creation order (niri) or by layer (Hyprland), so the
 /// frame's strips go first, then the bar, then the dock: each is laid out
 /// inside what came before it.
 pub fn reload(cx: &mut App) {
-    crate::frame::reopen(cx);
-    let opening = open_all_bar_windows(cx);
+    let opening = open_frame_and_bar(cx);
     cx.spawn(async move |cx| {
-        if !replace_windows(opening, cx).await {
-            tracing::warn!(
-                "Bar reload skipped closing old windows because no new bar window opened"
-            );
-            return;
+        if opening.await {
+            cx.update(crate::dock::reload);
         }
-        cx.update(crate::dock::reload);
     })
     .detach();
+}
+
+/// Whether a bar opened.
+fn open_frame_and_bar(cx: &mut App) -> Task<bool> {
+    crate::frame::reopen(cx);
+    let kind = SurfaceKind::BAR;
+    ShellWindows::sync(cx, kind, kind.displays, placement, |_, cx| Bar::new(cx))
 }

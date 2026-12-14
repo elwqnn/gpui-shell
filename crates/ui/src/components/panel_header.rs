@@ -53,7 +53,7 @@ impl RenderOnce for PanelHeader {
                 div()
                     .flex_1()
                     .min_w_0()
-                    .child(Label::new(self.title).role(TextRole::Title).truncate()),
+                    .child(Label::new(self.title).size(TextRole::Title).truncate()),
             )
             .child(h_flex().flex_none().children(self.trailing))
     }

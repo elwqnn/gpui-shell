@@ -10,7 +10,7 @@
 //! by [`crate::init`] under the `Menu` key context. No submenus, no filter.
 use std::rc::Rc;
 
-use crate::theme::{ActiveTheme, Color, Radius, Spacing, TextRole, dimension, motion};
+use crate::theme::{ActiveTheme, Color, Radius, Spacing, TextRole, dimension};
 use gpui::{
     AnyElement, App, ClickEvent, Context, DismissEvent, ElementId, Entity, EventEmitter,
     FocusHandle, Focusable, IntoElement, ParentElement, Pixels, Render, RenderOnce, SharedString,
@@ -18,13 +18,16 @@ use gpui::{
 };
 use smallvec::SmallVec;
 
+use crate::components::disclosure::Expands;
 use crate::components::divider::Divider;
 use crate::components::icon::{Icon, IconName, IconSize};
+use crate::components::keybinding::KeyBinding;
 use crate::components::label::{Label, LabelCommon};
+use crate::components::list::{RowLook, step_selection};
 use crate::components::popover::Popover;
 use crate::components::section_label::SectionLabel;
 use crate::components::stack::{h_flex, v_flex};
-use crate::traits::{ClickHandler, DismissHandler};
+use crate::traits::{ClickHandler, Handler, ToggleState};
 
 // -----------------------------------------------------------------------
 // Actions
@@ -55,7 +58,7 @@ pub enum MenuItem {
         icon: Option<IconName>,
         keybinding: Option<Vec<SharedString>>,
         disabled: bool,
-        on_click: Option<DismissHandler>,
+        on_click: Option<Handler>,
     },
     /// A non-interactive header row, used to title a group of entries.
     Header(SharedString),
@@ -210,17 +213,13 @@ impl Menu {
     // Selection helpers
     // ------------------------------------------------------------------
 
-    fn first_selectable(&self) -> Option<usize> {
-        self.items.iter().position(MenuItem::is_selectable)
-    }
-
-    fn last_selectable(&self) -> Option<usize> {
-        self.items
-            .iter()
-            .enumerate()
-            .rev()
-            .find(|(_, item)| item.is_selectable())
-            .map(|(ix, _)| ix)
+    fn step(&mut self, current: Option<usize>, forward: bool, cx: &mut Context<Self>) {
+        let items = &self.items;
+        let selectable = |ix: usize| items[ix].is_selectable();
+        if let Some(ix) = step_selection(current, items.len(), forward, selectable) {
+            self.selected_index = Some(ix);
+            cx.notify();
+        }
     }
 
     // ------------------------------------------------------------------
@@ -228,31 +227,15 @@ impl Menu {
     // ------------------------------------------------------------------
 
     pub fn select_first(&mut self, _: &SelectFirst, _window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(ix) = self.first_selectable() {
-            self.selected_index = Some(ix);
-            cx.notify();
-        }
+        self.step(None, true, cx);
     }
 
     pub fn select_last(&mut self, _: &SelectLast, _window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(ix) = self.last_selectable() {
-            self.selected_index = Some(ix);
-            cx.notify();
-        }
+        self.step(None, false, cx);
     }
 
     pub fn select_next(&mut self, _: &SelectNext, _window: &mut Window, cx: &mut Context<Self>) {
-        let start = self.selected_index.map(|i| i + 1).unwrap_or(0);
-        let next = (start..self.items.len()).find(|&i| {
-            self.items
-                .get(i)
-                .map(MenuItem::is_selectable)
-                .unwrap_or(false)
-        });
-        if let Some(ix) = next.or_else(|| self.first_selectable()) {
-            self.selected_index = Some(ix);
-            cx.notify();
-        }
+        self.step(self.selected_index, true, cx);
     }
 
     pub fn select_previous(
@@ -261,18 +244,7 @@ impl Menu {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let prev = self.selected_index.and_then(|cur| {
-            (0..cur).rev().find(|&i| {
-                self.items
-                    .get(i)
-                    .map(MenuItem::is_selectable)
-                    .unwrap_or(false)
-            })
-        });
-        if let Some(ix) = prev.or_else(|| self.last_selectable()) {
-            self.selected_index = Some(ix);
-            cx.notify();
-        }
+        self.step(self.selected_index, false, cx);
     }
 
     pub fn confirm(&mut self, _: &Confirm, window: &mut Window, cx: &mut Context<Self>) {
@@ -337,7 +309,7 @@ impl Render for Menu {
                         row = row.icon(*icon);
                     }
                     if let Some(keys) = keybinding {
-                        row = row.shortcut(keys.join(" "));
+                        row = row.shortcut(KeyBinding::new(keys.iter().cloned()));
                     }
                     if let Some(handler) = on_click.clone().filter(|_| !*disabled) {
                         let menu = cx.entity().downgrade();
@@ -373,14 +345,13 @@ impl Render for Menu {
 // MenuRow
 // -----------------------------------------------------------------------
 
+/// A row's mark, in the [`ToggleState`] a `Checkbox` or `Radio` reads.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum MenuCheck {
     #[default]
     None,
-    Check,
-    Radio,
-    RadioOff,
-    Off,
+    Check(ToggleState),
+    Radio(ToggleState),
 }
 
 /// The inset of a menu row's content; dividers between rows align to it.
@@ -395,7 +366,7 @@ pub struct MenuRow {
     label: SharedString,
     check: MenuCheck,
     icon: Option<IconName>,
-    shortcut: Option<SharedString>,
+    shortcut: Option<KeyBinding>,
     submenu: Option<bool>,
     disabled: bool,
     dimmed: bool,
@@ -429,8 +400,8 @@ impl MenuRow {
         self
     }
 
-    pub fn shortcut(mut self, shortcut: impl Into<SharedString>) -> Self {
-        self.shortcut = Some(shortcut.into());
+    pub fn shortcut(mut self, keys: KeyBinding) -> Self {
+        self.shortcut = Some(keys);
         self
     }
 
@@ -467,26 +438,24 @@ impl MenuRow {
 
 impl RenderOnce for MenuRow {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let colors = cx.theme().colors();
-        let rest = if self.selected {
-            colors.element_hover
-        } else {
-            gpui::transparent_black()
-        };
-        let hover = if self.disabled {
-            rest
-        } else {
-            colors.element_hover
+        let look = RowLook {
+            selected: self.selected,
+            fill: cx.theme().colors().element_hover,
+            interactive: !self.disabled,
+            on_hover: None,
         };
         let disabled = self.disabled;
         let dimmed = disabled || self.dimmed;
         let tone = |color: Color| if dimmed { Color::Disabled } else { color };
         let mark = match self.check {
             MenuCheck::None => None,
-            MenuCheck::Check => Some((IconName::Check, Color::Accent)),
-            MenuCheck::Radio => Some((IconName::CheckCircle, Color::Accent)),
-            MenuCheck::RadioOff => Some((IconName::Circle, Color::Muted)),
-            MenuCheck::Off => Some((IconName::Square, Color::Disabled)),
+            MenuCheck::Check(ToggleState::Selected) => Some((IconName::Check, Color::Accent)),
+            MenuCheck::Check(ToggleState::Indeterminate) => Some((IconName::Dash, Color::Accent)),
+            MenuCheck::Check(ToggleState::Unselected) => Some((IconName::Square, Color::Disabled)),
+            MenuCheck::Radio(state) if state.selected() => {
+                Some((IconName::CheckCircle, Color::Accent))
+            }
+            MenuCheck::Radio(_) => Some((IconName::Circle, Color::Muted)),
         };
 
         let row = h_flex()
@@ -516,26 +485,17 @@ impl RenderOnce for MenuRow {
             .child(
                 div().flex_1().min_w_0().child(
                     Label::new(self.label)
-                        .role(TextRole::Body)
+                        .size(TextRole::Body)
                         .color(tone(Color::Default))
                         .truncate(),
                 ),
             )
-            .when_some(self.shortcut, |this, shortcut| {
-                this.child(
-                    Label::new(shortcut)
-                        .role(TextRole::DataSm)
-                        .color(tone(Color::Muted)),
-                )
+            .when_some(self.shortcut, |this, keys| {
+                this.child(keys.inline(tone(Color::Muted)))
             })
             .when_some(self.submenu, |this, open| {
-                let icon = if open {
-                    IconName::ChevronDown
-                } else {
-                    IconName::ChevronRight
-                };
                 this.child(
-                    Icon::new(icon)
+                    Icon::new(Expands::Inline.chevron(open))
                         .size(IconSize::Medium)
                         .color(tone(Color::Muted)),
                 )
@@ -543,9 +503,7 @@ impl RenderOnce for MenuRow {
             .when_some(self.on_click.filter(|_| !disabled), |this, handler| {
                 this.on_click(move |event, window, cx| handler(event, window, cx))
             });
-        motion::hover(row, window, cx, move |this, t| {
-            this.bg(motion::mix(rest, hover, t))
-        })
+        look.apply(row, window, cx)
     }
 }
 

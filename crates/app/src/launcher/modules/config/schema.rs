@@ -163,12 +163,16 @@ impl ThemeToken {
 
 /// `token!(size.launcher_width)` for a size, `token!(whole size.bar_thickness)`
 /// for one in whole units, `token!(size.bar_padding or |t| ..)` for an
-/// optional one with its stand-in, `token!(raw surface.bar or |t| ..)` for an
-/// optional number shown as is.
+/// optional one with its stand-in, `token!(surface.bar as Bar)` for a
+/// surface's opacity and `token!(raw text.base_size)` for a number shown as is.
 macro_rules! token {
-    (raw $family:ident.$name:ident or $unset:expr) => {
+    (surface.$name:ident as $surface:ident) => {
+        $crate::launcher::modules::config::schema::token!(@ surface.$name, false, false,
+            |t: &ui::Tokens| t.surface.of(ui::Surface::$surface))
+    };
+    (raw $family:ident.$name:ident) => {
         $crate::launcher::modules::config::schema::token!(@ $family.$name, false, false,
-            |t: &ui::Tokens| t.$family.$name.unwrap_or_else(|| ($unset)(t)))
+            |t: &ui::Tokens| t.$family.$name)
     };
     ($family:ident.$name:ident or $unset:expr) => {
         $crate::launcher::modules::config::schema::token!(@ $family.$name, true, false,
@@ -273,6 +277,10 @@ pub enum Editor<S> {
         step: f64,
         integer: bool,
         unit: Option<&'static str>,
+        /// How the value reads; `None` is the number and its unit.
+        format: Option<fn(f64) -> String>,
+        /// Named values offered beside the free edit.
+        presets: &'static [(&'static str, f64)],
     },
     Text {
         lens: Lens<S, String>,
@@ -317,6 +325,8 @@ impl<S> Clone for Editor<S> {
                 step,
                 integer,
                 unit,
+                format,
+                presets,
             } => Editor::Number {
                 lens: *lens,
                 min: *min,
@@ -324,6 +334,8 @@ impl<S> Clone for Editor<S> {
                 step: *step,
                 integer: *integer,
                 unit: *unit,
+                format: *format,
+                presets,
             },
             Editor::Text { lens, hint } => Editor::Text {
                 lens: *lens,
@@ -460,11 +472,19 @@ impl<S: Editable> Field<S> {
         };
         let mut field = Self::number(token.key, label, lens);
         field.token = Some(token);
-        if token.px {
-            field.unit("px")
+        // The token's own range and step, in px for a grid size.
+        let name = token.key.trim_start_matches("tokens.");
+        let scale = if token.px {
+            f64::from(ui::tokens().grid.unit)
         } else {
-            field.range(0., 1.).step(0.05)
-        }
+            1.
+        };
+        let (lo, hi) = Tokens::range(name).unwrap_or_else(|| panic!("no token range for `{name}`"));
+        let step = if token.whole { 1. } else { Tokens::step(name) };
+        let field = field
+            .range(f64::from(lo) * scale, f64::from(hi) * scale)
+            .step(f64::from(step) * scale);
+        if token.px { field.unit("px") } else { field }
     }
 
     pub fn toggle(key: &'static str, label: &'static str, lens: Lens<S, bool>) -> Self {
@@ -483,6 +503,8 @@ impl<S: Editable> Field<S> {
                 step: 1.0,
                 integer: false,
                 unit: None,
+                format: None,
+                presets: &[],
             },
         )
     }
@@ -512,19 +534,18 @@ impl<S: Editable> Field<S> {
         key: &'static str,
         label: &'static str,
         lens: Lens<S, E>,
-        all: &[E],
-        name: fn(E) -> &'static str,
+        all: impl IntoIterator<Item = E>,
     ) -> Self
     where
-        E: Serialize + Clone + PartialEq + 'static,
+        E: Serialize + Clone + PartialEq + Into<&'static str> + 'static,
     {
-        let all: Rc<[E]> = all.into();
+        let all: Rc<[E]> = all.into_iter().collect();
         let options = all
             .iter()
             .map(|value| {
                 let chosen = value.clone();
                 ChoiceOption {
-                    label: name(value.clone()),
+                    label: value.clone().into(),
                     apply: Rc::new(move |s: &mut S| (lens.set)(s, chosen.clone())),
                     value: to_value(value),
                 }
@@ -724,6 +745,21 @@ impl<S: Editable> Field<S> {
         self
     }
 
+    pub fn format(mut self, f: fn(f64) -> String) -> Self {
+        if let Editor::Number { format, .. } = &mut self.editor {
+            *format = Some(f);
+        }
+        self
+    }
+
+    /// Named values for a number, offered beside the free edit.
+    pub fn named(mut self, values: &'static [(&'static str, f64)]) -> Self {
+        if let Editor::Number { presets, .. } = &mut self.editor {
+            *presets = values;
+        }
+        self
+    }
+
     pub fn hint(mut self, value: TextHint) -> Self {
         if let Editor::Text { hint, .. } = &mut self.editor {
             *hint = value;
@@ -752,17 +788,7 @@ impl<S: Editable> Field<S> {
     pub fn display(&self, section: &S) -> String {
         match &self.editor {
             Editor::Toggle(lens) => if (lens.get)(section) { "on" } else { "off" }.into(),
-            Editor::Number {
-                lens,
-                integer,
-                unit,
-                ..
-            } => {
-                let value = self
-                    .token
-                    .map_or_else(|| (lens.get)(section), ThemeToken::value);
-                number_text(value, *integer, *unit)
-            }
+            Editor::Number { .. } => self.number_text(self.number_value(section)),
             Editor::Text { lens, .. } => (lens.get)(section),
             Editor::Choice {
                 current, options, ..
@@ -778,9 +804,7 @@ impl<S: Editable> Field<S> {
     /// The default as the row would show it.
     pub fn display_default(&self) -> String {
         match (&self.editor, self.token) {
-            (Editor::Number { integer, unit, .. }, Some(token)) => {
-                number_text(token.default_value(), *integer, *unit)
-            }
+            (Editor::Number { .. }, Some(token)) => self.number_text(token.default_value()),
             // A preset's stock is its first: the default struct may match none.
             (
                 Editor::Choice {
@@ -793,6 +817,60 @@ impl<S: Editable> Field<S> {
                 .first()
                 .map_or_else(String::new, |o| o.label.to_string()),
             _ => self.display(&S::default()),
+        }
+    }
+
+    /// A number field's value, its token's when it has one; 0 for any other field.
+    pub fn number_value(&self, section: &S) -> f64 {
+        match (self.token, &self.editor) {
+            (Some(token), _) => token.value(),
+            (None, Editor::Number { lens, .. }) => (lens.get)(section),
+            _ => 0.,
+        }
+    }
+
+    /// The text an Edit page starts from: a number as itself, without its
+    /// unit or format, so the page parses it back.
+    pub fn input_text(&self, section: &S) -> String {
+        match &self.editor {
+            Editor::Number { .. } => trim_float(self.number_value(section)),
+            _ => self.display(section),
+        }
+    }
+
+    /// One step up (`1.`) or down (`-1.`) from the value, on the step grid
+    /// and in range.
+    pub fn stepped(&self, section: &S, direction: f64) -> Option<f64> {
+        let Editor::Number { min, max, step, .. } = &self.editor else {
+            return None;
+        };
+        let value = self.number_value(section) + step * direction;
+        Some(((value / step).round() * step).clamp(*min, *max))
+    }
+
+    /// Set a number field: its token in theme.toml, or its key.
+    pub fn set_number(&self, path: &ConfigPath<S>, value: f64, cx: &mut App) {
+        let Editor::Number { lens, .. } = &self.editor else {
+            unreachable!("set_number on a field that is not a number: {}", self.key);
+        };
+        match self.token {
+            Some(token) => ThemeToken::write(&[(token, Some(value))], cx),
+            None => {
+                let lens = *lens;
+                path.write(self, |s| (lens.set)(s, value), cx);
+            }
+        }
+    }
+
+    /// `value` as this number field reads it.
+    pub fn number_text(&self, value: f64) -> String {
+        match &self.editor {
+            Editor::Number {
+                format: Some(format),
+                ..
+            } => format(value),
+            Editor::Number { integer, unit, .. } => number_text(value, *integer, *unit),
+            _ => trim_float(value),
         }
     }
 
@@ -1114,7 +1192,7 @@ mod tests {
             ConfigPath::root().field_key(&size),
             "tokens.size.bar_thickness"
         );
-        let opacity = token!(raw surface.bar or |t: &Tokens| t.surface.opacity);
+        let opacity = token!(surface.bar as Bar);
         assert_eq!(opacity.default_value(), f64::from(tokens.surface.opacity));
         // 37 px is not a whole unit: the bar would render 36 and the row show 37.
         assert_eq!(token!(whole size.bar_thickness).stored(37., 4.), 9.);

@@ -1,21 +1,22 @@
-pub mod config;
-
 use std::time::{Duration, SystemTime};
 
-use gpui::{App, Context, Rgba, SharedString};
-use services::{
-    ClipContent, ClipEntry, ClipboardCommand, ManagedService, ServiceMode, ServiceStatus,
-};
-use ui::IconName;
+use strum::IntoEnumIterator;
 
-use self::config::ClipboardConfig;
+use gpui::{App, AppContext, Context, Rgba, SharedString};
+use services::{
+    ClipContent, ClipEntry, ClipboardCommand, ClipboardData, ManagedService, ServiceMode,
+    ServiceStatus,
+};
+use ui::{IconName, format};
+
 use crate::launcher::action::{Action, ActionPanel, Outcome};
 use crate::launcher::content::{
-    Content, EmptyView, Facet, Facets, Hero, Inspector, Item, Lead, List, Meta, Related,
-    RelatedRow, Section, action_rows, age, age_ago,
+    Content, EmptyView, Facets, Filter, Hero, Inspector, Item, Lead, List, Meta, Related,
+    RelatedRow, Section, action_rows,
 };
-use crate::launcher::page::{LauncherPage, ModuleDescriptor, ModuleMeta};
-use crate::state::{AppState, watch};
+use crate::launcher::modules::config::schema::Field;
+use crate::launcher::page::{Descriptor, LauncherPage, Module, ModuleMeta, Page, Search};
+use crate::state::{AppState, Watched, watch};
 
 const GLYPH: IconName = IconName::GlyphDash;
 /// Characters of an entry the search sees and the preview shows.
@@ -26,19 +27,24 @@ const PREVIEW_LINES: usize = 5;
 const TITLE_CHARS: usize = 120;
 const PREVIEW_CLIPS: usize = 3;
 
-pub fn descriptor(config: &ClipboardConfig) -> ModuleDescriptor {
-    ModuleDescriptor::new(
-        ModuleMeta {
-            id: "clipboard",
-            prefix: config.prefix.clone().into(),
-            aliases: config.aliases.clone(),
-            name: "Clipboard",
-            icon: GLYPH,
-            description: "Search clipboard history, text and images",
-        },
-        ClipboardModule::new,
-    )
-    .preview(preview)
+impl Module for ClipboardModule {
+    const DESCRIPTOR: Descriptor = Descriptor {
+        id: "clipboard",
+        name: "Clipboard",
+        icon: GLYPH,
+        description: "Search clipboard history, text and images",
+        prefix: ";clip",
+        aliases: &[";c"],
+        fallback: false,
+        search: Some(Search {
+            position: 4,
+            rows: 3,
+        }),
+        build: |_, cx| Page::new(cx.new(ClipboardModule::new)),
+        preview: Some(preview),
+        keys: |c| c.clipboard.get(),
+        settings: |d| Field::nested(d.id, d.name, |c| &c.clipboard, |c| &mut c.clipboard),
+    };
 }
 
 fn preview(meta: &ModuleMeta, cx: &App) -> Inspector {
@@ -50,7 +56,7 @@ fn preview(meta: &ModuleMeta, cx: &App) -> Inspector {
         };
         let row = RelatedRow::new(title(entry))
             .lead(Lead::glyph(lead))
-            .meta(Meta::text(age(entry.copied_at)));
+            .meta(Meta::since(entry.copied_at));
         match actions(entry).iter().next() {
             Some(copy) => row.action(copy.clone()),
             None => row,
@@ -61,63 +67,38 @@ fn preview(meta: &ModuleMeta, cx: &App) -> Inspector {
         .related(Related::new("Last copied").rows(rows))
 }
 
-#[derive(Clone, Copy, PartialEq)]
-enum Filter {
-    All,
+/// What a clipboard facet narrows to.
+#[derive(Clone, Copy, PartialEq, strum::IntoStaticStr, strum::EnumIter)]
+enum Kind {
     Text,
     Images,
 }
 
-impl Filter {
-    const ALL: [Filter; 3] = [Filter::All, Filter::Text, Filter::Images];
-
-    fn value(self) -> &'static str {
-        match self {
-            Filter::All => "all",
-            Filter::Text => "text",
-            Filter::Images => "images",
+impl Kind {
+    fn of(entry: &ClipEntry) -> Self {
+        match entry.content {
+            ClipContent::Image { .. } => Kind::Images,
+            ClipContent::Text(_) | ClipContent::Files(_) => Kind::Text,
         }
-    }
-
-    fn title(self) -> &'static str {
-        match self {
-            Filter::All => "All",
-            Filter::Text => "Text",
-            Filter::Images => "Images",
-        }
-    }
-
-    fn keeps(self, entry: &ClipEntry) -> bool {
-        matches!(
-            (self, &entry.content),
-            (Filter::All, _)
-                | (Filter::Text, ClipContent::Text(_) | ClipContent::Files(_))
-                | (Filter::Images, ClipContent::Image { .. })
-        )
     }
 }
 
 pub struct ClipboardModule {
-    entries: Vec<ClipEntry>,
+    clips: Watched<ClipboardData>,
     status: ServiceStatus,
-    filter: Filter,
+    filter: Filter<Kind>,
 }
 
 impl ClipboardModule {
     fn new(cx: &mut Context<Self>) -> Self {
         let service = AppState::clipboard(cx);
-        let (entries, status) = (service.get().entries, service.status());
-        let (data, status_signal) = (service.subscribe(), service.status_signal());
-        watch(cx, data, |this, data, cx| {
-            this.entries = data.entries;
-            cx.notify();
-        });
+        let (status, status_signal) = (service.status(), service.status_signal());
         watch(cx, status_signal, |this, status, cx| {
             this.status = status;
             cx.notify();
         });
         Self {
-            entries,
+            clips: Watched::new(cx, AppState::clipboard, |this| &mut this.clips),
             status,
             filter: Filter::All,
         }
@@ -131,26 +112,23 @@ impl ClipboardModule {
                 EmptyView::new("Clipboard service is off")
                     .description("Start it from the services module")
             }
-            _ if self.entries.is_empty() => EmptyView::new("Nothing copied yet")
+            _ if self.clips.entries.is_empty() => EmptyView::new("Nothing copied yet")
                 .description("Text and images you copy show up here"),
             _ => EmptyView::new("No matching entries"),
         }
     }
 
     fn facets(&self, cx: &Context<Self>) -> Facets {
-        Facets::new(self.filter.value(), cx, |this, value, _, cx| {
-            if let Some(filter) = Filter::ALL
-                .into_iter()
-                .find(|f| f.value() == value.as_ref())
-            {
+        let entries = &self.clips.entries;
+        self.filter.facets(
+            Kind::iter(),
+            |filter| entries.iter().filter(|e| filter.keeps(Kind::of(e))).count(),
+            cx,
+            |this, filter, cx| {
                 this.filter = filter;
                 cx.notify();
-            }
-        })
-        .items(Filter::ALL.into_iter().map(|filter| {
-            let count = self.entries.iter().filter(|e| filter.keeps(e)).count();
-            Facet::new(filter.value(), filter.title(), count)
-        }))
+            },
+        )
     }
 }
 
@@ -174,7 +152,8 @@ impl LauncherPage for ClipboardModule {
         let owner = cx.entity_id();
         Some(
             Section::new("Clipboard").items(
-                self.entries
+                self.clips
+                    .entries
                     .iter()
                     .map(|entry| item(entry, owner, false, UNIVERSAL_CHARS)),
             ),
@@ -182,14 +161,14 @@ impl LauncherPage for ClipboardModule {
     }
 
     fn content(&mut self, _query: &str, cx: &mut Context<Self>) -> Content {
-        let view_actions = if self.entries.is_empty() {
+        let view_actions = if self.clips.entries.is_empty() {
             ActionPanel::new()
         } else {
             ActionPanel::new().action(clear_action())
         };
         let owner = cx.entity_id();
         let mut list = List::new()
-            .grid(self.filter == Filter::Images)
+            .grid(self.filter == Filter::Only(Kind::Images))
             .placeholder("Search clipboard…")
             .unit("clip")
             .loading(self.status == ServiceStatus::Initializing)
@@ -198,10 +177,20 @@ impl LauncherPage for ClipboardModule {
             .actions(view_actions);
         for section in ["Today", "Yesterday", "Earlier"] {
             let items = self
+                .clips
                 .entries
                 .iter()
-                .filter(|entry| self.filter.keeps(entry) && day(entry.copied_at) == section)
-                .map(|entry| item(entry, owner, self.filter == Filter::Images, SEARCHED_CHARS));
+                .filter(|entry| {
+                    self.filter.keeps(Kind::of(entry)) && day(entry.copied_at) == section
+                })
+                .map(|entry| {
+                    item(
+                        entry,
+                        owner,
+                        self.filter == Filter::Only(Kind::Images),
+                        SEARCHED_CHARS,
+                    )
+                });
             list = list.section(Section::new(section).items(items));
         }
         list
@@ -211,25 +200,28 @@ impl LauncherPage for ClipboardModule {
 fn item(entry: &ClipEntry, owner: gpui::EntityId, grid: bool, searched: usize) -> Item {
     let actions = actions(entry);
     let shown = entry.clone();
-    let item = Item::new(entry.id.to_string(), title(entry))
-        .meta(Meta::text(age(entry.copied_at)))
-        .inspect({
-            let actions = actions.clone();
-            move |_| inspector(&shown, owner, &actions)
-        })
-        .actions(actions);
+    let item = Item::recent(
+        entry.id.to_string(),
+        title(entry),
+        Lead::glyph(GLYPH),
+        Some(entry.copied_at),
+    )
+    .inspect({
+        let actions = actions.clone();
+        move |_| inspector(&shown, owner, &actions)
+    })
+    .actions(actions);
     match &entry.content {
         ClipContent::Text(text) => {
             let lead = Rgba::try_from(text.trim())
                 .ok()
                 .filter(|_| text.trim().starts_with('#'))
                 .map_or_else(|| Lead::glyph(GLYPH), |color| Lead::Swatch(color.into()));
-            item.icon(lead).keywords(truncate(text, searched))
+            item.icon(lead).keywords(format::truncate(text, searched))
         }
         ClipContent::Files(uris) => {
             let paths: Vec<_> = uris.iter().map(|uri| file_path(uri)).collect();
-            item.icon(Lead::glyph(GLYPH))
-                .keywords(truncate(&paths.join(" "), searched))
+            item.keywords(format::truncate(&paths.join(" "), searched))
         }
         ClipContent::Image {
             path,
@@ -261,7 +253,7 @@ fn title(entry: &ClipEntry) -> SharedString {
     match &entry.content {
         ClipContent::Text(text) => {
             let line = text.lines().map(str::trim).find(|l| !l.is_empty());
-            truncate(line.unwrap_or_default(), TITLE_CHARS).into()
+            format::truncate(line.unwrap_or_default(), TITLE_CHARS).into()
         }
         ClipContent::Files(uris) => match uris.as_slice() {
             [uri] => {
@@ -318,7 +310,7 @@ fn clear_action() -> Action {
 }
 
 fn inspector(entry: &ClipEntry, owner: gpui::EntityId, actions: &ActionPanel) -> Inspector {
-    let copied = age_ago(entry.copied_at);
+    let copied = format::relative_ago(entry.copied_at);
     let subtitle = format!("Copied {copied}");
     let inspector = match &entry.content {
         ClipContent::Text(text) => Inspector::new("Text")
@@ -327,7 +319,7 @@ fn inspector(entry: &ClipEntry, owner: gpui::EntityId, actions: &ActionPanel) ->
                 lines: text
                     .lines()
                     .take(PREVIEW_LINES)
-                    .map(|line| SharedString::from(truncate(line, TITLE_CHARS)))
+                    .map(|line| SharedString::from(format::truncate(line, TITLE_CHARS)))
                     .collect(),
             })
             .fact("Characters", text.chars().count().to_string())
@@ -367,17 +359,10 @@ fn inspector(entry: &ClipEntry, owner: gpui::EntityId, actions: &ActionPanel) ->
                 },
             )
             .fact("Format", format_name(mime))
-            .fact("Bytes", format_bytes(*bytes))
+            .fact("Bytes", format::bytes(*bytes))
             .fact("Copied", copied),
     };
     inspector.subtitle(subtitle).related(action_rows(actions))
-}
-
-fn truncate(text: &str, chars: usize) -> String {
-    match text.char_indices().nth(chars) {
-        Some((end, _)) => format!("{}…", &text[..end]),
-        None => text.to_string(),
-    }
 }
 
 /// `file:///a%20b` as `/a b`; other URIs as they are.
@@ -412,23 +397,9 @@ fn format_name(mime: &str) -> String {
     mime.strip_prefix("image/").unwrap_or(mime).to_uppercase()
 }
 
-fn format_bytes(bytes: u64) -> String {
-    match bytes {
-        0..1024 => format!("{bytes} B"),
-        1024..1_048_576 => format!("{:.0} KB", bytes as f64 / 1024.),
-        _ => format!("{:.1} MB", bytes as f64 / 1_048_576.),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn truncation_counts_characters_not_bytes() {
-        assert_eq!(truncate("ação", 2), "aç…");
-        assert_eq!(truncate("abc", 3), "abc");
-    }
 
     #[test]
     fn file_uris_are_decoded() {

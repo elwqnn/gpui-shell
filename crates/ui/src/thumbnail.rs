@@ -28,13 +28,14 @@ const DISK_FORMAT_VERSION: u8 = 1;
 
 /// Whether `path` names a raster format the cache can thumbnail.
 pub fn is_thumbnailable(path: &Path) -> bool {
+    has_extension(path, SUPPORTED_EXTENSIONS)
+}
+
+/// Whether `path` ends in one of `extensions`, case aside.
+pub fn has_extension(path: &Path, extensions: &[&str]) -> bool {
     path.extension()
         .and_then(|ext| ext.to_str())
-        .is_some_and(|ext| {
-            SUPPORTED_EXTENSIONS
-                .iter()
-                .any(|supported| ext.eq_ignore_ascii_case(supported))
-        })
+        .is_some_and(|ext| extensions.iter().any(|e| ext.eq_ignore_ascii_case(e)))
 }
 
 /// Device-pixel box for a slot of `logical` size at `scale`.
@@ -114,15 +115,6 @@ impl ThumbnailKey {
         feed(&self.size.1.to_le_bytes());
         hash
     }
-}
-
-/// `$XDG_CACHE_HOME/gpuishell/thumbs`, else `~/.cache/gpuishell/thumbs`.
-pub fn default_disk_dir() -> Option<PathBuf> {
-    let base = std::env::var_os("XDG_CACHE_HOME")
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute())
-        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".cache")))?;
-    Some(base.join("gpuishell").join("thumbs"))
 }
 
 pub fn cached_image(
@@ -211,9 +203,10 @@ impl ThumbnailCache {
     }
 
     /// Install the shared cache with the default budget and disk location.
-    pub fn init(cx: &mut App) {
+    /// `disk_dir` comes from the app, so the cache dir follows one rule (`services::cache`).
+    pub fn init(cx: &mut App, disk_dir: Option<PathBuf>) {
         if !cx.has_global::<Self>() {
-            cx.set_global(Self::new(DEFAULT_THUMBNAIL_BUDGET, default_disk_dir()));
+            cx.set_global(Self::new(DEFAULT_THUMBNAIL_BUDGET, disk_dir));
         }
     }
 

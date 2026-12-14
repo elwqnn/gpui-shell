@@ -2,11 +2,13 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use gpui::{Div, div};
+use ui::Handler;
 use ui::patterns::dock::{
     CellContent, ChromeStyle, DockAlign, DockCell, DockHoverEffect, DockMenu, DockMenuWindow,
-    chrome_length, chrome_thickness, dock_padding, dock_row, edge_gap, hidden_strip, icon_size,
+    DockStyle, chrome_length, chrome_thickness, dock_padding, dock_row, edge_gap, hidden_strip,
+    icon_size,
 };
-use ui::patterns::{BarEdge, Handler, surface_gap};
+use ui::patterns::{BarEdge, surface_gap};
 
 use crate::prelude::*;
 
@@ -41,7 +43,7 @@ fn apps(godot: bool) -> Vec<(&'static str, Option<&'static str>, Vec<bool>)> {
 #[derive(Clone, Copy)]
 struct DockState {
     edge: BarEdge,
-    attached: bool,
+    style: DockStyle,
     stretch: bool,
     hover: DockHoverEffect,
     launcher: bool,
@@ -52,7 +54,7 @@ impl Default for DockState {
     fn default() -> Self {
         Self {
             edge: BarEdge::Bottom,
-            attached: false,
+            style: DockStyle::Floating,
             stretch: false,
             hover: DockHoverEffect::None,
             launcher: false,
@@ -94,7 +96,7 @@ fn dock(state: DockState, window: &mut Window, cx: &mut App) -> Div {
         .collect::<Vec<_>>();
     let style = ChromeStyle {
         edge,
-        attached: state.attached,
+        style: state.style,
         stretch: state.stretch,
         align: DockAlign::default(),
     };
@@ -121,7 +123,7 @@ fn stretched(state: DockState, window: &mut Window, cx: &mut App) -> Div {
     let step = (SCREEN / SLICES as f32).ceil();
     let height = px(chrome_thickness(icon_size()));
     v_flex()
-        .p(px(edge_gap(state.attached)))
+        .p(px(edge_gap(state.style)))
         .gap(PAD.pixels())
         .children((0..SLICES).map(|ix| {
             div()
@@ -144,7 +146,7 @@ fn stretched(state: DockState, window: &mut Window, cx: &mut App) -> Div {
 pub fn taskbar(window: &mut Window, cx: &mut App) -> Div {
     dock(
         DockState {
-            attached: true,
+            style: DockStyle::Attached,
             stretch: true,
             ..Default::default()
         },
@@ -188,7 +190,7 @@ pub fn hover_magnify(_: &mut Window, cx: &mut App) -> AnyView {
 pub fn attached(_: &mut Window, cx: &mut App) -> AnyView {
     view(
         DockState {
-            attached: true,
+            style: DockStyle::Attached,
             ..Default::default()
         },
         cx,
@@ -198,7 +200,7 @@ pub fn attached(_: &mut Window, cx: &mut App) -> AnyView {
 pub fn attached_stretched(_: &mut Window, cx: &mut App) -> AnyView {
     view(
         DockState {
-            attached: true,
+            style: DockStyle::Attached,
             stretch: true,
             ..Default::default()
         },

@@ -3,22 +3,16 @@
 //! module; this page observes it.
 
 use gpui::{Context, Entity, SharedString};
-use ui::{ChipStyle, Color, IconName};
+use ui::{IconName, format};
 
 use super::{Registry, Source, ThemeModule};
 use crate::launcher::action::{Action, ActionPanel, Outcome};
-use crate::launcher::content::{Content, EmptyView, Inspector, Item, List, Meta, Section, age_ago};
+use crate::launcher::content::{Content, EmptyView, Inspector, Item, List, Section};
 use crate::launcher::page::LauncherPage;
+use crate::status::{RegistryState, Status};
 
 pub struct RegistryPage {
     module: Entity<ThemeModule>,
-}
-
-/// A provider's state, worded for the row, the tag and the detail.
-struct Status {
-    label: &'static str,
-    color: Color,
-    detail: SharedString,
 }
 
 impl RegistryPage {
@@ -35,7 +29,7 @@ impl RegistryPage {
         cx: &Context<Self>,
     ) -> Item {
         let provider = registry.provider;
-        let status = status(registry, fetching, error.as_ref());
+        let state = RegistryState::new(fetching, error.as_ref(), registry.cached);
         let (verb, icon) = if registry.cached {
             ("Update", IconName::Refresh)
         } else {
@@ -59,8 +53,8 @@ impl RegistryPage {
         Item::new(provider.id, provider.name)
             .icon(Source::Registry.icon())
             .keywords(provider.repo)
-            .meta(Meta::text(status.label).dot(status.color))
-            .inspector(inspector(registry, &status))
+            .meta(state.meta())
+            .inspector(inspector(registry, &state))
             .actions(actions)
     }
 }
@@ -94,57 +88,17 @@ impl LauncherPage for RegistryPage {
     }
 }
 
-fn status(registry: &Registry, fetching: bool, error: Option<&SharedString>) -> Status {
-    let repo = registry.provider.repo;
-    match (fetching, error, registry.cached) {
-        (true, _, true) => Status {
-            label: "Updating…",
-            color: Color::Muted,
-            detail: "Pulling the latest schemes".into(),
-        },
-        (true, _, false) => Status {
-            label: "Cloning…",
-            color: Color::Muted,
-            detail: format!("Cloning {repo}").into(),
-        },
-        (false, Some(error), _) => Status {
-            label: "Failed",
-            color: Color::Error,
-            detail: error.clone(),
-        },
-        (false, None, true) => {
-            let mut detail = format!("{} schemes", registry.schemes);
-            if let Some(updated) = registry.updated {
-                detail.push_str(&format!(" · updated {}", age_ago(updated)));
-            }
-            Status {
-                label: "Downloaded",
-                color: Color::Success,
-                detail: detail.into(),
-            }
-        }
-        (false, None, false) => Status {
-            label: "Not downloaded",
-            color: Color::Muted,
-            detail: format!("Not downloaded · {repo}").into(),
-        },
-    }
-}
-
-fn inspector(registry: &Registry, status: &Status) -> Inspector {
+fn inspector(registry: &Registry, state: &RegistryState) -> Inspector {
     let provider = registry.provider;
-    let style = match status.color {
-        Color::Success => ChipStyle::Success,
-        Color::Error => ChipStyle::Error,
-        _ => ChipStyle::Default,
-    };
     Inspector::new(provider.name)
-        .tag(status.label, style)
-        .subtitle(status.detail.clone())
+        .tag(state.label(), state.level())
+        .subtitle(state.detail(provider.repo, registry.schemes, registry.updated))
         .fact("Schemes", registry.schemes.to_string())
         .fact(
             "Updated",
-            registry.updated.map_or("never".to_string(), age_ago),
+            registry
+                .updated
+                .map_or("never".to_string(), format::relative_ago),
         )
         .fact("Repository", provider.repo)
         .fact("Branch", provider.branch)

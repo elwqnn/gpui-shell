@@ -6,14 +6,13 @@
 //! drag system rather than `on_mouse_move`, which stops firing once the
 //! pointer leaves the hitbox.
 
-use std::cell::Cell;
 use std::rc::Rc;
 
 use crate::theme::{ActiveTheme, Color, Radius, Spacing, TextRole, dimension, motion};
 use gpui::{
     AnimationExt as _, App, Bounds, DragMoveEvent, ElementId, EntityId, IntoElement, MouseButton,
-    Pixels, Render, RenderOnce, SharedString, SpringPlayback, Styled, Window, canvas, div,
-    prelude::*, relative,
+    Pixels, Render, RenderOnce, SharedString, SpringPlayback, Styled, Window, div, prelude::*,
+    relative,
 };
 
 use crate::components::label::{Label, LabelCommon};
@@ -162,9 +161,7 @@ impl RenderOnce for Slider {
 
         // Capture the track bounds during paint so the click handler can
         // compute a value from the pointer's X position.
-        let track_bounds: Rc<Cell<Bounds<Pixels>>> = Rc::new(Cell::new(Bounds::default()));
-
-        let paint_bounds = track_bounds.clone();
+        let track_bounds = crate::BoundsSlot::default();
 
         // The interaction area is intentionally taller than the visual track
         // so the user can drag vertically without losing the cursor - same
@@ -182,17 +179,7 @@ impl RenderOnce for Slider {
                     .rounded(track_height / 2.)
                     .bg(track_bg)
                     .relative()
-                    // Invisible canvas that captures its own bounds during paint.
-                    .child(
-                        canvas(
-                            move |bounds, _, _| {
-                                paint_bounds.set(bounds);
-                            },
-                            |_, _, _, _| {},
-                        )
-                        .absolute()
-                        .size_full(),
-                    )
+                    .child(crate::bounds_of(&track_bounds))
                     // Filled portion
                     // A value set from outside springs; a drag stays on the pointer.
                     .with_spring(
@@ -254,7 +241,8 @@ impl RenderOnce for Slider {
                     this
                         // Click anywhere on the track to jump there.
                         .on_mouse_down(MouseButton::Left, move |event, window, cx| {
-                            let val = value_at(event.position.x, down_bounds.get());
+                            let val =
+                                value_at(event.position.x, down_bounds.get().unwrap_or_default());
                             down_state.update(cx, |state, cx| {
                                 state.0 = Some(val);
                                 cx.notify();
@@ -271,7 +259,10 @@ impl RenderOnce for Slider {
                             if event.drag(cx).0 != drag_id {
                                 return;
                             }
-                            let val = value_at(event.event.position.x, move_bounds.get());
+                            let val = value_at(
+                                event.event.position.x,
+                                move_bounds.get().unwrap_or_default(),
+                            );
                             // A drag delivers many more moves than distinct
                             // stepped values, and handlers are often
                             // expensive (a subprocess, a D-Bus round-trip), so
@@ -301,7 +292,12 @@ impl RenderOnce for Slider {
 
         let value_label = self.show_value.then(|| {
             let text = if self.step.is_some_and(|s| s == s.round()) {
-                format!("{}{}", displayed as i64, self.unit)
+                if self.unit == "%" {
+                    crate::format::percent(displayed)
+                } else {
+                    // `+ 0.0` turns -0 into 0.
+                    format!("{}{}", displayed.round() + 0.0, self.unit)
+                }
             } else {
                 format!("{:.1}{}", displayed, self.unit)
             };

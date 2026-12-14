@@ -7,7 +7,7 @@ use gpui::{
     App, IntoElement, ParentElement, RenderOnce, Styled, Window, div, prelude::*, relative,
 };
 
-use crate::components::button::button_like::{ButtonCommon, ButtonLike, ButtonStyle};
+use crate::components::button::button_like::{ButtonCommon, ButtonLike, ButtonStyle, GroupStyle};
 use crate::components::button::icon_button::IconButton;
 use crate::components::stack::h_flex;
 
@@ -38,21 +38,13 @@ impl SplitButtonKind {
     }
 }
 
-/// Visual style of the split button container.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum SplitButtonStyle {
-    Filled,
-    Outlined,
-    Transparent,
-}
-
 /// A button with two parts separated by a thin divider.
 #[derive(IntoElement)]
 #[must_use = "SplitButton does nothing unless rendered"]
 pub struct SplitButton {
     left: SplitButtonKind,
     right: SplitButtonKind,
-    style: SplitButtonStyle,
+    style: GroupStyle,
 }
 
 impl SplitButton {
@@ -60,11 +52,11 @@ impl SplitButton {
         Self {
             left: left.into(),
             right: right.into(),
-            style: SplitButtonStyle::Filled,
+            style: GroupStyle::Filled,
         }
     }
 
-    pub fn style(mut self, style: SplitButtonStyle) -> Self {
+    pub fn style(mut self, style: GroupStyle) -> Self {
         self.style = style;
         self
     }
@@ -73,12 +65,10 @@ impl SplitButton {
 impl RenderOnce for SplitButton {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let colors = cx.theme().colors();
-        let is_filled = self.style == SplitButtonStyle::Filled;
-        let is_outlined = self.style == SplitButtonStyle::Outlined;
         let divider_color = match self.style {
-            SplitButtonStyle::Filled => colors.border.fade(Opacity::Muted),
-            SplitButtonStyle::Outlined => colors.border.fade(Opacity::Soft),
-            SplitButtonStyle::Transparent => colors.border.fade(Opacity::Subtle),
+            GroupStyle::Filled => colors.border.fade(Opacity::Muted),
+            GroupStyle::Outlined => colors.border.fade(Opacity::Soft),
+            GroupStyle::Transparent => colors.border.fade(Opacity::Subtle),
         };
 
         // Both sides render with transparent chrome - the outer container is
@@ -96,15 +86,16 @@ impl RenderOnce for SplitButton {
         h_flex()
             .rounded(Radius::Small.pixels())
             .overflow_hidden()
-            .when(is_filled, |this| {
-                this.bg(colors.element_hover)
+            .map(|this| match self.style {
+                GroupStyle::Filled => this
+                    .bg(colors.element_hover)
                     .border(border_width())
                     .border_color(colors.border)
-                    .shadow(edge_shadow(ink.opacity(edge_alpha())))
-            })
-            .when(is_outlined, |this| {
-                this.border(border_width())
-                    .border_color(colors.border_selected)
+                    .shadow(edge_shadow(ink.opacity(edge_alpha()))),
+                GroupStyle::Outlined => this
+                    .border(border_width())
+                    .border_color(colors.border_selected),
+                GroupStyle::Transparent => this,
             })
             .child(div().flex_grow(1.).child(render_kind(left)))
             .child(div().h(relative(0.8)).w(border_width()).bg(divider_color))

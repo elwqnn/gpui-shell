@@ -2,7 +2,11 @@
 
 use std::rc::Rc;
 
-use crate::theme::{ActiveTheme, Fade, Opacity, Radius, border_width, motion};
+use crate::components::icon::{Icon, IconName, IconSize};
+use crate::theme::{
+    ActiveTheme, Color, Fade, Level, Opacity, Radius, Spacing, TextRole, border_width, dimension,
+    motion,
+};
 use gpui::{
     AnyElement, AnyView, App, ClickEvent, CursorStyle, DefiniteLength, Div, ElementId, FocusHandle,
     Hsla, IntoElement, MouseButton, ParentElement, Pixels, RenderOnce, StyleRefinement, Window,
@@ -47,9 +51,8 @@ pub enum ButtonStyle {
     /// Solid filled background.
     #[default]
     Filled,
-    /// A semantic-coloured tint (Accent / Error / Warning / Success) - soft
-    /// background plus a coloured border.
-    Tinted(TintColor),
+    /// A level-coloured tint - soft background plus a coloured border.
+    Tinted(Level),
     /// Bordered, transparent-until-hover background.
     Outlined,
     /// Like [`ButtonStyle::Outlined`] but with a more recessive (variant) border tone.
@@ -62,16 +65,6 @@ pub enum ButtonStyle {
     Transparent,
 }
 
-/// Tint flavor for [`ButtonStyle::Tinted`].
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub enum TintColor {
-    #[default]
-    Accent,
-    Error,
-    Warning,
-    Success,
-}
-
 /// Resolved background + border colors for one (style x state) pair.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct ButtonLikeStyles {
@@ -82,33 +75,12 @@ pub(super) struct ButtonLikeStyles {
 /// Lets a child restyle on the button hover.
 pub(super) const BUTTON_GROUP: &str = "ui_button";
 
-impl TintColor {
-    /// The foreground status color for this tint flavor.
-    fn foreground(self, cx: &App) -> Hsla {
-        let colors = cx.theme().colors();
-        let status = &colors.status;
-        match self {
-            TintColor::Accent => colors.accent,
-            TintColor::Error => status.error,
-            TintColor::Warning => status.warning,
-            TintColor::Success => status.success,
-        }
-    }
-
-    fn enabled_styles(self, cx: &App) -> ButtonLikeStyles {
-        let fg = self.foreground(cx);
-        ButtonLikeStyles {
-            background: fg.fade(Opacity::Faint),
-            border: fg.fade(Opacity::Muted),
-        }
-    }
-
-    fn hovered_styles(self, cx: &App) -> ButtonLikeStyles {
-        let fg = self.foreground(cx);
-        ButtonLikeStyles {
-            background: fg.fade(Opacity::Subtle),
-            border: fg.fade(Opacity::Soft),
-        }
+/// The soft fill and border of a [`ButtonStyle::Tinted`] button, faded from its level.
+fn tint_styles(level: Level, background: Opacity, border: Opacity, cx: &App) -> ButtonLikeStyles {
+    let fg = cx.theme().colors().level(level).fg;
+    ButtonLikeStyles {
+        background: fg.fade(background),
+        border: fg.fade(border),
     }
 }
 
@@ -120,7 +92,7 @@ impl ButtonStyle {
                 background: colors.accent,
                 border: transparent_black(),
             },
-            ButtonStyle::Tinted(tint) => tint.enabled_styles(cx),
+            ButtonStyle::Tinted(level) => tint_styles(level, Opacity::Faint, Opacity::Muted, cx),
             ButtonStyle::Outlined => ButtonLikeStyles {
                 background: transparent_black(),
                 border: colors.border,
@@ -151,7 +123,7 @@ impl ButtonStyle {
             // Tinted backgrounds are alpha-blended from the status foreground
             // color; hover bumps the alpha to give feedback without an extra
             // darken pass.
-            ButtonStyle::Tinted(tint) => tint.hovered_styles(cx),
+            ButtonStyle::Tinted(level) => tint_styles(level, Opacity::Subtle, Opacity::Soft, cx),
             ButtonStyle::Outlined => ButtonLikeStyles {
                 background: colors.element_hover,
                 border: colors.border,
@@ -182,13 +154,7 @@ impl ButtonStyle {
                 background: colors.accent.fade(Opacity::Soft),
                 border: transparent_black(),
             },
-            ButtonStyle::Tinted(tint) => {
-                let fg = tint.foreground(cx);
-                ButtonLikeStyles {
-                    background: fg.fade(Opacity::Muted),
-                    border: fg.fade(Opacity::Soft),
-                }
-            }
+            ButtonStyle::Tinted(level) => tint_styles(level, Opacity::Muted, Opacity::Soft, cx),
             ButtonStyle::Outlined => ButtonLikeStyles {
                 background: colors.element_active,
                 border: colors.border,
@@ -261,6 +227,23 @@ impl ButtonStyle {
     }
 }
 
+/// Container of a joined group (segmented toggle, split button); its inner buttons go transparent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GroupStyle {
+    Transparent,
+    Filled,
+    Outlined,
+}
+
+/// The bare close X of a banner or a tab: no box at rest, a ghost tint on hover.
+pub fn close_button(id: impl Into<ElementId>) -> ButtonLike {
+    ButtonLike::new(id).style(ButtonStyle::Ghost).child(
+        Icon::new(IconName::Close)
+            .size(IconSize::XSmall)
+            .color(Color::Muted),
+    )
+}
+
 /// Button height presets.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum ButtonSize {
@@ -268,6 +251,49 @@ pub enum ButtonSize {
     #[default]
     Default,
     Large,
+}
+
+/// The one size table for text and icon buttons.
+impl ButtonSize {
+    pub fn height(self) -> Pixels {
+        match self {
+            Self::Compact => dimension(|s| s.control_small),
+            Self::Default => dimension(|s| s.control_medium),
+            Self::Large => dimension(|s| s.control_xlarge),
+        }
+    }
+
+    pub fn radius(self) -> Pixels {
+        match self {
+            Self::Compact => Radius::Small.pixels(),
+            Self::Default => Radius::Large.pixels(),
+            Self::Large => Radius::XLarge.pixels(),
+        }
+    }
+
+    pub fn padding_x(self) -> Pixels {
+        match self {
+            Self::Compact => Spacing::Medium.pixels(),
+            Self::Default => Spacing::Large.pixels(),
+            Self::Large => Spacing::XLarge.pixels(),
+        }
+    }
+
+    pub fn text_role(self) -> TextRole {
+        match self {
+            Self::Compact => TextRole::Tag,
+            Self::Default | Self::Large => TextRole::Action,
+        }
+    }
+
+    /// Glyph beside a label; an icon-only button fills its square with a bigger one at `Large`.
+    pub fn icon_size(self, icon_only: bool) -> IconSize {
+        match self {
+            Self::Compact => IconSize::XSmall,
+            Self::Large if icon_only => IconSize::Large,
+            Self::Default | Self::Large => IconSize::Medium,
+        }
+    }
 }
 
 /// Per-corner rounding control for buttons in segmented groups.
@@ -367,12 +393,18 @@ impl ButtonLike {
         self
     }
 
-    pub(super) fn radius(mut self, radius: Pixels) -> Self {
+    /// Grow past `width` for longer content (a page number).
+    pub fn min_width(mut self, width: Pixels) -> Self {
+        self.base = self.base.min_w(width).justify_center();
+        self
+    }
+
+    pub fn radius(mut self, radius: Pixels) -> Self {
         self.radius = Some(radius);
         self
     }
 
-    pub(super) fn height(mut self, height: Pixels) -> Self {
+    pub fn height(mut self, height: Pixels) -> Self {
         self.height = Some(height);
         self
     }
@@ -462,7 +494,7 @@ impl RenderOnce for ButtonLike {
         // on low-contrast base styles (Subtle, Transparent).
         let style = if self.selected {
             self.selected_style
-                .unwrap_or(ButtonStyle::Tinted(TintColor::Accent))
+                .unwrap_or(ButtonStyle::Tinted(Level::Accent))
         } else {
             self.style
         };

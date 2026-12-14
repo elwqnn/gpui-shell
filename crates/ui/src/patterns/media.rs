@@ -6,35 +6,25 @@ use gpui::{
     SharedString, Window, div, img, prelude::*,
 };
 
-use super::launcher::Handler;
-use super::surface::{PanelFrame, card, on_click};
+use super::surface::{PanelFrame, artwork, card, on_click};
+use crate::traits::Handler;
 use crate::{
     ActiveTheme, ButtonCommon, ButtonSize, Clickable, Color, EmptyState, Icon, IconButton,
-    IconName, IconSize, Label, LabelCommon, PanelHeader, ProgressBar, Radius, Spacing, TextRole,
-    Toggleable, dimension, format_track_time, h_flex, v_flex,
+    IconName, IconSize, Label, LabelCommon, PanelHeader, ProgressBar, Spacing, StyledExt, TextRole,
+    Toggleable, dimension, format, h_flex, v_flex,
 };
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum PlayerStatus {
-    Playing,
-    Paused,
-    Stopped,
-}
-
-impl PlayerStatus {
-    /// The active play-pause button already says "Playing".
-    pub fn label(self) -> Option<&'static str> {
-        match self {
-            Self::Playing => None,
-            Self::Paused => Some("Paused"),
-            Self::Stopped => Some("Stopped"),
-        }
-    }
+/// The media panel window: its width and the height its content fits under.
+pub fn panel_size() -> gpui::Size<gpui::Pixels> {
+    gpui::size(
+        dimension(|s| s.media_width),
+        dimension(|s| s.media_max_height),
+    )
 }
 
 /// `volume` is 0 to 100.
 fn volume_label(volume: f64) -> String {
-    crate::format_percent(volume.clamp(0., 100.))
+    crate::format::percent(volume.clamp(0., 100.))
 }
 
 pub struct PlayerControls {
@@ -51,7 +41,9 @@ pub struct MediaPlayer {
     pub title: SharedString,
     pub artist: Option<SharedString>,
     pub source: SharedString,
-    pub status: PlayerStatus,
+    pub playing: bool,
+    /// Shown after the source; `None` while playing, as the play-pause button says it.
+    pub status: Option<SharedString>,
     pub cover: Option<ImageSource>,
     pub position_us: i64,
     pub duration_us: i64,
@@ -68,8 +60,8 @@ fn track_progress(position_us: i64, duration_us: i64) -> impl IntoElement {
         0
     };
     let time = |us| {
-        Label::new(format_track_time(us))
-            .role(TextRole::DataSm)
+        Label::new(format::track_time(us))
+            .size(TextRole::DataSm)
             .color(Color::Muted)
     };
     h_flex()
@@ -85,12 +77,9 @@ fn track_progress(position_us: i64, duration_us: i64) -> impl IntoElement {
 }
 
 fn cover(source: Option<ImageSource>, cx: &App) -> impl IntoElement {
-    let well = h_flex()
-        .flex_none()
-        .size(dimension(|s| s.artwork))
+    let well = artwork(dimension(|s| s.artwork))
+        .h_flex()
         .justify_center()
-        .rounded(Radius::Large.pixels())
-        .overflow_hidden()
         .bg(cx.theme().colors().elevated_surface_background);
     match source {
         Some(source) => well.child(img(source).size_full().object_fit(ObjectFit::Cover)),
@@ -105,11 +94,11 @@ fn cover(source: Option<ImageSource>, cx: &App) -> impl IntoElement {
 impl RenderOnce for MediaPlayer {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let id = |part: &str| SharedString::from(format!("media-{part}-{}", self.id));
-        let source = match self.status.label() {
+        let source = match &self.status {
             Some(status) => format!("{} · {status}", self.source),
             None => self.source.to_string(),
         };
-        let playing = self.status == PlayerStatus::Playing;
+        let playing = self.playing;
         let volume = self.volume;
 
         let top = h_flex()
@@ -121,16 +110,16 @@ impl RenderOnce for MediaPlayer {
                     .flex_1()
                     .min_w_0()
                     .gap(Spacing::XXSmall.pixels())
-                    .child(Label::new(self.title).role(TextRole::Title).truncate())
+                    .child(Label::new(self.title).size(TextRole::Title).truncate())
                     .children(self.artist.map(|artist| {
                         Label::new(artist)
-                            .role(TextRole::Body)
+                            .size(TextRole::Body)
                             .color(Color::Muted)
                             .truncate()
                     }))
                     .child(
                         Label::new(source)
-                            .role(TextRole::Tag)
+                            .size(TextRole::Tag)
                             .color(Color::Muted)
                             .truncate(),
                     ),
@@ -177,7 +166,7 @@ impl RenderOnce for MediaPlayer {
                     h_flex()
                         .gap(Spacing::Medium.pixels())
                         .child(step("volume-down", IconName::Dash, controls.on_volume_down))
-                        .child(Label::new(volume_label(volume)).role(TextRole::DataSm))
+                        .child(Label::new(volume_label(volume)).size(TextRole::DataSm))
                         .child(step("volume-up", IconName::Plus, controls.on_volume_up))
                 }))
         });
@@ -192,12 +181,12 @@ impl RenderOnce for MediaPlayer {
 #[derive(IntoElement)]
 pub struct MediaPanel {
     pub scroll: ScrollHandle,
+    /// Drawn in order: the caller puts playing players first.
     pub players: Vec<MediaPlayer>,
 }
 
 impl RenderOnce for MediaPanel {
-    fn render(mut self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
-        self.players.sort_by_key(|player| player.status);
+    fn render(self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
         let empty = self.players.is_empty();
         PanelFrame::new(&self.scroll)
             .child(PanelHeader::new("Media Players"))
@@ -209,12 +198,6 @@ impl RenderOnce for MediaPanel {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn playing_sorts_before_paused_before_stopped() {
-        assert!(PlayerStatus::Playing < PlayerStatus::Paused);
-        assert!(PlayerStatus::Paused < PlayerStatus::Stopped);
-    }
 
     #[test]
     fn volume_label_rounds_and_clamps() {
