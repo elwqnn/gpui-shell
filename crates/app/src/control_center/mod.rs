@@ -25,9 +25,9 @@ use ui::patterns::PanelFrame;
 use ui::patterns::control_center::Header;
 
 use crate::config::ActiveConfig;
-use crate::icons;
 use crate::launcher;
-use crate::state::{AppState, Watched, watch_task};
+use crate::state::{AppState, Command, Watched, watch_task};
+use crate::status::icons;
 use crate::windows::ShellWindows;
 
 pub use quick_toggles::ExpandedSection;
@@ -207,7 +207,6 @@ fn header(
     };
     let charge_limit = upower.charge_limit.map(|limit| limit.enabled);
     let service = AppState::upower(cx).clone();
-    let profile = service.clone();
 
     Header {
         battery_icon: icons::battery_data_icon(battery),
@@ -217,13 +216,8 @@ fn header(
         charge_limit,
         profile_icon: icons::power_profile_icon(upower.power_profile),
         power_open,
-        on_charge_limit: charge_limit.map(|on| -> ui::patterns::Handler {
-            let service = service.clone();
-            Rc::new(move |_, _| service.dispatch(UPowerCommand::SetChargeLimit(!on)))
-        }),
-        on_profile: Some(Rc::new(move |_, _| {
-            profile.dispatch(UPowerCommand::CyclePowerProfile)
-        })),
+        on_charge_limit: charge_limit.map(|on| service.command(UPowerCommand::SetChargeLimit(!on))),
+        on_profile: Some(service.command(UPowerCommand::CyclePowerProfile)),
         on_config: Some(Rc::new(|_, cx| open_config_editor(cx))),
         on_power: Some(on_power),
     }

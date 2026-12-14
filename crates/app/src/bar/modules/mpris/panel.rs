@@ -1,6 +1,5 @@
 //! MPRIS panel with a list of players and transport controls.
 
-use std::rc::Rc;
 use std::time::Duration;
 
 use gpui::{Context, ScrollHandle, Window, prelude::*};
@@ -10,10 +9,11 @@ use services::{
 };
 use ui::image_source;
 use ui::patterns::Handler;
-use ui::patterns::media::{MediaPanel, MediaPlayer, PlayerControls, PlayerStatus};
+use ui::patterns::media::{MediaPanel, MediaPlayer, PlayerControls};
 
 use crate::config::ActiveConfig;
-use crate::state::{AppState, Watched};
+use crate::state::{AppState, Command, Watched};
+use crate::status::media::NowPlaying;
 
 /// Panel content for controlling media players exposed via MPRIS.
 pub struct MprisPanel {
@@ -32,39 +32,22 @@ impl MprisPanel {
         }
     }
 
-    fn command(&self, service: &str, command: PlayerCommand) -> Handler {
-        let subscriber = self.subscriber.clone();
-        let service_name = service.to_string();
-        Rc::new(move |_, _| {
-            subscriber.dispatch(MprisCommand {
-                service_name: service_name.clone(),
-                command,
-            })
+    fn command(&self, player: &MprisPlayerData, command: PlayerCommand) -> Handler {
+        self.subscriber.command(MprisCommand {
+            service_name: player.service.clone(),
+            command,
         })
     }
 
     fn player(&self, player: &MprisPlayerData, show_cover: bool) -> MediaPlayer {
-        let metadata = player.metadata.as_ref();
-        let title = metadata
-            .and_then(|m| m.title.clone())
-            .filter(|t| !t.is_empty())
-            .unwrap_or_else(|| player.name());
-        let artist = metadata
-            .and_then(|m| m.artists.as_ref())
-            .map(|a| a.join(", "))
-            .filter(|a| !a.is_empty());
-        let volume = player.volume.unwrap_or_default();
-        let service = player.service.as_str();
+        let now = NowPlaying::new(player);
         MediaPlayer {
             id: player.service.clone().into(),
-            title: title.into(),
-            artist: artist.map(Into::into),
+            title: now.heading().into(),
+            artist: now.artist.clone().map(Into::into),
             source: player.name().into(),
-            status: match player.state {
-                PlaybackStatus::Playing => PlayerStatus::Playing,
-                PlaybackStatus::Paused => PlayerStatus::Paused,
-                PlaybackStatus::Stopped => PlayerStatus::Stopped,
-            },
+            playing: now.playing(),
+            status: now.status(),
             cover: player
                 .art_url
                 .as_deref()
@@ -74,11 +57,11 @@ impl MprisPanel {
             duration_us: player.duration_us.unwrap_or(0),
             volume: player.volume.map(Percent::get),
             controls: player.can_control.then(|| PlayerControls {
-                on_previous: self.command(service, PlayerCommand::Prev),
-                on_play_pause: self.command(service, PlayerCommand::PlayPause),
-                on_next: self.command(service, PlayerCommand::Next),
-                on_volume_down: self.command(service, PlayerCommand::Volume(volume.step(-5.))),
-                on_volume_up: self.command(service, PlayerCommand::Volume(volume.step(5.))),
+                on_previous: self.command(player, PlayerCommand::Prev),
+                on_play_pause: self.command(player, PlayerCommand::PlayPause),
+                on_next: self.command(player, PlayerCommand::Next),
+                on_volume_down: self.command(player, PlayerCommand::Volume(now.volume(false))),
+                on_volume_up: self.command(player, PlayerCommand::Volume(now.volume(true))),
             }),
         }
     }
@@ -108,12 +91,12 @@ pub(crate) fn tick_while_playing<V: 'static>(
 impl Render for MprisPanel {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let show_cover = cx.config().bar.modules.mpris.show_cover;
+        let mut players: Vec<_> = self.data.players.iter().collect();
+        players.sort_by_key(|player| player.state);
         MediaPanel {
             scroll: self.scroll.clone(),
-            players: self
-                .data
-                .players
-                .iter()
+            players: players
+                .into_iter()
                 .map(|player| self.player(player, show_cover))
                 .collect(),
         }

@@ -1,7 +1,45 @@
-//! Domain states from `services` mapped onto `ui::Level`, once.
+//! How each domain state from `services` looks: its words, icon and level,
+//! written once. Screens ask the state; none matches on it.
 
-use services::{BatteryLevel, Urgency};
-use ui::Level;
+pub mod connection;
+pub mod icons;
+pub mod identity;
+pub mod media;
+
+use std::time::SystemTime;
+
+use gpui::SharedString;
+use services::{BatteryLevel, ServiceStatus, Urgency};
+use ui::{Color, IconName, Level, format};
+
+use crate::launcher::modules::wallpaper::Generation;
+
+pub trait Status {
+    fn label(&self) -> SharedString;
+    fn icon(&self) -> IconName;
+    fn level(&self) -> Level;
+}
+
+/// A queued command that acts on one object: its path and busy word.
+pub trait Busy {
+    fn busy(&self) -> Option<(&str, &'static str)>;
+}
+
+/// What the queue is doing to the object at `path` right now.
+pub fn busy<C: Busy>(pending: &[C], path: &str) -> Option<SharedString> {
+    pending.iter().rev().find_map(|command| {
+        let (on, word) = command.busy()?;
+        (on == path).then(|| word.into())
+    })
+}
+
+/// A state's dot or hero colour: an idle one dims past its muted tag.
+pub fn dot(level: Level) -> Color {
+    match level {
+        Level::Muted => Color::Disabled,
+        level => Color::Level(level),
+    }
+}
 
 /// Charging shows in the icon, never in the colour.
 pub fn battery(level: BatteryLevel) -> Level {
@@ -17,5 +55,137 @@ pub fn urgency(urgency: Urgency) -> Level {
         Urgency::Low => Level::Muted,
         Urgency::Normal => Level::Neutral,
         Urgency::Critical => Level::Error,
+    }
+}
+
+impl Status for ServiceStatus {
+    fn label(&self) -> SharedString {
+        match self {
+            Self::Active => "Active",
+            Self::Initializing => "Starting",
+            Self::Error(_) => "Error",
+            Self::Stopped => "Stopped",
+            Self::Unavailable => "Unavailable",
+        }
+        .into()
+    }
+
+    fn icon(&self) -> IconName {
+        match self {
+            Self::Active => IconName::CheckCircle,
+            Self::Initializing => IconName::LoaderCircle,
+            Self::Error(_) => IconName::XCircle,
+            Self::Stopped => IconName::Play,
+            Self::Unavailable => IconName::CircleAlert,
+        }
+    }
+
+    fn level(&self) -> Level {
+        match self {
+            Self::Active => Level::Success,
+            Self::Initializing => Level::Accent,
+            Self::Error(_) => Level::Error,
+            Self::Stopped | Self::Unavailable => Level::Muted,
+        }
+    }
+}
+
+/// A theme registry, or all of them at once.
+pub enum RegistryState {
+    NotDownloaded,
+    Downloaded,
+    Failed(SharedString),
+    Cloning,
+    Updating,
+}
+
+impl RegistryState {
+    pub fn new(fetching: bool, error: Option<&SharedString>, cached: bool) -> Self {
+        match (fetching, error, cached) {
+            (true, _, true) => Self::Updating,
+            (true, _, false) => Self::Cloning,
+            (false, Some(error), _) => Self::Failed(error.clone()),
+            (false, None, true) => Self::Downloaded,
+            (false, None, false) => Self::NotDownloaded,
+        }
+    }
+
+    /// The line under the label on the registries page.
+    pub fn detail(&self, repo: &str, schemes: usize, updated: Option<SystemTime>) -> SharedString {
+        match self {
+            Self::Updating => "Pulling the latest schemes".into(),
+            Self::Cloning => format!("Cloning {repo}").into(),
+            Self::Failed(error) => error.clone(),
+            Self::Downloaded => match updated {
+                Some(updated) => {
+                    format!(
+                        "{schemes} schemes · updated {}",
+                        format::relative_ago(updated)
+                    )
+                }
+                None => format!("{schemes} schemes"),
+            }
+            .into(),
+            Self::NotDownloaded => format!("Not downloaded · {repo}").into(),
+        }
+    }
+}
+
+impl Status for RegistryState {
+    fn label(&self) -> SharedString {
+        match self {
+            Self::Updating => "Updating…",
+            Self::Cloning => "Cloning…",
+            Self::Failed(_) => "Failed",
+            Self::Downloaded => "Downloaded",
+            Self::NotDownloaded => "Not downloaded",
+        }
+        .into()
+    }
+
+    fn icon(&self) -> IconName {
+        match self {
+            Self::Updating | Self::Cloning => IconName::Refresh,
+            Self::Failed(_) => IconName::CircleAlert,
+            Self::Downloaded => IconName::Globe,
+            Self::NotDownloaded => IconName::Download,
+        }
+    }
+
+    fn level(&self) -> Level {
+        match self {
+            Self::Failed(_) => Level::Error,
+            Self::Downloaded => Level::Success,
+            Self::Updating | Self::Cloning | Self::NotDownloaded => Level::Muted,
+        }
+    }
+}
+
+impl Status for Generation {
+    fn label(&self) -> SharedString {
+        match self {
+            Self::Idle => "none yet".into(),
+            Self::Running(name) => format!("generating from {name}").into(),
+            Self::Ready(name, _) => format!("from {name}").into(),
+            Self::Failed(error) => error.clone(),
+        }
+    }
+
+    fn icon(&self) -> IconName {
+        match self {
+            Self::Idle => IconName::Palette,
+            Self::Running(_) => IconName::LoaderCircle,
+            Self::Ready(..) => IconName::CheckCircle,
+            Self::Failed(_) => IconName::CircleAlert,
+        }
+    }
+
+    fn level(&self) -> Level {
+        match self {
+            Self::Idle => Level::Muted,
+            Self::Running(_) => Level::Accent,
+            Self::Ready(..) => Level::Success,
+            Self::Failed(_) => Level::Error,
+        }
     }
 }

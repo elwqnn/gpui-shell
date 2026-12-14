@@ -5,10 +5,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui::{AnyElement, Bounds, Context, Pixels, Point, Window, canvas, prelude::*};
-use services::{
-    ActiveConnectionInfo, AudioData, BatteryLevel, BluetoothData, BluetoothState, NetworkData,
-    PrivacyData, UPowerData,
-};
+use services::{AudioData, BatteryLevel, BluetoothData, NetworkData, PrivacyData, UPowerData};
 use ui::dimension;
 use ui::patterns::Chrome;
 use ui::patterns::bar::parts;
@@ -21,9 +18,9 @@ use super::{BarCtx, BarWidget, BarWidgetDescriptor, BarWidgetMeta, boxed, style}
 use crate::config::Config;
 use crate::control_center::ControlCenter;
 use crate::state::{AppState, Watched};
+use crate::status::connection::{self, Bluetooth};
+use crate::status::{Status, icons};
 use crate::windows::{PanelConfig, PanelSize, ShellWindows, panel_placement_from_event};
-
-use crate::icons;
 
 pub const fn descriptor() -> BarWidgetDescriptor {
     BarWidgetDescriptor::new(
@@ -99,49 +96,17 @@ impl Settings {
         .collect()
     }
 
-    /// Get the network icon based on current state.
-    fn network_icon(&self) -> IconName {
-        if self
-            .network
-            .active_connections
-            .iter()
-            .any(|c| matches!(c, ActiveConnectionInfo::Wired { .. }))
-        {
-            return IconName::Ethernet;
-        }
-
-        if !self.network.wifi_enabled {
-            return IconName::WifiOff;
-        }
-
-        if self
-            .network
-            .active_connections
-            .iter()
-            .any(|c| matches!(c, ActiveConnectionInfo::WiFi { .. }))
-        {
-            IconName::Wifi
-        } else {
-            IconName::WifiOff
-        }
-    }
-
-    /// Get bluetooth icon if any device is connected.
+    /// Shown only while a device is connected.
     fn bluetooth_icon(&self) -> Option<IconName> {
-        if self.bluetooth.state == BluetoothState::Active
-            && self.bluetooth.devices.iter().any(|d| d.connected)
-        {
-            Some(IconName::Bluetooth)
-        } else {
-            None
-        }
+        let bluetooth = Bluetooth::new(&self.bluetooth);
+        matches!(bluetooth, Bluetooth::Connected(_)).then(|| bluetooth.icon())
     }
 
     fn render(&self, ctx: &BarCtx, cx: &mut Context<Self>) -> AnyElement {
         let volume_icon = icons::volume_icon(self.audio.sink_volume.round(), self.audio.sink_muted);
         let battery = style::battery(ctx, &self.upower, true, true);
         let icons: Vec<IconName> = [
-            Some(self.network_icon()),
+            Some(connection::network_icon(&self.network)),
             Some(volume_icon),
             self.bluetooth_icon(),
         ]

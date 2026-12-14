@@ -15,6 +15,7 @@ use crate::launcher::content::{
 use crate::launcher::modules::theme::apply_palette;
 use crate::launcher::page::{LauncherPage, ModuleDescriptor, ModuleMeta};
 use crate::state::{AppState, Watched};
+use crate::status::Status;
 
 const IMAGE_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "gif", "bmp", "webp"];
 
@@ -43,7 +44,7 @@ pub(crate) struct GeneratedTheme {
 }
 
 #[derive(Default)]
-enum Generation {
+pub(crate) enum Generation {
     #[default]
     Idle,
     Running(SharedString),
@@ -119,16 +120,11 @@ impl WallpaperModule {
         }
     }
 
-    fn generation(&self, cx: &App) -> String {
+    fn generation(&self, cx: &App) -> SharedString {
         if !self.matugen {
             return "off".into();
         }
-        match &cx.global::<GeneratedTheme>().state {
-            Generation::Idle => "none yet".into(),
-            Generation::Running(name) => format!("generating from {name}"),
-            Generation::Ready(name, _) => format!("from {name}"),
-            Generation::Failed(err) => err.to_string(),
-        }
+        cx.global::<GeneratedTheme>().state.label()
     }
 
     fn actions(&self, entry: &WallpaperEntry, cx: &Context<Self>) -> ActionPanel {

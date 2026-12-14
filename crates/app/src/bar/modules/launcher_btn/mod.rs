@@ -38,7 +38,7 @@ impl LauncherBtn {
 
     fn render(&self, ctx: &BarCtx, cx: &mut Context<Self>) -> AnyElement {
         let config = &cx.config().bar.modules.launcher_btn;
-        let icon = crate::icons::source_or(config.icon.as_ref(), LAUNCHER_ICON);
+        let icon = crate::config::icon::source_or(config.icon.as_ref(), LAUNCHER_ICON);
 
         ButtonLike::new("launcher-btn")
             .style(ButtonStyle::Transparent)

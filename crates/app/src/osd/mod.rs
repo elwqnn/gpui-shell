@@ -25,8 +25,8 @@ use ui::patterns::OsdIndicator;
 use ui::{ActiveTheme, Spacing};
 
 use crate::config::Config;
-use crate::icons;
 use crate::state::AppState;
+use crate::status::icons;
 
 impl OsdPosition {
     fn is_vertical(self) -> bool {

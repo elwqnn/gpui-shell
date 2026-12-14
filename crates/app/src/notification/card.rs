@@ -9,7 +9,7 @@ use ui::patterns::{Handler, Lead};
 use ui::thumbnail;
 
 use crate::config::ActiveConfig;
-use crate::state::AppState;
+use crate::state::{AppState, Command};
 use crate::windows::ShellWindows;
 
 /// A click on a card with a default action. Wayland apps can't raise their
@@ -23,11 +23,6 @@ fn activate_notification(notification: &Notification, cx: &mut App) {
         compositor.dispatch(CompositorCommand::FocusWindow(window.id.clone()));
     }
     AppState::notification(cx).dispatch(NotificationCommand::Activate(notification.id));
-}
-
-pub(super) fn send(subscriber: &NotificationSubscriber, command: NotificationCommand) -> Handler {
-    let subscriber = subscriber.clone();
-    Rc::new(move |_, _| subscriber.dispatch(command.clone()))
 }
 
 /// `in_panel` closes the center after a click, out of the way of the window it focused.
@@ -67,16 +62,13 @@ pub(super) fn notification_item(
             .map(|(key, label)| {
                 (
                     label.clone().into(),
-                    send(
-                        subscriber,
-                        NotificationCommand::InvokeAction(id, key.clone()),
-                    ),
+                    subscriber.command(NotificationCommand::InvokeAction(id, key.clone())),
                 )
             })
             .collect(),
         level: crate::status::urgency(notification.urgency),
         close_icon: cx.config().notification.icons.close(),
-        on_dismiss: Some(send(subscriber, NotificationCommand::Dismiss(id))),
+        on_dismiss: Some(subscriber.command(NotificationCommand::Dismiss(id))),
         on_click: notification.has_default_action().then(|| -> Handler {
             Rc::new(move |_, cx| {
                 activate_notification(&clicked, cx);

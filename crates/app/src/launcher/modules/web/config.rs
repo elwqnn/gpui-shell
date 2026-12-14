@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 use ui::{IconName, IconSource};
 
-use crate::icons::{self, ConfigIcon};
+use crate::config::icon::{self, ConfigIcon};
 
 /// Web search module configuration.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -112,7 +112,7 @@ pub struct WebProviderConfig {
     /// by URL falls back to its brand mark, anything else to a generic globe.
     #[serde(
         default,
-        deserialize_with = "crate::icons::deserialize_lenient",
+        deserialize_with = "crate::config::icon::deserialize_lenient",
         skip_serializing_if = "Option::is_none"
     )]
     pub icon: Option<ConfigIcon>,
@@ -125,7 +125,7 @@ pub struct WebProviderConfig {
 
 impl WebProviderConfig {
     pub fn icon(&self) -> IconSource {
-        icons::source_or(self.icon.as_ref(), self.brand_mark())
+        icon::source_or(self.icon.as_ref(), self.brand_mark())
     }
 
     /// The mark for this provider's service, or a globe for one we don't know.

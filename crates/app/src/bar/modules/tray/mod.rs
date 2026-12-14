@@ -22,6 +22,7 @@ use ui::patterns::tray::{TrayMenu, TrayMenuItem, TrayRow, menu_check};
 use super::{BarCtx, BarWidget, BarWidgetDescriptor, BarWidgetMeta, boxed};
 use crate::config::Config;
 use crate::state::{AppState, Watched};
+use crate::status::identity::{self, Kind};
 
 pub const fn descriptor() -> BarWidgetDescriptor {
     BarWidgetDescriptor::new(
@@ -448,125 +449,12 @@ fn render_icon_name(name: IconName, icon_size: f32, color: Hsla) -> AnyElement {
         .into_any_element()
 }
 
-/// Map a single identifier to an icon.
-///
-/// Apps we ship a brand mark for get it. The rest still map onto what they
-/// *do* - a screenshot tool is a camera, a volume applet is a speaker - which
-/// is also where an app whose mark we don't have lands (Vesktop borrows
-/// Discord's, KDE Connect borrows KDE's).
-fn lookup_icon(key: &str) -> Option<IconName> {
-    match key {
-        "discord" | "vesktop" => Some(IconName::Discord),
-        "slack" => Some(IconName::Slack),
-        "telegram" | "telegram-desktop" => Some(IconName::Telegram),
-        "spotify" => Some(IconName::Spotify),
-        "firefox" => Some(IconName::Firefox),
-        // Chromium's mark is Chrome's shape in a single colour, and the alpha
-        // mask gpui renders keeps only the shape - so one file serves both.
-        "chrome" | "google-chrome" | "chromium" | "chromium-browser" => Some(IconName::Chrome),
-        "thunderbird" => Some(IconName::Thunderbird),
-        "1password" => Some(IconName::OnePassword),
-        "bitwarden" => Some(IconName::Bitwarden),
-        "dropbox" => Some(IconName::Dropbox),
-        "nextcloud" => Some(IconName::Nextcloud),
-        "syncthing" | "syncthingtray" => Some(IconName::Syncthing),
-        "nm-applet" | "network-manager" | "network-manager-applet" => Some(IconName::Wifi),
-        "blueman" | "blueman-applet" | "blueman-tray" => Some(IconName::Bluetooth),
-        "pasystray" | "pavucontrol" => Some(IconName::Volume),
-        "udiskie" => Some(IconName::HardDrive),
-        "flameshot" => Some(IconName::Camera),
-        "kdeconnect" | "kdeconnectd" | "kde connect indicator" => Some(IconName::Kde),
-        "tailscale" | "tailscale-systray" => Some(IconName::Tailscale),
-        "remmina" | "org.remmina.remmina" | "org.remmina.remmina-status" | "remmina-icon" => {
-            Some(IconName::ScreenShare)
-        }
-        "network" | "network-wireless" => Some(IconName::Wifi),
-        "bluetooth" | "bluetooth-active" => Some(IconName::Bluetooth),
-        "audio" | "audio-volume-high" => Some(IconName::Volume),
-        "battery" | "battery-full" => Some(IconName::BatteryFull),
-        _ => None,
-    }
-}
-
-/// Map common icon names or app IDs to an icon.
+/// Map an icon name or app id to an icon.
 fn get_icon_name(name: &str, app_id: Option<&str>) -> IconName {
-    if let Some(icon) = lookup_icon(&name.to_lowercase()) {
-        return icon;
+    let keys = [name, app_id.unwrap_or_default()];
+    let icon = identity::icon(&[Kind::App, Kind::Applet], &keys, IconName::Circle);
+    if icon == IconName::Circle {
+        tracing::debug!("No icon mapping for name='{}' app_id={:?}", name, app_id);
     }
-
-    if let Some(id) = app_id {
-        let id_lower = id.to_lowercase();
-
-        // Handle generic systray_XXXX pattern (often used by Go apps like Tailscale)
-        if id_lower.starts_with("systray_") {
-            return IconName::Network;
-        }
-
-        if let Some(icon) = lookup_icon(&id_lower) {
-            return icon;
-        }
-    }
-
-    // Heuristic fallback by substring (covers many variant ids/names).
-    if let Some(icon) = infer_icon_from_hint(&name.to_lowercase()) {
-        return icon;
-    }
-    if let Some(id) = app_id
-        && let Some(icon) = infer_icon_from_hint(&id.to_lowercase())
-    {
-        return icon;
-    }
-
-    // Fallback icon - log for easier icon mapping
-    tracing::debug!("No icon mapping for name='{}' app_id={:?}", name, app_id);
-    IconName::Circle
-}
-
-/// Substring to icon, in match order.
-///
-/// Brand marks come first on purpose: "nextcloud" also contains "cloud" and
-/// "syncthing" also contains "sync", and where we ship the mark it beats the
-/// generic bucket. The generic entries below stay as the catch-all for the
-/// applets we have no logo for.
-const ICON_HINTS: &[(&str, IconName)] = &[
-    ("firefox", IconName::Firefox),
-    // "chromium" does not contain "chrome", so both spellings are needed.
-    ("chrome", IconName::Chrome),
-    ("chromium", IconName::Chrome),
-    ("telegram", IconName::Telegram),
-    ("discord", IconName::Discord),
-    ("vesktop", IconName::Discord),
-    ("slack", IconName::Slack),
-    ("spotify", IconName::Spotify),
-    ("thunderbird", IconName::Thunderbird),
-    ("1password", IconName::OnePassword),
-    ("bitwarden", IconName::Bitwarden),
-    ("dropbox", IconName::Dropbox),
-    ("nextcloud", IconName::Nextcloud),
-    ("syncthing", IconName::Syncthing),
-    ("tailscale", IconName::Tailscale),
-    ("kdeconnect", IconName::Kde),
-    ("kde connect", IconName::Kde),
-    ("network", IconName::Wifi),
-    ("wifi", IconName::Wifi),
-    ("nm-", IconName::Wifi),
-    ("bluetooth", IconName::Bluetooth),
-    ("blue", IconName::Bluetooth),
-    ("audio", IconName::Volume),
-    ("volume", IconName::Volume),
-    ("pulse", IconName::Volume),
-    ("battery", IconName::BatteryFull),
-    ("power", IconName::BatteryFull),
-    ("vpn", IconName::Network),
-    ("cloud", IconName::Cloud),
-    ("sync", IconName::Cloud),
-    ("remote", IconName::ScreenShare),
-    ("remmina", IconName::ScreenShare),
-];
-
-fn infer_icon_from_hint(hint: &str) -> Option<IconName> {
-    ICON_HINTS
-        .iter()
-        .find(|(needle, _)| hint.contains(needle))
-        .map(|&(_, icon)| icon)
+    icon
 }

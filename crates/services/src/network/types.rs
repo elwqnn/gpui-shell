@@ -225,6 +225,18 @@ impl NetworkData {
     pub fn primary_connection(&self) -> Option<&ActiveConnectionInfo> {
         self.active_connections.first()
     }
+
+    /// Name of the active WiFi connection.
+    pub fn wifi_ssid(&self) -> Option<&str> {
+        self.active_connections.iter().find_map(|c| match c {
+            ActiveConnectionInfo::WiFi { name, .. } => Some(name.as_str()),
+            ActiveConnectionInfo::Wired { .. } => None,
+        })
+    }
+
+    pub fn active_vpns(&self) -> impl Iterator<Item = &VpnProfile> {
+        self.vpn_profiles.iter().filter(|v| v.active)
+    }
 }
 
 /// Commands for the Network service.

@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::icons::ConfigIcon;
+use crate::config::icon::ConfigIcon;
 
 /// Launcher button module configuration.
 ///
@@ -13,7 +13,7 @@ use crate::icons::ConfigIcon;
 #[serde(default)]
 pub struct LauncherBtnConfig {
     #[serde(
-        deserialize_with = "crate::icons::deserialize_lenient",
+        deserialize_with = "crate::config::icon::deserialize_lenient",
         skip_serializing_if = "Option::is_none"
     )]
     pub icon: Option<ConfigIcon>,

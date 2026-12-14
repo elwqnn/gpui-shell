@@ -14,24 +14,6 @@ use crate::{
     Toggleable, dimension, format, h_flex, v_flex,
 };
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum PlayerStatus {
-    Playing,
-    Paused,
-    Stopped,
-}
-
-impl PlayerStatus {
-    /// The active play-pause button already says "Playing".
-    pub fn label(self) -> Option<&'static str> {
-        match self {
-            Self::Playing => None,
-            Self::Paused => Some("Paused"),
-            Self::Stopped => Some("Stopped"),
-        }
-    }
-}
-
 /// `volume` is 0 to 100.
 fn volume_label(volume: f64) -> String {
     crate::format::percent(volume.clamp(0., 100.))
@@ -51,7 +33,9 @@ pub struct MediaPlayer {
     pub title: SharedString,
     pub artist: Option<SharedString>,
     pub source: SharedString,
-    pub status: PlayerStatus,
+    pub playing: bool,
+    /// Shown after the source; `None` while playing, as the play-pause button says it.
+    pub status: Option<SharedString>,
     pub cover: Option<ImageSource>,
     pub position_us: i64,
     pub duration_us: i64,
@@ -105,11 +89,11 @@ fn cover(source: Option<ImageSource>, cx: &App) -> impl IntoElement {
 impl RenderOnce for MediaPlayer {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let id = |part: &str| SharedString::from(format!("media-{part}-{}", self.id));
-        let source = match self.status.label() {
+        let source = match &self.status {
             Some(status) => format!("{} · {status}", self.source),
             None => self.source.to_string(),
         };
-        let playing = self.status == PlayerStatus::Playing;
+        let playing = self.playing;
         let volume = self.volume;
 
         let top = h_flex()
@@ -192,12 +176,12 @@ impl RenderOnce for MediaPlayer {
 #[derive(IntoElement)]
 pub struct MediaPanel {
     pub scroll: ScrollHandle,
+    /// Drawn in order: the caller puts playing players first.
     pub players: Vec<MediaPlayer>,
 }
 
 impl RenderOnce for MediaPanel {
-    fn render(mut self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
-        self.players.sort_by_key(|player| player.status);
+    fn render(self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
         let empty = self.players.is_empty();
         PanelFrame::new(&self.scroll)
             .child(PanelHeader::new("Media Players"))
@@ -209,12 +193,6 @@ impl RenderOnce for MediaPanel {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn playing_sorts_before_paused_before_stopped() {
-        assert!(PlayerStatus::Playing < PlayerStatus::Paused);
-        assert!(PlayerStatus::Paused < PlayerStatus::Stopped);
-    }
 
     #[test]
     fn volume_label_rounds_and_clamps() {

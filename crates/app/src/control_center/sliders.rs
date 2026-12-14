@@ -7,8 +7,8 @@ use services::{AudioCommand, AudioData, BrightnessCommand, BrightnessData, Perce
 use ui::IconName;
 use ui::patterns::control_center::{LevelSlider, levels_card};
 
-use crate::icons;
 use crate::state::AppState;
+use crate::status::icons;
 
 pub fn levels(audio: &AudioData, brightness: &BrightnessData, cx: &App) -> Div {
     let sink = AppState::audio(cx).clone();

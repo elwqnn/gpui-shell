@@ -1,12 +1,17 @@
 //! Application-wide runtime state stored as a GPUI global.
 
+use std::fmt::Debug;
 use std::ops::Deref;
+use std::rc::Rc;
 use std::time::Instant;
 
 use futures_signals::signal::{Signal, SignalExt};
 use futures_util::StreamExt;
 use gpui::{AnyWindowHandle, App, Context, DisplayId, Global, Task, Window};
-use services::{ManagedService, ServiceCore, ServiceMode};
+use services::{
+    ManagedService, NotificationCommand, NotificationSubscriber, ServiceCore, ServiceMode,
+};
+use ui::patterns::Handler;
 
 use crate::config::State;
 
@@ -261,6 +266,30 @@ impl<T> Deref for Watched<T> {
 
     fn deref(&self) -> &T {
         &self.0
+    }
+}
+
+/// A click handler that dispatches `command`.
+pub(crate) trait Command<C> {
+    fn command(&self, command: C) -> Handler;
+}
+
+impl<D, C> Command<C> for ServiceCore<D, C>
+where
+    D: Clone + 'static,
+    C: Clone + Debug + Send + Sync + 'static,
+{
+    fn command(&self, command: C) -> Handler {
+        let core = self.clone();
+        Rc::new(move |_, _| core.dispatch(command.clone()))
+    }
+}
+
+/// Its own `dispatch` applies state-only commands without the queue.
+impl Command<NotificationCommand> for NotificationSubscriber {
+    fn command(&self, command: NotificationCommand) -> Handler {
+        let subscriber = self.clone();
+        Rc::new(move |_, _| subscriber.dispatch(command.clone()))
     }
 }
 

@@ -3,9 +3,9 @@ use services::{NotificationCommand, NotificationData, NotificationSubscriber};
 use ui::patterns::notification::NotificationCenterPanel;
 
 use crate::config::ActiveConfig;
-use crate::state::{AppState, Watched};
+use crate::state::{AppState, Command, Watched};
 
-use super::card::{notification_item, send};
+use super::card::notification_item;
 
 pub(super) struct NotificationCenter {
     subscriber: NotificationSubscriber,
@@ -38,8 +38,8 @@ impl Render for NotificationCenter {
             scroll: self.scroll_handle.clone(),
             dnd,
             dnd_icon: cx.config().notification.icons.dnd(),
-            on_dnd: Some(send(&self.subscriber, NotificationCommand::SetDnd(!dnd))),
-            on_clear: Some(send(&self.subscriber, NotificationCommand::DismissAll)),
+            on_dnd: Some(self.subscriber.command(NotificationCommand::SetDnd(!dnd))),
+            on_clear: Some(self.subscriber.command(NotificationCommand::DismissAll)),
             items,
         }
     }

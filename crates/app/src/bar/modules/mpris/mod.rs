@@ -4,7 +4,7 @@ mod config;
 pub use config::MprisConfig;
 
 use gpui::{AnyElement, App, ClickEvent, Context, Pixels, Point, Window, prelude::*, px};
-use services::{MprisData, PlaybackStatus};
+use services::MprisData;
 use ui::patterns::Chrome;
 use ui::patterns::bar::parts;
 use ui::{ButtonCommon, ButtonLike, ButtonStyle, Clickable, IconName};
@@ -12,6 +12,8 @@ use ui::{ButtonCommon, ButtonLike, ButtonStyle, Clickable, IconName};
 use super::{BarCtx, BarWidget, BarWidgetDescriptor, BarWidgetMeta, boxed};
 use crate::config::{ActiveConfig, Config};
 use crate::state::{AppState, Watched};
+use crate::status::Status;
+use crate::status::media::NowPlaying;
 use crate::windows::{PanelConfig, PanelSize, ShellWindows, panel_placement_from_event};
 
 mod panel;
@@ -63,49 +65,12 @@ impl Mpris {
         ShellWindows::toggle_panel(cx, window, "mpris", config, MprisPanel::new);
     }
 
-    fn primary_player(&self) -> Option<&services::MprisPlayerData> {
-        self.data
-            .players
-            .iter()
-            .find(|p| p.state == PlaybackStatus::Playing)
-            .or_else(|| self.data.players.first())
-    }
-
-    fn icon(&self) -> IconName {
-        match self.primary_player().map(|p| p.state) {
-            Some(PlaybackStatus::Playing) => IconName::Play,
-            Some(PlaybackStatus::Paused) => IconName::Pause,
-            Some(PlaybackStatus::Stopped) => IconName::Stop,
-            None => IconName::Stop,
-        }
-    }
-
-    /// The track as `(title, artist)`: the title in full ink, the artist
-    /// muted after it. A player with no metadata shows its name alone.
-    fn label(&self) -> (String, Option<String>) {
-        let Some(player) = self.primary_player() else {
-            return ("No media".to_string(), None);
-        };
-
-        if let Some(metadata) = &player.metadata {
-            let artist = metadata
-                .artists
-                .as_ref()
-                .map(|artists| artists.join(", "))
-                .filter(|artist| !artist.is_empty());
-            match (&metadata.title, artist) {
-                (Some(title), artist) if !title.is_empty() => return (title.clone(), artist),
-                (_, Some(artist)) => return (artist, None),
-                _ => {}
-            }
-        }
-
-        (player.name(), None)
-    }
-
     fn render(&self, ctx: &BarCtx, cx: &mut Context<Self>) -> AnyElement {
         let config = &cx.config().bar.modules.mpris;
-        let (title, artist) = self.label();
+        // Hidden when there is no player.
+        let Some(now) = NowPlaying::primary(&self.data) else {
+            return gpui::Empty.into_any_element();
+        };
 
         ButtonLike::new("mpris-widget")
             .style(ButtonStyle::Transparent)
@@ -115,9 +80,9 @@ impl Mpris {
             .child(parts::media(
                 ctx,
                 config.show_cover,
-                Some(title.into()),
-                artist.map(Into::into),
-                self.icon(),
+                Some(now.heading().into()),
+                now.artist.clone().map(Into::into),
+                now.player.state.icon(),
                 px(config.max_width),
             ))
             .into_any_element()

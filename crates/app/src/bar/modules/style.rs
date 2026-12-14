@@ -2,8 +2,7 @@
 //! in `ui::patterns::bar::parts`.
 
 use gpui::Div;
-use services::{PowerProfile, UPowerData};
-use ui::IconName;
+use services::UPowerData;
 use ui::patterns::BarCtx;
 use ui::patterns::bar::parts;
 
@@ -24,13 +23,9 @@ pub fn battery(
     show_percentage: bool,
 ) -> Option<Div> {
     let battery = upower.battery.as_ref()?;
-    let profile = match upower.power_profile {
-        PowerProfile::PowerSaver => Some(IconName::Leaf),
-        PowerProfile::Performance => Some(IconName::Zap),
-        PowerProfile::Balanced | PowerProfile::Unknown => None,
-    };
+    let profile = crate::status::icons::power_profile_badge(upower.power_profile);
     let charge = show_percentage.then(|| compact_percent(ctx, battery.percentage.into()).into());
-    let icon = show_icon.then(|| crate::icons::battery_data_icon(Some(battery)));
+    let icon = show_icon.then(|| crate::status::icons::battery_data_icon(Some(battery)));
     let level = crate::status::battery(battery.level());
     Some(parts::battery(ctx, profile, icon, charge, level))
 }

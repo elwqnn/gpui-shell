@@ -14,12 +14,12 @@ use ui::patterns::control_center::{
 };
 use ui::{InputBuffer, render_masked_input_line};
 
-use crate::icons;
 use crate::keybinds::{
     Backspace, Cancel, Confirm, CursorLeft, CursorRight, DeleteWordBack, SelectAll, SelectLeft,
     SelectRight, SelectWordLeft, SelectWordRight, WordLeft, WordRight,
 };
-use crate::state::{AppState, Watched};
+use crate::state::{AppState, Command, Watched};
+use crate::status::{connection, icons};
 
 pub struct WifiSection {
     network: Watched<NetworkData>,
@@ -75,7 +75,7 @@ impl WifiSection {
 
     fn on_network(&mut self, data: &NetworkData) {
         if let Some(prompt) = &self.prompt
-            && connected_ssid(data).as_deref() == Some(prompt.ssid.as_str())
+            && data.wifi_ssid() == Some(prompt.ssid.as_str())
         {
             self.close_prompt();
         }
@@ -188,17 +188,14 @@ impl Render for WifiSection {
             return self.render_prompt(network, cx);
         }
 
-        let connected = connected_ssid(network);
+        let connected = network.wifi_ssid();
         let service = AppState::network(cx).clone();
-        let command = |command: NetworkCommand| -> Handler {
-            let service = service.clone();
-            Rc::new(move |_, _| service.dispatch(command.clone()))
-        };
+        let command = |command: NetworkCommand| service.command(command);
 
         let mut aps = network.wireless_access_points.clone();
         aps.sort_by_key(|ap| {
             (
-                connected.as_ref() != Some(&ap.ssid),
+                connected != Some(ap.ssid.as_str()),
                 std::cmp::Reverse(ap.strength),
             )
         });
@@ -206,23 +203,7 @@ impl Render for WifiSection {
         let rows: Vec<NetworkRow> = aps
             .into_iter()
             .map(|ap| {
-                let attempt = network
-                    .wifi_attempt
-                    .as_ref()
-                    .filter(|a| a.ssid == ap.ssid)
-                    .map(|a| &a.status);
-                let state = if connected.as_ref() == Some(&ap.ssid) {
-                    NetworkState::Connected
-                } else {
-                    match attempt {
-                        Some(WifiAttemptStatus::Connecting) => NetworkState::Connecting,
-                        // Open networks get no prompt, so say it here.
-                        Some(_) => NetworkState::Failed,
-                        None if ap.known => NetworkState::Saved,
-                        None if !ap.public => NetworkState::Secured,
-                        None => NetworkState::Open,
-                    }
-                };
+                let state = connection::ap_state(&ap, network.wifi_attempt.as_ref(), connected);
                 let selectable =
                     !matches!(state, NetworkState::Connected | NetworkState::Connecting);
                 let entity = entity.clone();
@@ -355,14 +336,6 @@ impl WifiSection {
             )
             .into_any_element()
     }
-}
-
-/// SSID of the active WiFi connection.
-fn connected_ssid(data: &NetworkData) -> Option<String> {
-    data.active_connections.iter().find_map(|c| match c {
-        services::ActiveConnectionInfo::WiFi { name, .. } => Some(name.clone()),
-        _ => None,
-    })
 }
 
 fn is_connecting(data: &NetworkData, ssid: &str) -> bool {

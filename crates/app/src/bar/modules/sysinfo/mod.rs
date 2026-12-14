@@ -48,60 +48,52 @@ impl SysInfo {
         }
     }
 
-    fn cpu_icon(&self) -> IconName {
-        if self.data.cpu_usage >= 90 {
-            IconName::Flame
-        } else {
-            IconName::Cpu
-        }
-    }
-
-    fn memory_icon(&self) -> IconName {
-        if self.data.memory_usage >= 90 {
-            IconName::ArrowDownUp
-        } else {
-            IconName::MemoryStick
-        }
-    }
-
     fn stats(&self, ctx: &BarCtx, config: &SysInfoConfig) -> Vec<SysInfoStat> {
         let mut stats = Vec::new();
 
         let usage = |usage: u32| Level::from_ratio(usage as f32, &Thresholds::USAGE);
+        // Past the error threshold the icon swaps too, not only the colour.
+        let hot = |level: Level, hot: IconName, idle: IconName| {
+            if level == Level::Error { hot } else { idle }
+        };
 
         if config.show_cpu {
             let cpu_usage = self.data.cpu_usage;
+            let level = usage(cpu_usage);
             stats.push(SysInfoStat {
-                icon: self.cpu_icon(),
+                icon: hot(level, IconName::Flame, IconName::Cpu),
                 text: style::compact_percent(ctx, cpu_usage),
-                level: usage(cpu_usage),
+                level,
             });
         }
 
         if config.show_memory {
             let memory_usage = self.data.memory_usage;
+            let level = usage(memory_usage);
             stats.push(SysInfoStat {
-                icon: self.memory_icon(),
+                icon: hot(level, IconName::ArrowDownUp, IconName::MemoryStick),
                 text: style::compact_percent(ctx, memory_usage),
-                level: usage(memory_usage),
+                level,
             });
         }
 
         if config.show_temp
             && let Some(temp) = self.data.temperature
         {
+            let level = Level::from_ratio(temp as f32, &Thresholds::TEMPERATURE);
             stats.push(SysInfoStat {
-                icon: if temp >= 70 {
-                    IconName::Flame
-                } else {
+                // A warm reading already earns the flame.
+                icon: if level == Level::Neutral {
                     IconName::Thermometer
+                } else {
+                    IconName::Flame
                 },
                 text: if ctx.vertical {
                     temp.to_string()
                 } else {
                     format!("{temp}°C")
                 },
-                level: Level::from_ratio(temp as f32, &Thresholds::TEMPERATURE),
+                level,
             });
         }
 

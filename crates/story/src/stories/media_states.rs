@@ -2,7 +2,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use ui::patterns::Handler;
-use ui::patterns::media::{MediaPanel, MediaPlayer, PlayerControls, PlayerStatus};
+use ui::patterns::media::{MediaPanel, MediaPlayer, PlayerControls};
 
 use crate::prelude::*;
 
@@ -26,15 +26,16 @@ fn player(
     source: &'static str,
     title: &'static str,
     artist: &'static str,
-    status: PlayerStatus,
+    status: Option<&'static str>,
     (position, duration): (i64, i64),
 ) -> MediaPlayer {
     MediaPlayer {
+        playing: status.is_none(),
+        status: status.map(Into::into),
         id: source.into(),
         title: title.into(),
         artist: Some(artist.into()),
         source: source.into(),
-        status,
         cover: None,
         position_us: position * SECOND,
         duration_us: duration * SECOND,
@@ -45,13 +46,6 @@ fn player(
 
 fn two_players() -> Vec<MediaPlayer> {
     vec![
-        player(
-            "Firefox",
-            "Roygbiv",
-            "Boards of Canada",
-            PlayerStatus::Paused,
-            (72, 151),
-        ),
         MediaPlayer {
             cover: Some(
                 PathBuf::from(concat!(
@@ -61,14 +55,15 @@ fn two_players() -> Vec<MediaPlayer> {
                 .into(),
             ),
             volume: Some(64.),
-            ..player(
-                "Spotify",
-                "Contact",
-                "Daft Punk",
-                PlayerStatus::Playing,
-                (161, 381),
-            )
+            ..player("Spotify", "Contact", "Daft Punk", None, (161, 381))
         },
+        player(
+            "Firefox",
+            "Roygbiv",
+            "Boards of Canada",
+            Some("Paused"),
+            (72, 151),
+        ),
     ]
 }
 
@@ -79,7 +74,7 @@ fn no_controls() -> Vec<MediaPlayer> {
             "Chromium",
             "Big Buck Bunny",
             "Blender Foundation",
-            PlayerStatus::Playing,
+            None,
             (185, 596),
         )
     }]

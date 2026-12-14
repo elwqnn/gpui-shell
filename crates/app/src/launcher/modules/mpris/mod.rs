@@ -1,13 +1,9 @@
 pub mod config;
 
-use std::rc::Rc;
-
 use gpui::{App, Context, SharedString};
-use services::{
-    MprisCommand, MprisData, MprisPlayerData, MprisSubscriber, PlaybackStatus, PlayerCommand,
-};
-use ui::patterns::MediaControls;
-use ui::{Color, IconName, Level, format, image_source};
+use services::{MprisCommand, MprisData, MprisPlayerData, MprisSubscriber, PlayerCommand};
+use ui::patterns::{Handler, MediaControls};
+use ui::{IconName, Level, format, image_source};
 
 use self::config::MprisConfig;
 use crate::bar::modules::mpris::tick_while_playing;
@@ -16,11 +12,11 @@ use crate::launcher::content::{
     Content, EmptyView, Fact, Hero, Inspector, Item, Lead, List, Meta, Section, action_rows,
 };
 use crate::launcher::page::{LauncherPage, ModuleDescriptor, ModuleMeta};
-use crate::state::{AppState, Watched};
+use crate::state::{AppState, Command, Watched};
+use crate::status::media::NowPlaying;
+use crate::status::{self, Status};
 
 const GLYPH: IconName = IconName::GlyphCapsule;
-/// Volume change per keypress, in percent.
-const VOLUME_STEP: f64 = 5.0;
 
 pub fn descriptor(config: &MprisConfig) -> ModuleDescriptor {
     ModuleDescriptor::new(
@@ -38,23 +34,26 @@ pub fn descriptor(config: &MprisConfig) -> ModuleDescriptor {
 }
 
 fn preview(meta: &ModuleMeta, cx: &App) -> Inspector {
-    let players = AppState::mpris(cx).get().players;
-    let inspector = meta.inspector().fact("Players", players.len().to_string());
-    let playing = players
-        .iter()
-        .find(|player| player.state == PlaybackStatus::Playing);
-    let Some(player) = playing.or(players.first()) else {
+    let data = AppState::mpris(cx).get();
+    let inspector = meta
+        .inspector()
+        .fact("Players", data.players.len().to_string());
+    let Some(now) = NowPlaying::primary(&data) else {
         return inspector;
     };
-    let (status, color) = status_display(player.state);
     inspector
-        .hero(hero(player, None))
-        .fact("Player", player.name())
-        .facts([Fact::new("Status", status).dot(color)])
+        .hero(hero(&now, None))
+        .fact("Player", now.player.name())
+        .facts([status_fact(&now)])
 }
 
-fn hero(player: &MprisPlayerData, controls: Option<MediaControls>) -> Hero {
-    let (title, artists) = track(player);
+fn status_fact(now: &NowPlaying) -> Fact {
+    let state = now.player.state;
+    Fact::new("Status", state.label()).dot(status::dot(state.level()))
+}
+
+fn hero(now: &NowPlaying, controls: Option<MediaControls>) -> Hero {
+    let player = now.player;
     let progress = match (player.position_us(), player.duration_us) {
         (Some(position), Some(duration)) if duration > 0 => Some((
             position as f32 / duration as f32,
@@ -65,14 +64,14 @@ fn hero(player: &MprisPlayerData, controls: Option<MediaControls>) -> Hero {
     };
     let cover = match &player.art_url {
         Some(art) => Lead::Image(image_source(art)),
-        None => Lead::Icon(player_icon(&player.name()).into()),
+        None => Lead::Icon(now.icon().into()),
     };
     Hero::Media {
         cover,
-        title: title.unwrap_or_else(|| "No track".into()).into(),
-        subtitle: artists.unwrap_or_default().into(),
+        title: now.heading().into(),
+        subtitle: now.artist.clone().unwrap_or_default().into(),
         progress,
-        playing: player.state == PlaybackStatus::Playing,
+        playing: now.playing(),
         controls,
     }
 }
@@ -91,15 +90,11 @@ impl MprisModule {
         }
     }
 
-    fn dispatch(&self, player: &MprisPlayerData, command: PlayerCommand) -> impl Fn() + 'static {
-        let subscriber = self.subscriber.clone();
-        let service_name = player.service.clone();
-        move || {
-            subscriber.dispatch(MprisCommand {
-                service_name: service_name.clone(),
-                command,
-            })
-        }
+    fn command(&self, player: &MprisPlayerData, command: PlayerCommand) -> Handler {
+        self.subscriber.command(MprisCommand {
+            service_name: player.service.clone(),
+            command,
+        })
     }
 
     /// An action that sends `command` to `player` and keeps the launcher
@@ -111,18 +106,19 @@ impl MprisModule {
         title: &'static str,
         icon: IconName,
     ) -> Action {
-        let send = self.dispatch(player, command);
-        Action::new(title, move |_, _| {
-            send();
+        let send = self.command(player, command);
+        Action::new(title, move |window, cx| {
+            send(window, cx);
             Outcome::Stay
         })
         .icon(icon)
     }
 
-    fn actions(&self, player: &MprisPlayerData) -> ActionPanel {
+    fn actions(&self, now: &NowPlaying) -> ActionPanel {
+        let player = now.player;
         let mut actions = ActionPanel::new();
         if player.can_control {
-            let (title, icon) = play_pause(player.state);
+            let (title, icon) = now.toggle();
             actions = actions
                 .action(self.control(player, PlayerCommand::PlayPause, title, icon))
                 .action(
@@ -143,8 +139,8 @@ impl MprisModule {
                     )
                     .shortcut("alt-left"),
                 );
-            if let Some(volume) = player.volume {
-                let (up, down) = (volume.step(VOLUME_STEP), volume.step(-VOLUME_STEP));
+            if player.volume.is_some() {
+                let (up, down) = (now.volume(true), now.volume(false));
                 actions = actions.section(
                     "Volume",
                     [
@@ -176,34 +172,25 @@ impl MprisModule {
         actions
     }
 
-    fn inspector(&self, player: &MprisPlayerData, actions: &ActionPanel) -> Inspector {
+    fn inspector(&self, now: &NowPlaying, actions: &ActionPanel) -> Inspector {
+        let player = now.player;
         let name = player.name();
-        let (title, artists) = track(player);
-        let (status, color) = status_display(player.state);
-        let subtitle = artists.unwrap_or_default();
-        let controls = player.can_control.then(|| {
-            let (previous, toggle, next) = (
-                self.dispatch(player, PlayerCommand::Prev),
-                self.dispatch(player, PlayerCommand::PlayPause),
-                self.dispatch(player, PlayerCommand::Next),
-            );
-            MediaControls {
-                previous: Rc::new(move |_, _| previous()),
-                toggle: Rc::new(move |_, _| toggle()),
-                next: Rc::new(move |_, _| next()),
-            }
+        let controls = player.can_control.then(|| MediaControls {
+            previous: self.command(player, PlayerCommand::Prev),
+            toggle: self.command(player, PlayerCommand::PlayPause),
+            next: self.command(player, PlayerCommand::Next),
         });
-        let hero = hero(player, controls);
+        let hero = hero(now, controls);
         let progress = match &hero {
             Hero::Media { progress, .. } => progress.clone(),
             _ => None,
         };
-        let mut inspector = Inspector::new(title.clone().unwrap_or_else(|| name.clone()))
+        let mut inspector = Inspector::new(now.heading())
             .hero(hero)
-            .fact("Player", name.clone())
-            .facts([Fact::new("Status", status).dot(color)]);
-        if !subtitle.is_empty() {
-            inspector = inspector.subtitle(subtitle);
+            .fact("Player", name)
+            .facts([status_fact(now)]);
+        if let Some(artist) = now.artist.clone() {
+            inspector = inspector.subtitle(artist);
         }
         if let Some((_, elapsed, length)) = progress {
             inspector = inspector.fact("Position", format!("{elapsed} / {length}"));
@@ -211,7 +198,7 @@ impl MprisModule {
         if let Some(volume) = player.volume {
             inspector = inspector.fact("Volume", ui::format::percent(volume.get()));
         }
-        if title.is_none() {
+        if now.title.is_none() {
             inspector = inspector.tag("idle", Level::Muted);
         }
         if !actions.is_empty() {
@@ -221,21 +208,21 @@ impl MprisModule {
     }
 
     fn item(&self, player: &MprisPlayerData) -> Item {
-        let name = player.name();
-        let (title, artists) = track(player);
-        let (status, color) = status_display(player.state);
-        let actions = self.actions(player);
-        let mut item = Item::new(player.service.clone(), name.clone())
-            .icon(Lead::Icon(player_icon(&name).into()))
+        let now = NowPlaying::new(player);
+        let state = player.state;
+        let actions = self.actions(&now);
+        let mut item = Item::new(player.service.clone(), player.name())
+            .icon(Lead::Icon(now.icon().into()))
             .keywords(format!(
-                "{} {status} {}",
-                title.clone().unwrap_or_default(),
-                artists.unwrap_or_default()
+                "{} {} {}",
+                now.title.clone().unwrap_or_default(),
+                state.label(),
+                now.artist.clone().unwrap_or_default()
             ))
-            .meta(Meta::text(status.to_lowercase()).dot(color))
-            .inspector(self.inspector(player, &actions))
+            .meta(Meta::text(state.label().to_lowercase()).dot(status::dot(state.level())))
+            .inspector(self.inspector(&now, &actions))
             .actions(actions);
-        if let Some(title) = title {
+        if let Some(title) = now.title {
             item = item.subtitle(title);
         }
         item
@@ -258,19 +245,6 @@ impl LauncherPage for MprisModule {
     }
 }
 
-fn track(player: &MprisPlayerData) -> (Option<String>, Option<String>) {
-    let Some(meta) = &player.metadata else {
-        return (None, None);
-    };
-    let title = meta.title.clone().filter(|title| !title.is_empty());
-    let artists = meta
-        .artists
-        .as_ref()
-        .filter(|artists| !artists.is_empty())
-        .map(|artists| artists.join(", "));
-    (title, artists)
-}
-
 /// `Artist - Title` as the service formats it, or nothing when the player
 /// reports no track.
 fn track_label(player: &MprisPlayerData) -> Option<String> {
@@ -279,28 +253,4 @@ fn track_label(player: &MprisPlayerData) -> Option<String> {
         .as_ref()
         .map(ToString::to_string)
         .filter(|label| !label.is_empty())
-}
-
-fn play_pause(state: PlaybackStatus) -> (&'static str, IconName) {
-    match state {
-        PlaybackStatus::Playing => ("Pause", IconName::Pause),
-        _ => ("Play", IconName::Play),
-    }
-}
-
-fn status_display(state: PlaybackStatus) -> (&'static str, Color) {
-    match state {
-        PlaybackStatus::Playing => ("Playing", Color::Level(Level::Success)),
-        PlaybackStatus::Paused => ("Paused", Color::Accent),
-        PlaybackStatus::Stopped => ("Stopped", Color::Disabled),
-    }
-}
-
-fn player_icon(name: &str) -> IconName {
-    match name.to_lowercase().as_str() {
-        "spotify" => IconName::Spotify,
-        "firefox" => IconName::Firefox,
-        "brave" | "chrome" | "chromium" => IconName::Chrome,
-        _ => IconName::Music,
-    }
 }

@@ -12,6 +12,7 @@ use ui::patterns::bar::parts;
 use super::{BarCtx, BarWidget, BarWidgetDescriptor, BarWidgetMeta, boxed, style};
 use crate::config::ActiveConfig;
 use crate::state::{AppState, Watched};
+use crate::status::identity::{self, Kind};
 
 pub const fn descriptor() -> BarWidgetDescriptor {
     BarWidgetDescriptor::new(
@@ -61,59 +62,11 @@ impl ActiveWindow {
         Some(first.to_uppercase().chain(chars).collect())
     }
 
-    /// Substring to icon, in match order.
-    ///
-    /// Brand marks first, then the "what it *is*" fallbacks - an editor we
-    /// don't have a logo for is still a `<>`, a terminal is still a prompt.
-    /// Order carries real weight here: the haystack is class *and* title, so
-    /// a generic needle like "code" would otherwise swallow any window whose
-    /// title merely mentions it.
-    const WINDOW_ICON_HINTS: &[(&str, IconName)] = &[
-        ("firefox", IconName::Firefox),
-        // "chromium" does not contain "chrome", so both spellings are needed.
-        ("chrome", IconName::Chrome),
-        ("chromium", IconName::Chrome),
-        ("telegram", IconName::Telegram),
-        ("discord", IconName::Discord),
-        ("vesktop", IconName::Discord),
-        ("slack", IconName::Slack),
-        ("spotify", IconName::Spotify),
-        ("thunderbird", IconName::Thunderbird),
-        ("alacritty", IconName::Alacritty),
-        ("wezterm", IconName::Wezterm),
-        ("neovim", IconName::Neovim),
-        ("nvim", IconName::Neovim),
-        // Zed's app id, not a bare "zed": that is a substring of "optimized"
-        // and "analyzed", which any editor could have in a window title.
-        ("dev.zed", IconName::Zed),
-        ("code", IconName::VisualStudioCode),
-        ("kitty", IconName::SquareTerminal),
-        ("ghostty", IconName::SquareTerminal),
-        ("foot", IconName::SquareTerminal),
-        ("terminal", IconName::SquareTerminal),
-        ("nautilus", IconName::Folder),
-        ("thunar", IconName::Folder),
-        ("dolphin", IconName::Folder),
-        ("files", IconName::Folder),
-    ];
-
-    /// Icon for the focused window, keyed off its class/title.
-    ///
-    /// Anything unrecognised falls back to a generic window.
+    /// Keyed off class and title; anything unrecognised is a generic window.
     fn window_icon(&self) -> Option<IconName> {
         let window = self.state.active_window()?;
-        let haystack = format!(
-            "{} {}",
-            window.app_id.to_lowercase(),
-            window.title.to_lowercase()
-        );
-
-        Some(
-            Self::WINDOW_ICON_HINTS
-                .iter()
-                .find(|(needle, _)| haystack.contains(needle))
-                .map_or(IconName::Globe, |&(_, icon)| icon),
-        )
+        let haystack = format!("{} {}", window.app_id, window.title);
+        Some(identity::icon(&[Kind::App], &[&haystack], IconName::Globe))
     }
 
     fn has_window_content(&self) -> bool {

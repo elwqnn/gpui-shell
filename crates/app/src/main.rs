@@ -20,7 +20,6 @@ pub mod control_center;
 pub mod dock;
 pub(crate) mod frame;
 mod http;
-pub mod icons;
 mod ipc;
 mod keybinds;
 pub mod launcher;

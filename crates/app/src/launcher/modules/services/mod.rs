@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use gpui::{App, Context};
 use services::{ServiceMode, ServiceStatus};
-use ui::{Color, IconName, Level, format};
+use ui::{Color, IconName, format};
 
 use self::config::ServicesConfig;
 use crate::config::State;
@@ -16,6 +16,7 @@ use crate::launcher::content::{
 };
 use crate::launcher::page::{LauncherPage, ModuleDescriptor, ModuleMeta};
 use crate::state::{AppState, watch};
+use crate::status::{self, Status};
 
 const GLYPH: IconName = IconName::GlyphDots;
 
@@ -176,28 +177,11 @@ fn service_action<V: 'static>(
     .icon(action.icon())
 }
 
-/// The tag's level; the dot and hero dim an idle service further.
-fn status_color(status: &ServiceStatus) -> Color {
-    match status_tag(status) {
-        Level::Muted => Color::Disabled,
-        level => Color::Level(level),
-    }
-}
-
-fn status_tag(status: &ServiceStatus) -> Level {
-    match status {
-        ServiceStatus::Active => Level::Success,
-        ServiceStatus::Initializing => Level::Accent,
-        ServiceStatus::Error(_) => Level::Error,
-        ServiceStatus::Stopped | ServiceStatus::Unavailable => Level::Muted,
-    }
-}
-
 fn status_hero(service: &ServiceInfo) -> Hero {
     Hero::Status {
         glyph: GLYPH,
-        color: status_color(&service.status),
-        label: service.status.label().into(),
+        color: status::dot(service.status.level()),
+        label: service.status.label(),
         lines: vec![
             format!("{} retained", format::bytes(service.memory)).into(),
             format!("start mode {}", service.mode.label()).into(),
@@ -269,9 +253,10 @@ impl ServicesModule {
 
         let mut inspector = Inspector::new(name)
             .hero(status_hero(service))
-            .tag(service.status.label(), status_tag(&service.status))
+            .tag(service.status.label(), service.status.level())
             .facts([
-                Fact::new("Status", service.status.label()).dot(status_color(&service.status)),
+                Fact::new("Status", service.status.label())
+                    .dot(status::dot(service.status.level())),
                 Fact::new("Start mode", service.mode.label()),
                 Fact::new("Retained", format::bytes(service.memory)),
                 Fact::new("Controllable", format::yes_no(service.controllable)),
@@ -293,7 +278,7 @@ impl ServicesModule {
                 service.status.label(),
                 service.mode.label()
             ))
-            .meta(Meta::text(service.mode.label()).dot(status_color(&service.status)))
+            .meta(Meta::text(service.mode.label()).dot(status::dot(service.status.level())))
             .inspector(inspector)
             .actions(actions)
     }
@@ -360,7 +345,8 @@ impl ServicePage {
                 .subtitle(action.description(self.name))
                 .facts([
                     Fact::new("Service", self.name),
-                    Fact::new("Status", service.status.label()).dot(status_color(&service.status)),
+                    Fact::new("Status", service.status.label())
+                        .dot(status::dot(service.status.level())),
                     Fact::new("Start mode", service.mode.label()),
                     Fact::new("Retained", format::bytes(service.memory)),
                 ]),

@@ -1,5 +1,6 @@
 //! Application configuration stored as a GPUI global.
 
+pub mod icon;
 pub(crate) mod legacy;
 mod persistence;
 mod signals;

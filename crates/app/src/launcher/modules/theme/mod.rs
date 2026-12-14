@@ -10,7 +10,7 @@ use services::{
     Latest, LocalSlot, THEME_PROVIDERS, ThemeProvider, ThemeRepository, load_stylix_scheme,
 };
 use ui::patterns::theme_thumbnail;
-use ui::{ActiveTheme, Base16Palette, IconName, Level, Theme, builtin_schemes};
+use ui::{ActiveTheme, Base16Palette, Color, IconName, Level, Theme, builtin_schemes};
 
 use self::config::ThemesConfig;
 use self::registry::RegistryPage;
@@ -25,6 +25,7 @@ use crate::launcher::modules::wallpaper::{
 };
 use crate::launcher::page::{LauncherPage, ModuleDescriptor, ModuleMeta};
 use crate::state::AppState;
+use crate::status::{RegistryState, Status};
 
 pub fn descriptor(config: &ThemesConfig) -> ModuleDescriptor {
     ModuleDescriptor::new(
@@ -287,16 +288,13 @@ impl ThemeModule {
         .icon(Source::Registry.icon())
     }
 
-    fn registry_label(&self) -> (&'static str, IconName) {
-        if !self.fetching.is_empty() {
-            ("Updating…", IconName::Refresh)
-        } else if !self.fetch_errors.is_empty() {
-            ("Update failed", IconName::CircleAlert)
-        } else if self.registries.iter().all(|registry| !registry.cached) {
-            ("Download themes", IconName::Download)
-        } else {
-            ("Registries", Source::Registry.icon())
-        }
+    /// Every registry at once, for the row that opens their page.
+    fn registry_state(&self) -> RegistryState {
+        RegistryState::new(
+            !self.fetching.is_empty(),
+            self.fetch_errors.values().next(),
+            self.registries.iter().any(|registry| registry.cached),
+        )
     }
 }
 
@@ -514,7 +512,7 @@ impl ThemeModule {
     }
 
     fn more(&self, cx: &Context<Self>) -> Related {
-        let (title, _) = self.registry_label();
+        let registries = self.registry_state();
         Related::new("More")
             .row(
                 RelatedRow::new("Appearance")
@@ -528,8 +526,9 @@ impl ThemeModule {
                     ),
             )
             .row(
-                RelatedRow::new(title)
+                RelatedRow::new("Registries")
                     .lead(IconName::Download)
+                    .meta(Meta::text(registries.label()).dot(Color::Level(registries.level())))
                     .action(self.registry_action(cx)),
             )
     }

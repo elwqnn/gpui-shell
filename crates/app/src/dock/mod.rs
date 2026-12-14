@@ -568,7 +568,7 @@ impl Dock {
     }
 
     fn render_launcher(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let icon = crate::icons::source_or(
+        let icon = crate::config::icon::source_or(
             cx.config().bar.modules.launcher_btn.icon.as_ref(),
             IconName::Layers,
         );

@@ -31,8 +31,8 @@ enum MprisEvent {
     Seeked(String),
 }
 
-/// Current playback state reported by MPRIS.
-#[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
+/// Current playback state reported by MPRIS, ordered playing first.
+#[derive(Default, Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum PlaybackStatus {
     Playing,
     Paused,
