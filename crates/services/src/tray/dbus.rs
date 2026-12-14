@@ -7,7 +7,7 @@ use tokio::task::JoinHandle;
 use tracing::{debug, error, info, warn};
 use zbus::{
     Connection, Result,
-    fdo::{DBusProxy, RequestNameFlags, RequestNameReply},
+    fdo::DBusProxy,
     interface,
     message::Header,
     names::{BusName, UniqueName, WellKnownName},
@@ -16,9 +16,11 @@ use zbus::{
     zvariant::{self, OwnedObjectPath, OwnedValue, Type},
 };
 
-const NAME: WellKnownName =
+pub(super) const NAME: WellKnownName =
     WellKnownName::from_static_str_unchecked("org.kde.StatusNotifierWatcher");
-const OBJECT_PATH: &str = "/StatusNotifierWatcher";
+pub(super) const OBJECT_PATH: &str = "/StatusNotifierWatcher";
+/// Orders a stop's release after any claim in flight.
+pub(super) static CLAIM: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 /// StatusNotifierWatcher D-Bus service implementation.
 #[derive(Debug, Default)]
@@ -43,9 +45,11 @@ impl Drop for WatcherServer {
 impl StatusNotifierWatcher {
     /// Start the StatusNotifierWatcher D-Bus server.
     ///
-    /// The object and the bus name stay registered across restarts (a second
-    /// `at` or `request_name` is a no-op); only the tracker is per attempt.
+    /// The object and the bus name stay registered across attempts (a second
+    /// `at` or claim is a no-op) and go on stop; only the tracker is per
+    /// attempt.
     pub async fn start_server() -> anyhow::Result<WatcherServer> {
+        let claim = CLAIM.lock().await;
         let connection = crate::bus::session().await?;
         let watcher = StatusNotifierWatcher::default();
         connection.object_server().at(OBJECT_PATH, watcher).await?;
@@ -57,17 +61,15 @@ impl StatusNotifierWatcher {
         let dbus_proxy = DBusProxy::new(&connection).await?;
         let name_owner_changed_stream = dbus_proxy.receive_name_owner_changed().await?;
 
-        let flags = RequestNameFlags::AllowReplacement.into();
-        if dbus_proxy.request_name(NAME, flags).await? == RequestNameReply::InQueue {
+        let (owned, mut ownership) = crate::bus::claim_bus_name(&connection, NAME).await?;
+        drop(claim);
+        if !owned {
             warn!("Bus name '{NAME}' already owned");
         }
 
         let internal_connection = connection.clone();
         let internal_interface = interface.clone();
         let tracker = tokio::spawn(async move {
-            let mut have_bus_name = false;
-            let unique_name = internal_connection.unique_name().map(|x| x.as_ref());
-
             let mut name_owner_changed_stream = name_owner_changed_stream.fuse();
             let mut interval = tokio::time::interval(Duration::from_secs(30));
 
@@ -78,15 +80,7 @@ impl StatusNotifierWatcher {
                             Ok(args) => args,
                             Err(_) => continue,
                         };
-                        if args.name.as_ref() == NAME {
-                            if args.new_owner.as_ref() == unique_name.as_ref() {
-                                info!("Acquired bus name: {NAME}");
-                                have_bus_name = true;
-                            } else if have_bus_name {
-                                info!("Lost bus name: {NAME}");
-                                have_bus_name = false;
-                            }
-                        } else if let BusName::Unique(name) = &args.name {
+                        if let BusName::Unique(name) = &args.name {
                             let mut interface = internal_interface.get_mut().await;
                             if let Some(idx) = interface
                                 .items
@@ -107,6 +101,9 @@ impl StatusNotifierWatcher {
                                 }
                             }
                         }
+                    }
+                    Some(owned) = ownership.next() => {
+                        info!("{} bus name: {NAME}", if owned { "Acquired" } else { "Lost" });
                     }
                     _ = interval.tick() => {
                         if let Err(e) = Self::discover_items(&internal_connection, &internal_interface).await {

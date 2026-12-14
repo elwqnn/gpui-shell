@@ -15,7 +15,9 @@ use futures_util::stream::select_all;
 use tracing::{debug, info, warn};
 use zbus::Connection;
 
-use crate::lifecycle::{Lifecycle, ManagedService, RunToken};
+use crate::Percent;
+use crate::core::{MutableExt, snapshot_then_listen, watch_property};
+use crate::lifecycle::{Lifecycle, ManagedService};
 pub use dbus::{BatteryState, DeviceType, WarningLevel};
 use dbus::{DeviceProxy, PowerProfilesProxy, UPowerService};
 
@@ -238,7 +240,7 @@ impl UPowerData {
 
     /// Fetch battery data from device proxy.
     async fn fetch_battery_data(device: &DeviceProxy<'_>) -> BatteryData {
-        let percentage = device.percentage().await.unwrap_or(0.0) as u8;
+        let percentage = Percent::new(device.percentage().await.unwrap_or(0.0)).round();
         let state = device.state().await.unwrap_or_default();
 
         let time_to_empty = device
@@ -274,6 +276,9 @@ impl UPowerData {
         }
     }
 }
+
+crate::memory::heap_size!(BatteryData { icon_name });
+crate::memory::heap_size!(UPowerData { battery });
 
 /// Commands for controlling the UPower service.
 #[derive(Debug, Clone)]
@@ -357,9 +362,11 @@ impl UPowerSubscriber {
                 device.enable_charge_threshold(enabled).await?;
                 debug!("Set charge limit: {}", enabled);
                 // Some kernels apply it without a PropertiesChanged.
-                if let Some(limit) = self.data.lock_mut().charge_limit.as_mut() {
-                    limit.enabled = enabled;
-                }
+                self.data.update_if_changed(|data| {
+                    if let Some(limit) = data.charge_limit.as_mut() {
+                        limit.enabled = enabled;
+                    }
+                });
             }
             UPowerCommand::Refresh => {
                 self.refresh().await?;
@@ -381,231 +388,104 @@ impl UPowerSubscriber {
     async fn refresh(&self) -> Result<()> {
         let conn = crate::bus::system().await?;
         let new_data = UPowerData::init(&conn).await?;
-        self.data.set_neq(new_data);
+        self.data.update_if_changed(|d| *d = new_data);
         debug!("Refreshed UPower data");
         Ok(())
     }
+}
 
-    /// Run the event monitoring loop.
-    async fn run(&self) -> Result<()> {
-        info!("UPower subscriber started");
-
-        let conn = crate::bus::system().await?;
-        let upower = UPowerService::new(&conn).await?;
-        let device = upower.get_display_device().await?;
-        let device_proxy = DeviceProxy::builder(&conn)
-            .path(device.inner().path())?
-            .build()
-            .await?;
-
-        // Create streams for battery property changes
-        let data = self.data.clone();
-
-        let percentage_stream = device_proxy
-            .receive_percentage_changed()
-            .await
-            .then({
-                let data = data.clone();
-                move |change| {
-                    let data = data.clone();
-                    async move {
-                        if let Ok(value) = change.get().await {
-                            debug!("Battery percentage changed: {}%", value);
-                            Self::update_battery_field(&data, |b| {
-                                b.percentage = value as u8;
-                            });
-                        }
-                    }
-                }
-            })
-            .boxed();
-
-        let state_stream = device_proxy
-            .receive_state_changed()
-            .await
-            .then({
-                let data = data.clone();
-                move |change| {
-                    let data = data.clone();
-                    async move {
-                        if let Ok(value) = change.get().await {
-                            debug!("Battery state changed: {:?}", value);
-                            Self::update_battery_field(&data, |b| {
-                                b.state = value;
-                            });
-                        }
-                    }
-                }
-            })
-            .boxed();
-
-        let time_to_empty_stream = device_proxy
-            .receive_time_to_empty_changed()
-            .await
-            .then({
-                let data = data.clone();
-                move |change| {
-                    let data = data.clone();
-                    async move {
-                        if let Ok(value) = change.get().await {
-                            debug!("Time to empty changed: {}s", value);
-                            Self::update_battery_field(&data, |b| {
-                                b.time_to_empty = if value > 0 {
-                                    Some(Duration::from_secs(value as u64))
-                                } else {
-                                    None
-                                };
-                            });
-                        }
-                    }
-                }
-            })
-            .boxed();
-
-        let time_to_full_stream = device_proxy
-            .receive_time_to_full_changed()
-            .await
-            .then({
-                let data = data.clone();
-                move |change| {
-                    let data = data.clone();
-                    async move {
-                        if let Ok(value) = change.get().await {
-                            debug!("Time to full changed: {}s", value);
-                            Self::update_battery_field(&data, |b| {
-                                b.time_to_full = if value > 0 {
-                                    Some(Duration::from_secs(value as u64))
-                                } else {
-                                    None
-                                };
-                            });
-                        }
-                    }
-                }
-            })
-            .boxed();
-
-        let warning_stream = device_proxy
-            .receive_warning_level_changed()
-            .await
-            .then({
-                let data = data.clone();
-                move |change| {
-                    let data = data.clone();
-                    async move {
-                        if let Ok(value) = change.get().await {
-                            debug!("Warning level changed: {:?}", value);
-                            Self::update_battery_field(&data, |b| {
-                                b.warning_level = value;
-                            });
-                        }
-                    }
-                }
-            })
-            .boxed();
-
-        // Create stream for UPower on_battery changes
-        let on_battery_stream = upower
-            .receive_on_battery_changed()
-            .await
-            .then({
-                let data = data.clone();
-                move |change| {
-                    let data = data.clone();
-                    async move {
-                        if let Ok(value) = change.get().await {
-                            debug!("On battery changed: {}", value);
-                            data.lock_mut().on_battery = Some(value);
-                        }
-                    }
-                }
-            })
-            .boxed();
-
-        // Create stream for power profile changes (if available)
-        let profile_stream = match PowerProfilesProxy::new(&conn).await {
-            Ok(pp) => pp
-                .receive_active_profile_changed()
-                .await
-                .then({
-                    let data = data.clone();
-                    move |change| {
-                        let data = data.clone();
-                        async move {
-                            if let Ok(value) = change.get().await {
-                                let profile = PowerProfile::from(value.as_str());
-                                debug!("Power profile changed: {:?}", profile);
-                                data.lock_mut().power_profile = profile;
-                            }
-                        }
-                    }
-                })
-                .boxed(),
-            Err(e) => {
-                warn!("PowerProfiles not available: {}", e);
-                // Return a stream that never yields
-                futures_util::stream::pending().boxed()
-            }
-        };
-
-        let charge_limit_stream = match charge_limit_device(&conn).await {
-            Some(device) => device
-                .receive_charge_threshold_enabled_changed()
-                .await
-                .then({
-                    let data = data.clone();
-                    move |change| {
-                        let data = data.clone();
-                        async move {
-                            if let Ok(value) = change.get().await {
-                                debug!("Charge limit changed: {}", value);
-                                if let Some(limit) = data.lock_mut().charge_limit.as_mut() {
-                                    limit.enabled = value;
-                                }
-                            }
-                        }
-                    }
-                })
-                .boxed(),
-            None => futures_util::stream::pending().boxed(),
-        };
-
-        // Combine all streams
-        let mut events = select_all(vec![
-            percentage_stream,
-            state_stream,
-            time_to_empty_stream,
-            time_to_full_stream,
-            warning_stream,
-            on_battery_stream,
-            profile_stream,
-            charge_limit_stream,
-        ]);
-
-        // Process events; the handlers write as they go.
-        while events.next().await.is_some() {}
-
-        anyhow::bail!("UPower event streams ended")
-    }
-
-    /// Bring the subscriber up: fetch a snapshot, then monitor.
-    async fn run_from_scratch(&self, token: RunToken) -> Result<()> {
-        let conn = crate::bus::system().await?;
-        self.data.set_neq(UPowerData::init(&conn).await?);
-        token.active();
-        self.run().await
-    }
-
-    /// Helper to update a single battery field.
-    fn update_battery_field<F>(data: &Mutable<UPowerData>, updater: F)
-    where
-        F: FnOnce(&mut BatteryData),
-    {
-        let mut guard = data.lock_mut();
-        if let Some(ref mut battery) = guard.battery {
-            updater(battery);
+/// Apply a battery property; with no battery there is nothing to update.
+fn battery<V>(apply: fn(&mut BatteryData, V)) -> impl Fn(&mut UPowerData, V) + Clone {
+    move |data, value| {
+        if let Some(battery) = data.battery.as_mut() {
+            apply(battery, value);
         }
-        // If battery is None, we ignore the update - a full refresh would be needed
+    }
+}
+
+fn seconds(value: i64) -> Option<Duration> {
+    (value > 0).then(|| Duration::from_secs(value as u64))
+}
+
+/// Follow UPower until the battery comes or goes (`Ok`) or the bus goes
+/// (`Err`). Each handler writes only on a real change.
+async fn listen(data: &Mutable<UPowerData>, conn: &Connection) -> Result<()> {
+    let upower = UPowerService::new(conn).await?;
+    let device = upower.get_display_device().await?;
+    let device = DeviceProxy::builder(conn)
+        .path(device.inner().path())?
+        .build()
+        .await?;
+
+    let mut streams = vec![
+        watch_property(
+            data,
+            device.receive_percentage_changed().await,
+            battery(|b, value: f64| b.percentage = Percent::new(value).round()),
+        ),
+        watch_property(
+            data,
+            device.receive_state_changed().await,
+            battery(|b, value| b.state = value),
+        ),
+        watch_property(
+            data,
+            device.receive_time_to_empty_changed().await,
+            battery(|b, value| b.time_to_empty = seconds(value)),
+        ),
+        watch_property(
+            data,
+            device.receive_time_to_full_changed().await,
+            battery(|b, value| b.time_to_full = seconds(value)),
+        ),
+        watch_property(
+            data,
+            device.receive_warning_level_changed().await,
+            battery(|b, value| b.warning_level = value),
+        ),
+        watch_property(
+            data,
+            upower.receive_on_battery_changed().await,
+            |data, value| data.on_battery = Some(value),
+        ),
+    ];
+
+    match PowerProfilesProxy::new(conn).await {
+        Ok(pp) => streams.push(watch_property(
+            data,
+            pp.receive_active_profile_changed().await,
+            |data, value: String| data.power_profile = PowerProfile::from(value.as_str()),
+        )),
+        Err(e) => warn!("PowerProfiles not available: {}", e),
+    }
+
+    if let Some(device) = charge_limit_device(conn).await {
+        streams.push(watch_property(
+            data,
+            device.receive_charge_threshold_enabled_changed().await,
+            |data, value| {
+                if let Some(limit) = data.charge_limit.as_mut() {
+                    limit.enabled = value;
+                }
+            },
+        ));
+    }
+
+    let mut presence = device.receive_is_present_changed().await;
+    let mut events = select_all(streams);
+    loop {
+        tokio::select! {
+            // The stream opens with the current value: only a flip counts.
+            Some(change) = presence.next() => {
+                let present = change.get().await.unwrap_or(false);
+                if present != data.lock_ref().battery.is_some() {
+                    debug!("Battery presence changed");
+                    return Ok(());
+                }
+            }
+            Some(()) = events.next() => {}
+            else => anyhow::bail!("UPower event streams ended"),
+        }
     }
 }
 
@@ -619,22 +499,28 @@ impl ManagedService for UPowerSubscriber {
     }
 
     fn memory_bytes(&self) -> usize {
-        size_of::<UPowerData>()
+        crate::memory::memory_bytes(&self.data)
     }
 
     fn start(&self) {
-        let token = self.lifecycle.begin();
-
-        let subscriber = self.clone();
-        self.jobs.run(token.clone(), move |command| {
-            let subscriber = subscriber.clone();
-            async move { subscriber.execute(command).await }
-        });
-
-        let subscriber = self.clone();
-        token.supervise(self.name(), move |token| {
-            let subscriber = subscriber.clone();
-            async move { subscriber.run_from_scratch(token).await }
+        let data = self.data.clone();
+        self.begin(self.clone(), |this, command, _| async move {
+            this.execute(command).await
+        })
+        .supervise(self.name(), move |token| {
+            let data = data.clone();
+            async move {
+                info!("UPower subscriber started");
+                let conn = crate::bus::system().await?;
+                let (data, conn) = (&data, &conn);
+                snapshot_then_listen(
+                    data,
+                    &token,
+                    || UPowerData::init(conn),
+                    || listen(data, conn),
+                )
+                .await
+            }
         });
     }
 }

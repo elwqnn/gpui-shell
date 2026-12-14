@@ -25,6 +25,7 @@ use serde::{Deserialize, Serialize};
 use tokio::runtime::Handle;
 
 use crate::ServiceStatus;
+use crate::core::MutableExt;
 use crate::latest::{Latest, Ticket};
 
 /// How a service is brought up at startup.
@@ -305,14 +306,20 @@ impl RunToken {
             .is_some()
     }
 
-    /// Mutate `data` only while this run is current.
-    ///
-    /// For listeners that cannot be dropped mid-run (blocking threads), so a
-    /// stale one never overwrites what the next run published.
-    pub fn write<T>(&self, data: &Mutable<T>, f: impl FnOnce(&mut T)) {
-        if self.alive() {
-            f(&mut data.lock_mut());
-        }
+    /// Mutate `data` only while this run is current, so a stale blocking
+    /// listener never overwrites the next run; true on a real change.
+    pub fn write<T: Clone + PartialEq>(&self, data: &Mutable<T>, f: impl FnOnce(&mut T)) -> bool {
+        self.alive() && data.update_if_changed(f)
+    }
+
+    /// Call `wake` once this run is cancelled, to unblock a native event loop
+    /// that cannot await the token. Dropping the guard retires the waker.
+    pub fn wake_on_cancel(&self, wake: impl FnOnce() + Send + 'static) -> WakeGuard {
+        let token = self.clone();
+        WakeGuard(tokio::spawn(async move {
+            token.cancelled().await;
+            wake();
+        }))
     }
 
     pub fn set(&self, status: ServiceStatus) {
@@ -327,6 +334,16 @@ impl RunToken {
 
     pub fn error(&self, message: impl Into<String>) {
         self.set(ServiceStatus::Error(Some(message.into())));
+    }
+}
+
+/// Returned by [`RunToken::wake_on_cancel`]; aborts the waker on drop.
+#[must_use]
+pub struct WakeGuard(tokio::task::JoinHandle<()>);
+
+impl Drop for WakeGuard {
+    fn drop(&mut self) {
+        self.0.abort();
     }
 }
 

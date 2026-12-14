@@ -15,6 +15,7 @@ use tracing::{debug, info, trace};
 use zbus::{Connection, fdo::DBusProxy, zvariant::OwnedValue};
 
 use crate::Percent;
+use crate::core::{MutableExt, snapshot_then_listen};
 use crate::jobs::JobQueue;
 use crate::lifecycle::{Lifecycle, ManagedService, RunToken};
 
@@ -282,36 +283,38 @@ impl ManagedService for MprisSubscriber {
     }
 
     fn memory_bytes(&self) -> usize {
-        let data = self.data.lock_ref();
-        size_of::<MprisData>()
-            + data
-                .players
-                .iter()
-                .map(|player| {
-                    let metadata = player.metadata.as_ref().map_or(0, |meta| {
-                        meta.title.as_ref().map_or(0, String::len)
-                            + meta
-                                .artists
-                                .as_ref()
-                                .map_or(0, |artists| artists.iter().map(String::len).sum::<usize>())
-                    });
-                    size_of::<MprisPlayerData>()
-                        + player.service.len()
-                        + player.identity.as_ref().map_or(0, String::len)
-                        + player.art_url.as_ref().map_or(0, String::len)
-                        + metadata
-                })
-                .sum::<usize>()
+        crate::memory::memory_bytes(&self.data)
     }
 
     fn start(&self) {
-        let token = self.lifecycle.begin();
         let data = self.data.clone();
-
-        self.jobs.run(token.clone(), Self::execute);
-
-        token.supervise(self.name(), move |token| run(data.clone(), token));
+        self.begin((), |(), command, _| Self::execute(command))
+            .supervise(self.name(), move |token| run(data.clone(), token));
     }
+}
+
+crate::memory::heap_size!(PlaybackStatus, PlaybackPosition);
+crate::memory::heap_size!(MprisPlayerMetadata { artists, title });
+crate::memory::heap_size!(MprisPlayerData {
+    service,
+    identity,
+    metadata,
+    art_url
+});
+crate::memory::heap_size!(MprisData { players });
+
+/// The MPRIS wire volume (0-1), read once into a [`Percent`].
+async fn read_volume(proxy: &MprisPlayerProxy<'_>) -> Option<Percent> {
+    proxy.volume().await.ok().map(Percent::from_ratio)
+}
+
+/// Write one player's fields, notifying only on a real change.
+fn update_player(data: &Mutable<MprisData>, service: &str, f: impl FnOnce(&mut MprisPlayerData)) {
+    data.update_if_changed(|data| {
+        if let Some(player) = data.players.iter_mut().find(|p| p.service == service) {
+            f(player);
+        }
+    });
 }
 
 /// Fetch current MPRIS data from all available players.
@@ -345,7 +348,7 @@ async fn fetch_mpris_data(conn: &Connection) -> anyhow::Result<MprisData> {
         let metadata = metadata_raw.clone().map(MprisPlayerMetadata::from);
         let art_url = metadata_raw.as_ref().and_then(metadata_art_url);
         let duration_us = metadata_raw.as_ref().and_then(metadata_duration_us);
-        let volume = proxy.volume().await.ok().map(Percent::from_ratio);
+        let volume = read_volume(&proxy).await;
         let state = proxy
             .playback_status()
             .await
@@ -383,225 +386,185 @@ async fn read_position(proxy: &MprisPlayerProxy<'_>) -> Option<PlaybackPosition>
     })
 }
 
-/// One attempt: connect, then follow players. Ends only with an error, which
-/// the supervisor answers with a fresh attempt.
+/// One attempt: connect, snapshot, then follow players; a player that comes
+/// or goes rebuilds both.
 async fn run(data: Mutable<MprisData>, token: RunToken) -> anyhow::Result<()> {
     let conn = crate::bus::session()
         .await
         .context("connecting to the session bus")?;
-    run_listener(data, &token, conn).await
+    info!("MPRIS subscriber started");
+    let (data, conn) = (&data, &conn);
+    snapshot_then_listen(
+        data,
+        &token,
+        || async move {
+            fetch_mpris_data(conn)
+                .await
+                .context("fetching MPRIS players")
+        },
+        || listen(data, conn),
+    )
+    .await
 }
 
-/// Run the MPRIS event listener loop. It only returns on error; a stop
-/// drops it.
-async fn run_listener(
-    data: Mutable<MprisData>,
-    token: &RunToken,
-    conn: Connection,
-) -> anyhow::Result<()> {
-    info!("MPRIS subscriber started");
+/// Follow the current players until one comes or goes (`Ok`) or the bus
+/// goes (`Err`).
+async fn listen(data: &Mutable<MprisData>, conn: &Connection) -> anyhow::Result<()> {
+    let services: Vec<String> = data
+        .lock_ref()
+        .players
+        .iter()
+        .map(|p| p.service.clone())
+        .collect();
 
-    loop {
-        let current = fetch_mpris_data(&conn)
-            .await
-            .context("fetching MPRIS players")?;
-        token.active();
+    let dbus = DBusProxy::new(conn).await?;
+    let mut streams = vec![
+        dbus.receive_name_owner_changed()
+            .await?
+            .filter_map(|signal| async move {
+                let args = signal.args().ok()?;
+                args.name
+                    .as_str()
+                    .starts_with(MPRIS_PLAYER_SERVICE_PREFIX)
+                    .then_some(MprisEvent::TopologyChanged)
+            })
+            .boxed(),
+    ];
 
-        data.set_neq(current.clone());
-
-        let dbus = DBusProxy::new(&conn).await?;
-        let mut streams = vec![
-            dbus.receive_name_owner_changed()
-                .await?
-                .filter_map(|signal| async move {
-                    let args = signal.args().ok()?;
-                    args.name
-                        .as_str()
-                        .starts_with(MPRIS_PLAYER_SERVICE_PREFIX)
-                        .then_some(MprisEvent::TopologyChanged)
-                })
-                .boxed(),
-        ];
-
-        let mut proxies = HashMap::new();
-        for player in &current.players {
-            let proxy = match MprisPlayerProxy::builder(&conn).destination(player.service.as_str())
-            {
-                Ok(builder) => match builder.build().await {
-                    Ok(proxy) => proxy,
-                    Err(err) => {
-                        debug!(
-                            "Failed to build MPRIS proxy for {}: {}",
-                            player.service, err
-                        );
-                        continue;
-                    }
-                },
+    let mut proxies = HashMap::new();
+    for service in &services {
+        let proxy = match MprisPlayerProxy::builder(conn).destination(service.as_str()) {
+            Ok(builder) => match builder.build().await {
+                Ok(proxy) => proxy,
                 Err(err) => {
-                    debug!("Invalid MPRIS destination {}: {}", player.service, err);
+                    debug!("Failed to build MPRIS proxy for {}: {}", service, err);
                     continue;
                 }
-            };
+            },
+            Err(err) => {
+                debug!("Invalid MPRIS destination {}: {}", service, err);
+                continue;
+            }
+        };
 
-            let service = player.service.clone();
-            streams.push(
-                proxy
-                    .receive_metadata_changed()
-                    .await
-                    .map(move |_| MprisEvent::Metadata(service.clone()))
-                    .boxed(),
-            );
+        let name = service.clone();
+        streams.push(
+            proxy
+                .receive_metadata_changed()
+                .await
+                .map(move |_| MprisEvent::Metadata(name.clone()))
+                .boxed(),
+        );
+        let name = service.clone();
+        streams.push(
+            proxy
+                .receive_volume_changed()
+                .await
+                .map(move |_| MprisEvent::Volume(name.clone()))
+                .boxed(),
+        );
+        let name = service.clone();
+        streams.push(
+            proxy
+                .receive_playback_status_changed()
+                .await
+                .map(move |_| MprisEvent::Playback(name.clone()))
+                .boxed(),
+        );
+        let name = service.clone();
+        streams.push(
+            proxy
+                .receive_seeked()
+                .await?
+                .map(move |_| MprisEvent::Seeked(name.clone()))
+                .boxed(),
+        );
 
-            let service = player.service.clone();
-            streams.push(
-                proxy
-                    .receive_volume_changed()
-                    .await
-                    .map(move |_| MprisEvent::Volume(service.clone()))
-                    .boxed(),
-            );
+        proxies.insert(service.clone(), proxy);
+    }
 
-            let service = player.service.clone();
-            streams.push(
-                proxy
-                    .receive_playback_status_changed()
-                    .await
-                    .map(move |_| MprisEvent::Playback(service.clone()))
-                    .boxed(),
-            );
+    let mut events = select_all(streams);
+    loop {
+        let Some(first) = events.next().await else {
+            anyhow::bail!("MPRIS event stream ended");
+        };
 
-            let service = player.service.clone();
-            streams.push(
-                proxy
-                    .receive_seeked()
-                    .await?
-                    .map(move |_| MprisEvent::Seeked(service.clone()))
-                    .boxed(),
-            );
+        let batch = crate::debounce(first, &mut events, EVENT_DEBOUNCE).await;
 
-            proxies.insert(player.service.clone(), proxy);
+        let mut metadata_services = HashSet::new();
+        let mut volume_services = HashSet::new();
+        let mut playback_services = HashSet::new();
+        let mut position_services = HashSet::new();
+
+        for event in batch {
+            match event {
+                MprisEvent::TopologyChanged => {
+                    debug!("MPRIS topology changed, rebuilding player snapshot/streams");
+                    return Ok(());
+                }
+                MprisEvent::Metadata(service) => {
+                    trace!("MPRIS metadata changed: {}", service);
+                    metadata_services.insert(service);
+                }
+                MprisEvent::Volume(service) => {
+                    trace!("MPRIS volume changed: {}", service);
+                    volume_services.insert(service);
+                }
+                MprisEvent::Playback(service) => {
+                    trace!("MPRIS playback changed: {}", service);
+                    playback_services.insert(service);
+                }
+                MprisEvent::Seeked(service) => {
+                    trace!("MPRIS seeked: {}", service);
+                    position_services.insert(service);
+                }
+            }
         }
 
-        let mut events = select_all(streams);
-        loop {
-            let Some(first) = events.next().await else {
-                anyhow::bail!("MPRIS event stream ended");
+        // A new track or a play/pause moves the position too.
+        position_services.extend(metadata_services.iter().cloned());
+        position_services.extend(playback_services.iter().cloned());
+
+        for service in metadata_services {
+            let Some(proxy) = proxies.get(service.as_str()) else {
+                continue;
             };
+            let Ok(raw) = proxy.metadata().await else {
+                continue;
+            };
+            update_player(data, &service, |player| {
+                player.art_url = metadata_art_url(&raw);
+                player.duration_us = metadata_duration_us(&raw);
+                player.metadata = Some(MprisPlayerMetadata::from(raw));
+            });
+        }
 
-            let batch = crate::debounce(first, &mut events, EVENT_DEBOUNCE).await;
-
-            let mut topology_changed = false;
-            let mut metadata_services = HashSet::new();
-            let mut volume_services = HashSet::new();
-            let mut playback_services = HashSet::new();
-            let mut position_services = HashSet::new();
-
-            for event in batch {
-                match event {
-                    MprisEvent::TopologyChanged => topology_changed = true,
-                    MprisEvent::Metadata(service) => {
-                        trace!("MPRIS metadata changed: {}", service);
-                        metadata_services.insert(service);
-                    }
-                    MprisEvent::Volume(service) => {
-                        trace!("MPRIS volume changed: {}", service);
-                        volume_services.insert(service);
-                    }
-                    MprisEvent::Playback(service) => {
-                        trace!("MPRIS playback changed: {}", service);
-                        playback_services.insert(service);
-                    }
-                    MprisEvent::Seeked(service) => {
-                        trace!("MPRIS seeked: {}", service);
-                        position_services.insert(service);
-                    }
-                }
+        for service in volume_services {
+            let Some(proxy) = proxies.get(service.as_str()) else {
+                continue;
+            };
+            if let Some(volume) = read_volume(proxy).await {
+                update_player(data, &service, |player| player.volume = Some(volume));
             }
+        }
 
-            if topology_changed {
-                debug!("MPRIS topology changed, rebuilding player snapshot/streams");
-                break;
-            }
+        for service in playback_services {
+            let Some(proxy) = proxies.get(service.as_str()) else {
+                continue;
+            };
+            let Ok(raw_status) = proxy.playback_status().await else {
+                continue;
+            };
+            let state = PlaybackStatus::from(raw_status);
+            update_player(data, &service, |player| player.state = state);
+        }
 
-            // A new track or a play/pause moves the position too.
-            position_services.extend(metadata_services.iter().cloned());
-            position_services.extend(playback_services.iter().cloned());
-
-            for service in metadata_services {
-                let Some(proxy) = proxies.get(service.as_str()) else {
-                    continue;
-                };
-                let Ok(raw) = proxy.metadata().await else {
-                    continue;
-                };
-                let new_metadata = Some(MprisPlayerMetadata::from(raw.clone()));
-                let new_art_url = metadata_art_url(&raw);
-                let new_duration_us = metadata_duration_us(&raw);
-
-                let mut guard = data.lock_mut();
-                if let Some(player) = guard.players.iter_mut().find(|p| p.service == service) {
-                    if player.metadata != new_metadata {
-                        player.metadata = new_metadata;
-                    }
-                    if player.art_url != new_art_url {
-                        player.art_url = new_art_url;
-                    }
-                    if player.duration_us != new_duration_us {
-                        player.duration_us = new_duration_us;
-                    }
-                }
-            }
-
-            for service in volume_services {
-                let Some(proxy) = proxies.get(service.as_str()) else {
-                    continue;
-                };
-                let Ok(raw_volume) = proxy.volume().await else {
-                    continue;
-                };
-                let new_volume = Percent::from_ratio(raw_volume);
-
-                let mut guard = data.lock_mut();
-                if let Some(player) = guard.players.iter_mut().find(|p| p.service == service) {
-                    let changed = player
-                        .volume
-                        .map(|v| (v.get() - new_volume.get()).abs() > 0.01)
-                        .unwrap_or(true);
-                    if changed {
-                        player.volume = Some(new_volume);
-                    }
-                }
-            }
-
-            for service in playback_services {
-                let Some(proxy) = proxies.get(service.as_str()) else {
-                    continue;
-                };
-                let Ok(raw_status) = proxy.playback_status().await else {
-                    continue;
-                };
-                let new_state = PlaybackStatus::from(raw_status);
-
-                let mut guard = data.lock_mut();
-                if let Some(player) = guard.players.iter_mut().find(|p| p.service == service)
-                    && player.state != new_state
-                {
-                    player.state = new_state;
-                }
-            }
-
-            for service in position_services {
-                let Some(proxy) = proxies.get(service.as_str()) else {
-                    continue;
-                };
-                let position = read_position(proxy).await;
-                let mut guard = data.lock_mut();
-                if let Some(player) = guard.players.iter_mut().find(|p| p.service == service)
-                    && player.position != position
-                {
-                    player.position = position;
-                }
-            }
+        for service in position_services {
+            let Some(proxy) = proxies.get(service.as_str()) else {
+                continue;
+            };
+            let position = read_position(proxy).await;
+            update_player(data, &service, |player| player.position = position);
         }
     }
 }

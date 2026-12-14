@@ -10,12 +10,13 @@ use std::os::fd::AsFd;
 use std::path::{Path, PathBuf};
 
 use anyhow::Result;
-use futures_signals::signal::{Mutable, MutableSignalCloned};
+use futures_signals::signal::Mutable;
 use tokio::io::unix::AsyncFd;
 use tracing::{debug, info, warn};
 use zbus::proxy;
 
 use crate::Percent;
+use crate::core::MutableExt;
 use crate::jobs::JobQueue;
 use crate::lifecycle::{Lifecycle, ManagedService, RunToken};
 
@@ -38,6 +39,8 @@ impl BrightnessData {
     }
 }
 
+crate::memory::heap_size!(BrightnessData);
+
 /// Commands for controlling brightness.
 #[derive(Debug, Clone)]
 pub enum BrightnessCommand {
@@ -55,26 +58,32 @@ pub enum BrightnessCommand {
 ///
 /// This subscriber monitors backlight brightness changes using udev
 /// and provides reactive state updates through `futures_signals`.
+/// No backlight device leaves the service `Unavailable`: that status is the
+/// one place availability lives.
 #[derive(Debug, Clone)]
 pub struct BrightnessSubscriber {
-    data: Mutable<BrightnessData>,
-    lifecycle: Lifecycle,
-    jobs: JobQueue<BrightnessCommand>,
-    /// Backlight device found by the last start, if any.
-    device: Mutable<Option<PathBuf>>,
+    core: crate::ServiceCore<BrightnessData, BrightnessCommand>,
+}
+
+impl std::ops::Deref for BrightnessSubscriber {
+    type Target = crate::ServiceCore<BrightnessData, BrightnessCommand>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.core
+    }
 }
 
 impl Default for BrightnessSubscriber {
     fn default() -> Self {
         Self {
-            data: Mutable::default(),
-            lifecycle: Lifecycle::default(),
             // A slider drag only needs its last absolute value.
-            jobs: JobQueue::new("Brightness").coalesce(|older, newer| {
-                use BrightnessCommand::{Set, SetPercent};
-                matches!(older, Set(_) | SetPercent(_)) && matches!(newer, Set(_) | SetPercent(_))
-            }),
-            device: Mutable::default(),
+            core: crate::ServiceCore::with_jobs(JobQueue::new("Brightness").coalesce(
+                |older, newer| {
+                    use BrightnessCommand::{Set, SetPercent};
+                    matches!(older, Set(_) | SetPercent(_))
+                        && matches!(newer, Set(_) | SetPercent(_))
+                },
+            )),
         }
     }
 }
@@ -86,40 +95,10 @@ impl BrightnessSubscriber {
         Self::default()
     }
 
-    /// Get a signal that emits when brightness changes.
-    pub fn subscribe(&self) -> MutableSignalCloned<BrightnessData> {
-        self.data.signal_cloned()
-    }
-
-    /// Get the current brightness data snapshot.
-    pub fn get(&self) -> BrightnessData {
-        self.data.get_cloned()
-    }
-
-    /// Check if a backlight device is available.
-    pub fn is_available(&self) -> bool {
-        self.device.lock_ref().is_some()
-    }
-
-    /// Queue a brightness command. Failures are logged.
-    pub fn dispatch(&self, command: BrightnessCommand) {
-        self.jobs.send(command);
-    }
-
     /// Commands run one at a time, and each one leaves its value in `data`
     /// before the next starts, so relative steps build on each other
     /// instead of all reading the same `current`.
-    async fn execute(&self, command: BrightnessCommand) -> Result<()> {
-        let device_name = self
-            .device
-            .lock_ref()
-            .as_ref()
-            .and_then(|path| path.file_name()?.to_str().map(String::from));
-        let Some(device_name) = device_name else {
-            warn!("No backlight device available");
-            return Ok(());
-        };
-
+    async fn execute(&self, command: BrightnessCommand, device_name: &str) -> Result<()> {
         let (max, current, percent) = {
             let data = self.data.lock_ref();
             (data.max, data.current, data.percentage())
@@ -147,12 +126,12 @@ impl BrightnessSubscriber {
         let conn = crate::bus::system().await?;
         let proxy = BrightnessCtrlProxy::new(&conn).await?;
         proxy
-            .set_brightness("backlight", &device_name, new_value)
+            .set_brightness("backlight", device_name, new_value)
             .await?;
 
         // Immediately update internal state (optimistic update)
         // This prevents race conditions when clicking buttons rapidly
-        self.data.lock_mut().current = new_value;
+        self.data.update_if_changed(|data| data.current = new_value);
 
         Ok(())
     }
@@ -168,33 +147,27 @@ impl ManagedService for BrightnessSubscriber {
     }
 
     fn memory_bytes(&self) -> usize {
-        size_of::<BrightnessData>()
-            + self
-                .device
-                .lock_ref()
-                .as_ref()
-                .map_or(0, |path| path.as_os_str().len())
+        crate::memory::memory_bytes(&self.data)
     }
 
     fn start(&self) {
-        let token = self.lifecycle.begin();
-
-        let Some(device_path) = find_backlight_device() else {
+        let device = find_backlight_device();
+        let name = device
+            .as_ref()
+            .and_then(|path| Some(path.file_name()?.to_str()?.to_string()));
+        let (Some(device_path), Some(name)) = (device, name) else {
             warn!("No backlight device found");
-            self.device.set_neq(None);
+            self.lifecycle.begin();
             self.lifecycle.set_unavailable();
             return;
         };
-        self.device.set_neq(Some(device_path.clone()));
-
-        let subscriber = self.clone();
-        self.jobs.run(token.clone(), move |command| {
-            let subscriber = subscriber.clone();
-            async move { subscriber.execute(command).await }
-        });
 
         let data = self.data.clone();
-        token.supervise(self.name(), move |token| {
+        self.begin(
+            (self.clone(), name),
+            |(this, name), command, _| async move { this.execute(command, &name).await },
+        )
+        .supervise(self.name(), move |token| {
             run(data.clone(), device_path.clone(), token)
         });
     }
@@ -249,7 +222,7 @@ async fn run(data: Mutable<BrightnessData>, device_path: PathBuf, token: RunToke
     // Read after subscribing, so a change in between is not lost.
     let initial = read_brightness(&device_path)?;
     info!("Brightness: {} (max: {})", initial.current, initial.max);
-    data.set_neq(initial);
+    data.update_if_changed(|d| *d = initial);
     token.active();
 
     // Every message is a backlight event; the content is not needed.
@@ -260,10 +233,9 @@ async fn run(data: Mutable<BrightnessData>, device_path: PathBuf, token: RunToke
             read?;
         }
         if let Ok(new_data) = read_brightness(&device_path)
-            && data.lock_ref().current != new_data.current
+            && data.update_if_changed(|data| data.current = new_data.current)
         {
             debug!("Brightness changed: {}", new_data.current);
-            data.lock_mut().current = new_data.current;
         }
     }
 }

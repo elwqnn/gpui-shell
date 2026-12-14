@@ -10,7 +10,14 @@ use futures_signals::signal::{Mutable, MutableSignalCloned};
 use sysinfo::{Components, Disks, Networks, System};
 use tracing::debug;
 
+use crate::Percent;
 use crate::lifecycle::{Lifecycle, ManagedService, RunToken};
+use crate::memory::heap_size;
+
+heap_size!(Sample);
+heap_size!(NetworkInfo { ip });
+heap_size!(DiskInfo { mount_point });
+heap_size!(SysInfoData { disks, network });
 
 /// Network speed and IP data.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -84,10 +91,17 @@ pub struct SysInfoData {
 /// and provides reactive state updates through `futures_signals`.
 #[derive(Debug, Clone, Default)]
 pub struct SysInfoSubscriber {
-    data: Mutable<SysInfoData>,
+    core: crate::ServiceCore<SysInfoData, ()>,
     /// Apart from `data`, so a new sample alone does not redraw the bar.
     history: Mutable<Vec<Sample>>,
-    lifecycle: Lifecycle,
+}
+
+impl std::ops::Deref for SysInfoSubscriber {
+    type Target = crate::ServiceCore<SysInfoData, ()>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.core
+    }
 }
 
 impl SysInfoSubscriber {
@@ -95,16 +109,6 @@ impl SysInfoSubscriber {
     /// [`ManagedService::start`], every 5 seconds.
     pub fn new() -> Self {
         Self::default()
-    }
-
-    /// Get a signal that emits when system info changes.
-    pub fn subscribe(&self) -> MutableSignalCloned<SysInfoData> {
-        self.data.signal_cloned()
-    }
-
-    /// Get the current system info snapshot.
-    pub fn get(&self) -> SysInfoData {
-        self.data.get_cloned()
     }
 
     pub fn history(&self) -> Vec<Sample> {
@@ -126,22 +130,14 @@ impl ManagedService for SysInfoSubscriber {
     }
 
     fn memory_bytes(&self) -> usize {
-        let data = self.data.lock_ref();
-        size_of::<SysInfoData>()
-            + data
-                .disks
-                .iter()
-                .map(|disk| size_of::<DiskInfo>() + disk.mount_point.len())
-                .sum::<usize>()
-            + data.network.ip.as_ref().map_or(0, String::len)
-            + self.history.lock_ref().len() * size_of::<Sample>()
+        crate::memory::memory_bytes(&self.data) + crate::memory::memory_bytes(&self.history)
     }
 
     fn start(&self) {
         let (data, history) = (self.data.clone(), self.history.clone());
         self.lifecycle
             .begin()
-            .supervise_blocking("Sysinfo", move |token| poll(&data, &history, token));
+            .supervise_blocking(self.name(), move |token| poll(&data, &history, token));
     }
 }
 
@@ -189,20 +185,29 @@ fn poll(
             *history = samples.iter().copied().collect();
         });
 
-        // Only update if changed. Through the token: a stop can land during
-        // the sleep, and this thread must not publish after it.
-        if *data.lock_ref() != new_data {
-            debug!(
-                "SysInfo updated: CPU {}%, MEM {}%, TEMP {:?}°C",
-                new_data.cpu_usage, new_data.memory_usage, new_data.temperature
-            );
-            token.write(data, |data| *data = new_data);
+        // Through the token: a stop can land during the sleep, and this
+        // thread must not publish after it.
+        let line = format!(
+            "CPU {}%, MEM {}%, TEMP {:?}°C",
+            new_data.cpu_usage, new_data.memory_usage, new_data.temperature
+        );
+        if token.write(data, |data| *data = new_data) {
+            debug!("SysInfo updated: {line}");
         }
 
         if !token.sleep_blocking(POLL_INTERVAL) {
             return Ok(());
         }
     }
+}
+
+/// `part` of `whole` in whole percent, 0 for an empty whole.
+fn share(part: u64, whole: u64) -> u32 {
+    percent(Percent::from_ratio(part as f64 / whole as f64))
+}
+
+fn percent(value: Percent) -> u32 {
+    u32::from(value.round())
 }
 
 /// Fetch current system information.
@@ -221,19 +226,13 @@ fn fetch_system_info(
     disks.refresh(true);
     networks.refresh(true);
 
-    let cpu_usage = system.global_cpu_usage().floor() as u32;
+    let cpu_usage = percent(Percent::new(f64::from(system.global_cpu_usage())));
 
     let memory_total = system.total_memory();
     let memory_used = memory_total.saturating_sub(system.available_memory());
-    let memory_usage = ((memory_used as f64 / memory_total as f64) * 100.0) as u32;
-
-    let total_swap = system.total_swap() as f64;
-    let free_swap = system.free_swap() as f64;
-    let swap_usage = if total_swap > 0.0 {
-        (((total_swap - free_swap) / total_swap) * 100.0) as u32
-    } else {
-        0
-    };
+    let memory_usage = share(memory_used, memory_total);
+    let total_swap = system.total_swap();
+    let swap_usage = share(total_swap.saturating_sub(system.free_swap()), total_swap);
 
     // Try common temperature sensors
     let temperature = components
@@ -255,7 +254,7 @@ fn fetch_system_info(
             let used = total.saturating_sub(d.available_space());
             DiskInfo {
                 mount_point: d.mount_point().to_string_lossy().to_string(),
-                usage_percent: ((used as f64 / total as f64) * 100.0) as u32,
+                usage_percent: share(used, total),
                 total,
                 used,
             }

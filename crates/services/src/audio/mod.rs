@@ -12,7 +12,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use anyhow::{Context as _, anyhow, bail};
-use futures_signals::signal::{Mutable, MutableSignalCloned};
+use futures_signals::signal::Mutable;
 use libpulse_binding::{
     callbacks::ListResult,
     context::{self, Context, FlagSet, introspect::Introspector, subscribe::InterestMaskSet},
@@ -30,6 +30,8 @@ use crate::lifecycle::{Lifecycle, ManagedService, RunToken};
 
 const DEFAULT_SINK: &str = "@DEFAULT_SINK@";
 const DEFAULT_SOURCE: &str = "@DEFAULT_SOURCE@";
+
+crate::memory::heap_size!(AudioData);
 
 /// Audio device data.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -65,24 +67,28 @@ pub enum AudioCommand {
 /// and provides reactive state updates through `futures_signals`.
 #[derive(Debug, Clone)]
 pub struct AudioSubscriber {
-    data: Mutable<AudioData>,
-    lifecycle: Lifecycle,
-    jobs: JobQueue<AudioCommand>,
+    core: crate::ServiceCore<AudioData, AudioCommand>,
+}
+
+impl std::ops::Deref for AudioSubscriber {
+    type Target = crate::ServiceCore<AudioData, AudioCommand>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.core
+    }
 }
 
 impl Default for AudioSubscriber {
     fn default() -> Self {
         use AudioCommand::{SetSinkVolume, SetSourceVolume};
         Self {
-            data: Mutable::default(),
-            lifecycle: Lifecycle::default(),
             // A slider drag only needs its last value per device.
-            jobs: JobQueue::new("Audio").coalesce(|older, newer| {
+            core: crate::ServiceCore::with_jobs(JobQueue::new("Audio").coalesce(|older, newer| {
                 matches!(
                     (older, newer),
                     (SetSinkVolume(_), SetSinkVolume(_)) | (SetSourceVolume(_), SetSourceVolume(_))
                 )
-            }),
+            })),
         }
     }
 }
@@ -92,22 +98,6 @@ impl AudioSubscriber {
     /// [`ManagedService::start`].
     pub fn new() -> Self {
         Self::default()
-    }
-
-    /// Get a signal that emits when audio state changes.
-    pub fn subscribe(&self) -> MutableSignalCloned<AudioData> {
-        self.data.signal_cloned()
-    }
-
-    /// Get the current audio data snapshot.
-    pub fn get(&self) -> AudioData {
-        self.data.get_cloned()
-    }
-
-    /// Queue an audio command. It runs on the PulseAudio thread; failures
-    /// are logged.
-    pub fn dispatch(&self, command: AudioCommand) {
-        self.jobs.send(command);
     }
 }
 
@@ -121,7 +111,7 @@ impl ManagedService for AudioSubscriber {
     }
 
     fn memory_bytes(&self) -> usize {
-        size_of::<AudioData>()
+        crate::memory::memory_bytes(&self.data)
     }
 
     fn start(&self) {
@@ -148,16 +138,10 @@ impl ManagedService for AudioSubscriber {
             move || wake(&wake_tx)
         });
 
-        tokio::spawn({
-            let token = token.clone();
-            async move {
-                token.cancelled().await;
-                wake(&wake_tx);
-            }
-        });
-
         let data = self.data.clone();
-        token.supervise_blocking("Audio", move |token| {
+        token.supervise_blocking(self.name(), move |token| {
+            let wake_tx = wake_tx.clone();
+            let _wake = token.wake_on_cancel(move || wake(&wake_tx));
             run(&data, token, &mut jobs, wake_rx.try_clone()?)
         });
     }

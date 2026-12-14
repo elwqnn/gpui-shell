@@ -333,7 +333,7 @@ impl<'a> Deref for UPowerService<'a> {
 
 impl<'a> UPowerService<'a> {
     /// Create a new UPower service connection.
-    pub async fn new(conn: &'a Connection) -> zbus::Result<Self> {
+    pub async fn new(conn: &Connection) -> zbus::Result<Self> {
         UPowerProxy::new(conn).await.map(Self)
     }
 }

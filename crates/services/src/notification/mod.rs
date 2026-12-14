@@ -12,7 +12,7 @@ use futures_util::StreamExt;
 use tracing::{debug, warn};
 use zbus::{
     Connection,
-    fdo::{DBusProxy, RequestNameFlags, RequestNameReply},
+    fdo::DBusProxy,
     interface,
     message::Header,
     names::{BusName, UniqueName, WellKnownName},
@@ -23,6 +23,7 @@ use zbus::{
 
 use crate::ServiceStatus;
 use crate::applications::icons::lookup_icon;
+use crate::core::MutableExt;
 use crate::latest::Latest;
 use crate::lifecycle::{Lifecycle, ManagedService, RunToken};
 
@@ -98,6 +99,22 @@ impl Notification {
             .collect()
     }
 }
+
+crate::memory::heap_size!(Urgency);
+crate::memory::heap_size!(Notification {
+    app_name,
+    app_icon,
+    app_icon_path,
+    image_path,
+    summary,
+    body,
+    actions,
+    desktop_entry,
+});
+crate::memory::heap_size!(NotificationData {
+    notifications,
+    popup_ids,
+});
 
 /// Notification center state.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -273,38 +290,41 @@ impl NotificationSubscriber {
     pub fn dispatch(&self, command: NotificationCommand) {
         match command {
             NotificationCommand::SetDnd(enabled) => {
-                let mut data = self.data.lock_mut();
-                data.dnd = enabled;
-                if enabled {
-                    data.popup_ids.clear();
-                }
+                self.data.update_if_changed(|data| {
+                    data.dnd = enabled;
+                    if enabled {
+                        data.popup_ids.clear();
+                    }
+                });
             }
             NotificationCommand::MarkAllRead => {
-                let mut data = self.data.lock_mut();
-                for item in data.notifications.iter_mut().filter(|n| !n.read) {
-                    Arc::make_mut(item).read = true;
-                }
-                data.recompute_unread();
+                self.data.update_if_changed(|data| {
+                    for item in data.notifications.iter_mut().filter(|n| !n.read) {
+                        Arc::make_mut(item).read = true;
+                    }
+                    data.recompute_unread();
+                });
             }
             NotificationCommand::HoldPopups(held) => {
-                let mut data = self.data.lock_mut();
-                if data.popups_held_since_ms.is_some() == held {
-                    return;
-                }
-                if held {
-                    data.popups_held_since_ms = Some(now_ms());
-                } else if let Some(since) = data.popups_held_since_ms.take() {
-                    // Deadlines move in the same write that wakes the timers.
-                    let shift = now_ms().saturating_sub(since);
-                    let popups = data.popup_ids.clone();
-                    for item in data.notifications.iter_mut() {
-                        if let Some(at) = item.expires_at_ms
-                            && popups.contains(&item.id)
-                        {
-                            Arc::make_mut(item).expires_at_ms = Some(at + shift);
+                self.data.update_if_changed(|data| {
+                    if data.popups_held_since_ms.is_some() == held {
+                        return;
+                    }
+                    if held {
+                        data.popups_held_since_ms = Some(now_ms());
+                    } else if let Some(since) = data.popups_held_since_ms.take() {
+                        // Deadlines move in the same write that wakes the timers.
+                        let shift = now_ms().saturating_sub(since);
+                        let popups = data.popup_ids.clone();
+                        for item in data.notifications.iter_mut() {
+                            if let Some(at) = item.expires_at_ms
+                                && popups.contains(&item.id)
+                            {
+                                Arc::make_mut(item).expires_at_ms = Some(at + shift);
+                            }
                         }
                     }
-                }
+                });
             }
             command if !self.lifecycle.is_up() => {
                 for id in self.target_ids(&command) {
@@ -393,50 +413,17 @@ impl ManagedService for NotificationSubscriber {
         &self.lifecycle
     }
 
-    /// Notification bodies and their action labels are kept in history, so
-    /// they dominate what this service retains.
     fn memory_bytes(&self) -> usize {
-        let data = self.data.lock_ref();
-        size_of::<NotificationData>()
-            + data.popup_ids.len() * size_of::<u32>()
-            + data
-                .notifications
-                .iter()
-                .map(|notification| {
-                    size_of::<Notification>()
-                        + notification.app_name.len()
-                        + notification.app_icon.len()
-                        + notification.summary.len()
-                        + notification.body.len()
-                        + notification
-                            .app_icon_path
-                            .as_ref()
-                            .map_or(0, |path| path.as_os_str().len())
-                        + notification
-                            .image_path
-                            .as_ref()
-                            .map_or(0, |path| path.as_os_str().len())
-                        + notification
-                            .actions
-                            .iter()
-                            .map(|(key, label)| key.len() + label.len())
-                            .sum::<usize>()
-                })
-                .sum::<usize>()
+        crate::memory::memory_bytes(&self.data)
     }
 
     fn start(&self) {
-        let token = self.lifecycle.begin();
-        let data = self.data.clone();
-
-        let subscriber = self.clone();
-        self.jobs.run(token.clone(), move |command| {
-            let subscriber = subscriber.clone();
-            async move { subscriber.execute(command).await }
-        });
-
         tokio::task::spawn_blocking(prune_image_cache);
-        token.supervise(self.name(), move |token| register(data.clone(), token));
+        let data = self.data.clone();
+        self.begin(self.clone(), |this, command, _| async move {
+            this.execute(command).await
+        })
+        .supervise(self.name(), move |token| register(data.clone(), token));
     }
 
     /// Releases the bus name as well: a stopped notification daemon must let
@@ -444,24 +431,12 @@ impl ManagedService for NotificationSubscriber {
     fn stop(&self) {
         self.lifecycle.stop();
 
-        let lifecycle = self.lifecycle.clone();
-        tokio::spawn(async move {
-            let _registration = REGISTRATION.lock().await;
-            // Started again before this ran: the new run owns the name now.
-            if !lifecycle.is_stopped() {
-                return;
-            }
-            let Ok(conn) = crate::bus::session().await else {
-                return;
-            };
-            let _ = conn
-                .object_server()
-                .remove::<NotificationServer, _>(OBJECT_PATH)
-                .await;
-            if let Ok(proxy) = DBusProxy::new(&conn).await {
-                let _ = proxy.release_name(NAME).await;
-            }
-        });
+        crate::bus::release_bus_name::<NotificationServer>(
+            self.lifecycle.clone(),
+            NAME,
+            OBJECT_PATH,
+            &REGISTRATION,
+        );
     }
 }
 
@@ -479,26 +454,16 @@ async fn register(data: Mutable<NotificationData>, token: RunToken) -> anyhow::R
         .remove::<NotificationServer, _>(OBJECT_PATH)
         .await;
 
-    let server = NotificationServer::new(data, conn.clone());
+    let server = NotificationServer::new(data, conn.clone(), token.clone());
     conn.object_server()
         .at(OBJECT_PATH, server)
         .await
         .context("serving the notification interface")?;
 
-    let dbus = DBusProxy::new(&conn).await?;
-    // Subscribed before the request, so no change of hands slips between.
-    let name = NAME;
-    let filter = [(0, name.as_str())];
-    let acquired = dbus.receive_name_acquired_with_args(&filter).await?;
-    let lost = dbus.receive_name_lost_with_args(&filter).await?;
-    let reply = dbus
-        .request_name(NAME, RequestNameFlags::AllowReplacement.into())
-        .await
-        .with_context(|| format!("requesting the bus name '{NAME}'"))?;
+    let (owned, changes) = crate::bus::claim_bus_name(&conn, NAME).await?;
     drop(registration);
 
-    let changes = futures_util::stream::select(acquired.map(|_| true), lost.map(|_| false));
-    follow_ownership(&token, reply != RequestNameReply::InQueue, changes).await
+    follow_ownership(&token, owned, changes).await
 }
 
 /// The bus hands us the name when its owner quits and takes it back when
@@ -531,16 +496,19 @@ struct NotificationServer {
     /// The expiry timer of each notification; a replace renews it, a close
     /// renews and drops it.
     timers: Arc<Mutex<HashMap<u32, Latest>>>,
+    /// The run that serves this object: its popup timers end with it.
+    token: RunToken,
 }
 
 impl NotificationServer {
-    fn new(data: Mutable<NotificationData>, conn: Connection) -> Self {
+    fn new(data: Mutable<NotificationData>, conn: Connection, token: RunToken) -> Self {
         let next_id = first_free_id(&data.lock_ref());
         Self {
             data,
             conn,
             next_id,
             timers: Arc::new(Mutex::new(HashMap::new())),
+            token,
         }
     }
 
@@ -713,7 +681,8 @@ impl NotificationServer {
             let conn = self.conn.clone();
             let data = self.data.clone();
             let timers = self.timers.clone();
-            tokio::spawn(async move {
+            let token = self.token.clone();
+            let countdown = async move {
                 // Any write may move the deadline: a card above went, the
                 // popups were held or let go.
                 let mut changes = data.signal_ref(|_| ()).to_stream();
@@ -756,7 +725,8 @@ impl NotificationServer {
                     let ctx = iface.signal_emitter();
                     let _ = NotificationServer::notification_closed(ctx, id, 1).await;
                 }
-            });
+            };
+            tokio::spawn(async move { token.run_until_cancelled(countdown).await });
         }
 
         id
@@ -816,13 +786,16 @@ fn first_free_id(data: &NotificationData) -> u32 {
 }
 
 fn remove_notification(data: &Mutable<NotificationData>, id: u32) -> bool {
-    let mut state = data.lock_mut();
-    let len_before = state.notifications.len();
-    state.notifications.retain(|n| n.id != id);
-    state.popup_ids.retain(|x| *x != id);
-    state.recompute_unread();
-    state.start_top_countdown();
-    len_before != state.notifications.len()
+    let mut removed = false;
+    data.update_if_changed(|state| {
+        let len_before = state.notifications.len();
+        state.notifications.retain(|n| n.id != id);
+        state.popup_ids.retain(|x| *x != id);
+        state.recompute_unread();
+        state.start_top_countdown();
+        removed = len_before != state.notifications.len();
+    });
+    removed
 }
 
 fn now_ms() -> i64 {
@@ -845,11 +818,13 @@ fn popup_deadline(data: &Mutable<NotificationData>, id: u32) -> Option<Option<i6
 }
 
 fn deactivate_notification(data: &Mutable<NotificationData>, id: u32) -> bool {
-    let mut state = data.lock_mut();
-    let had_popup = state.popup_ids.contains(&id);
-    state.popup_ids.retain(|x| *x != id);
-    state.start_top_countdown();
-    had_popup || state.notifications.iter().any(|n| n.id == id)
+    let mut known = false;
+    data.update_if_changed(|state| {
+        known = state.popup_ids.contains(&id) || state.notifications.iter().any(|n| n.id == id);
+        state.popup_ids.retain(|x| *x != id);
+        state.start_top_countdown();
+    });
+    known
 }
 
 fn hint_string(hints: &HashMap<String, OwnedValue>, keys: &[&str]) -> Option<String> {

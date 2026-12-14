@@ -22,7 +22,7 @@ use tracing::{debug, info};
 
 use crate::lifecycle::RunToken;
 
-use super::types::{ActiveWindow, CompositorCommand, CompositorState, Monitor, Window, Workspace};
+use super::types::{CompositorCommand, CompositorState, Monitor, Window, Workspace};
 
 /// Check if Niri is available (running).
 pub fn is_available() -> bool {
@@ -171,6 +171,10 @@ fn run_listener(data: &Mutable<CompositorState>, token: &RunToken) -> Result<()>
 
     // Shutdown write half
     reader.get_ref().shutdown(std::net::Shutdown::Write).ok();
+    let closer = reader.get_ref().try_clone()?;
+    let _wake = token.wake_on_cancel(move || {
+        closer.shutdown(std::net::Shutdown::Both).ok();
+    });
     token.active();
 
     let mut internal_state = EventStreamState::default();
@@ -178,7 +182,11 @@ fn run_listener(data: &Mutable<CompositorState>, token: &RunToken) -> Result<()>
     // Read events forever
     loop {
         line.clear();
-        let bytes_read = reader.read_line(&mut line)?;
+        let read = reader.read_line(&mut line);
+        if !token.alive() {
+            return Ok(());
+        }
+        let bytes_read = read?;
         if bytes_read == 0 {
             anyhow::bail!("Niri event stream closed");
         }
@@ -195,9 +203,8 @@ fn run_listener(data: &Mutable<CompositorState>, token: &RunToken) -> Result<()>
 
         internal_state.apply(event);
 
-        // Map to our generic state and update the Mutable
         let state = map_state(&internal_state);
-        data.set_neq(state);
+        token.write(data, |current| *current = state);
     }
 }
 
@@ -266,18 +273,15 @@ fn map_state(niri: &EventStreamState) -> CompositorState {
             }),
             windows: 0,
             is_special: false,
-            has_urgent: w.is_urgent,
         })
         .collect();
 
-    // Window counts per workspace; older niri reports urgency on windows only.
     for win in niri.windows.windows.values() {
         if let Some(ws_id) = win.workspace_id
             && let Some(ws) = niri.workspaces.workspaces.get(&ws_id)
             && let Some(generic_ws) = workspaces.iter_mut().find(|w| w.id == ws.id as i32)
         {
             generic_ws.windows += 1;
-            generic_ws.has_urgent |= win.is_urgent;
         }
     }
 
@@ -296,23 +300,12 @@ fn map_state(niri: &EventStreamState) -> CompositorState {
         })
         .collect();
 
-    let active_workspace_id = niri
+    let focused_monitor = niri
         .workspaces
         .workspaces
         .values()
         .find(|w| w.is_focused)
-        .map(|w| w.id as i32);
-
-    let active_window = niri
-        .windows
-        .windows
-        .values()
-        .find(|w| w.is_focused)
-        .map(|w| ActiveWindow {
-            title: w.title.clone().unwrap_or_default(),
-            class: w.app_id.clone().unwrap_or_default(),
-            address: w.id.to_string(),
-        });
+        .and_then(|w| w.output.clone());
 
     let keyboard_layout = niri.keyboard_layouts.keyboard_layouts.as_ref().map_or_else(
         || "Unknown".to_string(),
@@ -349,8 +342,7 @@ fn map_state(niri: &EventStreamState) -> CompositorState {
     CompositorState {
         workspaces,
         monitors,
-        active_workspace_id,
-        active_window,
+        focused_monitor,
         windows,
         keyboard_layout,
         submap: None,

@@ -14,6 +14,7 @@ pub mod core;
 pub mod jobs;
 pub mod latest;
 pub mod lifecycle;
+mod memory;
 pub mod mpris;
 pub mod network;
 #[allow(clippy::too_many_arguments)]
@@ -38,8 +39,8 @@ pub use bluetooth::{
 pub use brightness::{BrightnessCommand, BrightnessData, BrightnessSubscriber};
 pub use clipboard::{ClipContent, ClipEntry, ClipboardCommand, ClipboardData, ClipboardSubscriber};
 pub use compositor::{
-    ActiveWindow, CompositorBackend, CompositorCommand, CompositorState, CompositorSubscriber,
-    Monitor, Window, WindowGeometry, Workspace,
+    CompositorBackend, CompositorCommand, CompositorState, CompositorSubscriber, Monitor, Window,
+    WindowGeometry, Workspace,
 };
 pub use core::ServiceCore;
 pub use jobs::JobQueue;
@@ -51,7 +52,7 @@ pub use mpris::{
 };
 pub use network::{
     AccessPoint, ActiveConnectionInfo, ConnectivityState, DeviceState, DeviceType, NetworkCommand,
-    NetworkData, NetworkStatistics, NetworkSubscriber, VpnProfile, WifiAttempt, WifiAttemptStatus,
+    NetworkData, NetworkSubscriber, VpnProfile, WifiAttempt, WifiAttemptStatus,
 };
 pub use notification::{
     LocalSlot, Notification, NotificationCommand, NotificationData, NotificationSubscriber, Urgency,

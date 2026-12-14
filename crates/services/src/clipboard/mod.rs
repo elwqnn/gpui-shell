@@ -19,6 +19,7 @@ use tokio::process::Command;
 use tracing::debug;
 
 use self::store::Store;
+use crate::core::MutableExt;
 use crate::jobs::JobQueue;
 use crate::lifecycle::{Lifecycle, ManagedService, RunToken};
 
@@ -68,6 +69,19 @@ pub struct ClipEntry {
 pub struct ClipboardData {
     /// Newest first.
     pub entries: Vec<ClipEntry>,
+}
+
+crate::memory::heap_size!(ClipboardData { entries });
+crate::memory::heap_size!(ClipEntry { content });
+
+impl crate::memory::HeapSize for ClipContent {
+    fn heap_size(&self) -> usize {
+        match self {
+            Self::Text(text) => text.len(),
+            Self::Files(uris) => uris.heap_size(),
+            Self::Image { path, mime, .. } => path.heap_size() + mime.heap_size(),
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -129,15 +143,22 @@ impl ClipboardSubscriber {
                 wl_copy(&mime, &bytes).await
             }
             ClipboardCommand::Delete(id) => {
-                let removed = {
-                    let mut data = self.data.lock_mut();
-                    let index = data.entries.iter().position(|entry| entry.id == id);
-                    index.map(|index| data.entries.remove(index))
-                };
-                self.persist(removed.into_iter().collect()).await
+                let mut removed = Vec::new();
+                self.data.update_if_changed(|data| {
+                    removed.extend(data.entries.extract_if(.., |entry| entry.id == id));
+                });
+                if removed.is_empty() {
+                    return Ok(());
+                }
+                self.persist(removed).await
             }
             ClipboardCommand::Clear => {
-                let removed = std::mem::take(&mut self.data.lock_mut().entries);
+                let mut removed = Vec::new();
+                self.data
+                    .update_if_changed(|data| removed = std::mem::take(&mut data.entries));
+                if removed.is_empty() {
+                    return Ok(());
+                }
                 self.persist(removed).await
             }
         }
@@ -285,34 +306,15 @@ impl ManagedService for ClipboardSubscriber {
     }
 
     fn memory_bytes(&self) -> usize {
-        self.data
-            .lock_ref()
-            .entries
-            .iter()
-            .map(|entry| {
-                size_of::<ClipEntry>()
-                    + match &entry.content {
-                        ClipContent::Text(text) => text.len(),
-                        ClipContent::Files(uris) => uris.iter().map(String::len).sum(),
-                        ClipContent::Image { path, mime, .. } => {
-                            path.as_os_str().len() + mime.len()
-                        }
-                    }
-            })
-            .sum()
+        crate::memory::memory_bytes(&self.data)
     }
 
     fn start(&self) {
-        let token = self.lifecycle.begin();
-
         let subscriber = self.clone();
-        self.jobs.run(token.clone(), move |command| {
-            let subscriber = subscriber.clone();
-            async move { subscriber.execute(command).await }
-        });
-
-        let subscriber = self.clone();
-        token.supervise("Clipboard", move |token| {
+        self.begin(self.clone(), |this, command, _| async move {
+            this.execute(command).await
+        })
+        .supervise(self.name(), move |token| {
             let subscriber = subscriber.clone();
             async move { subscriber.listen(token).await }
         });

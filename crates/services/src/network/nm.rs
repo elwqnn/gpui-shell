@@ -17,10 +17,8 @@ use super::dbus::device::wired::WiredDeviceProxy;
 use super::dbus::device::wireless::WirelessDeviceProxy;
 use super::dbus::nm::NetworkManagerProxy;
 use super::dbus::settings::{ConnectionProxy, SettingsProxy};
-use super::dbus::statistics::StatisticsProxy;
 use super::types::{
-    AccessPoint, ActiveConnectionInfo, DeviceState, DeviceType, NetworkStatistics, VpnProfile,
-    WifiAttemptStatus,
+    AccessPoint, ActiveConnectionInfo, DeviceState, DeviceType, VpnProfile, WifiAttemptStatus,
 };
 
 /// NetworkManager wrapper for fetching network state.
@@ -37,7 +35,7 @@ impl<'a> Deref for NetworkManager<'a> {
 
 impl<'a> NetworkManager<'a> {
     /// Create a new NetworkManager wrapper.
-    pub async fn new(connection: &'a zbus::Connection) -> zbus::Result<NetworkManager<'a>> {
+    pub async fn new(connection: &zbus::Connection) -> zbus::Result<NetworkManager<'a>> {
         NetworkManagerProxy::new(connection).await.map(Self)
     }
 
@@ -58,10 +56,9 @@ impl<'a> NetworkManager<'a> {
 
         for connection in ac_proxies {
             let name = connection.id().await?;
-            let object_path = connection.inner().path().to_owned().into();
+            let object_path: OwnedObjectPath = connection.inner().path().to_owned().into();
 
             if connection.vpn().await.unwrap_or_default() {
-                info.push(ActiveConnectionInfo::Vpn { name, object_path });
                 continue;
             }
 
@@ -99,29 +96,21 @@ impl<'a> NetworkManager<'a> {
                             info.push(ActiveConnectionInfo::WiFi {
                                 id: name.clone(),
                                 name: String::from_utf8_lossy(&ap_proxy.ssid().await?).into_owned(),
-                                strength: ap_proxy.strength().await.unwrap_or_default(),
                                 device: device_proxy.inner().path().to_string(),
                                 object_path: object_path.clone(),
                             });
                         }
-                    }
-                    Some(DeviceType::WireGuard) => {
-                        info.push(ActiveConnectionInfo::Vpn {
-                            name: name.clone(),
-                            object_path: object_path.clone(),
-                        });
                     }
                     _ => {}
                 }
             }
         }
 
-        // Sort: VPN first, then Wired, then WiFi
+        // Sort: Wired, then WiFi
         info.sort_by(|a, b| {
             let priority = |conn: &ActiveConnectionInfo| match conn {
-                ActiveConnectionInfo::Vpn { .. } => 0,
-                ActiveConnectionInfo::Wired { .. } => 1,
-                ActiveConnectionInfo::WiFi { .. } => 2,
+                ActiveConnectionInfo::Wired { .. } => 0,
+                ActiveConnectionInfo::WiFi { .. } => 1,
             };
             priority(a)
                 .cmp(&priority(b))
@@ -151,47 +140,6 @@ impl<'a> NetworkManager<'a> {
         }
 
         Ok(wireless_devices)
-    }
-
-    /// Get network statistics for WiFi devices.
-    pub async fn network_statistics(&self) -> Result<Vec<NetworkStatistics>> {
-        let devices = self.devices().await?;
-        let mut network_statistics = Vec::new();
-
-        for device in devices {
-            let device_proxy = DeviceProxy::builder(self.inner().connection())
-                .path(&device)?
-                .build()
-                .await?;
-
-            if matches!(
-                device_proxy.device_type().await.map(DeviceType::from),
-                Ok(DeviceType::Wifi)
-            ) {
-                let stats_proxy = StatisticsProxy::builder(self.inner().connection())
-                    .path(&device)?
-                    .build()
-                    .await?;
-
-                let tx = stats_proxy.tx_bytes().await?;
-                let rx = stats_proxy.rx_bytes().await?;
-                let timestamp = chrono::Utc::now().timestamp();
-
-                network_statistics.push(NetworkStatistics {
-                    prev_rx: rx,
-                    prev_tx: tx,
-                    prev_rx_time: timestamp,
-                    prev_tx_time: timestamp,
-                    tx,
-                    rx,
-                    rx_time: timestamp,
-                    tx_time: timestamp,
-                    device: device_proxy.inner().path().to_string(),
-                });
-            }
-        }
-
-        Ok(network_statistics)
     }
 
     /// Read every saved profile once.
@@ -535,12 +483,6 @@ const ACTIVATION_TIMEOUT: Duration = Duration::from_secs(60);
 
 const ACTIVE_STATE_ACTIVATED: u32 = 2;
 const ACTIVE_STATE_DEACTIVATED: u32 = 4;
-const DEVICE_STATE_DISCONNECTED: u32 = 30;
-const DEVICE_STATE_ACTIVATED: u32 = 100;
-const DEVICE_STATE_DEACTIVATING: u32 = 110;
-const DEVICE_STATE_FAILED: u32 = 120;
-/// PREPARE through SECONDARIES: the device is still working on it.
-const DEVICE_STATES_ACTIVATING: std::ops::RangeInclusive<u32> = 40..=90;
 /// How long a device that dropped our activation may sit disconnected
 /// before NM (autoconnect, a retry) picks the profile up again.
 const RETRY_GRACE: Duration = Duration::from_secs(5);
@@ -605,26 +547,27 @@ pub async fn await_activation(
         }
     };
     // Where the device stands once our active connection is gone.
-    let settle = async |state: u32, active_reason: u32, device_reason: Option<u32>| match state {
-        DEVICE_STATE_ACTIVATED if on_profile().await => Settle::Done(Ok(())),
-        DEVICE_STATE_ACTIVATED => Settle::Done(Err(WifiAttemptStatus::Failed(
-            "Connected to another network".into(),
-        ))),
-        s if DEVICE_STATES_ACTIVATING.contains(&s) || s == DEVICE_STATE_DEACTIVATING => {
-            Settle::Busy
-        }
-        DEVICE_STATE_DISCONNECTED | DEVICE_STATE_FAILED => {
-            match failure(active_reason, device_reason) {
-                // A rejected key is final; anything else may be retried.
-                WifiAttemptStatus::NeedsPassword => {
-                    Settle::Done(Err(WifiAttemptStatus::NeedsPassword))
+    let settle =
+        async |state: u32, active_reason: u32, device_reason: Option<u32>| match DeviceState::from(
+            state,
+        ) {
+            DeviceState::Activated if on_profile().await => Settle::Done(Ok(())),
+            DeviceState::Activated => Settle::Done(Err(WifiAttemptStatus::Failed(
+                "Connected to another network".into(),
+            ))),
+            s if s.is_activating() || s == DeviceState::Deactivating => Settle::Busy,
+            DeviceState::Disconnected | DeviceState::Failed => {
+                match failure(active_reason, device_reason) {
+                    // A rejected key is final; anything else may be retried.
+                    WifiAttemptStatus::NeedsPassword => {
+                        Settle::Done(Err(WifiAttemptStatus::NeedsPassword))
+                    }
+                    _ => Settle::Idle,
                 }
-                _ => Settle::Idle,
             }
-        }
-        // UNAVAILABLE, UNMANAGED: e.g. WiFi turned off.
-        _ => Settle::Done(Err(failure(active_reason, device_reason))),
-    };
+            // UNAVAILABLE, UNMANAGED: e.g. WiFi turned off.
+            _ => Settle::Done(Err(failure(active_reason, device_reason))),
+        };
 
     enum Change {
         Active { state: u32, reason: u32 },
@@ -702,8 +645,10 @@ pub async fn await_activation(
                 Change::Device { state, reason } => {
                     debug!("WiFi device state {state} (reason {reason})");
                     // NEED_AUTH can end in DISCONNECTED with NO_SECRETS, not FAILED.
-                    if (state == DEVICE_STATE_FAILED || state == DEVICE_STATE_DISCONNECTED)
-                        && reason > 1
+                    if matches!(
+                        DeviceState::from(state),
+                        DeviceState::Failed | DeviceState::Disconnected
+                    ) && reason > 1
                     {
                         device_reason = Some(reason);
                     }

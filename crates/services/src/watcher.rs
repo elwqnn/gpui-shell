@@ -4,24 +4,36 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use futures_util::stream::BoxStream;
+use futures_util::stream::{BoxStream, select_all};
 use futures_util::{StreamExt, future};
-use inotify::{EventMask, Inotify, WatchDescriptor, WatchMask};
+use inotify::{EventMask, EventStream, Inotify, WatchMask};
 use tokio::sync::mpsc;
 
 const DEBOUNCE: Duration = Duration::from_millis(200);
 
+/// Inotify events for `path` on the tokio reactor: dropping the stream drops
+/// the watch, so it ends with its run. Call from within the runtime.
+pub(crate) fn watch_path(path: &Path, mask: WatchMask) -> std::io::Result<EventStream<[u8; 1024]>> {
+    let inotify = Inotify::init()?;
+    inotify.watches().add(path, mask)?;
+    inotify.into_event_stream([0; 1024])
+}
+
 pub struct FileWatcher;
 
 impl FileWatcher {
-    /// Call from within the tokio runtime.
+    /// Watch until the receiver drops. Call from within the tokio runtime.
     pub fn watch(path: PathBuf) -> mpsc::UnboundedReceiver<()> {
         let (tx, rx) = mpsc::unbounded_channel();
         // Watches go up before this returns, so no early edit slips by.
         match edits(&path) {
             Ok(events) => {
                 tokio::spawn(async move {
-                    if let Err(err) = watch_file(&path, events, tx).await {
+                    let watched = tokio::select! {
+                        watched = watch_file(&path, events, &tx) => watched,
+                        () = tx.closed() => Ok(()),
+                    };
+                    if let Err(err) = watched {
                         tracing::warn!("File watcher stopped: {}", err);
                     }
                 });
@@ -35,42 +47,26 @@ impl FileWatcher {
 /// Events that touch one file, from its own folder and, when it is a symlink
 /// (dotfiles, stow), its target's, since an edit of the target fires there.
 fn edits(path: &Path) -> anyhow::Result<BoxStream<'static, std::io::Result<()>>> {
-    let inotify = Inotify::init()?;
-    let mut names = vec![watch_dir_of(&inotify, path)?];
+    let mut streams = vec![dir_edits(path)?];
     if let Ok(target) = std::fs::canonicalize(path)
         && target != path
     {
-        match watch_dir_of(&inotify, &target) {
-            Ok(entry) => names.push(entry),
+        match dir_edits(&target) {
+            Ok(events) => streams.push(events),
             Err(err) => tracing::warn!("Not watching {}: {}", target.display(), err),
         }
     }
-    let events = inotify.into_event_stream([0u8; 4096])?;
-    Ok(events
-        .filter_map(move |event| {
-            future::ready(match event {
-                Ok(event) => concerns(&names, &event).then_some(Ok(())),
-                Err(err) => Some(Err(err)),
-            })
-        })
-        .boxed())
+    Ok(select_all(streams).boxed())
 }
 
-fn concerns(names: &[(WatchDescriptor, OsString)], event: &inotify::Event<OsString>) -> bool {
-    event
-        .mask
-        .intersects(EventMask::MOVE_SELF | EventMask::DELETE_SELF)
-        || names
-            .iter()
-            .any(|(wd, name)| event.wd == *wd && event.name.as_ref() == Some(name))
-}
-
-fn watch_dir_of(inotify: &Inotify, path: &Path) -> anyhow::Result<(WatchDescriptor, OsString)> {
+/// Events in the folder of `path` that concern the file itself.
+fn dir_edits(path: &Path) -> anyhow::Result<BoxStream<'static, std::io::Result<()>>> {
     let (dir, name) = path
         .parent()
         .zip(path.file_name())
         .ok_or_else(|| anyhow::anyhow!("{} has no parent directory", path.display()))?;
-    let wd = inotify.watches().add(
+    let name = name.to_os_string();
+    let events = watch_path(
         dir,
         WatchMask::MODIFY
             | WatchMask::CLOSE_WRITE
@@ -80,13 +76,27 @@ fn watch_dir_of(inotify: &Inotify, path: &Path) -> anyhow::Result<(WatchDescript
             | WatchMask::MOVE_SELF
             | WatchMask::DELETE_SELF,
     )?;
-    Ok((wd, name.to_os_string()))
+    Ok(events
+        .filter_map(move |event| {
+            future::ready(match event {
+                Ok(event) => concerns(&name, &event).then_some(Ok(())),
+                Err(err) => Some(Err(err)),
+            })
+        })
+        .boxed())
+}
+
+fn concerns(name: &OsString, event: &inotify::Event<OsString>) -> bool {
+    event
+        .mask
+        .intersects(EventMask::MOVE_SELF | EventMask::DELETE_SELF)
+        || event.name.as_ref() == Some(name)
 }
 
 async fn watch_file(
     path: &Path,
     mut events: BoxStream<'static, std::io::Result<()>>,
-    tx: mpsc::UnboundedSender<()>,
+    tx: &mpsc::UnboundedSender<()>,
 ) -> anyhow::Result<()> {
     while let Some(first) = events.next().await {
         // Editors save by truncating or by delete-and-rename, so the first

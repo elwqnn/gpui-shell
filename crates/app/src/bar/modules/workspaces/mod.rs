@@ -95,11 +95,17 @@ impl Workspaces {
         let workspace_id = ws.id;
         let active = active_workspace_id == Some(ws.id);
         let id = format!("workspace-{}", ws.id);
-        parts::workspace_cell(ctx, id, ws.index, active, ws.has_urgent && !active)
-            .on_click(cx.listener(move |this, _, _, _| {
-                this.focus_workspace(workspace_id);
-            }))
-            .into_any_element()
+        parts::workspace_cell(
+            ctx,
+            id,
+            ws.index,
+            active,
+            self.state.has_urgent(ws.id) && !active,
+        )
+        .on_click(cx.listener(move |this, _, _, _| {
+            this.focus_workspace(workspace_id);
+        }))
+        .into_any_element()
     }
 
     fn render(&self, ctx: &BarCtx, window: &Window, cx: &mut Context<Self>) -> AnyElement {
@@ -115,7 +121,7 @@ impl Workspaces {
             .and_then(|name| self.state.monitors.iter().find(|m| m.name == name))
             .map(|m| m.active_workspace_id)
             .filter(|&id| id >= 0)
-            .or(self.state.active_workspace_id);
+            .or(self.state.active_workspace_id());
 
         parts::workspace_strip(ctx)
             .id("workspaces")

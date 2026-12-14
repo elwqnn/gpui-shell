@@ -62,7 +62,7 @@ fn inspector(ws: &Workspace, title: &str, cx: &App) -> Inspector {
         .iter()
         .map(|window| window_lead(window, apps))
         .collect();
-    let focused = compositor.active_workspace_id == Some(ws.id);
+    let focused = compositor.active_workspace_id() == Some(ws.id);
     Inspector::new(title.to_string())
         .hero(Hero::Workspace {
             windows: windows
@@ -98,14 +98,14 @@ fn inspector(ws: &Workspace, title: &str, cx: &App) -> Inspector {
         )))
 }
 
-fn item(ws: &Workspace) -> Item {
+fn item(ws: &Workspace, urgent: bool) -> Item {
     let title = if ws.name.is_empty() || ws.name == ws.id.to_string() {
         format!("Workspace {}", ws.id)
     } else {
         ws.name.clone()
     };
     let mut meta = Meta::text(format::plural(usize::from(ws.windows), "window"));
-    if ws.has_urgent {
+    if urgent {
         meta = meta.dot(Color::Accent);
     }
     let shown = (ws.clone(), title.clone());
@@ -138,7 +138,8 @@ impl LauncherPage for WorkspacesModule {
                     .filter(|window| window.workspace_id == ws.id)
                     .map(|window| window.title.as_str())
                     .collect();
-                let item = item(ws).meta(Meta::text(ws.monitor.clone()));
+                let item =
+                    item(ws, compositor.has_urgent(ws.id)).meta(Meta::text(ws.monitor.clone()));
                 if titles.is_empty() {
                     item
                 } else {
@@ -162,7 +163,7 @@ impl LauncherPage for WorkspacesModule {
                 .workspaces
                 .iter()
                 .filter(|ws| !ws.is_special && ws.monitor == monitor)
-                .map(item);
+                .map(|ws| item(ws, compositor.has_urgent(ws.id)));
             Section::new(monitor.clone()).items(items.collect::<Vec<_>>())
         });
         sections.fold(

@@ -334,20 +334,10 @@ impl Dock {
         }
     }
 
-    /// The focused window's full record, cross-referenced from the active
-    /// window address because `ActiveWindow` has no monitor or geometry.
-    fn focused_window(&self) -> Option<&services::Window> {
-        let address = &self.state.active_window.as_ref()?.address;
-        self.state
-            .windows
-            .iter()
-            .find(|window| &window.id == address)
-    }
-
     /// Whether the dock should be hidden for the configured visibility mode.
     fn hide_behavior(&self, dock_size: Size<gpui::Pixels>, cx: &App) -> DockHideBehavior {
         let monitor_name = self.current_monitor_name(cx);
-        let focused_window = self.focused_window();
+        let focused_window = self.state.active_window();
 
         // Our own window holds the keyboard; the windows underneath did not move.
         if focused_window.is_none() && crate::windows::ShellWindows::holds_keyboard_focus(cx) {

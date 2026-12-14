@@ -51,7 +51,7 @@ impl ActiveWindow {
     }
 
     fn window_text(&self) -> &str {
-        let Some(window) = self.state.active_window.as_ref() else {
+        let Some(window) = self.state.active_window() else {
             return "";
         };
 
@@ -60,12 +60,12 @@ impl ActiveWindow {
             return title;
         }
 
-        window.class.trim()
+        window.app_id.trim()
     }
 
     /// `com.mitchellh.ghostty` reads as `Ghostty`.
     fn app_name(&self) -> Option<String> {
-        let class = self.state.active_window.as_ref()?.class.trim();
+        let class = self.state.active_window()?.app_id.trim();
         let last = class.rsplit('.').next().filter(|last| !last.is_empty())?;
         let mut chars = last.chars();
         let first = chars.next()?;
@@ -112,10 +112,10 @@ impl ActiveWindow {
     ///
     /// Anything unrecognised falls back to a generic window.
     fn window_icon(&self) -> Option<IconName> {
-        let window = self.state.active_window.as_ref()?;
+        let window = self.state.active_window()?;
         let haystack = format!(
             "{} {}",
-            window.class.to_lowercase(),
+            window.app_id.to_lowercase(),
             window.title.to_lowercase()
         );
 

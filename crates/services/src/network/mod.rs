@@ -21,8 +21,8 @@ use zbus::Connection;
 
 use self::dbus::access_point::AccessPointProxy;
 use self::dbus::settings::SettingsProxy;
-use self::dbus::statistics::StatisticsProxy;
 use self::nm::{NetworkManager, await_activation};
+use crate::core::{MutableExt, snapshot_then_listen, watch_property};
 use crate::latest::{Latest, timed};
 use crate::lifecycle::{Lifecycle, ManagedService, RunToken};
 
@@ -76,10 +76,10 @@ impl NetworkSubscriber {
                 debug!("Requesting WiFi scan");
                 // Cleared by the `LastScan` change that ends the scan, or by
                 // this scan's own timeout when no device reports one.
-                self.data.lock_mut().scanning = true;
+                self.data.update_if_changed(|d| d.scanning = true);
                 let data = self.data.clone();
                 timed(&self.scan, SCAN_TIMEOUT, token, async move {
-                    data.lock_mut().scanning = false;
+                    data.update_if_changed(|d| d.scanning = false);
                 });
 
                 let mut started = false;
@@ -95,7 +95,7 @@ impl NetworkSubscriber {
                     }
                 }
                 if !started {
-                    self.data.lock_mut().scanning = false;
+                    self.data.update_if_changed(|d| d.scanning = false);
                 }
             }
             NetworkCommand::Connect { ssid, password } => {
@@ -110,18 +110,17 @@ impl NetworkSubscriber {
                 debug!("Forgetting: {}", ssid);
                 nm.forget_wifi(&ssid).await?;
                 // Its last failure was about the profile just deleted.
-                let mut data = self.data.lock_mut();
-                if data
-                    .wifi_attempt
-                    .as_ref()
-                    .is_some_and(|a| a.ssid == ssid && a.status != WifiAttemptStatus::Connecting)
-                {
-                    data.wifi_attempt = None;
-                }
+                self.data.update_if_changed(|data| {
+                    if data.wifi_attempt.as_ref().is_some_and(|a| {
+                        a.ssid == ssid && a.status != WifiAttemptStatus::Connecting
+                    }) {
+                        data.wifi_attempt = None;
+                    }
+                });
             }
             NetworkCommand::DismissWifiAttempt => {
                 self.attempt.begin();
-                self.data.lock_mut().wifi_attempt = None;
+                self.data.update_if_changed(|d| d.wifi_attempt = None);
             }
             NetworkCommand::ConnectVpn(profile) => {
                 debug!("Connecting VPN {profile}");
@@ -155,9 +154,11 @@ impl NetworkSubscriber {
             move |status: Option<WifiAttemptStatus>| {
                 // A newer attempt or a dismiss owns the field now.
                 if attempt.is_current(ticket) {
-                    data.lock_mut().wifi_attempt = status.map(|status| WifiAttempt {
-                        ssid: ssid.clone(),
-                        status,
+                    data.update_if_changed(|d| {
+                        d.wifi_attempt = status.map(|status| WifiAttempt {
+                            ssid: ssid.clone(),
+                            status,
+                        })
                     });
                 }
             }
@@ -196,7 +197,7 @@ impl NetworkSubscriber {
             if let Ok(nm) = NetworkManager::new(&conn).await
                 && let Ok(aps) = nm.wireless_access_points().await
             {
-                data.lock_mut().wireless_access_points = aps;
+                data.update_if_changed(|d| d.wireless_access_points = aps);
             }
         };
         let token = token.clone();
@@ -217,68 +218,77 @@ impl ManagedService for NetworkSubscriber {
     }
 
     fn memory_bytes(&self) -> usize {
-        let data = self.data.lock_ref();
-        size_of::<NetworkData>()
-            + data
-                .wireless_access_points
-                .iter()
-                .map(|ap| size_of::<AccessPoint>() + ap.ssid.len() + ap.path.as_str().len())
-                .sum::<usize>()
-            + data
-                .active_connections
-                .iter()
-                .map(|ac| size_of::<ActiveConnectionInfo>() + ac.name().len())
-                .sum::<usize>()
-            + data
-                .network_statistics
-                .iter()
-                .map(|stat| size_of::<NetworkStatistics>() + stat.device.len())
-                .sum::<usize>()
-            + data
-                .vpn_profiles
-                .iter()
-                .map(|vpn| size_of::<VpnProfile>() + vpn.name.len() + vpn.path.as_str().len())
-                .sum::<usize>()
+        crate::memory::memory_bytes(&self.data)
     }
 
     fn start(&self) {
-        let token = self.lifecycle.begin();
         let data = self.data.clone();
-
-        let subscriber = self.clone();
-        let jobs_token = token.clone();
-        self.jobs.run(token.clone(), move |command| {
-            let subscriber = subscriber.clone();
-            let token = jobs_token.clone();
-            async move { subscriber.execute(command, &token).await }
-        });
-
-        token.supervise(self.name(), move |token| run(data.clone(), token));
+        self.begin(self.clone(), |this, command, token| async move {
+            this.execute(command, &token).await
+        })
+        .supervise(self.name(), move |token| run(data.clone(), token));
     }
 }
 
-/// One run: snapshot, then follow NetworkManager until the stream ends.
-async fn run(data: Mutable<NetworkData>, token: RunToken) -> anyhow::Result<()> {
-    let conn = crate::bus::system()
-        .await
-        .context("connecting to the system bus")?;
-    let fetched = fetch_network_data(&conn)
-        .await
-        .context("fetching initial network state")?;
-    data.set_neq(fetched);
-    token.active();
+crate::memory::heap_size!(DeviceState, ConnectivityState, WifiAttemptStatus);
+crate::memory::heap_size!(AccessPoint {
+    ssid,
+    path,
+    device_path
+});
+crate::memory::heap_size!(VpnProfile { name, path });
+crate::memory::heap_size!(WifiAttempt { ssid });
+crate::memory::heap_size!(NetworkData {
+    active_connections,
+    wireless_access_points,
+    vpn_profiles,
+    wifi_attempt
+});
 
-    loop {
-        match run_listener(data.clone(), conn.clone()).await? {
-            ListenerOutcome::TopologyChanged => {
-                debug!("Network topology changed, rebuilding access point streams");
-            }
+impl crate::memory::HeapSize for ActiveConnectionInfo {
+    fn heap_size(&self) -> usize {
+        match self {
+            Self::Wired { name, .. } => name.heap_size(),
+            Self::WiFi {
+                id,
+                name,
+                device,
+                object_path,
+            } => id.heap_size() + name.heap_size() + device.heap_size() + object_path.heap_size(),
         }
     }
 }
 
-enum ListenerOutcome {
-    TopologyChanged,
+impl crate::memory::HeapSize for zbus::zvariant::ObjectPath<'static> {
+    fn heap_size(&self) -> usize {
+        self.as_str().len()
+    }
+}
+
+/// One run: snapshot, then follow NetworkManager; a new or vanished access
+/// point rebuilds both.
+async fn run(data: Mutable<NetworkData>, token: RunToken) -> anyhow::Result<()> {
+    let conn = crate::bus::system()
+        .await
+        .context("connecting to the system bus")?;
+    let (data, conn) = (&data, &conn);
+    info!("Network subscriber started");
+    snapshot_then_listen(
+        data,
+        &token,
+        || async move {
+            let mut fetched = fetch_network_data(conn)
+                .await
+                .context("fetching network state")?;
+            // Shell-side state that NetworkManager does not hold.
+            let current = data.lock_ref();
+            fetched.scanning = current.scanning;
+            fetched.wifi_attempt = current.wifi_attempt.clone();
+            Ok(fetched)
+        },
+        || listen(data, conn),
+    )
+    .await
 }
 
 /// Fetch current network data from NetworkManager.
@@ -289,7 +299,6 @@ async fn fetch_network_data(conn: &Connection) -> anyhow::Result<NetworkData> {
     let connectivity = nm.connectivity().await?.into();
     let active_connections = nm.active_connections().await?;
     let wireless_access_points = nm.wireless_access_points().await?;
-    let network_statistics = nm.network_statistics().await?;
     let vpn_profiles = nm.vpn_profiles().await.unwrap_or_default();
 
     Ok(NetworkData {
@@ -297,306 +306,135 @@ async fn fetch_network_data(conn: &Connection) -> anyhow::Result<NetworkData> {
         connectivity,
         active_connections,
         wireless_access_points,
-        network_statistics,
         scanning: false,
         vpn_profiles,
         wifi_attempt: None,
     })
 }
 
-/// Run the network listener event loop.
-///
-/// Runs under [`RunToken::run_until_cancelled`], so a stop drops it - and
-/// every pending write in its streams - at the next await.
-async fn run_listener(
-    data: Mutable<NetworkData>,
-    conn: Connection,
-) -> anyhow::Result<ListenerOutcome> {
-    info!("Network subscriber started");
+/// Refetch what an active connection or a profile change can move.
+async fn refresh(data: &Mutable<NetworkData>, conn: &Connection, connections: bool) {
+    let Ok(nm) = NetworkManager::new(conn).await else {
+        return;
+    };
+    let active = match connections {
+        true => nm.active_connections().await.ok(),
+        false => None,
+    };
+    let aps = nm.wireless_access_points().await.ok();
+    let vpns = nm.vpn_profiles().await.ok();
+    data.update_if_changed(|d| {
+        if let Some(active) = active {
+            d.active_connections = active;
+        }
+        if let Some(aps) = aps {
+            d.wireless_access_points = aps;
+        }
+        if let Some(vpns) = vpns {
+            d.vpn_profiles = vpns;
+        }
+    });
+}
 
-    let nm = NetworkManager::new(&conn).await?;
+/// Follow NetworkManager until the set of access points changes (`Ok`) or
+/// the bus goes (`Err`). Each handler writes only on a real change.
+async fn listen(data: &Mutable<NetworkData>, conn: &Connection) -> anyhow::Result<()> {
+    let nm = NetworkManager::new(conn).await?;
 
-    // Stream for wireless enabled changes
-    let data_wifi = data.clone();
-    let wireless_enabled = nm
-        .receive_wireless_enabled_changed()
-        .await
-        .then(move |v| {
-            let data = data_wifi.clone();
-            async move {
-                if let Ok(value) = v.get().await {
-                    data.lock_mut().wifi_enabled = value;
-                    debug!("WiFi enabled changed: {}", value);
-                }
-                false
-            }
-        })
-        .boxed();
-
-    // Stream for connectivity changes
-    let data_conn = data.clone();
-    let connectivity_changed = nm
-        .receive_connectivity_changed()
-        .await
-        .then(move |val| {
-            let data = data_conn.clone();
-            async move {
-                if let Ok(value) = val.get().await {
-                    data.lock_mut().connectivity = value.into();
-                    debug!("Connectivity changed: {:?}", value);
-                }
-                false
-            }
-        })
-        .boxed();
-
-    // Stream for active connections changes — also refresh AP list
-    let data_ac = data.clone();
-    let conn_ac = conn.clone();
-    let active_connections = nm
-        .receive_active_connections_changed()
-        .await
-        .then(move |_| {
-            let data = data_ac.clone();
-            let conn = conn_ac.clone();
-            async move {
-                if let Ok(nm) = NetworkManager::new(&conn).await {
-                    if let Ok(connections) = nm.active_connections().await {
-                        data.lock_mut().active_connections = connections;
-                        debug!("Active connections changed");
-                    }
-                    // Also refresh access points so connected/disconnected state is current
-                    if let Ok(aps) = nm.wireless_access_points().await {
-                        data.lock_mut().wireless_access_points = aps;
-                    }
-                    if let Ok(vpns) = nm.vpn_profiles().await {
-                        data.lock_mut().vpn_profiles = vpns;
-                    }
-                }
-                false
-            }
-        })
-        .boxed();
+    let mut properties = vec![
+        watch_property(
+            data,
+            nm.receive_wireless_enabled_changed().await,
+            |d, value| d.wifi_enabled = value,
+        ),
+        watch_property(
+            data,
+            nm.receive_connectivity_changed().await,
+            |d, value: u32| d.connectivity = value.into(),
+        ),
+    ];
 
     // Saved profiles decide `known` and the VPN list; follow edits made
     // elsewhere, e.g. with nmcli.
-    let settings = SettingsProxy::new(&conn).await?;
-    let profiles_changed = futures_util::stream::select(
-        settings.receive_new_connection().await?.map(|_| ()),
-        settings.receive_connection_removed().await?.map(|_| ()),
-    );
-    let data_profiles = data.clone();
-    let conn_profiles = conn.clone();
-    let profiles_changed = profiles_changed
-        .then(move |()| {
-            let data = data_profiles.clone();
-            let conn = conn_profiles.clone();
-            async move {
-                if let Ok(nm) = NetworkManager::new(&conn).await {
-                    if let Ok(aps) = nm.wireless_access_points().await {
-                        data.lock_mut().wireless_access_points = aps;
-                    }
-                    if let Ok(vpns) = nm.vpn_profiles().await {
-                        data.lock_mut().vpn_profiles = vpns;
-                    }
-                }
-                false
-            }
-        })
-        .boxed();
+    let settings = SettingsProxy::new(conn).await?;
+    let mut refreshes = select_all(vec![
+        nm.receive_active_connections_changed()
+            .await
+            .map(|_| true)
+            .boxed(),
+        settings
+            .receive_new_connection()
+            .await?
+            .map(|_| false)
+            .boxed(),
+        settings
+            .receive_connection_removed()
+            .await?
+            .map(|_| false)
+            .boxed(),
+    ]);
 
-    // Set up streams for scan completion on wireless devices
-    // When a scan completes, refresh the entire AP list
-    let wireless_devices = nm.wireless_devices().await?;
-    let mut scan_changes = Vec::new();
-
-    for device_path in &wireless_devices {
-        if let Ok(wireless) = dbus::device::wireless::WirelessDeviceProxy::builder(&conn)
-            .path(device_path.clone())?
+    // A finished scan refreshes the access point list.
+    let mut scans = Vec::new();
+    for device_path in nm.wireless_devices().await? {
+        if let Ok(wireless) = dbus::device::wireless::WirelessDeviceProxy::builder(conn)
+            .path(device_path)?
             .build()
             .await
         {
-            let data_scan = data.clone();
-            let conn_scan = conn.clone();
-            scan_changes.push(
-                wireless
-                    .receive_last_scan_changed()
-                    .await
-                    .then(move |_| {
-                        let data = data_scan.clone();
-                        let conn = conn_scan.clone();
-                        async move {
-                            let mut topology_changed = false;
-                            if let Ok(nm) = NetworkManager::new(&conn).await
-                                && let Ok(aps) = nm.wireless_access_points().await
-                            {
-                                let mut current = data.lock_mut();
-                                topology_changed = current.wireless_access_points.len()
-                                    != aps.len()
-                                    || current
-                                        .wireless_access_points
-                                        .iter()
-                                        .any(|old| !aps.iter().any(|new| new.path == old.path));
-                                current.wireless_access_points = aps;
-                                current.scanning = false;
-                                debug!("Access points refreshed after scan");
-                            }
-                            topology_changed
-                        }
-                    })
-                    .boxed(),
-            );
+            scans.push(wireless.receive_last_scan_changed().await.map(|_| ()));
         }
     }
+    let mut scans = select_all(scans);
 
-    // Set up streams for access point strength changes
-    let wireless_aps = nm.wireless_access_points().await?;
-    let mut strength_changes = Vec::with_capacity(wireless_aps.len());
-
-    for ap in &wireless_aps {
-        let ssid = ap.ssid.clone();
-        let data_ap = data.clone();
-
-        if let Ok(ap_proxy) = AccessPointProxy::builder(&conn)
+    for ap in nm.wireless_access_points().await? {
+        if let Ok(proxy) = AccessPointProxy::builder(conn)
             .path(ap.path.clone())?
             .build()
             .await
         {
-            strength_changes.push(
-                ap_proxy
-                    .receive_strength_changed()
-                    .await
-                    .then(move |val| {
-                        let ssid = ssid.clone();
-                        let data = data_ap.clone();
-                        async move {
-                            if let Ok(value) = val.get().await {
-                                let mut guard = data.lock_mut();
-
-                                // Update in access points
-                                if let Some(ap) = guard
-                                    .wireless_access_points
-                                    .iter_mut()
-                                    .find(|ap| ap.ssid == ssid)
-                                {
-                                    ap.strength = value;
-                                }
-
-                                // Update in active connections
-                                if let Some(ActiveConnectionInfo::WiFi { strength, .. }) = guard
-                                    .active_connections
-                                    .iter_mut()
-                                    .find(|ac| ac.name() == ssid)
-                                {
-                                    *strength = value;
-                                }
-                            }
-                            false
-                        }
-                    })
-                    .boxed(),
-            );
+            let ssid = ap.ssid;
+            properties.push(watch_property(
+                data,
+                proxy.receive_strength_changed().await,
+                move |d, value| {
+                    if let Some(ap) = d
+                        .wireless_access_points
+                        .iter_mut()
+                        .find(|ap| ap.ssid == ssid)
+                    {
+                        ap.strength = value;
+                    }
+                },
+            ));
         }
     }
+    let mut properties = select_all(properties);
 
-    // Set up streams for network statistics
-    let devices = nm.devices().await?;
-    let mut statistics_changes = Vec::new();
-
-    for device in devices {
-        let device_string = device.to_string();
-
-        if let Ok(stats_proxy) = StatisticsProxy::builder(&conn)
-            .path(device.clone())?
-            .build()
-            .await
-        {
-            // Set refresh rate
-            let _ = stats_proxy.set_refresh_rate_ms(1000).await;
-
-            // RX bytes stream
-            let device_rx = device_string.clone();
-            let data_rx = data.clone();
-            statistics_changes.push(
-                stats_proxy
-                    .receive_rx_bytes_changed()
-                    .await
-                    .then(move |val| {
-                        let device_str = device_rx.clone();
-                        let data = data_rx.clone();
-                        async move {
-                            if let Ok(value) = val.get().await {
-                                let mut guard = data.lock_mut();
-                                for stat in guard.network_statistics.iter_mut() {
-                                    if stat.device == device_str {
-                                        stat.prev_rx = stat.rx;
-                                        stat.prev_rx_time = stat.rx_time;
-                                        stat.rx = value;
-                                        stat.rx_time = chrono::Utc::now().timestamp();
-                                    }
-                                }
-                            }
-                            false
-                        }
-                    })
-                    .boxed(),
-            );
-
-            // TX bytes stream
-            let device_tx = device_string.clone();
-            let data_tx = data.clone();
-            statistics_changes.push(
-                stats_proxy
-                    .receive_tx_bytes_changed()
-                    .await
-                    .then(move |val| {
-                        let device_str = device_tx.clone();
-                        let data = data_tx.clone();
-                        async move {
-                            if let Ok(value) = val.get().await {
-                                let mut guard = data.lock_mut();
-                                for stat in guard.network_statistics.iter_mut() {
-                                    if stat.device == device_str {
-                                        stat.prev_tx = stat.tx;
-                                        stat.prev_tx_time = stat.tx_time;
-                                        stat.tx = value;
-                                        stat.tx_time = chrono::Utc::now().timestamp();
-                                    }
-                                }
-                            }
-                            false
-                        }
-                    })
-                    .boxed(),
-            );
+    loop {
+        tokio::select! {
+            Some(()) = properties.next() => {}
+            Some(connections) = refreshes.next() => {
+                debug!("Network connections or profiles changed");
+                refresh(data, conn, connections).await;
+            }
+            Some(()) = scans.next() => {
+                let Ok(aps) = nm.wireless_access_points().await else { continue };
+                let mut topology_changed = false;
+                data.update_if_changed(|d| {
+                    topology_changed = d.wireless_access_points.len() != aps.len()
+                        || d.wireless_access_points
+                            .iter()
+                            .any(|old| !aps.iter().any(|new| new.path == old.path));
+                    d.wireless_access_points = aps;
+                    d.scanning = false;
+                });
+                debug!("Access points refreshed after scan");
+                if topology_changed {
+                    return Ok(());
+                }
+            }
+            else => anyhow::bail!("network event streams ended"),
         }
     }
-
-    // Combine all streams
-    let mut events = select_all(vec![
-        wireless_enabled,
-        connectivity_changed,
-        active_connections,
-    ]);
-
-    for stream in scan_changes {
-        events.push(stream);
-    }
-
-    for stream in strength_changes {
-        events.push(stream);
-    }
-
-    for stream in statistics_changes {
-        events.push(stream);
-    }
-    events.push(profiles_changed);
-
-    while let Some(topology_changed) = events.next().await {
-        if topology_changed {
-            return Ok(ListenerOutcome::TopologyChanged);
-        }
-    }
-
-    anyhow::bail!("network event streams ended")
 }

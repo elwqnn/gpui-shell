@@ -26,7 +26,7 @@ use std::{
 };
 use tracing::{debug, info};
 
-use super::types::{ActiveWindow, CompositorCommand, CompositorState, Monitor, Workspace};
+use super::types::{CompositorCommand, CompositorState, Monitor, Workspace};
 
 /// Check if Hyprland is available (running).
 pub fn is_available() -> bool {
@@ -138,41 +138,53 @@ fn map_client(c: HyprClient, monitors: &[super::types::Monitor]) -> super::types
     }
 }
 
-/// Refetch the full client list and replace `state.windows` with it.
-/// Called from the window opened/closed/moved event handlers, which don't
-/// carry enough information in their event payload to patch the list
-/// incrementally.
-fn refresh_windows(state: &mut super::types::CompositorState) {
-    if let Ok(clients) = query::<Vec<HyprClient>>("clients") {
-        let monitors = state.monitors.clone();
-        let focused_address = state.active_window.as_ref().map(|w| w.address.clone());
-        // Clients carry no urgency, so keep what the `urgent` events set.
-        let urgent: Vec<String> = state
-            .windows
-            .iter()
-            .filter(|w| w.is_urgent)
-            .map(|w| w.id.clone())
-            .collect();
-        state.windows = clients
-            .into_iter()
-            .map(|c| {
-                let mut w = map_client(c, &monitors);
-                w.is_focused = Some(&w.id) == focused_address.as_ref();
-                w.is_urgent = !w.is_focused && urgent.contains(&w.id);
-                w
-            })
-            .collect();
-        sync_urgent_workspaces(state);
-    }
+/// Replace the window list with fresh clients, keeping focus and urgency,
+/// which clients do not carry.
+fn replace_windows(state: &mut CompositorState, clients: Vec<HyprClient>) {
+    let old = std::mem::take(&mut state.windows);
+    state.windows = clients
+        .into_iter()
+        .map(|c| {
+            let mut w = map_client(c, &state.monitors);
+            if let Some(o) = old.iter().find(|o| o.id == w.id) {
+                w.is_focused = o.is_focused;
+                w.is_urgent = o.is_urgent && !o.is_focused;
+            }
+            w
+        })
+        .collect();
 }
 
-fn sync_urgent_workspaces(state: &mut super::types::CompositorState) {
-    for ws in state.workspaces.iter_mut() {
-        ws.has_urgent = state
-            .windows
-            .iter()
-            .any(|w| w.is_urgent && w.workspace_id == ws.id);
+/// Make `id` the active workspace of `monitor` (else its own monitor, else
+/// the focused one) and focus that monitor.
+fn show_workspace(state: &mut CompositorState, id: i32, monitor: Option<&str>) {
+    let monitor = monitor
+        .map(str::to_string)
+        .or_else(|| {
+            state
+                .workspaces
+                .iter()
+                .find(|w| w.id == id && !w.monitor.is_empty())
+                .map(|w| w.monitor.clone())
+        })
+        .or_else(|| state.focused_monitor.clone());
+    if let Some(m) = monitor
+        .as_deref()
+        .and_then(|name| state.monitors.iter_mut().find(|m| m.name == name))
+    {
+        m.active_workspace_id = id;
     }
+    // `createworkspace` carries no monitor: the one it is shown on is its own.
+    if let (Some(name), Some(ws)) = (
+        &monitor,
+        state
+            .workspaces
+            .iter_mut()
+            .find(|w| w.id == id && w.monitor.is_empty()),
+    ) {
+        ws.monitor.clone_from(name);
+    }
+    state.focused_monitor = monitor;
 }
 
 /// Execute a compositor command synchronously.
@@ -237,7 +249,6 @@ pub fn fetch_full_state() -> Result<CompositorState> {
             monitor: w.monitor,
             monitor_id: w.monitor_id,
             windows: w.windows,
-            has_urgent: false,
         })
         .collect();
 
@@ -261,21 +272,17 @@ pub fn fetch_full_state() -> Result<CompositorState> {
         .map(|c| map_client(c, &monitors))
         .collect();
 
-    let active_workspace_id = query::<HyprWorkspace>("activeworkspace")
+    let focused_monitor = query::<HyprWorkspace>("activeworkspace")
         .ok()
-        .filter(|w| !w.name.is_empty())
-        .map(|w| w.id());
+        .map(|w| w.monitor)
+        .filter(|m| !m.is_empty());
 
-    let active_window = query::<HyprClient>("activewindow")
+    let focused = query::<HyprClient>("activewindow")
         .ok()
-        .filter(|w| !w.address.is_empty())
-        .map(|w| ActiveWindow {
-            title: w.title,
-            class: w.class,
-            address: w.address,
-        });
+        .map(|w| w.address)
+        .filter(|a| !a.is_empty());
     for w in windows.iter_mut() {
-        w.is_focused = active_window.as_ref().is_some_and(|a| a.address == w.id);
+        w.is_focused = focused.as_ref() == Some(&w.id);
     }
 
     let keyboard_layout = Devices::get()
@@ -291,8 +298,7 @@ pub fn fetch_full_state() -> Result<CompositorState> {
     Ok(CompositorState {
         workspaces,
         monitors,
-        active_workspace_id,
-        active_window,
+        focused_monitor,
         windows,
         keyboard_layout,
         submap: None,
@@ -306,18 +312,21 @@ pub fn start_listener(data: Mutable<CompositorState>, token: RunToken) {
     token.supervise_blocking("Hyprland", move |token| {
         loop {
             if std::mem::replace(&mut resync, true) {
-                resync_state(&data)?;
+                resync_state(&data, token)?;
             }
             token.active();
             let started = Instant::now();
-            match run_listener(data.clone()) {
+            let result = run_listener(&data, token);
+            if !token.alive() {
+                return Ok(());
+            }
+            match result {
                 // The crate fails on 0.57 workspace events that send a name in place of an id.
                 Err(err)
-                    if token.alive()
-                        && matches!(
-                            err.downcast_ref::<HyprError>(),
-                            Some(HyprError::Internal(_))
-                        ) =>
+                    if matches!(
+                        err.downcast_ref::<HyprError>(),
+                        Some(HyprError::Internal(_))
+                    ) =>
                 {
                     debug!("Resyncing after an unparsed Hyprland event: {err:#}");
                     if started.elapsed() < RESYNC_GAP && !token.sleep_blocking(RESYNC_GAP) {
@@ -335,271 +344,252 @@ pub fn start_listener(data: Mutable<CompositorState>, token: RunToken) {
 const RESYNC_GAP: Duration = Duration::from_millis(500);
 
 /// Refetch the full state, keeping what Hyprland does not send again.
-fn resync_state(data: &Mutable<CompositorState>) -> Result<()> {
+fn resync_state(data: &Mutable<CompositorState>, token: &RunToken) -> Result<()> {
     let mut state = fetch_full_state()?;
-    {
-        let old = data.lock_ref();
-        state.submap = old.submap.clone();
+    token.write(data, |old| {
+        state.submap = old.submap.take();
         for w in state.windows.iter_mut() {
             w.is_urgent = old.windows.iter().any(|o| o.is_urgent && o.id == w.id);
         }
-    }
-    sync_urgent_workspaces(&mut state);
-    data.set_neq(state);
+        *old = state;
+    });
     Ok(())
 }
 
-/// Run the sync event listener with incremental updates.
-fn run_listener(data: Mutable<CompositorState>) -> Result<()> {
+/// Refetch window counts and clients, which close and move events do not carry.
+fn sync_windows(data: &Mutable<CompositorState>, token: &RunToken) {
+    let Ok(workspaces) = query::<Vec<HyprWorkspace>>("workspaces") else {
+        return;
+    };
+    let clients = query::<Vec<HyprClient>>("clients").ok();
+    token.write(data, |state| {
+        for ws_data in workspaces {
+            if let Some(ws) = state.workspaces.iter_mut().find(|w| w.id == ws_data.id()) {
+                ws.windows = ws_data.windows;
+            }
+        }
+        if let Some(clients) = clients {
+            replace_windows(state, clients);
+        }
+    });
+}
+
+/// Refetch each monitor's special workspace.
+fn sync_special(data: &Mutable<CompositorState>, token: &RunToken) {
+    if let Ok(monitors) = query::<Vec<HyprMonitor>>("monitors all") {
+        token.write(data, |state| {
+            for mon_data in monitors {
+                if let Some(mon) = state.monitors.iter_mut().find(|m| m.name == mon_data.name) {
+                    mon.special_workspace_id = mon_data.special_workspace.id();
+                }
+            }
+        });
+    }
+}
+
+/// Apply events until the socket closes or the run is cancelled, which
+/// drops the read at once.
+fn run_listener(data: &Mutable<CompositorState>, token: &RunToken) -> Result<()> {
     info!("Starting Hyprland event listener (incremental updates)");
 
     let mut listener = EventListener::new();
 
-    // Workspace changed (active workspace switched)
     {
-        let data = data.clone();
+        let (data, token) = (data.clone(), token.clone());
         listener.add_workspace_changed_handler(move |evt| {
             debug!("Workspace changed: {:?}", evt.name);
-            let mut state = data.lock_mut();
-            state.active_workspace_id = Some(evt.id);
+            token.write(&data, |state| show_workspace(state, evt.id, None));
         });
     }
 
-    // Workspace added
     {
-        let data = data.clone();
+        let (data, token) = (data.clone(), token.clone());
         listener.add_workspace_added_handler(move |evt| {
             debug!("Workspace added: {:?}", evt.name);
-            let mut state = data.lock_mut();
-            // Check if workspace already exists
-            if !state.workspaces.iter().any(|w| w.id == evt.id) {
-                state.workspaces.push(Workspace {
-                    id: evt.id,
-                    index: evt.id,
-                    name: evt.name.to_string(),
-                    monitor: String::new(), // Will be updated by monitor events
-                    monitor_id: None,
-                    windows: 0,
-                    is_special: evt.id < 0,
-                    has_urgent: false,
-                });
-                state.workspaces.sort_by_key(|w| w.id);
-            }
-        });
-    }
-
-    // Workspace deleted
-    {
-        let data = data.clone();
-        listener.add_workspace_deleted_handler(move |evt| {
-            debug!("Workspace deleted: {:?}", evt.name);
-            let mut state = data.lock_mut();
-            state.workspaces.retain(|w| w.id != evt.id);
-        });
-    }
-
-    // Workspace moved to different monitor
-    {
-        let data = data.clone();
-        listener.add_workspace_moved_handler(move |evt| {
-            debug!("Workspace {} moved to monitor {}", evt.id, evt.monitor);
-            let mut state = data.lock_mut();
-            if let Some(ws) = state.workspaces.iter_mut().find(|w| w.id == evt.id) {
-                ws.monitor = evt.monitor.clone();
-            }
-        });
-    }
-
-    // Active window changed
-    {
-        let data = data.clone();
-        listener.add_active_window_changed_handler(move |evt| {
-            debug!("Active window changed: {:?}", evt);
-            let mut state = data.lock_mut();
-            let focused_address = evt.as_ref().map(|w| w.address.to_string());
-            for w in state.windows.iter_mut() {
-                w.is_focused = Some(&w.id) == focused_address.as_ref();
-                // Hyprland clears urgency once the window is focused.
-                w.is_urgent &= !w.is_focused;
-            }
-            sync_urgent_workspaces(&mut state);
-            state.active_window = evt.map(|w| ActiveWindow {
-                title: w.title,
-                class: w.class,
-                address: w.address.to_string(),
+            token.write(&data, |state| {
+                if !state.workspaces.iter().any(|w| w.id == evt.id) {
+                    state.workspaces.push(Workspace {
+                        id: evt.id,
+                        index: evt.id,
+                        name: evt.name.to_string(),
+                        monitor: String::new(), // Will be updated by monitor events
+                        monitor_id: None,
+                        windows: 0,
+                        is_special: evt.id < 0,
+                    });
+                    state.workspaces.sort_by_key(|w| w.id);
+                }
             });
         });
     }
 
-    // Window asked for attention
     {
-        let data = data.clone();
-        listener.add_urgent_state_changed_handler(move |address| {
-            debug!("Urgent window: {}", address);
-            let address = address.to_string();
-            let mut state = data.lock_mut();
-            if let Some(w) = state
-                .windows
-                .iter_mut()
-                .find(|w| w.id == address && !w.is_focused)
-            {
-                w.is_urgent = true;
-            }
-            sync_urgent_workspaces(&mut state);
+        let (data, token) = (data.clone(), token.clone());
+        listener.add_workspace_deleted_handler(move |evt| {
+            debug!("Workspace deleted: {:?}", evt.name);
+            token.write(&data, |state| state.workspaces.retain(|w| w.id != evt.id));
         });
     }
 
-    // Window opened - increment window count
     {
-        let data = data.clone();
+        let (data, token) = (data.clone(), token.clone());
+        listener.add_workspace_moved_handler(move |evt| {
+            debug!("Workspace {} moved to monitor {}", evt.id, evt.monitor);
+            token.write(&data, |state| {
+                if let Some(ws) = state.workspaces.iter_mut().find(|w| w.id == evt.id) {
+                    ws.monitor = evt.monitor;
+                }
+            });
+        });
+    }
+
+    // Also fires when the focused window's title changes.
+    {
+        let (data, token) = (data.clone(), token.clone());
+        listener.add_active_window_changed_handler(move |evt| {
+            debug!("Active window changed: {:?}", evt);
+            let address = evt.as_ref().map(|w| w.address.to_string());
+            // Focus can land before `openwindow` brings the window in.
+            let unknown = address
+                .as_ref()
+                .is_some_and(|a| !data.lock_ref().windows.iter().any(|w| &w.id == a));
+            let clients = unknown
+                .then(|| query::<Vec<HyprClient>>("clients").ok())
+                .flatten();
+            token.write(&data, |state| {
+                if let Some(clients) = clients {
+                    replace_windows(state, clients);
+                }
+                for w in state.windows.iter_mut() {
+                    w.is_focused = Some(&w.id) == address.as_ref();
+                    // Hyprland clears urgency once the window is focused.
+                    w.is_urgent &= !w.is_focused;
+                    if w.is_focused
+                        && let Some(evt) = &evt
+                    {
+                        w.title.clone_from(&evt.title);
+                        w.app_id.clone_from(&evt.class);
+                    }
+                }
+            });
+        });
+    }
+
+    {
+        let (data, token) = (data.clone(), token.clone());
+        listener.add_urgent_state_changed_handler(move |address| {
+            debug!("Urgent window: {}", address);
+            let address = address.to_string();
+            token.write(&data, |state| {
+                if let Some(w) = state
+                    .windows
+                    .iter_mut()
+                    .find(|w| w.id == address && !w.is_focused)
+                {
+                    w.is_urgent = true;
+                }
+            });
+        });
+    }
+
+    {
+        let (data, token) = (data.clone(), token.clone());
         listener.add_window_opened_handler(move |evt| {
             debug!(
                 "Window opened: {} on workspace {:?}",
                 evt.window_class, evt.workspace_name
             );
-            let mut state = data.lock_mut();
-            // Try to find workspace by name and increment window count
-            if let Some(ws) = state
-                .workspaces
-                .iter_mut()
-                .find(|w| w.name == evt.workspace_name)
-            {
-                ws.windows = ws.windows.saturating_add(1);
-            }
-            refresh_windows(&mut state);
+            let clients = query::<Vec<HyprClient>>("clients").ok();
+            token.write(&data, |state| {
+                if let Some(ws) = state
+                    .workspaces
+                    .iter_mut()
+                    .find(|w| w.name == evt.workspace_name)
+                {
+                    ws.windows = ws.windows.saturating_add(1);
+                }
+                if let Some(clients) = clients {
+                    replace_windows(state, clients);
+                }
+            });
         });
     }
 
-    // Window closed - decrement window count
     {
-        let data = data.clone();
+        let (data, token) = (data.clone(), token.clone());
         listener.add_window_closed_handler(move |_evt| {
             debug!("Window closed");
-            // We don't know which workspace, so do a lightweight refresh of window counts
-            // This is a compromise - we could track window addresses but that adds complexity
-            if let Ok(workspaces) = query::<Vec<HyprWorkspace>>("workspaces") {
-                let mut state = data.lock_mut();
-                for ws_data in workspaces {
-                    if let Some(ws) = state.workspaces.iter_mut().find(|w| w.id == ws_data.id()) {
-                        ws.windows = ws_data.windows;
-                    }
-                }
-                refresh_windows(&mut state);
-            }
+            sync_windows(&data, &token);
         });
     }
 
-    // Window moved between workspaces
     {
-        let data = data.clone();
+        let (data, token) = (data.clone(), token.clone());
         listener.add_window_moved_handler(move |evt| {
             debug!("Window moved to workspace {}", evt.workspace_name);
-            // Refresh window counts for affected workspaces
-            if let Ok(workspaces) = query::<Vec<HyprWorkspace>>("workspaces") {
-                let mut state = data.lock_mut();
-                for ws_data in workspaces {
-                    if let Some(ws) = state.workspaces.iter_mut().find(|w| w.id == ws_data.id()) {
-                        ws.windows = ws_data.windows;
-                    }
-                }
-                refresh_windows(&mut state);
-            }
+            sync_windows(&data, &token);
         });
     }
 
-    // Monitor added/changed
     {
-        let data = data.clone();
+        let (data, token) = (data.clone(), token.clone());
         listener.add_active_monitor_changed_handler(move |evt| {
             debug!(
                 "Active monitor changed: {} workspace {:?}",
                 evt.monitor_name, evt.workspace_name
             );
-            // Find workspace id first (before mutable borrow)
-            let ws_id = evt.workspace_name.as_ref().and_then(|ws_type| {
-                let ws_name = ws_type.to_string();
-                let state = data.lock_ref();
-                state
-                    .workspaces
-                    .iter()
-                    .find(|w| w.name == ws_name)
-                    .map(|w| w.id)
-            });
-            // Now update the monitor
-            if let Some(ws_id) = ws_id {
-                let mut state = data.lock_mut();
-                if let Some(mon) = state
-                    .monitors
-                    .iter_mut()
-                    .find(|m| m.name == evt.monitor_name)
-                {
-                    mon.active_workspace_id = ws_id;
+            let ws_name = evt.workspace_name.as_ref().map(ToString::to_string);
+            token.write(&data, |state| {
+                let ws_id = ws_name
+                    .and_then(|name| state.workspaces.iter().find(|w| w.name == name))
+                    .map(|w| w.id);
+                match ws_id {
+                    Some(id) => show_workspace(state, id, Some(&evt.monitor_name)),
+                    None => state.focused_monitor = Some(evt.monitor_name),
                 }
-            }
+            });
         });
     }
 
-    // Submap changed
     {
-        let data = data.clone();
+        let (data, token) = (data.clone(), token.clone());
         listener.add_sub_map_changed_handler(move |submap| {
             debug!("Submap changed: {}", submap);
-            let mut state = data.lock_mut();
-            state.submap = if submap.is_empty() {
-                None
-            } else {
-                Some(submap)
-            };
+            token.write(&data, |state| {
+                state.submap = (!submap.is_empty()).then_some(submap);
+            });
         });
     }
 
-    // Keyboard layout changed
     {
-        let data = data.clone();
+        let (data, token) = (data.clone(), token.clone());
         listener.add_layout_changed_handler(move |evt| {
             debug!("Keyboard layout changed: {}", evt.layout_name);
-            let mut state = data.lock_mut();
-            state.keyboard_layout = evt.layout_name;
+            token.write(&data, |state| state.keyboard_layout = evt.layout_name);
         });
     }
 
-    // Special workspace events
     {
-        let data = data.clone();
+        let (data, token) = (data.clone(), token.clone());
         listener.add_changed_special_handler(move |evt| {
             debug!("Special workspace changed: {:?}", evt.workspace_name);
-            // Refresh special workspace state
-            if let Ok(monitors) = query::<Vec<HyprMonitor>>("monitors all") {
-                let mut state = data.lock_mut();
-                for mon_data in monitors {
-                    if let Some(mon) = state.monitors.iter_mut().find(|m| m.name == mon_data.name) {
-                        mon.special_workspace_id = mon_data.special_workspace.id();
-                    }
-                }
-            }
+            sync_special(&data, &token);
         });
     }
 
     {
-        let data = data.clone();
+        let (data, token) = (data.clone(), token.clone());
         listener.add_special_removed_handler(move |_evt| {
             debug!("Special workspace removed");
-            // Refresh special workspace state
-            if let Ok(monitors) = query::<Vec<HyprMonitor>>("monitors all") {
-                let mut state = data.lock_mut();
-                for mon_data in monitors {
-                    if let Some(mon) = state.monitors.iter_mut().find(|m| m.name == mon_data.name) {
-                        mon.special_workspace_id = mon_data.special_workspace.id();
-                    }
-                }
-            }
+            sync_special(&data, &token);
         });
     }
 
-    // Start the blocking event listener
-    listener.start_listener()?;
-
-    Ok(())
+    let events = listener.start_listener_async();
+    match tokio::runtime::Handle::current().block_on(token.run_until_cancelled(events)) {
+        Some(result) => Ok(result?),
+        None => Ok(()),
+    }
 }
 
 #[cfg(test)]

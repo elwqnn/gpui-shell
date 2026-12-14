@@ -15,7 +15,7 @@ pub struct BluetoothDbus<'a> {
 
 impl BluetoothDbus<'_> {
     /// Create a new BluetoothDbus instance.
-    pub async fn new(conn: &zbus::Connection) -> Result<BluetoothDbus<'_>> {
+    pub async fn new(conn: &zbus::Connection) -> Result<BluetoothDbus<'static>> {
         let bluez = BluezObjectManagerProxy::new(conn).await?;
 
         // Find the first Bluetooth adapter
