@@ -1,6 +1,6 @@
 //! Notification service implementing org.freedesktop.Notifications.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -417,12 +417,13 @@ impl ManagedService for NotificationSubscriber {
     }
 
     fn start(&self) {
-        tokio::task::spawn_blocking(prune_image_cache);
         let data = self.data.clone();
-        self.begin(self.clone(), |this, command, _| async move {
+        let token = self.begin(self.clone(), |this, command, _| async move {
             this.execute(command).await
-        })
-        .supervise(self.name(), move |token| register(data.clone(), token));
+        });
+        let (pruner, history) = (token.clone(), data.clone());
+        tokio::spawn(async move { pruner.run_until_cancelled(prune_image_cache(history)).await });
+        token.supervise(self.name(), move |token| register(data.clone(), token));
     }
 
     /// Releases the bus name as well: a stopped notification daemon must let
@@ -889,10 +890,29 @@ fn image_cache_dir() -> Option<PathBuf> {
     crate::cache::dir("notifications")
 }
 
-/// Drop cached images older than a day; the history never keeps one longer.
-fn prune_image_cache() {
-    if let Some(dir) = image_cache_dir() {
-        crate::cache::prune(&dir, Duration::from_secs(24 * 60 * 60));
+/// Hourly, drop the cached images older than a day that no notification in
+/// the history still shows.
+async fn prune_image_cache(data: Mutable<NotificationData>) {
+    let Some(dir) = image_cache_dir() else {
+        return;
+    };
+    let mut hourly = tokio::time::interval(Duration::from_secs(60 * 60));
+    loop {
+        hourly.tick().await;
+        let shown: HashSet<PathBuf> = data
+            .lock_ref()
+            .notifications
+            .iter()
+            .flat_map(|n| [n.image_path.clone(), n.app_icon_path.clone()])
+            .flatten()
+            .collect();
+        let dir = dir.clone();
+        let _ = tokio::task::spawn_blocking(move || {
+            crate::cache::prune(&dir, Duration::from_secs(24 * 60 * 60), |path| {
+                shown.contains(path)
+            })
+        })
+        .await;
     }
 }
 

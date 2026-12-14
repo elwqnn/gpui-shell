@@ -22,19 +22,31 @@ impl Store {
         Self { dir }
     }
 
-    /// Entries whose image is gone are dropped.
+    /// Entries whose image is gone are dropped, and so are the image files
+    /// no entry names (left by a crash or a stop mid-capture).
     pub fn load(&self) -> Vec<ClipEntry> {
-        let Some(Ok(json)) = self.dir.as_ref().map(|dir| fs::read(dir.join(INDEX))) else {
+        let Some(dir) = &self.dir else {
+            return Vec::new();
+        };
+        let Ok(json) = fs::read(dir.join(INDEX)) else {
             return Vec::new();
         };
         match serde_json::from_slice::<Vec<ClipEntry>>(&json) {
-            Ok(entries) => entries
-                .into_iter()
-                .filter(|entry| match &entry.content {
-                    ClipContent::Image { path, .. } => path.exists(),
-                    ClipContent::Text(_) | ClipContent::Files(_) => true,
-                })
-                .collect(),
+            Ok(entries) => {
+                let entries: Vec<_> = entries
+                    .into_iter()
+                    .filter(|entry| image(entry).is_none_or(|path| path.exists()))
+                    .collect();
+                for file in fs::read_dir(dir).into_iter().flatten().flatten() {
+                    let path = file.path();
+                    if file.file_name() != INDEX
+                        && !entries.iter().any(|entry| image(entry) == Some(&path))
+                    {
+                        let _ = fs::remove_file(path);
+                    }
+                }
+                entries
+            }
             Err(err) => {
                 warn!("Ignoring unreadable clipboard history: {err}");
                 Vec::new()
@@ -77,13 +89,18 @@ impl Store {
     }
 
     pub fn remove_files(&self, entries: &[ClipEntry]) {
-        for entry in entries {
-            if let ClipContent::Image { path, .. } = &entry.content
-                && let Err(err) = fs::remove_file(path)
-            {
+        for path in entries.iter().filter_map(image) {
+            if let Err(err) = fs::remove_file(path) {
                 warn!("Failed to remove {}: {err}", path.display());
             }
         }
+    }
+}
+
+fn image(entry: &ClipEntry) -> Option<&PathBuf> {
+    match &entry.content {
+        ClipContent::Image { path, .. } => Some(path),
+        ClipContent::Text(_) | ClipContent::Files(_) => None,
     }
 }
 
@@ -129,6 +146,37 @@ mod tests {
 
         store.remove_files(std::slice::from_ref(&image));
         assert_eq!(store.load(), [text]);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn loading_deletes_the_images_no_entry_names() {
+        let dir =
+            std::env::temp_dir().join(format!("gpuishell-clip-orphan-{}", std::process::id()));
+        let store = Store::new(Some(dir.clone()));
+        let png = |id| {
+            store.content(
+                id,
+                Captured::Image {
+                    mime: "image/png".into(),
+                    bytes: vec![id as u8],
+                },
+            )
+        };
+        let kept = ClipEntry {
+            id: 1,
+            content: png(1).unwrap(),
+            copied_at: SystemTime::UNIX_EPOCH,
+            hash: 1,
+        };
+        let ClipContent::Image { path: orphan, .. } = png(2).unwrap() else {
+            unreachable!()
+        };
+        store.save(std::slice::from_ref(&kept)).unwrap();
+
+        assert_eq!(store.load(), std::slice::from_ref(&kept));
+        assert!(!orphan.exists());
+        assert!(image(&kept).unwrap().exists() && dir.join(INDEX).exists());
         fs::remove_dir_all(dir).unwrap();
     }
 }

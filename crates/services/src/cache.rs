@@ -75,8 +75,8 @@ pub fn store_image(dir: &Path, id: u64, ext: &str, bytes: &[u8]) -> io::Result<P
     write_private(dir, &format!("{id}-{ms}.{ext}"), bytes)
 }
 
-/// Remove the files in `dir` older than `age`.
-pub fn prune(dir: &Path, age: Duration) {
+/// Remove the files in `dir` older than `age`, except those `keep` names.
+pub fn prune(dir: &Path, age: Duration, keep: impl Fn(&Path) -> bool) {
     let Ok(entries) = fs::read_dir(dir) else {
         return;
     };
@@ -86,7 +86,7 @@ pub fn prune(dir: &Path, age: Duration) {
             .metadata()
             .and_then(|meta| meta.modified())
             .is_ok_and(|modified| modified < cutoff);
-        if stale {
+        if stale && !keep(&entry.path()) {
             let _ = fs::remove_file(entry.path());
         }
     }
@@ -139,10 +139,12 @@ mod tests {
                 .unwrap()
                 .starts_with("7-")
         );
-        prune(&dir, Duration::from_secs(60));
+        prune(&dir, Duration::from_secs(60), |_| false);
         assert!(path.exists());
-        prune(&dir, Duration::ZERO);
-        assert!(!path.exists() && !odd.exists());
+        prune(&dir, Duration::ZERO, |kept| kept == odd);
+        assert!(!path.exists() && odd.exists());
+        prune(&dir, Duration::ZERO, |_| false);
+        assert!(!odd.exists());
         fs::remove_dir_all(dir).unwrap();
     }
 }
