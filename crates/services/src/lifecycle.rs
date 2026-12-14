@@ -4,14 +4,13 @@
 //! `subscribe()`, and widgets hold those signals for the lifetime of the
 //! window. Restarting a service therefore cannot replace the service value -
 //! that would orphan every existing subscriber. Instead the *run* is
-//! replaced: [`Lifecycle::begin`] hands the listener a [`RunToken`] tied to a
-//! generation counter, and stopping or restarting bumps that counter so the
+//! replaced: [`Lifecycle::begin`] hands the listener a [`RunToken`] holding a
+//! [`Latest`] ticket, and stopping or restarting takes a new ticket so the
 //! previous listener sees `alive() == false` and bows out.
 //!
-//! The counter lives in a `watch` channel so a listener parked on a quiet
-//! stream does not have to wait for its next event to notice: wrapping the
-//! run in [`RunToken::run_until_cancelled`] drops it the moment the
-//! generation moves on.
+//! A listener parked on a quiet stream does not have to wait for its next
+//! event to notice: wrapping the run in [`RunToken::run_until_cancelled`]
+//! drops it the moment its ticket is superseded.
 //!
 //! A listener does not retry on its own. It returns `Err` and
 //! [`RunToken::supervise`] (or `supervise_blocking` for a listener that owns a
@@ -19,15 +18,14 @@
 //! from a bus hiccup the same way and shows the same status while it waits.
 
 use std::future::Future;
-use std::sync::Arc;
 use std::time::Duration;
 
 use futures_signals::signal::{Mutable, MutableSignalCloned};
 use serde::{Deserialize, Serialize};
 use tokio::runtime::Handle;
-use tokio::sync::watch;
 
 use crate::ServiceStatus;
+use crate::latest::{Latest, Ticket};
 
 /// How a service is brought up at startup.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -54,14 +52,14 @@ impl ServiceMode {
     }
 }
 
-/// Shared status + run generation for one service.
+/// Shared status + current run for one service.
 #[derive(Debug, Clone)]
 pub struct Lifecycle {
     status: Mutable<ServiceStatus>,
     mode: Mutable<ServiceMode>,
-    /// Incremented on every start and stop. A listener whose token no longer
-    /// matches has been superseded and must exit.
-    generation: Arc<watch::Sender<u64>>,
+    /// Renewed on every start and stop. A listener whose ticket is no longer
+    /// current has been superseded and must exit.
+    run: Latest,
 }
 
 impl Lifecycle {
@@ -69,17 +67,8 @@ impl Lifecycle {
         Self {
             status: Mutable::new(ServiceStatus::Stopped),
             mode: Mutable::new(mode),
-            generation: Arc::new(watch::Sender::new(0)),
+            run: Latest::new(),
         }
-    }
-
-    fn bump(&self) -> u64 {
-        let mut id = 0;
-        self.generation.send_modify(|generation| {
-            *generation += 1;
-            id = *generation;
-        });
-        id
     }
 
     pub fn status(&self) -> ServiceStatus {
@@ -119,11 +108,10 @@ impl Lifecycle {
     /// The returned token carries the status handle, so listeners report
     /// through it and stale runs are silently ignored.
     pub fn begin(&self) -> RunToken {
-        let id = self.bump();
         let token = RunToken {
             status: self.status.clone(),
-            generation: self.generation.subscribe(),
-            id,
+            ticket: self.run.begin(),
+            run: self.run.clone(),
         };
         token.set(ServiceStatus::Initializing);
         token
@@ -131,13 +119,13 @@ impl Lifecycle {
 
     /// Stop the current run and mark the service stopped.
     pub fn stop(&self) {
-        self.bump();
+        self.run.begin();
         self.status.set_neq(ServiceStatus::Stopped);
     }
 
     /// Mark a service that has no work to do on this system.
     pub fn set_unavailable(&self) {
-        self.bump();
+        self.run.begin();
         self.status.set_neq(ServiceStatus::Unavailable);
     }
 }
@@ -251,22 +239,19 @@ where
 #[derive(Debug, Clone)]
 pub struct RunToken {
     status: Mutable<ServiceStatus>,
-    generation: watch::Receiver<u64>,
-    id: u64,
+    run: Latest,
+    ticket: Ticket,
 }
 
 impl RunToken {
     /// False once the service was stopped or restarted: exit the listener.
     pub fn alive(&self) -> bool {
-        *self.generation.borrow() == self.id
+        self.run.is_current(self.ticket)
     }
 
     /// Resolves once the service is stopped or restarted.
     pub async fn cancelled(&self) {
-        let id = self.id;
-        let mut generation = self.generation.clone();
-        // An error means the lifecycle itself is gone, which ends the run too.
-        let _ = generation.wait_for(|current| *current != id).await;
+        self.run.superseded(self.ticket).await;
     }
 
     /// Drive `fut` until it completes or this run is superseded.
@@ -397,6 +382,8 @@ pub trait ManagedService: Send + Sync {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use super::*;
 
     #[test]

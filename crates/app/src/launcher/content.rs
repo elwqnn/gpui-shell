@@ -1,6 +1,6 @@
 use std::rc::Rc;
 
-use gpui::{App, Context, SharedString, Window};
+use gpui::{App, AppContext, Context, SharedString, Window};
 pub use ui::patterns::{Fact, Hero, Lead, Meta};
 
 use super::action::{Action, ActionPanel};
@@ -43,6 +43,30 @@ impl Default for List {
 }
 
 impl List {
+    /// Run `work` on the background executor and hand its output to the page,
+    /// unless a newer load on `key` started meanwhile or the page is gone.
+    pub fn load<V: 'static, T: Send + 'static>(
+        cx: &mut Context<V>,
+        key: &services::Latest,
+        work: impl Future<Output = T> + Send + 'static,
+        then: impl FnOnce(&mut V, T, &mut Context<V>) + 'static,
+    ) {
+        let page = cx.weak_entity();
+        let work = cx.background_spawn(work);
+        crate::task::spawn_latest(cx, key, work, move |output, cx| {
+            page.update(cx, |page, cx| then(page, output, cx)).ok();
+        });
+    }
+
+    /// [`Self::load`] for work that nothing supersedes.
+    pub fn load_once<V: 'static, T: Send + 'static>(
+        cx: &mut Context<V>,
+        work: impl Future<Output = T> + Send + 'static,
+        then: impl FnOnce(&mut V, T, &mut Context<V>) + 'static,
+    ) {
+        Self::load(cx, &services::Latest::new(), work, then);
+    }
+
     pub fn new() -> Self {
         Self {
             chrome: Chrome::default(),

@@ -12,6 +12,7 @@ pub mod clipboard;
 pub mod compositor;
 pub mod core;
 pub mod jobs;
+pub mod latest;
 pub mod lifecycle;
 pub mod mpris;
 pub mod network;
@@ -42,6 +43,7 @@ pub use compositor::{
 };
 pub use core::ServiceCore;
 pub use jobs::JobQueue;
+pub use latest::{Latest, Ticket, debounce, timed};
 pub use lifecycle::{Lifecycle, ManagedService, RunToken, ServiceMode};
 pub use mpris::{
     MprisCommand, MprisData, MprisPlayerData, MprisPlayerMetadata, MprisSubscriber,

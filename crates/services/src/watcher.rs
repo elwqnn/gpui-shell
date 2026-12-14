@@ -1,25 +1,27 @@
 //! File watcher service using inotify.
 
-use std::ffi::{OsStr, OsString};
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::thread;
 use std::time::Duration;
 
+use futures_util::stream::BoxStream;
+use futures_util::{StreamExt, future};
 use inotify::{EventMask, Inotify, WatchDescriptor, WatchMask};
 use tokio::sync::mpsc;
 
-const DEBOUNCE_MS: u64 = 200;
+const DEBOUNCE: Duration = Duration::from_millis(200);
 
 pub struct FileWatcher;
 
 impl FileWatcher {
+    /// Call from within the tokio runtime.
     pub fn watch(path: PathBuf) -> mpsc::UnboundedReceiver<()> {
         let (tx, rx) = mpsc::unbounded_channel();
         // Watches go up before this returns, so no early edit slips by.
-        match Watched::new(&path) {
-            Ok(watched) => {
-                thread::spawn(move || {
-                    if let Err(err) = watch_file(&path, watched, tx) {
+        match edits(&path) {
+            Ok(events) => {
+                tokio::spawn(async move {
+                    if let Err(err) = watch_file(&path, events, tx).await {
                         tracing::warn!("File watcher stopped: {}", err);
                     }
                 });
@@ -30,37 +32,37 @@ impl FileWatcher {
     }
 }
 
-/// The folders to watch for one file: its own and, when it is a symlink
+/// Events that touch one file, from its own folder and, when it is a symlink
 /// (dotfiles, stow), its target's, since an edit of the target fires there.
-struct Watched {
-    inotify: Inotify,
-    names: Vec<(WatchDescriptor, OsString)>,
+fn edits(path: &Path) -> anyhow::Result<BoxStream<'static, std::io::Result<()>>> {
+    let inotify = Inotify::init()?;
+    let mut names = vec![watch_dir_of(&inotify, path)?];
+    if let Ok(target) = std::fs::canonicalize(path)
+        && target != path
+    {
+        match watch_dir_of(&inotify, &target) {
+            Ok(entry) => names.push(entry),
+            Err(err) => tracing::warn!("Not watching {}: {}", target.display(), err),
+        }
+    }
+    let events = inotify.into_event_stream([0u8; 4096])?;
+    Ok(events
+        .filter_map(move |event| {
+            future::ready(match event {
+                Ok(event) => concerns(&names, &event).then_some(Ok(())),
+                Err(err) => Some(Err(err)),
+            })
+        })
+        .boxed())
 }
 
-impl Watched {
-    fn new(path: &Path) -> anyhow::Result<Self> {
-        let inotify = Inotify::init()?;
-        let mut names = vec![watch_dir_of(&inotify, path)?];
-        if let Ok(target) = std::fs::canonicalize(path)
-            && target != path
-        {
-            match watch_dir_of(&inotify, &target) {
-                Ok(entry) => names.push(entry),
-                Err(err) => tracing::warn!("Not watching {}: {}", target.display(), err),
-            }
-        }
-        Ok(Self { inotify, names })
-    }
-
-    fn concerns(&self, event: &inotify::Event<&OsStr>) -> bool {
-        event
-            .mask
-            .intersects(EventMask::MOVE_SELF | EventMask::DELETE_SELF)
-            || self
-                .names
-                .iter()
-                .any(|(wd, name)| event.wd == *wd && event.name == Some(name.as_os_str()))
-    }
+fn concerns(names: &[(WatchDescriptor, OsString)], event: &inotify::Event<OsString>) -> bool {
+    event
+        .mask
+        .intersects(EventMask::MOVE_SELF | EventMask::DELETE_SELF)
+        || names
+            .iter()
+            .any(|(wd, name)| event.wd == *wd && event.name.as_ref() == Some(name))
 }
 
 fn watch_dir_of(inotify: &Inotify, path: &Path) -> anyhow::Result<(WatchDescriptor, OsString)> {
@@ -81,41 +83,25 @@ fn watch_dir_of(inotify: &Inotify, path: &Path) -> anyhow::Result<(WatchDescript
     Ok((wd, name.to_os_string()))
 }
 
-fn watch_file(
+async fn watch_file(
     path: &Path,
-    mut watched: Watched,
+    mut events: BoxStream<'static, std::io::Result<()>>,
     tx: mpsc::UnboundedSender<()>,
 ) -> anyhow::Result<()> {
-    let mut buffer = [0u8; 4096];
-
-    loop {
-        let events = watched.inotify.read_events_blocking(&mut buffer)?;
-        if !events.into_iter().any(|event| watched.concerns(&event)) {
-            continue;
-        }
-
+    while let Some(first) = events.next().await {
         // Editors save by truncating or by delete-and-rename, so the first
         // event often shows an empty or missing file. Wait for the burst to
-        // end and drop what piled up, so the reload reads the final write.
-        thread::sleep(Duration::from_millis(DEBOUNCE_MS));
-        loop {
-            match watched.inotify.read_events(&mut buffer) {
-                Ok(events) => {
-                    if events.count() == 0 {
-                        break;
-                    }
-                }
-                Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => break,
-                Err(err) => return Err(err.into()),
-            }
+        // end, so the reload reads the final write.
+        for event in crate::debounce(first, &mut events, DEBOUNCE).await {
+            event?;
         }
 
         // The link may point elsewhere now. Re-watch before the reload reads.
-        let rewatched = Watched::new(path);
+        let rewatched = edits(path);
         if tx.send(()).is_err() {
             break;
         }
-        watched = rewatched?;
+        events = rewatched?;
     }
 
     Ok(())

@@ -11,14 +11,13 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::Context as _;
 use gpui::{App, AppContext, Global};
 use serde::{Deserialize, Serialize};
-use services::ServiceMode;
+use services::{Latest, ServiceMode};
 use toml_edit::DocumentMut;
 
 use super::persistence::{config_dir, parse_toml, write_atomic};
@@ -62,10 +61,10 @@ const LAUNCHES: usize = 30;
 
 impl Global for State {}
 
-/// Last save generation handed out, and the last one written. Saves run on
-/// the background executor, so an older one finishing late must not land.
-static NEXT_SAVE: AtomicU64 = AtomicU64::new(0);
-static WRITTEN_SAVE: Mutex<u64> = Mutex::new(0);
+/// Saves run on the background executor, one at a time, and only the newest
+/// writes: an older one finishing late must not land.
+static SAVES: LazyLock<Latest> = LazyLock::new(Latest::new);
+static WRITING: Mutex<()> = Mutex::new(());
 
 impl State {
     /// Load `state.toml` into the global. A broken one is not worth a fuss:
@@ -131,17 +130,16 @@ impl State {
         if state.read_only {
             return;
         }
-        let generation = NEXT_SAVE.fetch_add(1, Ordering::Relaxed) + 1;
+        let ticket = SAVES.begin();
         cx.background_spawn(async move {
-            let Ok(mut written) = WRITTEN_SAVE.lock() else {
+            let Ok(_writing) = WRITING.lock() else {
                 return;
             };
-            if *written > generation {
+            if !SAVES.is_current(ticket) {
                 return;
             }
-            match state_path().and_then(|path| write_state(&path, &state)) {
-                Ok(()) => *written = generation,
-                Err(err) => tracing::warn!("Failed to persist state: {err:#}"),
+            if let Err(err) = state_path().and_then(|path| write_state(&path, &state)) {
+                tracing::warn!("Failed to persist state: {err:#}");
             }
         })
         .detach();

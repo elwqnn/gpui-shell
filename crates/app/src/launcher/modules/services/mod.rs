@@ -4,8 +4,8 @@ pub mod config;
 
 use std::time::Duration;
 
-use gpui::{App, AppContext, Context};
-use services::{ServiceMode, ServiceStatus};
+use gpui::{App, Context};
+use services::{Latest, ServiceMode, ServiceStatus};
 use ui::{Color, IconName, Level, format};
 
 use self::config::ServicesConfig;
@@ -207,26 +207,32 @@ fn status_hero(service: &ServiceInfo) -> Hero {
 
 pub struct ServicesModule {
     rss: Option<u64>,
+    /// The RSS read in flight; only the newest lands.
+    rss_read: Latest,
 }
 
 impl ServicesModule {
     fn new(cx: &mut Context<Self>) -> Self {
         watch_statuses(cx);
-        cx.spawn(async move |this, cx| {
-            loop {
-                let rss = cx.background_spawn(async { process_rss_bytes() }).await;
-                let alive = this.update(cx, |this, cx| {
-                    this.rss = rss;
-                    cx.notify();
-                });
-                if alive.is_err() {
-                    break;
-                }
-                cx.background_executor().timer(RSS_INTERVAL).await;
-            }
-        })
-        .detach();
-        Self { rss: None }
+        let module = Self {
+            rss: None,
+            rss_read: Latest::new(),
+        };
+        module.read_rss(cx);
+        crate::task::every(cx, || RSS_INTERVAL, |this, cx| this.read_rss(cx));
+        module
+    }
+
+    fn read_rss(&self, cx: &mut Context<Self>) {
+        Content::load(
+            cx,
+            &self.rss_read,
+            async { process_rss_bytes() },
+            |this, rss, cx| {
+                this.rss = rss;
+                cx.notify();
+            },
+        );
     }
 
     fn item(&self, service: &ServiceInfo, retained: u64, cx: &Context<Self>) -> Item {

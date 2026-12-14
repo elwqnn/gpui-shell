@@ -53,30 +53,21 @@ pub struct Clock;
 impl Clock {
     /// Create a new clock widget that auto-updates.
     pub fn new(cx: &mut Context<Self>) -> Self {
-        cx.spawn(async move |this, cx| {
-            let mut shown = Vec::new();
-            loop {
-                cx.background_executor().timer(until_next_second()).await;
-                // Notify only on new text: a format without seconds redraws once a minute.
-                let alive = this.update(cx, |_, cx| {
-                    let bar = &cx.config().bar;
-                    let clock = &bar.modules.clock;
-                    let text = if bar.is_vertical() {
-                        Self::lines(&clock.format_vertical, &clock.format_horizontal)
-                    } else {
-                        vec![Self::formatted(&clock.format_horizontal)]
-                    };
-                    if text != shown {
-                        shown = text;
-                        cx.notify();
-                    }
-                });
-                if alive.is_err() {
-                    break;
-                }
+        let mut shown = Vec::new();
+        crate::task::every(cx, until_next_second, move |_, cx| {
+            // Notify only on new text: a format without seconds redraws once a minute.
+            let bar = &cx.config().bar;
+            let clock = &bar.modules.clock;
+            let text = if bar.is_vertical() {
+                Self::lines(&clock.format_vertical, &clock.format_horizontal)
+            } else {
+                vec![Self::formatted(&clock.format_horizontal)]
+            };
+            if text != shown {
+                shown = text;
+                cx.notify();
             }
-        })
-        .detach();
+        });
 
         Clock
     }

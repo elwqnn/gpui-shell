@@ -6,7 +6,9 @@ use std::collections::{HashMap, HashSet};
 use std::time::SystemTime;
 
 use gpui::{App, AppContext, Context, Hsla, SharedString};
-use services::{LocalSlot, THEME_PROVIDERS, ThemeProvider, ThemeRepository, load_stylix_scheme};
+use services::{
+    Latest, LocalSlot, THEME_PROVIDERS, ThemeProvider, ThemeRepository, load_stylix_scheme,
+};
 use ui::patterns::theme_thumbnail;
 use ui::{ActiveTheme, Base16Palette, IconName, Level, Theme, builtin_schemes};
 
@@ -159,6 +161,8 @@ pub struct ThemeModule {
     fetching: HashSet<&'static str>,
     /// Why the last fetch of a provider failed, by provider id.
     fetch_errors: HashMap<&'static str, SharedString>,
+    /// The disk scan in flight; only the newest lands.
+    scan: Latest,
 }
 
 impl ThemeModule {
@@ -182,6 +186,7 @@ impl ThemeModule {
             filter: Filter::All,
             fetching: HashSet::new(),
             fetch_errors: HashMap::new(),
+            scan: Latest::new(),
         };
         module.rebuild(cx);
         module.reload(cx);
@@ -206,16 +211,11 @@ impl ThemeModule {
     }
 
     fn reload(&self, cx: &mut Context<Self>) {
-        cx.spawn(async move |this, cx| {
-            let loaded = cx.background_spawn(async { load() }).await;
-            this.update(cx, |this, cx| {
-                this.loaded = loaded.entries;
-                this.registries = loaded.registries;
-                this.rebuild(cx);
-            })
-            .ok();
-        })
-        .detach();
+        Content::load(cx, &self.scan, async { load() }, |this, loaded, cx| {
+            this.loaded = loaded.entries;
+            this.registries = loaded.registries;
+            this.rebuild(cx);
+        });
     }
 
     fn fetch(&mut self, provider: &'static ThemeProvider, cx: &mut Context<Self>) {
@@ -224,30 +224,29 @@ impl ThemeModule {
         }
         self.fetch_errors.remove(provider.id);
         cx.notify();
-        cx.spawn(async move |this, cx| {
-            let result = cx
-                .background_spawn(async move { ThemeRepository::new(provider).fetch_and_cache() })
-                .await;
-            let error = match result {
-                Ok(schemes) => {
-                    tracing::info!("Fetched {} schemes from {}", schemes.len(), provider.name);
-                    None
+        // `fetching` already refuses a second fetch of one provider.
+        Content::load_once(
+            cx,
+            async move {
+                match ThemeRepository::new(provider).fetch_and_cache() {
+                    Ok(schemes) => {
+                        tracing::info!("Fetched {} schemes from {}", schemes.len(), provider.name);
+                        None
+                    }
+                    Err(err) => {
+                        tracing::error!("Failed to fetch from {}: {err}", provider.name);
+                        Some(first_line(&err.to_string()).to_string())
+                    }
                 }
-                Err(err) => {
-                    tracing::error!("Failed to fetch from {}: {err}", provider.name);
-                    Some(first_line(&err.to_string()).to_string())
-                }
-            };
-            this.update(cx, |this, cx| {
+            },
+            move |this, error, cx| {
                 this.fetching.remove(provider.id);
                 if let Some(error) = error {
                     this.fetch_errors.insert(provider.id, error.into());
                 }
                 this.reload(cx);
-            })
-            .ok();
-        })
-        .detach();
+            },
+        );
     }
 
     fn count(&self, source: Source) -> usize {

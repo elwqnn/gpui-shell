@@ -19,7 +19,7 @@ use crate::jobs::JobQueue;
 use crate::lifecycle::{Lifecycle, ManagedService, RunToken};
 
 const MPRIS_PLAYER_SERVICE_PREFIX: &str = "org.mpris.MediaPlayer2.";
-const EVENT_DEBOUNCE_MS: u64 = 200;
+const EVENT_DEBOUNCE: std::time::Duration = std::time::Duration::from_millis(200);
 
 #[derive(Debug, Clone)]
 enum MprisEvent {
@@ -488,15 +488,7 @@ async fn run_listener(
                 anyhow::bail!("MPRIS event stream ended");
             };
 
-            let mut batch = vec![first];
-            while let Ok(Some(event)) = tokio::time::timeout(
-                tokio::time::Duration::from_millis(EVENT_DEBOUNCE_MS),
-                events.next(),
-            )
-            .await
-            {
-                batch.push(event);
-            }
+            let batch = crate::debounce(first, &mut events, EVENT_DEBOUNCE).await;
 
             let mut topology_changed = false;
             let mut metadata_services = HashSet::new();

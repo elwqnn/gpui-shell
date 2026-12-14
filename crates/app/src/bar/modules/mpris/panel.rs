@@ -97,24 +97,19 @@ pub(crate) fn tick_while_playing<V: 'static>(
     cx: &mut Context<V>,
     data: impl Fn(&V) -> &MprisData + 'static,
 ) {
-    cx.spawn(async move |this, cx| {
-        loop {
-            cx.background_executor().timer(Duration::from_secs(1)).await;
-            let alive = this.update(cx, |this, cx| {
-                let playing = data(this)
-                    .players
-                    .iter()
-                    .any(|p| p.state == PlaybackStatus::Playing && p.position.is_some());
-                if playing {
-                    cx.notify();
-                }
-            });
-            if alive.is_err() {
-                break;
+    crate::task::every(
+        cx,
+        || Duration::from_secs(1),
+        move |this, cx| {
+            let playing = data(this)
+                .players
+                .iter()
+                .any(|p| p.state == PlaybackStatus::Playing && p.position.is_some());
+            if playing {
+                cx.notify();
             }
-        }
-    })
-    .detach();
+        },
+    );
 }
 
 impl Render for MprisPanel {

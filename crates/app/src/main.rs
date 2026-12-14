@@ -28,6 +28,7 @@ pub mod notification;
 pub mod osd;
 pub mod state;
 mod status;
+mod task;
 mod windows;
 
 #[tokio::main]

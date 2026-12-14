@@ -14,12 +14,14 @@ use futures_signals::signal::Mutable;
 use futures_util::StreamExt;
 use futures_util::stream::{BoxStream, select_all};
 use inotify::{Inotify, WatchMask};
-use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
-use tokio::task::AbortHandle;
 use tracing::{debug, error, warn};
 
+use crate::latest::{Latest, timed};
 use crate::lifecycle::{Lifecycle, ManagedService, RunToken};
+
+/// How long a discovery runs before it stops on its own.
+const DISCOVERY_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// Event-driven Bluetooth subscriber.
 ///
@@ -28,9 +30,9 @@ use crate::lifecycle::{Lifecycle, ManagedService, RunToken};
 #[derive(Debug, Clone, Default)]
 pub struct BluetoothSubscriber {
     core: crate::ServiceCore<BluetoothData, BluetoothCommand>,
-    /// Stops a discovery after 15s. Replaced by every discovery command, so
-    /// a timer from an earlier scan cannot cut a newer one short.
-    discovery_timer: Arc<Mutex<Option<AbortHandle>>>,
+    /// Renewed by every discovery command, so the stop timer of an earlier
+    /// scan cannot cut a newer one short.
+    discovery: Latest,
 }
 
 impl std::ops::Deref for BluetoothSubscriber {
@@ -55,13 +57,8 @@ impl BluetoothSubscriber {
         if matches!(
             command,
             BluetoothCommand::StartDiscovery | BluetoothCommand::StopDiscovery
-        ) && let Some(timer) = self
-            .discovery_timer
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take()
-        {
-            timer.abort();
+        ) {
+            self.discovery.begin();
         }
 
         match command {
@@ -85,23 +82,17 @@ impl BluetoothSubscriber {
                 debug!("Starting Bluetooth discovery");
                 bluetooth.start_discovery().await?;
 
-                // Auto-stop discovery after 15 seconds, unless the run ends first.
-                let token = token.clone();
-                let timer = tokio::spawn(async move {
-                    token
-                        .run_until_cancelled(async {
-                            tokio::time::sleep(Duration::from_secs(15)).await;
-                            if let Ok(bt) = BluetoothDbus::new(&conn).await {
-                                let _ = bt.stop_discovery().await;
-                                debug!("Auto-stopped Bluetooth discovery after 15 seconds");
-                            }
-                        })
-                        .await;
+                // A run that ends first leaves the discovery to BlueZ.
+                let run = token.clone();
+                timed(&self.discovery, DISCOVERY_TIMEOUT, token, async move {
+                    run.run_until_cancelled(async {
+                        if let Ok(bt) = BluetoothDbus::new(&conn).await {
+                            let _ = bt.stop_discovery().await;
+                            debug!("Auto-stopped Bluetooth discovery after {DISCOVERY_TIMEOUT:?}");
+                        }
+                    })
+                    .await;
                 });
-                *self
-                    .discovery_timer
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner) = Some(timer.abort_handle());
             }
             BluetoothCommand::StopDiscovery => {
                 debug!("Stopping Bluetooth discovery");

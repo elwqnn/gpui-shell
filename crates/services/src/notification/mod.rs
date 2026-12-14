@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use anyhow::Context;
@@ -23,6 +23,7 @@ use zbus::{
 
 use crate::ServiceStatus;
 use crate::applications::icons::lookup_icon;
+use crate::latest::Latest;
 use crate::lifecycle::{Lifecycle, ManagedService, RunToken};
 
 const NAME: WellKnownName =
@@ -527,8 +528,9 @@ struct NotificationServer {
     data: Mutable<NotificationData>,
     conn: Connection,
     next_id: u32,
-    next_timer_generation: u64,
-    timer_generations: Arc<Mutex<HashMap<u32, u64>>>,
+    /// The expiry timer of each notification; a replace renews it, a close
+    /// renews and drops it.
+    timers: Arc<Mutex<HashMap<u32, Latest>>>,
 }
 
 impl NotificationServer {
@@ -538,8 +540,7 @@ impl NotificationServer {
             data,
             conn,
             next_id,
-            next_timer_generation: 1,
-            timer_generations: Arc::new(Mutex::new(HashMap::new())),
+            timers: Arc::new(Mutex::new(HashMap::new())),
         }
     }
 
@@ -700,15 +701,18 @@ impl NotificationServer {
         self.data.lock_mut().push(notification);
 
         if timeout_ms > 0 {
-            self.next_timer_generation = self.next_timer_generation.saturating_add(1);
-            let generation = self.next_timer_generation;
-            if let Ok(mut timers) = self.timer_generations.lock() {
-                timers.insert(id, generation);
-            }
+            let timer = self
+                .timers
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .entry(id)
+                .or_default()
+                .clone();
+            let ticket = timer.begin();
 
             let conn = self.conn.clone();
             let data = self.data.clone();
-            let timer_generations = self.timer_generations.clone();
+            let timers = self.timers.clone();
             tokio::spawn(async move {
                 // Any write may move the deadline: a card above went, the
                 // popups were held or let go.
@@ -731,19 +735,13 @@ impl NotificationServer {
                     }
                 }
 
-                let should_close = timer_generations
-                    .lock()
-                    .ok()
-                    .and_then(|map| map.get(&id).copied())
-                    .map(|current_generation| current_generation == generation)
-                    .unwrap_or(false);
-                if !should_close {
+                if !timer.is_current(ticket) {
                     return;
                 }
-
-                if let Ok(mut timers) = timer_generations.lock() {
-                    timers.remove(&id);
-                }
+                timers
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .remove(&id);
 
                 if !deactivate_notification(&data, id) {
                     return;
@@ -770,8 +768,13 @@ impl NotificationServer {
         id: u32,
         #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
     ) {
-        if let Ok(mut timers) = self.timer_generations.lock() {
-            timers.remove(&id);
+        if let Some(timer) = self
+            .timers
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&id)
+        {
+            timer.begin();
         }
 
         if deactivate_notification(&self.data, id) {

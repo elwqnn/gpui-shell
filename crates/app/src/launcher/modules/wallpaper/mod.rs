@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use gpui::{App, AppContext, Context, Global, SharedString};
-use services::WallpaperCommand;
+use services::{Latest, WallpaperCommand};
 use ui::{ActiveTheme, Base16Palette, IconName, Level, WallpaperPalettes};
 
 use self::config::WallpaperConfig;
@@ -38,8 +38,8 @@ pub fn descriptor(config: &WallpaperConfig) -> ModuleDescriptor {
 #[derive(Default)]
 pub(crate) struct GeneratedTheme {
     state: Generation,
-    /// Bumped per wallpaper, so a slower earlier run can't land last.
-    id: u64,
+    /// Renewed per wallpaper, so a slower earlier run can't land last.
+    latest: Latest,
 }
 
 #[derive(Default)]
@@ -95,18 +95,15 @@ impl WallpaperModule {
     fn new(config: &WallpaperConfig, cx: &mut Context<Self>) -> Self {
         let directory = ui::expand_home(&config.directory);
         let scan_dir = directory.clone();
-        cx.spawn(async move |this, cx| {
-            let entries = cx
-                .background_spawn(async move { scan_wallpapers(&scan_dir) })
-                .await;
-            this.update(cx, |this, cx| {
+        Content::load_once(
+            cx,
+            async move { scan_wallpapers(&scan_dir) },
+            |this, entries, cx| {
                 this.entries = entries;
                 this.scanning = false;
                 cx.notify();
-            })
-            .ok();
-        })
-        .detach();
+            },
+        );
 
         cx.default_global::<GeneratedTheme>();
         cx.observe_global::<GeneratedTheme>(|_, cx| cx.notify())
@@ -242,39 +239,31 @@ impl WallpaperModule {
 
 fn generate_theme(path: PathBuf, name: SharedString, scheme: String, apply: bool, cx: &mut App) {
     let global = cx.global_mut::<GeneratedTheme>();
-    global.id += 1;
     global.state = Generation::Running(name.clone());
-    let id = global.id;
+    let latest = global.latest.clone();
 
-    cx.spawn(async move |cx| {
-        let result = cx
-            .background_spawn(async move { Base16Palette::generate_from_wallpaper(&path, &scheme) })
-            .await;
-        cx.update(|cx| {
-            if cx.global::<GeneratedTheme>().id != id {
-                return;
+    let work =
+        cx.background_spawn(async move { Base16Palette::generate_from_wallpaper(&path, &scheme) });
+    crate::task::spawn_latest(cx, &latest, work, move |result, cx| {
+        let state = match result {
+            Ok(palettes) => {
+                if apply {
+                    let palette = if cx.theme().appearance.is_dark() {
+                        palettes.dark
+                    } else {
+                        palettes.light
+                    };
+                    apply_palette(generated_theme_name(&name).into(), palette, cx);
+                }
+                Generation::Ready(name, Box::new(palettes))
             }
-            let state = match result {
-                Ok(palettes) => {
-                    if apply {
-                        let palette = if cx.theme().appearance.is_dark() {
-                            palettes.dark
-                        } else {
-                            palettes.light
-                        };
-                        apply_palette(generated_theme_name(&name).into(), palette, cx);
-                    }
-                    Generation::Ready(name, Box::new(palettes))
-                }
-                Err(err) => {
-                    tracing::warn!("Failed to generate matugen theme: {err}");
-                    Generation::Failed(err.to_string().into())
-                }
-            };
-            cx.global_mut::<GeneratedTheme>().state = state;
-        });
-    })
-    .detach();
+            Err(err) => {
+                tracing::warn!("Failed to generate matugen theme: {err}");
+                Generation::Failed(err.to_string().into())
+            }
+        };
+        cx.global_mut::<GeneratedTheme>().state = state;
+    });
 }
 
 impl LauncherPage for WallpaperModule {

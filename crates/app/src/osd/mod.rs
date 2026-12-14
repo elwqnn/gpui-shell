@@ -10,6 +10,8 @@ mod config;
 
 pub use config::{OsdConfig, OsdPosition};
 
+use std::sync::LazyLock;
+
 use futures_signals::map_ref;
 use futures_signals::signal::SignalExt;
 use futures_util::{Stream, StreamExt};
@@ -18,7 +20,7 @@ use gpui::{
     WindowBackgroundAppearance, WindowBounds, WindowKind, WindowOptions, layer_shell::*,
     prelude::*, px,
 };
-use services::ManagedService;
+use services::{Latest, ManagedService};
 use ui::patterns::OsdIndicator;
 use ui::{ActiveTheme, Spacing};
 
@@ -189,24 +191,14 @@ fn close_osd(cx: &mut App) {
     }
 }
 
-/// Generation counter for dismiss scheduling.
-static DISMISS_GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+/// The newest show owns the dismiss timer.
+static DISMISS: LazyLock<Latest> = LazyLock::new(Latest::new);
 
-/// Schedule the OSD to be dismissed after the timeout.
-/// Each call increments the generation so previous timers become stale.
+/// Schedule the OSD to be dismissed after the timeout, replacing any earlier
+/// dismiss.
 fn schedule_dismiss(cx: &mut App) {
-    let generation = DISMISS_GENERATION.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
-
-    cx.spawn(async move |cx| {
-        cx.background_executor().timer(ui::motion::hold()).await;
-
-        // Only dismiss if no newer show_osd call happened
-        let current = DISMISS_GENERATION.load(std::sync::atomic::Ordering::SeqCst);
-        if generation == current {
-            cx.update(close_osd);
-        }
-    })
-    .detach();
+    let timer = cx.background_executor().timer(ui::motion::hold());
+    crate::task::spawn_latest(cx, &DISMISS, timer, |(), cx| close_osd(cx));
 }
 
 /// Decides which values the OSD shows. Each transition into Active takes the

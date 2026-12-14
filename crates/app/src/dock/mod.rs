@@ -225,8 +225,10 @@ pub(super) struct Dock {
     pointer_inside: bool,
     /// A rehide timer is waiting for the dock's menu to close.
     menu_hold: bool,
-    reveal_generation: u64,
-    hide_generation: u64,
+    /// The pending hide after the dock turns hidden by rule.
+    hide_timer: services::Latest,
+    /// The pending hide after a reveal; arming it also cancels `hide_timer`.
+    rehide_timer: services::Latest,
     input_region: Option<Bounds<Pixels>>,
     /// The hidden strip showed last frame, so the next full render slides in.
     strip_shown: bool,
@@ -272,8 +274,8 @@ impl Dock {
             hidden_by_rule: false,
             pointer_inside: false,
             menu_hold: false,
-            reveal_generation: 0,
-            hide_generation: 0,
+            hide_timer: Default::default(),
+            rehide_timer: Default::default(),
             input_region: None,
             strip_shown: false,
             fit: Default::default(),
@@ -303,7 +305,7 @@ impl Dock {
         let is_hidden_by_rule = hide_behavior.hides();
         match initial_hide_action(self.hidden_by_rule, hide_behavior) {
             InitialHideAction::Reveal => {
-                self.hide_generation += 1;
+                self.hide_timer.begin();
                 self.revealed = true;
             }
             InitialHideAction::Keep => {
@@ -314,7 +316,7 @@ impl Dock {
                 );
             }
             InitialHideAction::HideNow => self.revealed = false,
-            InitialHideAction::ScheduleDelayedHide => self.schedule_initial_hide(cx),
+            InitialHideAction::ScheduleDelayedHide => self.schedule_hide(false, cx),
         }
         self.hidden_by_rule = is_hidden_by_rule;
 
@@ -327,7 +329,7 @@ impl Dock {
             self.revealed = true;
             if !self.menu_hold {
                 self.menu_hold = true;
-                self.schedule_rehide(cx);
+                self.schedule_hide(true, cx);
             }
         }
     }
@@ -388,66 +390,45 @@ impl Dock {
         }
         self.pointer_inside = inside;
         if inside {
-            self.hide_generation += 1;
-            self.reveal_generation += 1;
+            self.cancel_hide();
         } else if self.hidden_by_rule {
-            self.schedule_rehide(cx);
+            self.schedule_hide(true, cx);
         }
     }
 
-    fn schedule_rehide(&mut self, cx: &mut Context<Self>) {
-        self.hide_generation += 1;
-        self.reveal_generation += 1;
-        let generation = self.reveal_generation;
-        cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(DOCK_REVEAL_TIMEOUT).await;
-            let _ = this.update(cx, |this, cx| {
-                if this.reveal_generation != generation {
-                    return;
-                }
-                if this.pointer_inside {
-                    this.menu_hold = false;
-                    return;
-                }
-                if dock_menu_is_open(cx) {
-                    this.schedule_rehide(cx);
-                    return;
-                }
-                this.menu_hold = false;
-                if this.hidden_by_rule {
-                    this.revealed = false;
-                    cx.notify();
-                }
-            });
-        })
-        .detach();
+    fn cancel_hide(&self) {
+        self.hide_timer.begin();
+        self.rehide_timer.begin();
     }
 
-    fn schedule_initial_hide(&mut self, cx: &mut Context<Self>) {
-        self.hide_generation += 1;
-        let generation = self.hide_generation;
-        cx.spawn(async move |this, cx| {
-            cx.background_executor()
-                .timer(DOCK_INITIAL_HIDE_DELAY)
-                .await;
-            let _ = this.update(cx, |this, cx| {
-                if this.hide_generation != generation {
+    /// Hide after a delay unless the pointer or a newer timer keeps the dock;
+    /// an open dock menu re-arms it. A rehide follows a reveal, the other an
+    /// initial hide by rule.
+    fn schedule_hide(&mut self, rehide: bool, cx: &mut Context<Self>) {
+        let (latest, delay) = if rehide {
+            self.hide_timer.begin();
+            (self.rehide_timer.clone(), DOCK_REVEAL_TIMEOUT)
+        } else {
+            (self.hide_timer.clone(), DOCK_INITIAL_HIDE_DELAY)
+        };
+        let timer = cx.background_executor().timer(delay);
+        let dock = cx.weak_entity();
+        crate::task::spawn_latest(cx, &latest, timer, move |(), cx| {
+            dock.update(cx, |this, cx| {
+                if !this.pointer_inside && dock_menu_is_open(cx) {
+                    this.schedule_hide(rehide, cx);
                     return;
                 }
-                if this.pointer_inside {
-                    return;
+                if rehide {
+                    this.menu_hold = false;
                 }
-                if dock_menu_is_open(cx) {
-                    this.schedule_initial_hide(cx);
-                    return;
-                }
-                if this.hidden_by_rule {
+                if !this.pointer_inside && this.hidden_by_rule {
                     this.revealed = false;
                     cx.notify();
                 }
-            });
-        })
-        .detach();
+            })
+            .ok();
+        });
     }
 
     fn items(&self, cx: &App) -> Vec<DockItem> {
@@ -468,14 +449,10 @@ impl Dock {
                     let key = item.key.clone();
                     self.launching.insert(key.clone());
                     cx.notify();
-                    cx.spawn(async move |this, cx| {
-                        cx.background_executor().timer(launch_bounce()).await;
-                        let _ = this.update(cx, |this, cx| {
-                            this.launching.remove(&key);
-                            cx.notify();
-                        });
-                    })
-                    .detach();
+                    crate::task::after(cx, launch_bounce(), move |this, cx| {
+                        this.launching.remove(&key);
+                        cx.notify();
+                    });
                 }
                 services::Application {
                     name: item.name.clone(),
@@ -666,8 +643,7 @@ impl Render for Dock {
                 .id("dock-hidden-strip")
                 .on_mouse_move(cx.listener(|this, _event, _window, cx| {
                     this.pointer_inside = true;
-                    this.hide_generation += 1;
-                    this.reveal_generation += 1;
+                    this.cancel_hide();
                     this.revealed = true;
                     cx.notify();
                 }))

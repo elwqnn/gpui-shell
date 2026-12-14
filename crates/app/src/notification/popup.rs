@@ -84,15 +84,10 @@ impl NotificationPopupStack {
         if !gone.is_empty() && ui::motion::Transition::Fade.runs(cx) {
             let ids: Vec<u32> = gone.iter().map(|(_, n)| n.id).collect();
             self.leaving.extend(gone);
-            cx.spawn(async move |this, cx| {
-                cx.background_executor().timer(popup_leave()).await;
-                this.update(cx, |this, cx| {
-                    this.leaving.retain(|(_, n)| !ids.contains(&n.id));
-                    cx.notify();
-                })
-                .ok();
-            })
-            .detach();
+            crate::task::after(cx, popup_leave(), move |this, cx| {
+                this.leaving.retain(|(_, n)| !ids.contains(&n.id));
+                cx.notify();
+            });
         }
         cx.notify();
     }

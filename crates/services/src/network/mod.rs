@@ -10,8 +10,6 @@ mod types;
 pub use types::*;
 
 use std::collections::HashMap;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use anyhow::Context as _;
@@ -25,6 +23,7 @@ use self::dbus::access_point::AccessPointProxy;
 use self::dbus::settings::SettingsProxy;
 use self::dbus::statistics::StatisticsProxy;
 use self::nm::{NetworkManager, await_activation};
+use crate::latest::{Latest, timed};
 use crate::lifecycle::{Lifecycle, ManagedService, RunToken};
 
 /// How long a requested scan may take before the UI stops showing it.
@@ -37,12 +36,11 @@ const SCAN_TIMEOUT: Duration = Duration::from_secs(20);
 #[derive(Debug, Clone, Default)]
 pub struct NetworkSubscriber {
     core: crate::ServiceCore<NetworkData, NetworkCommand>,
-    /// Bumped per scan request, so only the latest one's timeout clears
-    /// `scanning`.
-    scan_generation: Arc<AtomicU64>,
-    /// Bumped per connect or dismiss, so a finished older attempt leaves
+    /// Only the latest scan request's timeout clears `scanning`.
+    scan: Latest,
+    /// Renewed per connect or dismiss, so a finished older attempt leaves
     /// `wifi_attempt` alone.
-    attempt_generation: Arc<AtomicU64>,
+    attempt: Latest,
 }
 
 impl std::ops::Deref for NetworkSubscriber {
@@ -78,18 +76,10 @@ impl NetworkSubscriber {
                 debug!("Requesting WiFi scan");
                 // Cleared by the `LastScan` change that ends the scan, or by
                 // this scan's own timeout when no device reports one.
-                let scan = self.scan_generation.fetch_add(1, Ordering::Relaxed) + 1;
                 self.data.lock_mut().scanning = true;
                 let data = self.data.clone();
-                let generation = self.scan_generation.clone();
-                let timeout_token = token.clone();
-                tokio::spawn(async move {
-                    timeout_token
-                        .run_until_cancelled(tokio::time::sleep(SCAN_TIMEOUT))
-                        .await;
-                    if generation.load(Ordering::Relaxed) == scan {
-                        data.lock_mut().scanning = false;
-                    }
+                timed(&self.scan, SCAN_TIMEOUT, token, async move {
+                    data.lock_mut().scanning = false;
                 });
 
                 let mut started = false;
@@ -130,7 +120,7 @@ impl NetworkSubscriber {
                 }
             }
             NetworkCommand::DismissWifiAttempt => {
-                self.attempt_generation.fetch_add(1, Ordering::Relaxed);
+                self.attempt.begin();
                 self.data.lock_mut().wifi_attempt = None;
             }
             NetworkCommand::ConnectVpn(profile) => {
@@ -157,14 +147,14 @@ impl NetworkSubscriber {
         password: Option<String>,
         token: &RunToken,
     ) -> anyhow::Result<()> {
-        let attempt = self.attempt_generation.fetch_add(1, Ordering::Relaxed) + 1;
+        let ticket = self.attempt.begin();
         let set_status = {
             let data = self.data.clone();
-            let generation = self.attempt_generation.clone();
+            let attempt = self.attempt.clone();
             let ssid = ssid.clone();
             move |status: Option<WifiAttemptStatus>| {
                 // A newer attempt or a dismiss owns the field now.
-                if generation.load(Ordering::Relaxed) == attempt {
+                if attempt.is_current(ticket) {
                     data.lock_mut().wifi_attempt = status.map(|status| WifiAttempt {
                         ssid: ssid.clone(),
                         status,
