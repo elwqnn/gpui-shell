@@ -1150,22 +1150,6 @@ impl Render for Showcase {
                 colors,
             )
             .into_any_element(),
-            // -------- Notification --------
-            card(
-                "Notification",
-                v_flex()
-                    .gap(Spacing::XSmall.pixels())
-                    .child(
-                        Notification::new(Level::Success, "Saved")
-                            .description("Your changes were saved automatically."),
-                    )
-                    .child(
-                        Notification::new(Level::Error, "Sync failed")
-                            .description("Check your network connection."),
-                    ),
-                colors,
-            )
-            .into_any_element(),
             // -------- ProgressBar --------
             card(
                 "ProgressBar",

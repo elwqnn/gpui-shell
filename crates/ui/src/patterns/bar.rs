@@ -17,6 +17,8 @@ use crate::motion::{self, mix};
 use crate::theme::border_width;
 use crate::{ActiveTheme, Spacing, StyledExt, Surface, TextSize};
 
+use super::surface::SurfaceChrome;
+
 /// A screen edge: where the bar, the dock or a panel sits. Config spells it
 /// in lowercase (`bar.position`, `dock.position`).
 #[derive(
@@ -71,13 +73,13 @@ impl BarEdge {
         }
     }
 
-    /// `style` with a hairline on its side away from this edge.
-    pub fn inner_border<S: Styled>(self, style: S) -> S {
-        match self {
-            BarEdge::Top => style.border_b(border_width()),
-            BarEdge::Bottom => style.border_t(border_width()),
-            BarEdge::Left => style.border_r(border_width()),
-            BarEdge::Right => style.border_l(border_width()),
+    /// Only the side away from this edge, where an attached surface's hairline runs.
+    pub fn inner_side(self) -> Edges<bool> {
+        Edges {
+            top: self == BarEdge::Bottom,
+            right: self == BarEdge::Left,
+            bottom: self == BarEdge::Top,
+            left: self == BarEdge::Right,
         }
     }
 
@@ -209,33 +211,30 @@ impl BarSurface {
 
 impl RenderOnce for BarSurface {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let theme = cx.theme();
-        let colors = theme.colors();
+        let colors = *cx.theme().colors();
         let vertical = self.edge.is_vertical();
         let edge = self.edge;
-        // A floating bar's border runs all around; only an attached one has an edge hairline.
-        let border = self.border && self.shape == BarShape::Attached;
-
         let islands = self.shape == BarShape::Islands;
-        let root = div()
+        // A floating bar's border runs all around; an attached one has an edge hairline.
+        let chrome = SurfaceChrome::shell(Surface::Bar, cx);
+        let chrome = match self.shape {
+            BarShape::Floating { radius } => chrome.corner(radius).sides(Edges::all(self.border)),
+            BarShape::Attached => chrome.corner(px(0.)).sides(if self.border {
+                edge.inner_side()
+            } else {
+                Edges::default()
+            }),
+            BarShape::Framed => chrome.corner(px(0.)).no_border(),
+            BarShape::Islands => chrome.corner(px(0.)).no_border().fill(None),
+        };
+        let root = chrome
+            .paint(div())
             .size_full()
             .flex()
             .ui_font()
             .text_size(TextSize::Small.rems())
             .font_weight(FontWeight::MEDIUM)
-            .text_color(colors.text)
-            .when(!islands, |el| el.bg(theme.surface_for(Surface::Bar)))
-            .border_color(colors.border)
-            .when_some(
-                match self.shape {
-                    BarShape::Floating { radius } => Some(radius),
-                    BarShape::Attached | BarShape::Framed | BarShape::Islands => None,
-                },
-                |el, radius| {
-                    el.rounded(radius)
-                        .when(self.border, |el| el.border(border_width()))
-                },
-            );
+            .text_color(colors.text);
 
         let root = if islands {
             root.when(vertical, |el| el.flex_col())
@@ -252,12 +251,8 @@ impl RenderOnce for BarSurface {
                 .items_center()
                 .px(Self::vertical_edge_padding() + self.inset)
                 .py(Spacing::Medium.pixels())
-                .when(border, |el| edge.inner_border(el))
         } else {
-            root.items_center()
-                .px(self.padding)
-                .py(self.inset)
-                .when(border, |el| edge.inner_border(el))
+            root.items_center().px(self.padding).py(self.inset)
         };
 
         let gap = self.segment_gap;

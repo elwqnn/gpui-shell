@@ -1,9 +1,8 @@
-//! Banner / Notification - surface alerts inline (`Banner`) or as a
-//! short-lived toast card (`Notification`).
+//! Banner - an inline alert strip. The toast is the shell's notification popup.
 
 use std::rc::Rc;
 
-use crate::theme::{ActiveTheme, Color, Level, Radius, Spacing, TextRole, border_width, dimension};
+use crate::theme::{ActiveTheme, Color, Level, Radius, Spacing, TextRole, border_width};
 use gpui::{
     AnyElement, App, ClickEvent, IntoElement, ParentElement, RenderOnce, SharedString, Window, div,
     prelude::*,
@@ -13,7 +12,6 @@ use smallvec::SmallVec;
 use crate::components::icon::{Icon, IconName, IconSize};
 use crate::components::label::{Label, LabelCommon};
 use crate::components::stack::{h_flex, v_flex};
-use crate::theme::TextSize;
 use crate::traits::ClickHandler;
 
 fn level_icon(level: Level) -> IconName {
@@ -150,94 +148,5 @@ impl RenderOnce for Banner {
                     }),
             )
             .into_any_element()
-    }
-}
-
-/// A floating, dismissible alert card.
-#[derive(IntoElement)]
-#[must_use = "Notification does nothing unless rendered"]
-pub struct Notification {
-    level: Level,
-    title: SharedString,
-    description: Option<SharedString>,
-    on_dismiss: Option<ClickHandler>,
-}
-
-impl Notification {
-    pub fn new(level: Level, title: impl Into<SharedString>) -> Self {
-        Self {
-            level,
-            title: title.into(),
-            description: None,
-            on_dismiss: None,
-        }
-    }
-
-    pub fn description(mut self, description: impl Into<SharedString>) -> Self {
-        self.description = Some(description.into());
-        self
-    }
-
-    pub fn on_dismiss(
-        mut self,
-        handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
-    ) -> Self {
-        self.on_dismiss = Some(Rc::new(handler));
-        self
-    }
-}
-
-impl RenderOnce for Notification {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let colors = cx.theme().colors();
-        let level_color = Color::Level(self.level);
-        let description_indent = IconSize::XSmall.pixels() + Spacing::Medium.pixels();
-        let has_description = self.description.is_some();
-        h_flex()
-            .min_w(dimension(|s| s.toast_min_width))
-            .max_w(dimension(|s| s.toast_width))
-            .when(has_description, |this| this.items_start())
-            .gap(Spacing::Medium.pixels())
-            .p(Spacing::Medium.pixels())
-            .rounded(Radius::Small.pixels())
-            .border(border_width())
-            .border_color(colors.border)
-            .bg(colors.elevated_surface_background)
-            .child(
-                v_flex()
-                    .flex_grow(1.)
-                    .gap(Spacing::XXSmall.pixels())
-                    .child(
-                        h_flex()
-                            .gap(Spacing::Medium.pixels())
-                            .child(
-                                Icon::new(level_icon(self.level))
-                                    .size(IconSize::XSmall)
-                                    .color(level_color),
-                            )
-                            .child(Label::new(self.title)),
-                    )
-                    .when_some(self.description, |this, desc| {
-                        this.child(
-                            div()
-                                .pl(description_indent)
-                                .child(Label::new(desc).size(TextSize::Small).color(Color::Muted)),
-                        )
-                    }),
-            )
-            .when_some(self.on_dismiss, |this, dismiss| {
-                this.child(
-                    div()
-                        .id("notification-dismiss")
-                        .cursor_pointer()
-                        .ml(Spacing::Medium.pixels())
-                        .child(
-                            Icon::new(IconName::Close)
-                                .size(IconSize::XSmall)
-                                .color(Color::Muted),
-                        )
-                        .on_click(move |event, window, cx| dismiss(event, window, cx)),
-                )
-            })
     }
 }

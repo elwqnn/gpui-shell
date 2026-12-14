@@ -1,6 +1,7 @@
 //! Sheet - a panel overlay that slides in from a window edge.
 
-use crate::theme::{ActiveTheme, Fade, Opacity, Spacing, border_width, dimension};
+use crate::patterns::SurfaceChrome;
+use crate::theme::{ActiveTheme, Fade, Opacity, Spacing, dimension};
 use gpui::{
     AnyElement, App, FocusHandle, IntoElement, ParentElement, Pixels, RenderOnce, SharedString,
     Window, prelude::*,
@@ -83,14 +84,10 @@ impl ParentElement for Sheet {
 
 impl RenderOnce for Sheet {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let colors = cx.theme().colors();
-
         let panel = v_flex()
             .gap(Spacing::Medium.pixels())
             .p(Spacing::Large.pixels())
-            .bg(colors.elevated_surface_background)
-            .border(border_width())
-            .border_color(colors.border)
+            .map(|sheet| SurfaceChrome::card(cx).corner(gpui::px(0.)).paint(sheet))
             .when_some(self.title, |this, title| {
                 this.child(Label::new(title).size(TextSize::Large))
             })

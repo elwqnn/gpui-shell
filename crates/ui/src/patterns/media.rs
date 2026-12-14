@@ -7,10 +7,10 @@ use gpui::{
 };
 
 use super::launcher::Handler;
-use super::surface::{PanelFrame, card, on_click};
+use super::surface::{PanelFrame, artwork, card, on_click};
 use crate::{
     ActiveTheme, ButtonCommon, ButtonSize, Clickable, Color, EmptyState, Icon, IconButton,
-    IconName, IconSize, Label, LabelCommon, PanelHeader, ProgressBar, Radius, Spacing, TextRole,
+    IconName, IconSize, Label, LabelCommon, PanelHeader, ProgressBar, Spacing, StyledExt, TextRole,
     Toggleable, dimension, format, h_flex, v_flex,
 };
 
@@ -77,12 +77,9 @@ fn track_progress(position_us: i64, duration_us: i64) -> impl IntoElement {
 }
 
 fn cover(source: Option<ImageSource>, cx: &App) -> impl IntoElement {
-    let well = h_flex()
-        .flex_none()
-        .size(dimension(|s| s.artwork))
+    let well = artwork(dimension(|s| s.artwork))
+        .h_flex()
         .justify_center()
-        .rounded(Radius::Large.pixels())
-        .overflow_hidden()
         .bg(cx.theme().colors().elevated_surface_background);
     match source {
         Some(source) => well.child(img(source).size_full().object_fit(ObjectFit::Cover)),

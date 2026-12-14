@@ -9,6 +9,7 @@ use gpui::{
 };
 
 use super::{BarChip, BarCtx, BarSegment, IslandEnds};
+use crate::patterns::surface::artwork;
 use crate::{
     ClickHandler, Color, FontFamily, Icon, IconName, IconSize, IconSource, Label, LabelCommon,
     Level, StyledExt, TextRole, border_width, h_flex, motion, v_flex,
@@ -233,12 +234,10 @@ fn same_name(app: Option<&str>, title: &str) -> bool {
 
 pub fn media_cover(ctx: &BarCtx) -> Div {
     let side = ctx.metrics.cover;
-    div()
+    // Nested in a bar chip, so it takes the chip's inner corner.
+    artwork(side)
         .flex()
-        .flex_none()
-        .size(side)
         .rounded(ctx.inner_radius(side))
-        .overflow_hidden()
         .bg(ctx.ink.cover)
         .child(
             Icon::new(IconName::GlyphRings)
@@ -377,10 +376,15 @@ pub fn bell(ctx: &BarCtx, name: impl Into<IconSource>, unread: usize, pops: usiz
                         .color(Color::Custom(ctx.ink.text))
                         .single_line(),
                 )
+                // A spring, not an enter: the pop overshoots on purpose to call attention.
                 .with_spring(
                     ("notification-bell-pop", pops),
                     motion::spring_to(motion::Transition::Bounce, motion::bouncy(), 0.)
-                        .from(motion::Metered(if pops > 0 { -4. } else { 0. }))
+                        .from(motion::Metered(if pops > 0 {
+                            -motion::lift().as_f32()
+                        } else {
+                            0.
+                        }))
                         .with_epsilon(0.05),
                     |count, y| count.top(px(y)),
                 ),

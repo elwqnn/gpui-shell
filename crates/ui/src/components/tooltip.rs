@@ -1,6 +1,7 @@
 //! Tooltip - a small chip shown when hovering an interactive element.
 
-use crate::theme::{ActiveTheme, Color, Radius, Spacing, TextRole, dimension, popover_shadow};
+use crate::patterns::SurfaceChrome;
+use crate::theme::{Color, Spacing, TextRole, dimension};
 use gpui::{
     AnyElement, AnyView, App, Bounds, Context, Div, ElementId, FontStyle, Hsla, IntoElement,
     ParentElement, Pixels, Point, Render, SharedString, Size, Stateful, Styled, TextRun, Window,
@@ -70,14 +71,11 @@ impl Tooltip {
     }
 
     fn chip(&self, cx: &App) -> Div {
-        let colors = cx.theme().colors();
         v_flex()
             .ui_font()
             .px(Spacing::Medium.pixels())
             .py(Spacing::XSmall.pixels())
-            .rounded(Radius::Large.pixels())
-            .bg(colors.elevated_surface_background)
-            .shadow(popover_shadow(colors.background))
+            .map(|chip| SurfaceChrome::card(cx).no_border().shadow(cx).paint(chip))
             .child(
                 Label::new(self.title.clone())
                     .role(TextRole::Tag)

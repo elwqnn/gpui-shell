@@ -1,6 +1,7 @@
 //! On-screen display: the pill that flashes up on a volume or brightness change.
 
-use crate::theme::{border_width, dimension};
+use super::surface::SurfaceChrome;
+use crate::theme::dimension;
 use gpui::{
     AnimationExt as _, AnyElement, App, Hsla, IntoElement, Pixels, RenderOnce, Size, Window, div,
     prelude::*, px,
@@ -125,10 +126,10 @@ pub fn pill_chrome<S: Styled>(pill: S, cx: &App) -> S {
         a: background.a.max(Theme::OSD_MIN_OPACITY),
         ..background
     };
-    pill.bg(background)
-        .border(border_width())
-        .border_color(theme.colors().border)
-        .rounded(Radius::Full.pixels())
+    SurfaceChrome::shell(Surface::Osd, cx)
+        .fill(background)
+        .corner(Radius::Full.pixels())
+        .paint(pill)
 }
 
 impl RenderOnce for OsdIndicator {
@@ -173,16 +174,7 @@ impl RenderOnce for OsdIndicator {
                         .child(value.w(value_width).text_right())
                 }
             });
-        // Lift only: a fade would let the window below show through the pill.
-        let pill = pill.with_animation(
-            "osd-enter",
-            motion::animation(
-                motion::Transition::Enter,
-                motion::slow(),
-                motion::ease_out(),
-            ),
-            |el, t| el.relative().top(px((1. - t) * 4.)),
-        );
+        let pill = motion::enter(pill, "osd-enter", motion::Enter::Lift);
         div().size_full().p(inset()).child(pill)
     }
 }

@@ -2,7 +2,8 @@
 
 use std::rc::Rc;
 
-use crate::theme::{ActiveTheme, Radius, Spacing, border_width};
+use crate::patterns::SurfaceChrome;
+use crate::theme::{Radius, Spacing};
 use gpui::{
     AnyElement, AnyView, App, Context, IntoElement, Pixels, Render, SharedString, Styled, Window,
     div, prelude::*,
@@ -52,7 +53,6 @@ impl HoverCard {
 
 impl Render for HoverCard {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let colors = *cx.theme().colors();
         let body = (self.body)(window, cx);
 
         div()
@@ -65,10 +65,11 @@ impl Render for HoverCard {
                     .gap(Spacing::Medium.pixels())
                     .px(Spacing::Medium.pixels())
                     .py(Spacing::Medium.pixels())
-                    .rounded(Radius::Small.pixels())
-                    .bg(colors.elevated_surface_background)
-                    .border(border_width())
-                    .border_color(colors.border)
+                    .map(|card| {
+                        SurfaceChrome::card(cx)
+                            .corner(Radius::Small.pixels())
+                            .paint(card)
+                    })
                     .when_some(self.title.clone(), |this, title| {
                         this.child(
                             Label::new(title)

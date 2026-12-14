@@ -55,7 +55,7 @@ mod scroll_metrics;
 
 pub use accordion::{Accordion, AccordionItem};
 pub use avatar::{Avatar, AvatarSize, Chip, CountBadge, Facepile};
-pub use banner::{Banner, Notification};
+pub use banner::Banner;
 pub use breadcrumb::{Breadcrumb, BreadcrumbItem};
 pub use button::{
     Button, ButtonBuilder, ButtonCommon, ButtonLike, ButtonLink, ButtonSize, ButtonStyle,

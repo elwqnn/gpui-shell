@@ -2,14 +2,15 @@ use crate::theme::{border_width, dimension};
 use std::rc::Rc;
 
 use gpui::{
-    AnimationExt as _, AnyElement, App, Div, ElementId, ImageSource, IntoElement, Pixels,
-    RenderOnce, SharedString, Size, Stateful, Styled, Window, div, img, prelude::*, px, relative,
-    size,
+    AnimationExt as _, AnyElement, App, Corners, Div, Edges, ElementId, ImageSource, IntoElement,
+    Pixels, RenderOnce, SharedString, Size, Stateful, Styled, Window, div, img, prelude::*, px,
+    relative, size,
 };
 
 use serde::{Deserialize, Serialize};
 
 use super::bar::BarEdge;
+use super::surface::SurfaceChrome;
 use super::{Handler, PanelSurface, surface_gap, surface_padding, surface_radius};
 use crate::motion::{self, Transition, bouncy, mix, smooth};
 use crate::{
@@ -272,8 +273,8 @@ impl DockCell {
         let id = id.into();
         let colors = *cx.theme().colors();
         let (edge, hover, icon_size) = (self.edge, self.hover, self.icon_size);
-        let pointer = window.use_keyed_state((id.clone(), "hovered"), cx, |_, _| false);
-        let hovered = self.hovered || *pointer.read(cx);
+        let (pointer, track) = motion::hover_state(&id, window, cx);
+        let hovered = self.hovered || pointer;
         let radius = nested_radius(surface_radius(), dock_padding());
 
         let lead: AnyElement = match self.content {
@@ -307,13 +308,10 @@ impl DockCell {
             .justify_center()
             .rounded(radius)
             .child(lead)
+            // Unclamped, so a lift overshoots with the bouncy spring.
             .with_spring(
                 (id.clone(), "lift"),
-                motion::spring_to(
-                    Transition::Hover,
-                    if hovered { bouncy() } else { smooth() },
-                    hovered,
-                ),
+                motion::hover_spring(hovered, bouncy()),
                 move |cell, phase| {
                     let t = phase.0;
                     let ring = glow.then(|| {
@@ -393,14 +391,8 @@ impl DockCell {
             BarEdge::Top | BarEdge::Left => item.child(row).child(cell_area),
         }
         .id(id)
-        .on_hover(move |hovered, _, cx| {
-            pointer.update(cx, |state, cx| {
-                if *state != *hovered {
-                    *state = *hovered;
-                    cx.notify();
-                }
-            })
-        })
+        // On the whole item, not the moving cell, so the hover area holds still.
+        .on_hover(track)
     }
 }
 
@@ -413,33 +405,34 @@ pub struct ChromeStyle {
 }
 
 impl ChromeStyle {
-    fn corners<S: Styled>(self, style: S, scale: f32) -> S {
-        let radius = surface_radius() * scale;
-        match (self.style == DockStyle::Attached, self.stretch) {
-            (false, false) => style.rounded(radius),
-            (false, true) | (true, true) => style,
-            (true, false) => match self.edge {
-                BarEdge::Top => style.rounded_b(radius),
-                BarEdge::Bottom => style.rounded_t(radius),
-                BarEdge::Left => style.rounded_r(radius),
-                BarEdge::Right => style.rounded_l(radius),
-            },
-        }
-    }
-
-    fn hairline<S: Styled>(self, style: S) -> S {
+    /// Attached, only the corners away from the screen round; stretched, none do.
+    fn surface(self, scale: f32, cx: &App) -> SurfaceChrome {
+        let chrome = SurfaceChrome::shell(Surface::Dock, cx).scale(scale);
+        let r = chrome.corners.top_left;
+        let inner = self.edge.inner_side();
+        let round = |a: bool, b: bool| if a || b { r } else { px(0.) };
+        let chrome = match (self.style == DockStyle::Attached, self.stretch) {
+            (false, false) => chrome,
+            (_, true) => chrome.corner(px(0.)),
+            (true, false) => chrome.corners(Corners {
+                top_left: round(inner.top, inner.left),
+                top_right: round(inner.top, inner.right),
+                bottom_right: round(inner.bottom, inner.right),
+                bottom_left: round(inner.bottom, inner.left),
+            }),
+        };
         if self.style == DockStyle::Floating && !self.stretch {
-            return style.border(border_width());
+            return chrome;
         }
-        let style = self.edge.inner_border(style);
-        if self.stretch {
-            return style;
-        }
-        if self.edge.is_vertical() {
-            style.border_t(border_width()).border_b(border_width())
-        } else {
-            style.border_l(border_width()).border_r(border_width())
-        }
+        // The inner hairline, and the two across the edge unless it runs screen-wide.
+        let across = !self.stretch;
+        let (v, h) = (self.edge.is_vertical(), !self.edge.is_vertical());
+        chrome.sides(Edges {
+            top: inner.top || (across && v),
+            bottom: inner.bottom || (across && v),
+            left: inner.left || (across && h),
+            right: inner.right || (across && h),
+        })
     }
 }
 
@@ -476,14 +469,12 @@ pub fn dock_row_at(
 }
 
 fn dock_chrome(style: ChromeStyle, scale: f32, cx: &App) -> Div {
+    let chrome = style.surface(scale, cx);
     // The hairline is an overlay, so it does not push the cells inward.
-    let hairline = style.hairline(
-        style
-            .corners(div().absolute().inset_0(), scale)
-            .border_color(cx.theme().colors().border),
-    );
-    style
-        .corners(div(), scale)
+    let hairline = chrome.fill(None).paint(div().absolute().inset_0());
+    chrome
+        .no_border()
+        .paint(div())
         .relative()
         .flex()
         .flex_none()
@@ -491,7 +482,6 @@ fn dock_chrome(style: ChromeStyle, scale: f32, cx: &App) -> Div {
         .items_center()
         .gap(surface_gap() * scale)
         .p(dock_padding() * scale)
-        .bg(cx.theme().surface_for(Surface::Dock))
         .child(hairline)
 }
 

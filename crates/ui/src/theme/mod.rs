@@ -387,21 +387,24 @@ impl StoredTheme {
         file.radius.scale = file.radius.scale.or(self.radius_scale);
         file.surface.opacity = file.surface.opacity.or(self.opacity);
         file.size.inspector_room = None;
+        file.size.toast_min_width = None;
         file
     }
 
     /// Keys still read but no longer used, for the log and `--validate`.
     pub fn retired(&self) -> Vec<String> {
-        self.tokens
-            .size
-            .inspector_room
-            .map(|_| {
-                "tokens.size.inspector_room is retired and ignored, and dropped on the next \
-                 theme save: the inspector's room follows launcher_height"
-                    .to_string()
-            })
-            .into_iter()
-            .collect()
+        let size = &self.tokens.size;
+        let room = size.inspector_room.map(|_| {
+            "tokens.size.inspector_room is retired and ignored, and dropped on the next \
+             theme save: the inspector's room follows launcher_height"
+                .to_string()
+        });
+        let toast = size.toast_min_width.map(|_| {
+            "tokens.size.toast_min_width is retired and ignored, and dropped on the next \
+             theme save: the toast is the notification popup, sized by its window"
+                .to_string()
+        });
+        room.into_iter().chain(toast).collect()
     }
 
     /// The token values out of range, for `--validate`.
@@ -549,8 +552,9 @@ mod tests {
     #[test]
     fn a_retired_token_still_loads_and_is_dropped() {
         let stored: StoredTheme =
-            toml::from_str("[tokens.size]\ninspector_room = 146.0\n").unwrap();
-        assert_eq!(stored.retired().len(), 1);
+            toml::from_str("[tokens.size]\ninspector_room = 146.0\ntoast_min_width = 70.0\n")
+                .unwrap();
+        assert_eq!(stored.retired().len(), 2);
         assert_eq!(stored.token_file(), TokensPartial::default());
     }
 

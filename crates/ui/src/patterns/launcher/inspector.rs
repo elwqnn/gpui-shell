@@ -1,10 +1,11 @@
+use crate::patterns::surface::well;
 use crate::theme::{border_width, dimension};
 use gpui::{AnyElement, App, IntoElement, Pixels, SharedString, Window, div, prelude::*};
 
 use super::{Hero, IndexRow, Lead, Meta, RowHandler, row_height};
 use crate::{
     ActiveTheme, Chip, Color, Icon, IconName, IconSize, Indicator, Label, LabelCommon, Level,
-    Radius, SectionLabel, Spacing, StyledExt, TextRole, motion,
+    SectionLabel, Spacing, StyledExt, TextRole, motion,
 };
 
 fn gap() -> Pixels {
@@ -461,8 +462,7 @@ fn render_menu(menu: MenuView, room: f32, cx: &App) -> AnyElement {
                 .items_center()
                 .gap(Spacing::Medium.pixels())
                 .px(Spacing::Large.pixels())
-                .rounded(Radius::Large.pixels())
-                .bg(colors.background)
+                .map(|search| well(search, cx))
                 .border(border_width())
                 .border_color(colors.border)
                 .child(
@@ -480,7 +480,7 @@ fn render_menu(menu: MenuView, room: f32, cx: &App) -> AnyElement {
                 ),
         )
         .child(div().w_full().flex().flex_col().children(rows));
-    motion::enter(menu, "launcher-menu").into_any_element()
+    motion::enter(menu, "launcher-menu", motion::Enter::Fade).into_any_element()
 }
 
 #[cfg(test)]

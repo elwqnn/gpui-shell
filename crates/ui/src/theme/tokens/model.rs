@@ -483,7 +483,7 @@ families! {
 
     /// `[tokens.size]`: named component dimensions in grid units, 0..=500; a
     /// size that sets a window or an exclusive zone has a tighter range.
-    SizeTokens / SizeTokensPartial [retired inspector_room] {
+    SizeTokens / SizeTokensPartial [retired inspector_room, toast_min_width] {
         /// The bar, or each island of a bubbles bar, across. Was `bar.size`.
         bar_thickness: f32 = 9.0, [1.0, 50.0];
         /// Padding at the bar's two ends; unset, the bar's rhythm decides.
@@ -554,6 +554,7 @@ families! {
         tooltip_anchor_gap: f32 = 2.0, [0.0, 500.0];
         tooltip_window_edge: f32 = 1.0, [0.0, 500.0];
         popover_offset: f32 = 1.0, [0.0, 500.0];
+        // Every enter's rise (`motion::lift`), not only the panels'.
         panel_enter: f32 = 1.0, [0.0, 500.0];
         scrollbar_thickness: f32 = 2.0, [0.0, 500.0];
         control_xsmall: f32 = 5.0, [0.0, 500.0];
@@ -584,7 +585,6 @@ families! {
         skeleton_height: f32 = 4.0, [0.0, 500.0];
         skeleton_line_height: f32 = 3.0, [0.0, 500.0];
         text_field_width: f32 = 55.0, [0.0, 500.0];
-        toast_min_width: f32 = 70.0, [0.0, 500.0];
         /// A toast and a notification popup. Was `notification.popup_width`.
         toast_width: f32 = 90.0, [1.0, 500.0];
     }

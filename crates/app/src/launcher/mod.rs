@@ -20,7 +20,7 @@ use ui::patterns::{
     ScopeChip, ThumbCell, cell_gap, cell_height, render_inspector, scope_count,
 };
 use ui::{
-    ActiveTheme, IconName, SectionLabel, Spacing, TextField, ThumbnailCache, VariableList,
+    ActiveTheme, IconName, SectionLabel, TextField, ThumbnailCache, VariableList,
     VariableListScrollHandle, motion, text_field,
 };
 
@@ -1033,7 +1033,12 @@ impl Launcher {
         };
         let since = self.cascade_since.unwrap_or_else(Instant::now);
         // How far a row rises as it cascades in.
-        let rise = point(px(0.), Spacing::XSmall.pixels());
+        let rise = point(px(0.), motion::lift());
+        let enter = |step| motion::Enter::Cascade {
+            since,
+            step,
+            from: rise,
+        };
         let row_id = (
             SharedString::from(format!("launcher-row-{}", self.cascade)),
             ix,
@@ -1042,7 +1047,7 @@ impl Launcher {
             Row::Header(section, count) => {
                 let title = body.sections[*section].title.clone().unwrap_or_default();
                 let label = div().child(SectionLabel::new(title).count(count.clone()));
-                return motion::cascade(label, row_id, since, ix, rise).into_any_element();
+                return motion::enter(label, row_id, enter(ix)).into_any_element();
             }
             Row::Items(range) => range.clone(),
         };
@@ -1094,7 +1099,7 @@ impl Launcher {
                     entry_ix,
                 );
                 let step = ix + entry_ix - first;
-                motion::cascade(entry, cell_id, since, step, rise).into_any_element()
+                motion::enter(entry, cell_id, enter(step)).into_any_element()
             } else {
                 entry.into_any_element()
             }
@@ -1107,7 +1112,7 @@ impl Launcher {
                 .children(cells)
                 .into_any_element()
         } else {
-            motion::cascade(div().children(cells), row_id, since, ix, rise).into_any_element()
+            motion::enter(div().children(cells), row_id, enter(ix)).into_any_element()
         }
     }
 

@@ -1,3 +1,4 @@
+use crate::patterns::surface::{SurfaceChrome, artwork as artwork_frame, well};
 use crate::theme::{border_width, dimension, grid, inset_radius};
 use std::rc::Rc;
 
@@ -98,28 +99,27 @@ impl Hero {
 
     pub fn render(&self, window: &mut Window, cx: &mut App) -> AnyElement {
         let colors = *cx.theme().colors();
-        let well = div()
+        // The hero's well takes the larger corner.
+        let well = well(div(), cx)
             .w_full()
             .h(hero_height())
             .flex_none()
             .rounded(Radius::XLarge.pixels())
-            .overflow_hidden()
-            .bg(colors.background);
+            .overflow_hidden();
         // The picture in an app tile, in a strip tile, and a media cover.
         let (app, strip, artwork) = (grid(14.), grid(10.), grid(28.));
+        // A card on the hero's well: a tile, a stand-in window.
+        let card = SurfaceChrome::card(cx).fill(colors.surface_background);
         // A tile's corner is a quarter of its side, like an app icon.
         let tile = |side: Pixels| {
-            div()
+            card.corner(radius_px((side / 4.).as_f32()))
+                .paint(div())
                 .flex_none()
                 .size(side)
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(radius_px((side / 4.).as_f32()))
                 .overflow_hidden()
-                .bg(colors.surface_background)
-                .border(border_width())
-                .border_color(colors.border)
         };
         match self {
             Hero::App(lead) => well
@@ -277,21 +277,15 @@ impl Hero {
                     .gap(Spacing::XXLarge.pixels())
                     .pl(Spacing::XLarge.pixels())
                     .pr(Spacing::XXLarge.pixels())
-                    .child(
-                        div()
-                            .size(artwork)
-                            .flex_none()
-                            .rounded(Radius::Large.pixels())
-                            .overflow_hidden()
-                            .bg(colors.surface_background)
-                            .child(render_picture(
-                                cover,
-                                size(artwork, artwork),
-                                Radius::Large.pixels(),
-                                window,
-                                cx,
-                            )),
-                    )
+                    .child(artwork_frame(artwork).bg(colors.surface_background).child(
+                        render_picture(
+                            cover,
+                            size(artwork, artwork),
+                            Radius::Large.pixels(),
+                            window,
+                            cx,
+                        ),
+                    ))
                     .child(
                         div()
                             .flex_1()
@@ -483,14 +477,7 @@ impl Hero {
             }
             Hero::Bar(corners) => {
                 let palette = cx.theme().palette;
-                let window_box = || {
-                    div()
-                        .h(grid(16.))
-                        .rounded(Radius::Large.pixels())
-                        .bg(colors.surface_background)
-                        .border(border_width())
-                        .border_color(colors.border)
-                };
+                let window_box = || card.paint(div()).h(grid(16.));
                 well.flex()
                     .flex_col()
                     .gap(Spacing::Large.pixels())
@@ -553,17 +540,13 @@ impl Hero {
                     .child(mini_bar(&palette, 1., BarCorners::Pill).w(grid(80.)))
                     .child(div().flex().gap(Spacing::Large.pixels()).children(
                         windows.iter().take(2).map(|(lead, title)| {
-                            div()
+                            card.paint(div())
                                 .w(grid(45.))
                                 .h(grid(21.))
                                 .p(Spacing::Medium.pixels())
                                 .flex()
                                 .flex_col()
                                 .gap(Spacing::Medium.pixels())
-                                .rounded(Radius::Large.pixels())
-                                .bg(colors.surface_background)
-                                .border(border_width())
-                                .border_color(colors.border)
                                 .child(
                                     div()
                                         .flex()

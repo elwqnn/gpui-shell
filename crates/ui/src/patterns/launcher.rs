@@ -1,6 +1,7 @@
 mod hero;
 mod inspector;
 
+use crate::patterns::surface::well;
 use crate::theme::{border_width, dimension, inset_radius};
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -492,22 +493,17 @@ impl RenderOnce for ThumbCell {
                 self.meta
                     .map(|meta| Label::new(meta).role(TextRole::DataSm).color(meta_color)),
             );
+        let thumb = well(div(), cx)
+            .w(cell_width())
+            .h(thumb_height())
+            .flex_none()
+            .overflow_hidden()
+            .border(ring_width)
+            .child(picture);
         motion::hover_toggle(cell, selected, window, cx, move |cell, hovered, on| {
             let rest = mix(colors.border, colors.accent, on);
             let ring = mix(rest, mix(colors.border_focused, colors.accent, on), hovered);
-            cell.child(
-                div()
-                    .w(cell_width())
-                    .h(thumb_height())
-                    .flex_none()
-                    .rounded(Radius::Large.pixels())
-                    .overflow_hidden()
-                    .bg(colors.background)
-                    .border(ring_width)
-                    .border_color(ring)
-                    .child(picture),
-            )
-            .child(caption)
+            cell.child(thumb.border_color(ring)).child(caption)
         })
     }
 }
@@ -563,7 +559,11 @@ impl RenderOnce for ScopeChip {
                         .color(Color::Muted),
                 ),
         };
-        motion::enter(chip, (ElementId::from("launcher-scope"), key))
+        motion::enter(
+            chip,
+            (ElementId::from("launcher-scope"), key),
+            motion::Enter::Fade,
+        )
     }
 }
 
@@ -600,8 +600,7 @@ impl RenderOnce for Facets {
             .items_center()
             .gap(Spacing::XXSmall.pixels())
             .p(Spacing::XXSmall.pixels())
-            .rounded(Radius::Large.pixels())
-            .bg(colors.background)
+            .map(|facets| well(facets, cx))
             .children(
                 self.items
                     .into_iter()

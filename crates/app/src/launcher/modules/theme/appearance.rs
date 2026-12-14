@@ -5,10 +5,10 @@
 //! change applies at once and is saved to `theme.toml`.
 
 use gpui::{AnyElement, App, Context, FontWeight, div, prelude::*};
-use ui::patterns::PanelSurface;
+use ui::patterns::{PanelSurface, SurfaceChrome};
 use ui::{
     ActiveTheme, Color, Icon, IconName, IconSize, Label, LabelCommon, Radius, Spacing, TextSize,
-    Theme, border_width,
+    Theme,
 };
 
 use crate::config::Config;
@@ -128,10 +128,7 @@ fn preview(cx: &App) -> AnyElement {
             .gap(Spacing::XSmall.pixels())
             .px(Spacing::Medium.pixels())
             .py(Spacing::XSmall.pixels())
-            .rounded(Radius::Large.pixels())
-            .bg(colors.elevated_surface_background)
-            .border(border_width())
-            .border_color(colors.border)
+            .map(|chip| SurfaceChrome::card(cx).paint(chip))
             .child(Icon::new(icon).size(IconSize::XSmall))
             .child(Label::new(text).size(TextSize::Small))
     };
@@ -153,10 +150,11 @@ fn preview(cx: &App) -> AnyElement {
                 .justify_between()
                 .px(Spacing::Medium.pixels())
                 .py(Spacing::XSmall.pixels())
-                .rounded(Radius::XLarge.pixels())
-                .bg(theme.surface(None))
-                .border(border_width())
-                .border_color(colors.border)
+                .map(|bar| {
+                    SurfaceChrome::popover(cx)
+                        .corner(Radius::XLarge.pixels())
+                        .paint(bar)
+                })
                 .child(chip(IconName::Layers, "1"))
                 .child(chip(IconName::Clock, "09:41")),
         )
@@ -164,10 +162,11 @@ fn preview(cx: &App) -> AnyElement {
             div()
                 .w_full()
                 .p(Spacing::Large.pixels())
-                .rounded(Radius::Large.pixels())
-                .bg(theme.surface(None))
-                .border(border_width())
-                .border_color(colors.border)
+                .map(|panel| {
+                    SurfaceChrome::popover(cx)
+                        .corner(Radius::Large.pixels())
+                        .paint(panel)
+                })
                 .child(
                     div()
                         .panel_card(cx)

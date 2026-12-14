@@ -638,7 +638,8 @@ impl Render for Dock {
             .collect();
         let launcher = launcher.then(|| self.render_launcher(window, cx));
         let chrome = dock_row(chrome_style, launcher, elements, cx);
-        // Slides in from the screen edge after a reveal from the strip.
+        // Slides in from off screen after a reveal from the strip: a whole-dock
+        // distance, not an enter lift, on a spring so a quick hide retargets it.
         let away = chrome_thickness(icon_size) + f32::from(gap);
         let edge = position;
         let chrome = chrome.with_spring(

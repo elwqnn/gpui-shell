@@ -1,13 +1,13 @@
-use crate::theme::border_width;
 use std::time::{Duration, Instant};
 
 use gpui::{
-    AnimationExt as _, AnyElement, App, Div, ImageSource, IntoElement, ParentElement, Pixels,
-    RenderOnce, ScrollHandle, SharedString, Stateful, Window, div, prelude::*, px, size,
+    AnimationExt as _, AnyElement, App, Corners, Div, Edges, ImageSource, IntoElement,
+    ParentElement, Pixels, RenderOnce, ScrollHandle, SharedString, Stateful, Window, div,
+    prelude::*, px, size,
 };
 
 use super::launcher::{Handler, Lead, render_picture};
-use super::surface::{card, on_click, panel_part, panel_since};
+use super::surface::{SurfaceChrome, artwork, card, on_click, panel_part, panel_since};
 use super::{PanelSurface, panel_scrollbar, surface_gap, surface_padding};
 use crate::{
     ActiveTheme, Avatar, AvatarSize, Button, ButtonCommon, ButtonSize, ButtonStyle, Clickable,
@@ -102,12 +102,7 @@ fn body(item: NotificationItem, compact: bool, window: &mut Window, cx: &mut App
     let image = item.image.map(|lead| {
         let radius = Radius::Large.pixels();
         let side = dimension(|s| s.artwork);
-        div()
-            .flex_none()
-            .size(side)
-            .rounded(radius)
-            .overflow_hidden()
-            .child(render_picture(&lead, size(side, side), radius, window, cx))
+        artwork(side).child(render_picture(&lead, size(side, side), radius, window, cx))
     });
 
     v_flex()
@@ -204,8 +199,9 @@ impl RenderOnce for NotificationPopup {
                 popup.child(ProgressBar::new(left, 1.).thickness(Spacing::XXSmall.pixels()))
             });
         if !self.leaving {
-            return motion::enter(popup, ("notification-popup-enter", id));
+            return motion::enter(popup, ("notification-popup-enter", id), motion::Enter::Fade);
         }
+        // A leave, not an enter: it rises out a full gap, faster, and a compact one stops taking room.
         let compact = self.compact;
         let leave = motion::animation(motion::Transition::Fade, popup_leave(), motion::ease_out());
         popup.with_animation(("notification-popup-leave", id), leave, move |popup, t| {
@@ -223,11 +219,20 @@ pub fn peek(depth: usize, cx: &App) -> Div {
     div()
         .h(dimension(|s| s.notification_peek_height))
         .mx(dimension(|s| s.notification_peek_inset) * (depth + 1) as f32)
-        .bg(cx.theme().surface_for(Surface::Notification))
-        .border(border_width())
-        .border_t_0()
-        .border_color(cx.theme().colors().border)
-        .rounded_b(PEEK_RADIUS.pixels())
+        .map(|peek| {
+            let r = PEEK_RADIUS.pixels();
+            SurfaceChrome::shell(Surface::Notification, cx)
+                .corners(Corners {
+                    bottom_right: r,
+                    bottom_left: r,
+                    ..Corners::default()
+                })
+                .sides(Edges {
+                    top: false,
+                    ..Edges::all(true)
+                })
+                .paint(peek)
+        })
 }
 
 /// The notification center window.

@@ -268,12 +268,13 @@ The parts inside them:
 | `dock_line`, `dock_indicator_pill`, `dock_indicator_bar`, `dock_lift`, `dock_hidden_strip` | `1`, `2`, `5`, `2`, `2` | 0-500 | the dock |
 | `dock_menu_header_height`, `dock_menu_header_inset`, `dock_handle_length` | `10`, `3`, `12` | 0-500 | the dock menu |
 | `menu_row_inset`, `menu_min_width` | `3`, `45` | 0-500 | menus |
-| `tooltip_anchor_gap`, `tooltip_window_edge`, `popover_offset`, `panel_enter` | `2`, `1`, `1`, `1` | 0-500 | tooltips, popovers and panels |
+| `tooltip_anchor_gap`, `tooltip_window_edge`, `popover_offset` | `2`, `1`, `1` | 0-500 | tooltips and popovers |
+| `panel_enter` | `1` | 0-500 | how far a panel, menu, OSD or launcher row rises as it enters, and the bell count pops |
 | `scrollbar_thickness`, `fade_width` | `2`, `12` | 0-500 | scroll areas |
 | `control_xsmall`, `control_small`, `control_medium`, `control_large`, `control_xlarge` | `5`, `6`, `7`, `8`, `9` | 0-500 | control heights |
 | `dot`, `accent_bar`, `accent_line` | `2`, `4`, `0.5` | 0-500 | indicators |
 | `caret_height`, `query_caret_height`, `text_field_width` | `4`, `6`, `55` | 0-500 | text fields |
-| `modal_width`, `sheet_width`, `sheet_height`, `toast_min_width` | `105`, `90`, `75`, `70` | 0-500 | modals, sheets and toasts |
+| `modal_width`, `sheet_width`, `sheet_height` | `105`, `90`, `75` | 0-500 | modals and sheets |
 | `track_thickness`, `meter_length`, `slider_thumb`, `slider_height` | `1`, `10`, `3`, `4` | 0-500 | sliders and meters |
 | `switch_width`, `switch_height`, `switch_small_width`, `switch_small_height` | `9`, `5`, `7`, `4` | 0-500 | switches |
 | `skeleton_width`, `skeleton_height`, `skeleton_line_height` | `30`, `4`, `3` | 0-500 | loading skeletons |

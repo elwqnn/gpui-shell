@@ -221,39 +221,43 @@ struct Toasts;
 
 impl Render for Toasts {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        v_flex()
-            .gap(Spacing::Large.pixels())
-            .children(
-                [
-                    (
-                        Level::Accent,
-                        "Update ready",
-                        "Version 0.9 installs on restart.",
-                    ),
-                    (Level::Success, "Saved", "Your changes were saved."),
-                    (Level::Warning, "Battery at 15%", "Plug in soon."),
-                    (Level::Error, "Sync failed", "Check the network and retry."),
-                ]
-                .map(|(severity, title, body)| {
-                    Notification::new(severity, title)
-                        .description(body)
-                        .on_dismiss(|_, _, _| {})
-                }),
-            )
-            .child(div().w(popup_window_width()).child(popup_stack(
-                [NotificationPopup {
+        let toast = |id, level, summary: &str, body: &str| NotificationPopup {
+            item: NotificationItem {
+                level,
+                ..item(id, "System", None, "now", summary, body)
+            },
+            compact: true,
+            expiry: Some(0.7),
+            leaving: false,
+        };
+        div().w(popup_window_width()).child(popup_stack(
+            [
+                toast(
+                    1,
+                    Level::Accent,
+                    "Update ready",
+                    "Version 0.9 installs on restart.",
+                ),
+                toast(
+                    2,
+                    Level::Error,
+                    "Sync failed",
+                    "Check the network and retry.",
+                ),
+                NotificationPopup {
                     item: signal("14:31"),
                     compact: true,
                     expiry: Some(0.7),
                     leaving: false,
-                }],
-                0,
-                cx,
-            )))
+                },
+            ],
+            0,
+            cx,
+        ))
     }
 }
 
-/// A toast card per severity, then a shell popup at rest.
+/// The shell popup card, the one toast: plain, critical and with actions.
 pub fn toast(_: &mut Window, cx: &mut App) -> AnyView {
     cx.new(|_| Toasts).into()
 }

@@ -2,6 +2,7 @@
 //! builders at a scale on a thumbnail screen, so a preview has no look of
 //! its own. Only the thumbnail's sizes, held legible, are decided here.
 
+use crate::patterns::surface::well;
 use gpui::{AnyElement, App, Div, Pixels, SharedString, div, prelude::*, px};
 
 use super::bar::parts;
@@ -32,10 +33,9 @@ pub fn screen(cx: &App) -> Div {
         .relative()
         .w(px(SCREEN_WIDTH))
         .h(px(SCREEN_HEIGHT))
-        .rounded(Radius::Large.pixels())
+        .map(|screen| well(screen, cx))
         .border(border_width())
         .border_color(colors.border)
-        .bg(colors.background)
         .overflow_hidden()
 }
 
