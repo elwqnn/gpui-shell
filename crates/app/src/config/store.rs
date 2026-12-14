@@ -38,6 +38,9 @@ struct Pending {
 
 static PENDING: Mutex<Vec<Pending>> = Mutex::new(Vec::new());
 static EDITS: LazyLock<Latest> = LazyLock::new(Latest::new);
+/// One save at a time, each taking `PENDING` once it holds this, so an older
+/// snapshot never lands over a newer one.
+static SAVING: Mutex<()> = Mutex::new(());
 
 fn pending_lock() -> MutexGuard<'static, Vec<Pending>> {
     PENDING.lock().unwrap_or_else(PoisonError::into_inner)
@@ -94,20 +97,15 @@ pub fn has_pending() -> bool {
 /// forget them. A failed write keeps them pending and says so in a sticky
 /// notification; the live config is already what the user asked for.
 pub fn save(cx: &mut App) {
-    let snapshot = pending_lock().clone();
-    if snapshot.is_empty() {
+    if !has_pending() {
         return;
     }
 
     cx.spawn(async move |cx| {
-        let edits: Vec<Edit> = snapshot.iter().map(|p| p.edit.clone()).collect();
-        let result = cx.background_spawn(async move { write(&edits) }).await;
+        let result = cx.background_spawn(async { write_pending() }).await;
 
         cx.update(|cx| match result {
             Ok(()) => {
-                // Edits applied while the write ran are not in the file yet.
-                let written: Vec<Ticket> = snapshot.iter().map(|p| p.seq).collect();
-                pending_lock().retain(|p| !written.contains(&p.seq));
                 AppState::notification(cx).clear_local(LocalSlot::ConfigWriteError);
                 ConfigSignals::publish(cx);
             }
@@ -128,6 +126,20 @@ pub fn save(cx: &mut App) {
 pub fn discard(cx: &mut App) {
     pending_lock().clear();
     Config::reload(cx);
+}
+
+fn write_pending() -> anyhow::Result<()> {
+    let _saving = SAVING.lock().unwrap_or_else(PoisonError::into_inner);
+    let snapshot = pending_lock().clone();
+    if snapshot.is_empty() {
+        return Ok(());
+    }
+    let edits: Vec<Edit> = snapshot.iter().map(|p| p.edit.clone()).collect();
+    write(&edits)?;
+    // Edits applied while the write ran are not in the file yet.
+    let written: Vec<Ticket> = snapshot.iter().map(|p| p.seq).collect();
+    pending_lock().retain(|p| !written.contains(&p.seq));
+    Ok(())
 }
 
 fn write(edits: &[Edit]) -> anyhow::Result<()> {

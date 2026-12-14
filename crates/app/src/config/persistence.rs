@@ -1,4 +1,6 @@
-use std::fs;
+use std::fs::{self, OpenOptions};
+use std::io::Write;
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, anyhow};
@@ -94,7 +96,21 @@ pub(super) fn write_atomic(path: &Path, text: &str) -> anyhow::Result<()> {
     // Recorded before the rename, so the watcher never sees the file first.
     FileWatcher::writing(path, text);
     let tmp = path.with_extension("toml.tmp");
-    let result = fs::write(&tmp, text)
+    // The new file takes the old one's mode, so a private file stays private.
+    let old = fs::metadata(path).ok().map(|meta| meta.permissions());
+    let result = OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(old.as_ref().map_or(0o666, |old| old.mode() & 0o7777))
+        .open(&tmp)
+        .and_then(|mut file| {
+            // Past the umask, and over a tmp file left by a crash.
+            if let Some(old) = old {
+                file.set_permissions(old)?;
+            }
+            file.write_all(text.as_bytes())
+        })
         .with_context(|| format!("Failed to write file: {}", tmp.display()))
         .and_then(|()| {
             fs::rename(&tmp, path).with_context(|| {
@@ -143,6 +159,22 @@ mod tests {
         assert_eq!(fs::read_to_string(&target).unwrap(), "new = 2");
         assert_eq!(entries(&links), ["config.toml"]);
         assert_eq!(entries(&dotfiles), ["config.toml"]);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_private_file_stays_private() {
+        let dir = scratch("mode");
+        let path = dir.join("config.toml");
+        fs::write(&path, "old = 1").unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+
+        write_atomic(&path, "new = 2").unwrap();
+
+        let mode = fs::metadata(&path).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+        assert_eq!(fs::read_to_string(&path).unwrap(), "new = 2");
+        assert_eq!(entries(&dir), ["config.toml"]);
         fs::remove_dir_all(&dir).unwrap();
     }
 
