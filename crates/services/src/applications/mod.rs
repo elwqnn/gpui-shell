@@ -5,7 +5,7 @@
 
 pub mod icons;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io;
 use std::path::PathBuf;
@@ -178,15 +178,20 @@ fn scan_applications() -> Vec<Application> {
     scan_dirs(get_application_dirs())
 }
 
-/// `dirs` in priority order: the first entry of a name wins.
+/// `dirs` in priority order: the first file of a desktop file id decides, so a
+/// user copy with `Hidden` or `NoDisplay` hides the system entry; then the
+/// first entry of a name wins.
 fn scan_dirs(dirs: Vec<PathBuf>) -> Vec<Application> {
+    let mut ids = HashSet::new();
     let mut seen = HashMap::new();
 
     for dir in dirs {
         if let Ok(entries) = fs::read_dir(&dir) {
             for entry in entries.flatten() {
                 let path = entry.path();
+                // Not recursive, so the file name is the whole id.
                 if path.extension().map(|e| e == "desktop").unwrap_or(false)
+                    && ids.insert(entry.file_name())
                     && let Some(app) = parse_desktop_file(&path)
                 {
                     // Use name as key to deduplicate (user entries override system)
@@ -472,6 +477,31 @@ mod tests {
         let apps = scan_dirs(vec![user, system]);
         assert_eq!(apps.len(), 1);
         assert_eq!(apps[0].exec, "mine");
+
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn a_hidden_user_entry_masks_the_system_one() {
+        let root = std::env::temp_dir().join(format!("gpuishell-mask-{}", std::process::id()));
+        let (user, system) = (root.join("user"), root.join("system"));
+        std::fs::create_dir_all(&user).unwrap();
+        std::fs::create_dir_all(&system).unwrap();
+        std::fs::write(user.join("a.desktop"), "[Desktop Entry]\nHidden=true\n").unwrap();
+        std::fs::write(user.join("b.desktop"), "[Desktop Entry]\nNoDisplay=true\n").unwrap();
+        for id in ["a", "b", "c"] {
+            std::fs::write(
+                system.join(format!("{id}.desktop")),
+                format!("[Desktop Entry]\nName={id}\nExec={id}\n"),
+            )
+            .unwrap();
+        }
+
+        let apps = scan_dirs(vec![user, system]);
+        assert_eq!(
+            apps.iter().map(|a| a.exec.as_str()).collect::<Vec<_>>(),
+            ["c"]
+        );
 
         std::fs::remove_dir_all(&root).unwrap();
     }
