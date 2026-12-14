@@ -101,10 +101,10 @@ pub fn menu_row(_: &mut Window, cx: &mut App) -> AnyView {
     story(cx, |_, cx| {
         let checks = [
             ("none", MenuCheck::None),
-            ("check", MenuCheck::Check),
-            ("radio", MenuCheck::Radio),
-            ("radio-off", MenuCheck::RadioOff),
-            ("off", MenuCheck::Off),
+            ("check", MenuCheck::Check(ToggleState::Selected)),
+            ("radio", MenuCheck::Radio(ToggleState::Selected)),
+            ("radio-off", MenuCheck::Radio(ToggleState::Unselected)),
+            ("off", MenuCheck::Check(ToggleState::Unselected)),
         ];
         let column = |state: &'static str, selected: bool, disabled: bool| {
             stage(
@@ -150,7 +150,7 @@ pub fn menu_row(_: &mut Window, cx: &mut App) -> AnyView {
                             )
                             .child(
                                 MenuRow::new("shortcut", "New window")
-                                    .check(MenuCheck::Check)
+                                    .check(MenuCheck::Check(ToggleState::Selected))
                                     .shortcut("ctrl N"),
                             ),
                     ),

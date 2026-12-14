@@ -55,7 +55,7 @@ impl Appearance {
 }
 
 /// A shell surface with its own `tokens.surface` opacity.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, strum::EnumIter)]
 pub enum Surface {
     Bar,
     Launcher,
@@ -64,6 +64,32 @@ pub enum Surface {
     Notification,
     Dock,
     Frame,
+}
+
+impl SurfaceTokens {
+    /// `surface`'s own entry; an unset frame matches the bar it extends.
+    pub fn entry(&self, surface: Surface) -> Option<f32> {
+        match surface {
+            Surface::Bar => self.bar,
+            Surface::Launcher => self.launcher,
+            Surface::Panel => self.panel,
+            Surface::Osd => self.osd,
+            Surface::Notification => self.notification,
+            Surface::Dock => self.dock,
+            Surface::Frame => self.frame.or(self.bar),
+        }
+    }
+
+    /// An entry, or the shell-wide opacity when unset. The one place the
+    /// `0.0..=1.0` clamp lives.
+    fn resolve(&self, entry: Option<f32>) -> f32 {
+        entry.unwrap_or(self.opacity).clamp(0.0, 1.0)
+    }
+
+    /// The opacity `surface` draws at.
+    pub fn of(&self, surface: Surface) -> f32 {
+        self.resolve(self.entry(surface))
+    }
 }
 
 /// The active theme, stored as a gpui [`Global`].
@@ -205,7 +231,7 @@ impl Theme {
 
     /// The fill of a shell surface (bar, panel, launcher, OSD, popup, dock):
     /// the surface background at `opacity`, or at the theme's own opacity when
-    /// a surface sets none. The one place the `0.0..=1.0` clamp lives.
+    /// a surface sets none.
     pub fn surface(&self, opacity: Option<f32>) -> Hsla {
         self.colors
             .surface_background
@@ -214,22 +240,12 @@ impl Theme {
 
     /// The fill of `surface` from its own `tokens.surface` entry.
     pub fn surface_for(&self, surface: Surface) -> Hsla {
-        let s = &self.tokens.surface;
-        self.surface(match surface {
-            Surface::Bar => s.bar,
-            Surface::Launcher => s.launcher,
-            Surface::Panel => s.panel,
-            Surface::Osd => s.osd,
-            Surface::Notification => s.notification,
-            Surface::Dock => s.dock,
-            // An unset frame matches the bar it extends.
-            Surface::Frame => s.frame.or(s.bar),
-        })
+        self.surface(self.tokens.surface.entry(surface))
     }
 
     /// The opacity [`surface`](Self::surface) would use.
     pub fn surface_opacity(&self, opacity: Option<f32>) -> f32 {
-        opacity.unwrap_or(self.opacity()).clamp(0.0, 1.0)
+        self.tokens.surface.resolve(opacity)
     }
 
     /// The resolved semantic tokens.
@@ -373,7 +389,22 @@ impl StoredTheme {
         file.text.base_size = file.text.base_size.or(self.font_size);
         file.radius.scale = file.radius.scale.or(self.radius_scale);
         file.surface.opacity = file.surface.opacity.or(self.opacity);
+        file.size.inspector_room = None;
         file
+    }
+
+    /// Keys still read but no longer used, for the log and `--validate`.
+    pub fn retired(&self) -> Vec<String> {
+        self.tokens
+            .size
+            .inspector_room
+            .map(|_| {
+                "tokens.size.inspector_room is retired and ignored, and dropped on the next \
+                 theme save: the inspector's room follows launcher_height"
+                    .to_string()
+            })
+            .into_iter()
+            .collect()
     }
 
     /// The token values out of range, for `--validate`.
@@ -383,6 +414,9 @@ impl StoredTheme {
 
     pub fn into_theme(self) -> Theme {
         let file = self.token_file();
+        for note in self.retired() {
+            tracing::warn!("theme.toml: {note}");
+        }
         let mut theme = match schemes::retired_palette(&self.name) {
             Some(retired) if retired == self.base16 => {
                 tracing::warn!(
@@ -513,6 +547,14 @@ mod tests {
         assert_eq!(restored.radius_scale(), 0.0);
         assert_eq!(restored.opacity(), 0.8);
         assert!(!restored.animations);
+    }
+
+    #[test]
+    fn a_retired_token_still_loads_and_is_dropped() {
+        let stored: StoredTheme =
+            toml::from_str("[tokens.size]\ninspector_room = 146.0\n").unwrap();
+        assert_eq!(stored.retired().len(), 1);
+        assert_eq!(stored.token_file(), TokensPartial::default());
     }
 
     #[test]

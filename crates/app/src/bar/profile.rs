@@ -31,6 +31,7 @@ pub fn current_index(bar: &BarConfig, tokens: &Tokens) -> usize {
 }
 
 /// The profile `bar` and `tokens` are in, if any.
+#[cfg(test)]
 pub fn current(bar: &BarConfig, tokens: &Tokens) -> Option<&'static Profile> {
     ui::profiles().get(current_index(bar, tokens))
 }

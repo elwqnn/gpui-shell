@@ -24,6 +24,7 @@ use ui::IconName;
 
 use self::schema::{ConfigPath, Field};
 use self::section_page::SectionPage;
+pub(crate) use self::sections::profile_field;
 use crate::config::Config;
 use crate::launcher::page::{Descriptor, Module, Page, Search};
 

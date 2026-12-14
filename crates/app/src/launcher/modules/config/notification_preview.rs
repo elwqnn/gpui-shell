@@ -72,7 +72,6 @@ pub fn notification_preview(path: &ConfigPath<NotificationConfig>, cx: &App) -> 
     screen = hit_zones(
         screen,
         "notification-preview",
-        &NotificationPopupPosition::ALL,
         position,
         corner_zone,
         move |position, cx| {
@@ -89,12 +88,7 @@ pub fn notification_preview(path: &ConfigPath<NotificationConfig>, cx: &App) -> 
 
     captioned(
         screen,
-        format!(
-            "{} · {:.0} × {:.0} px",
-            position.label(),
-            popup_width,
-            popup_height
-        ),
+        format!("{} · {:.0} × {:.0} px", position, popup_width, popup_height),
     )
 }
 

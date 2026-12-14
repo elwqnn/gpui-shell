@@ -4,12 +4,13 @@ use std::time::{Duration, Instant};
 
 use gpui::{App, AppContext, Context};
 use services::{ServiceMode, ServiceStatus};
-use ui::{Color, IconName, format};
+use ui::{IconName, format};
 
 use crate::config::State;
 use crate::launcher::action::{Action, ActionPanel, Outcome};
 use crate::launcher::content::{
     Content, EmptyView, Fact, Hero, Inspector, Item, Lead, List, Meta, Section, action_rows,
+    option_mark,
 };
 use crate::launcher::modules::config::schema::Field;
 use crate::launcher::page::{Descriptor, LauncherPage, Module, ModuleMeta, Page};
@@ -325,13 +326,9 @@ impl ServicePage {
     }
 
     fn row(&self, service: &ServiceInfo, action: ServiceAction, cx: &Context<Self>) -> Item {
-        let current = action == ServiceAction::SetMode(service.mode);
-        let lead = match action {
-            ServiceAction::SetMode(_) if current => {
-                Lead::Glyph(IconName::GlyphCircle, Some(Color::Accent))
-            }
-            ServiceAction::SetMode(_) => Lead::glyph(IconName::GlyphRing),
-            _ => Lead::from(action.icon()),
+        let (lead, meta) = match action {
+            ServiceAction::SetMode(mode) => option_mark(mode == service.mode),
+            _ => (Lead::from(action.icon()), None),
         };
         let mut item = Item::new(action.label(), action.label())
             .icon(lead)
@@ -354,8 +351,8 @@ impl ServicePage {
         if let ServiceAction::SetMode(_) = action {
             item = item.subtitle(action.description(self.name));
         }
-        if current {
-            item = item.meta(Meta::text("current").accent());
+        if let Some(meta) = meta {
+            item = item.meta(meta);
         }
         item
     }

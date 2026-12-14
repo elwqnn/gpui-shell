@@ -24,7 +24,7 @@ use crate::components::label::{Label, LabelCommon};
 use crate::components::popover::Popover;
 use crate::components::section_label::SectionLabel;
 use crate::components::stack::{h_flex, v_flex};
-use crate::traits::{ClickHandler, DismissHandler};
+use crate::traits::{ClickHandler, DismissHandler, ToggleState};
 
 // -----------------------------------------------------------------------
 // Actions
@@ -373,14 +373,13 @@ impl Render for Menu {
 // MenuRow
 // -----------------------------------------------------------------------
 
+/// A row's mark, in the [`ToggleState`] a `Checkbox` or `Radio` reads.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum MenuCheck {
     #[default]
     None,
-    Check,
-    Radio,
-    RadioOff,
-    Off,
+    Check(ToggleState),
+    Radio(ToggleState),
 }
 
 /// The inset of a menu row's content; dividers between rows align to it.
@@ -483,10 +482,13 @@ impl RenderOnce for MenuRow {
         let tone = |color: Color| if dimmed { Color::Disabled } else { color };
         let mark = match self.check {
             MenuCheck::None => None,
-            MenuCheck::Check => Some((IconName::Check, Color::Accent)),
-            MenuCheck::Radio => Some((IconName::CheckCircle, Color::Accent)),
-            MenuCheck::RadioOff => Some((IconName::Circle, Color::Muted)),
-            MenuCheck::Off => Some((IconName::Square, Color::Disabled)),
+            MenuCheck::Check(ToggleState::Selected) => Some((IconName::Check, Color::Accent)),
+            MenuCheck::Check(ToggleState::Indeterminate) => Some((IconName::Dash, Color::Accent)),
+            MenuCheck::Check(ToggleState::Unselected) => Some((IconName::Square, Color::Disabled)),
+            MenuCheck::Radio(state) if state.selected() => {
+                Some((IconName::CheckCircle, Color::Accent))
+            }
+            MenuCheck::Radio(_) => Some((IconName::Circle, Color::Muted)),
         };
 
         let row = h_flex()

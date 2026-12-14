@@ -8,7 +8,19 @@ use super::modules::{
 };
 
 /// Bar screen position.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Default,
+    Serialize,
+    Deserialize,
+    strum::Display,
+    strum::EnumIter,
+    strum::IntoStaticStr,
+)]
 #[serde(rename_all = "lowercase")]
 pub enum BarPosition {
     /// Left edge of the screen.
@@ -23,17 +35,6 @@ pub enum BarPosition {
 }
 
 impl BarPosition {
-    pub const ALL: [Self; 4] = [Self::Left, Self::Right, Self::Top, Self::Bottom];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Left => "Left",
-            Self::Right => "Right",
-            Self::Top => "Top",
-            Self::Bottom => "Bottom",
-        }
-    }
-
     #[inline(always)]
     pub fn is_vertical(self) -> bool {
         matches!(self, Self::Left | Self::Right)
@@ -372,16 +373,10 @@ mod tests {
         assert_eq!(rounded.end[2].names().len(), 2);
     }
 
-    /// `Frame` is read for old files but no longer offered: the frame is
-    /// its own section.
+    /// Old configs still say `style = "frame"`.
     #[test]
-    fn position_and_style_catalogues_are_complete() {
-        assert_eq!(BarPosition::ALL.len(), 4);
-        assert_eq!(BarStyle::ALL.len(), 3);
-        assert!(!BarStyle::ALL.contains(&BarStyle::Frame));
-        assert!(BarPosition::ALL.iter().all(|p| !p.label().is_empty()));
-        assert!(BarStyle::ALL.iter().all(|s| !s.label().is_empty()));
-        let legacy: BarConfig = toml::from_str("style = \"frame\"").expect("still parses");
-        assert_eq!(legacy.style, BarStyle::Frame);
+    fn the_legacy_frame_style_parses() {
+        let bar: BarConfig = toml::from_str("style = \"frame\"").expect("bar config parses");
+        assert_eq!(bar.style, BarStyle::Frame);
     }
 }

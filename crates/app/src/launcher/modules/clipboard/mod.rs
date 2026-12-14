@@ -1,5 +1,7 @@
 use std::time::{Duration, SystemTime};
 
+use strum::IntoEnumIterator;
+
 use gpui::{App, AppContext, Context, Rgba, SharedString};
 use services::{
     ClipContent, ClipEntry, ClipboardCommand, ClipboardData, ManagedService, ServiceMode,
@@ -9,7 +11,7 @@ use ui::{IconName, format};
 
 use crate::launcher::action::{Action, ActionPanel, Outcome};
 use crate::launcher::content::{
-    Content, EmptyView, Facet, Facets, Hero, Inspector, Item, Lead, List, Meta, Related,
+    Content, EmptyView, Facets, Filter, Hero, Inspector, Item, Lead, List, Meta, Related,
     RelatedRow, Section, action_rows,
 };
 use crate::launcher::modules::config::schema::Field;
@@ -65,46 +67,26 @@ fn preview(meta: &ModuleMeta, cx: &App) -> Inspector {
         .related(Related::new("Last copied").rows(rows))
 }
 
-#[derive(Clone, Copy, PartialEq)]
-enum Filter {
-    All,
+/// What a clipboard facet narrows to.
+#[derive(Clone, Copy, PartialEq, strum::IntoStaticStr, strum::EnumIter)]
+enum Kind {
     Text,
     Images,
 }
 
-impl Filter {
-    const ALL: [Filter; 3] = [Filter::All, Filter::Text, Filter::Images];
-
-    fn value(self) -> &'static str {
-        match self {
-            Filter::All => "all",
-            Filter::Text => "text",
-            Filter::Images => "images",
+impl Kind {
+    fn of(entry: &ClipEntry) -> Self {
+        match entry.content {
+            ClipContent::Image { .. } => Kind::Images,
+            ClipContent::Text(_) | ClipContent::Files(_) => Kind::Text,
         }
-    }
-
-    fn title(self) -> &'static str {
-        match self {
-            Filter::All => "All",
-            Filter::Text => "Text",
-            Filter::Images => "Images",
-        }
-    }
-
-    fn keeps(self, entry: &ClipEntry) -> bool {
-        matches!(
-            (self, &entry.content),
-            (Filter::All, _)
-                | (Filter::Text, ClipContent::Text(_) | ClipContent::Files(_))
-                | (Filter::Images, ClipContent::Image { .. })
-        )
     }
 }
 
 pub struct ClipboardModule {
     clips: Watched<ClipboardData>,
     status: ServiceStatus,
-    filter: Filter,
+    filter: Filter<Kind>,
 }
 
 impl ClipboardModule {
@@ -137,24 +119,16 @@ impl ClipboardModule {
     }
 
     fn facets(&self, cx: &Context<Self>) -> Facets {
-        Facets::new(self.filter.value(), cx, |this, value, _, cx| {
-            if let Some(filter) = Filter::ALL
-                .into_iter()
-                .find(|f| f.value() == value.as_ref())
-            {
+        let entries = &self.clips.entries;
+        self.filter.facets(
+            Kind::iter(),
+            |filter| entries.iter().filter(|e| filter.keeps(Kind::of(e))).count(),
+            cx,
+            |this, filter, cx| {
                 this.filter = filter;
                 cx.notify();
-            }
-        })
-        .items(Filter::ALL.into_iter().map(|filter| {
-            let count = self
-                .clips
-                .entries
-                .iter()
-                .filter(|e| filter.keeps(e))
-                .count();
-            Facet::new(filter.value(), filter.title(), count)
-        }))
+            },
+        )
     }
 }
 
@@ -194,7 +168,7 @@ impl LauncherPage for ClipboardModule {
         };
         let owner = cx.entity_id();
         let mut list = List::new()
-            .grid(self.filter == Filter::Images)
+            .grid(self.filter == Filter::Only(Kind::Images))
             .placeholder("Search clipboard…")
             .unit("clip")
             .loading(self.status == ServiceStatus::Initializing)
@@ -206,8 +180,17 @@ impl LauncherPage for ClipboardModule {
                 .clips
                 .entries
                 .iter()
-                .filter(|entry| self.filter.keeps(entry) && day(entry.copied_at) == section)
-                .map(|entry| item(entry, owner, self.filter == Filter::Images, SEARCHED_CHARS));
+                .filter(|entry| {
+                    self.filter.keeps(Kind::of(entry)) && day(entry.copied_at) == section
+                })
+                .map(|entry| {
+                    item(
+                        entry,
+                        owner,
+                        self.filter == Filter::Only(Kind::Images),
+                        SEARCHED_CHARS,
+                    )
+                });
             list = list.section(Section::new(section).items(items));
         }
         list

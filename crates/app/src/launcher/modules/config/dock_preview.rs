@@ -90,7 +90,6 @@ pub fn dock_preview(path: &ConfigPath<DockConfig>, cx: &App) -> AnyElement {
     screen = hit_zones(
         screen,
         "dock-preview",
-        &BarPosition::ALL,
         position,
         bar_zone,
         move |position, cx| {
@@ -106,18 +105,15 @@ pub fn dock_preview(path: &ConfigPath<DockConfig>, cx: &App) -> AnyElement {
     );
 
     let shape = match (dock.style, dock.stretch) {
-        (style, false) => style.label().to_string(),
-        (style, true) => format!("{}, stretched", style.label()),
+        (style, false) => style.to_string(),
+        (style, true) => format!("{style}, stretched"),
     };
     let behaviour = if dock.reserve_space {
         "Reserves its space"
     } else {
-        dock.visibility.label()
+        dock.visibility.into()
     };
-    captioned(
-        screen,
-        format!("{} · {shape} · {behaviour}", position.label()),
-    )
+    captioned(screen, format!("{position} · {shape} · {behaviour}"))
 }
 
 /// Stretch `layer` along `position`'s edge, `offset` in from it, so its

@@ -168,8 +168,14 @@ impl<A> Inspector<A> {
         if self.subtitle.is_some() {
             title += Spacing::XSmall.pixels() + TextRole::Body.line_pixels();
         }
-        // The inspector's content height, less its padding.
-        (dimension(|s| s.inspector_room) - title).as_f32() - hero
+        // The launcher less its query and act rows, the inspector's padding and
+        // four borders: the rows already hold their rules, but four keeps the old 584 px.
+        let room = dimension(|s| s.launcher_height)
+            - dimension(|s| s.launcher_query_height)
+            - dimension(|s| s.launcher_act_height)
+            - border_width() * 4.
+            - Spacing::XLarge.pixels() * 2.;
+        ((room - title).as_f32() - hero).max(0.)
     }
 
     /// Height left under the facts: 4 facts leave room for 3 related rows.

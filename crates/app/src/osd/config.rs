@@ -3,7 +3,19 @@
 use serde::{Deserialize, Serialize};
 
 /// OSD screen position.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Default,
+    Serialize,
+    Deserialize,
+    strum::Display,
+    strum::EnumIter,
+    strum::IntoStaticStr,
+)]
 #[serde(rename_all = "lowercase")]
 pub enum OsdPosition {
     Top,
@@ -11,19 +23,6 @@ pub enum OsdPosition {
     Left,
     #[default]
     Right,
-}
-
-impl OsdPosition {
-    pub const ALL: [Self; 4] = [Self::Top, Self::Bottom, Self::Left, Self::Right];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Top => "Top",
-            Self::Bottom => "Bottom",
-            Self::Left => "Left",
-            Self::Right => "Right",
-        }
-    }
 }
 
 /// OSD configuration.

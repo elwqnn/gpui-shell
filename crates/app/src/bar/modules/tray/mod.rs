@@ -36,7 +36,7 @@ pub const fn descriptor() -> BarWidgetDescriptor {
         },
         |cx| boxed(cx, Tray::new),
     )
-    .settings(|_| Field::token("Systray icon size", token!(size.tray_icon)).range(4.0, 200.0))
+    .settings(|_| Field::token("Systray icon size", token!(size.tray_icon)))
 }
 
 /// A tray pixmap turned into an image GPUI can draw, kept across renders.

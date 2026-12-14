@@ -116,7 +116,7 @@ impl LayoutPage {
                 bar.start.len(),
                 bar.center.len(),
                 bar.end.len(),
-                bar.style.label()
+                bar.style
             ))
             .fact("Slot", slot.label())
             .fact(

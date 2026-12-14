@@ -2,6 +2,7 @@ use std::rc::Rc;
 
 use gpui::{App, AppContext, Context, SharedString, Window};
 pub use ui::patterns::{Fact, Hero, Lead, Meta};
+use ui::{Color, IconName};
 
 use super::action::{Action, ActionPanel};
 
@@ -9,6 +10,19 @@ pub type Inspector = ui::patterns::Inspector<Action>;
 type Inspect = Rc<dyn Fn(&App) -> Inspector>;
 pub type Related = ui::patterns::Related<Action>;
 pub type RelatedRow = ui::patterns::RelatedRow<Action>;
+
+/// The radio mark of an option: filled and "current" while chosen, a ring
+/// otherwise. Every "current option" list draws it.
+pub fn option_mark(current: bool) -> (Lead, Option<Meta>) {
+    if current {
+        (
+            Lead::Glyph(IconName::GlyphCircle, Some(Color::Accent)),
+            Some(Meta::text("current").accent()),
+        )
+    } else {
+        (Lead::glyph(IconName::GlyphRing), None)
+    }
+}
 
 #[derive(Clone, Default)]
 pub(super) struct Chrome {
@@ -383,6 +397,58 @@ impl Facets {
         }
         let next = (self.selected() as isize + step).rem_euclid(len) as usize;
         Some(self.items[next].value.clone())
+    }
+}
+
+/// A facet chip set over `T`: everything, or one `T`.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub enum Filter<T> {
+    #[default]
+    All,
+    Only(T),
+}
+
+impl<T: Copy + PartialEq + Into<&'static str> + 'static> Filter<T> {
+    pub fn keeps(self, value: T) -> bool {
+        match self {
+            Filter::All => true,
+            Filter::Only(wanted) => wanted == value,
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Filter::All => "All",
+            Filter::Only(value) => value.into(),
+        }
+    }
+
+    /// "All" then a chip per option, counted by `count`; a pick goes to `set`.
+    pub fn facets<V: 'static>(
+        self,
+        options: impl IntoIterator<Item = T>,
+        count: impl Fn(Self) -> usize,
+        cx: &Context<V>,
+        set: impl Fn(&mut V, Self, &mut Context<V>) + 'static,
+    ) -> Facets {
+        // Each chip's value is its index, so a pick needs no label lookup.
+        let mut selected = 0;
+        let (filters, items): (Vec<Self>, Vec<Facet>) = std::iter::once(Filter::All)
+            .chain(options.into_iter().map(Filter::Only))
+            .enumerate()
+            .map(|(i, f)| {
+                if f == self {
+                    selected = i;
+                }
+                (f, Facet::new(i.to_string(), f.label(), count(f)))
+            })
+            .unzip();
+        Facets::new(selected.to_string(), cx, move |page, value, _, cx| {
+            if let Some(&filter) = value.parse().ok().and_then(|i: usize| filters.get(i)) {
+                set(page, filter, cx);
+            }
+        })
+        .items(items)
     }
 }
 

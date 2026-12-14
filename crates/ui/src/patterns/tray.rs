@@ -8,12 +8,10 @@ use crate::{Divider, EmptyState, MenuCheck, MenuRow, Spacing, dimension, menu_ro
 
 /// The mark of a DBusMenu `toggle-type` and `toggle-state`.
 pub fn menu_check(toggle_type: Option<&str>, toggle_state: Option<i32>) -> MenuCheck {
-    let checked = toggle_state == Some(1);
-    match (toggle_type, checked) {
-        (Some("checkmark"), true) => MenuCheck::Check,
-        (Some("checkmark"), false) => MenuCheck::Off,
-        (Some("radio"), true) => MenuCheck::Radio,
-        (Some("radio"), false) => MenuCheck::RadioOff,
+    let state = (toggle_state == Some(1)).into();
+    match toggle_type {
+        Some("checkmark") => MenuCheck::Check(state),
+        Some("radio") => MenuCheck::Radio(state),
         _ => MenuCheck::None,
     }
 }
@@ -84,13 +82,26 @@ impl RenderOnce for TrayMenu {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ToggleState;
 
     #[test]
     fn unchecked_radio_is_a_circle_and_unchecked_check_a_square() {
-        assert_eq!(menu_check(Some("checkmark"), Some(1)), MenuCheck::Check);
-        assert_eq!(menu_check(Some("checkmark"), Some(0)), MenuCheck::Off);
-        assert_eq!(menu_check(Some("radio"), Some(1)), MenuCheck::Radio);
-        assert_eq!(menu_check(Some("radio"), None), MenuCheck::RadioOff);
+        assert_eq!(
+            menu_check(Some("checkmark"), Some(1)),
+            MenuCheck::Check(ToggleState::Selected)
+        );
+        assert_eq!(
+            menu_check(Some("checkmark"), Some(0)),
+            MenuCheck::Check(ToggleState::Unselected)
+        );
+        assert_eq!(
+            menu_check(Some("radio"), Some(1)),
+            MenuCheck::Radio(ToggleState::Selected)
+        );
+        assert_eq!(
+            menu_check(Some("radio"), None),
+            MenuCheck::Radio(ToggleState::Unselected)
+        );
         assert_eq!(menu_check(None, Some(1)), MenuCheck::None);
     }
 

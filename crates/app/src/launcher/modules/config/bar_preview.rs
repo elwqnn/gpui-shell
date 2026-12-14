@@ -31,7 +31,6 @@ pub fn bar_preview(path: &ConfigPath<BarConfig>, cx: &App) -> AnyElement {
     screen = hit_zones(
         screen,
         "bar-preview",
-        &BarPosition::ALL,
         bar.position,
         bar_zone,
         move |position, cx| {
@@ -40,10 +39,7 @@ pub fn bar_preview(path: &ConfigPath<BarConfig>, cx: &App) -> AnyElement {
         cx,
     );
 
-    preview::captioned(
-        screen,
-        format!("{} · {}", bar.position.label(), bar.style.label()),
-    )
+    preview::captioned(screen, format!("{} · {}", bar.position, bar.style))
 }
 
 pub fn bar_zone(position: BarPosition) -> Zone {

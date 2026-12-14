@@ -6,32 +6,30 @@ use ui::{IconName, IconSource};
 use crate::config::icon::{self, ConfigIcon};
 
 /// Notification popup screen position.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Default,
+    Serialize,
+    Deserialize,
+    strum::Display,
+    strum::EnumIter,
+    strum::IntoStaticStr,
+)]
 #[serde(rename_all = "kebab-case")]
 pub enum NotificationPopupPosition {
+    #[strum(to_string = "Top left")]
     TopLeft,
     #[default]
+    #[strum(to_string = "Top right")]
     TopRight,
+    #[strum(to_string = "Bottom left")]
     BottomLeft,
+    #[strum(to_string = "Bottom right")]
     BottomRight,
-}
-
-impl NotificationPopupPosition {
-    pub const ALL: [Self; 4] = [
-        Self::TopLeft,
-        Self::TopRight,
-        Self::BottomLeft,
-        Self::BottomRight,
-    ];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::TopLeft => "Top left",
-            Self::TopRight => "Top right",
-            Self::BottomLeft => "Bottom left",
-            Self::BottomRight => "Bottom right",
-        }
-    }
 }
 
 /// Notification module configuration.

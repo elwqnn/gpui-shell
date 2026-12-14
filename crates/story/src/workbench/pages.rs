@@ -208,18 +208,7 @@ impl Render for ShellPage {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = cx.theme().colors();
         let surface = &cx.theme().tokens().surface;
-        let translucent = surface.opacity < 1.
-            || [
-                surface.bar,
-                surface.launcher,
-                surface.panel,
-                surface.osd,
-                surface.notification,
-                surface.dock,
-                surface.frame,
-            ]
-            .iter()
-            .any(|o| o.is_some_and(|o| o < 1.));
+        let translucent = ui::Surface::iter().any(|s| surface.of(s) < 1.);
         let weak = cx.entity().downgrade();
         h_flex()
             .size_full()

@@ -27,7 +27,18 @@ const ICON_FILL: f32 = 0.75;
 const GLYPH_FILL: f32 = 0.6;
 
 /// Hover effect applied to a dock item under the cursor.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Serialize,
+    Deserialize,
+    Default,
+    strum::EnumIter,
+    strum::IntoStaticStr,
+)]
 #[serde(rename_all = "kebab-case")]
 pub enum DockHoverEffect {
     /// No hover effect.
@@ -40,28 +51,11 @@ pub enum DockHoverEffect {
     /// Icon gets a themed accent-color ring under the cursor.
     Glow,
     /// Icon both grows and rises under the cursor.
+    #[strum(to_string = "Magnify + lift")]
     MagnifyLift,
 }
 
 impl DockHoverEffect {
-    pub const ALL: [Self; 5] = [
-        Self::None,
-        Self::Lift,
-        Self::Magnify,
-        Self::Glow,
-        Self::MagnifyLift,
-    ];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::None => "None",
-            Self::Lift => "Lift",
-            Self::Magnify => "Magnify",
-            Self::Glow => "Glow",
-            Self::MagnifyLift => "Magnify + lift",
-        }
-    }
-
     fn lifts(self) -> bool {
         matches!(self, Self::Lift | Self::MagnifyLift)
     }
@@ -72,7 +66,18 @@ impl DockHoverEffect {
 }
 
 /// Where the icons sit along the dock's edge.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Serialize,
+    Deserialize,
+    Default,
+    strum::EnumIter,
+    strum::IntoStaticStr,
+)]
 #[serde(rename_all = "lowercase")]
 pub enum DockAlign {
     /// Left, or top on a vertical dock.
@@ -84,16 +89,6 @@ pub enum DockAlign {
 }
 
 impl DockAlign {
-    pub const ALL: [Self; 3] = [Self::Start, Self::Center, Self::End];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Start => "Start",
-            Self::Center => "Center",
-            Self::End => "End",
-        }
-    }
-
     /// Packs a row's children where this puts them along the edge.
     pub fn justify<S: Styled>(self, row: S) -> S {
         match self {
@@ -104,6 +99,29 @@ impl DockAlign {
     }
 }
 
+/// How the dock meets the screen edge, like `bar.style`.
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Serialize,
+    Deserialize,
+    Default,
+    strum::Display,
+    strum::EnumIter,
+    strum::IntoStaticStr,
+)]
+#[serde(rename_all = "lowercase")]
+pub enum DockStyle {
+    /// Inset from the edge with rounded corners all around.
+    #[default]
+    Floating,
+    /// Flush against the edge; only the corners facing the screen are rounded.
+    Attached,
+}
+
 /// The size in px of a dock icon, from the `dock_icon` token.
 pub fn icon_size() -> f32 {
     f32::from(dimension(|s| s.dock_icon))
@@ -111,11 +129,10 @@ pub fn icon_size() -> f32 {
 
 /// Distance from the screen edge to the dock: the floating inset, or nothing
 /// when attached. Also the gap a stretched dock keeps at its ends.
-pub fn edge_gap(attached: bool) -> f32 {
-    if attached {
-        0.0
-    } else {
-        Spacing::Large.value()
+pub fn edge_gap(style: DockStyle) -> f32 {
+    match style {
+        DockStyle::Attached => 0.0,
+        DockStyle::Floating => Spacing::Large.value(),
     }
 }
 
@@ -398,7 +415,7 @@ impl DockCell {
 #[derive(Debug, Clone, Copy)]
 pub struct ChromeStyle {
     pub edge: BarEdge,
-    pub attached: bool,
+    pub style: DockStyle,
     pub stretch: bool,
     pub align: DockAlign,
 }
@@ -406,7 +423,7 @@ pub struct ChromeStyle {
 impl ChromeStyle {
     fn corners<S: Styled>(self, style: S, scale: f32) -> S {
         let radius = surface_radius() * scale;
-        match (self.attached, self.stretch) {
+        match (self.style == DockStyle::Attached, self.stretch) {
             (false, false) => style.rounded(radius),
             (false, true) | (true, true) => style,
             (true, false) => match self.edge {
@@ -419,7 +436,7 @@ impl ChromeStyle {
     }
 
     fn hairline<S: Styled>(self, style: S) -> S {
-        if !self.attached && !self.stretch {
+        if self.style == DockStyle::Floating && !self.stretch {
             return style.border(border_width());
         }
         let style = match self.edge {
@@ -624,11 +641,7 @@ impl RenderOnce for DockMenu {
                     let on_focus = self.on_focus.clone();
                     let window = &self.windows[index];
                     MenuRow::new(("dock-menu-window", index), window.title.clone())
-                        .check(if window.focused {
-                            MenuCheck::Check
-                        } else {
-                            MenuCheck::Off
-                        })
+                        .check(MenuCheck::Check(window.focused.into()))
                         .on_click(move |_, window, cx| on_focus(index, window, cx))
                 }
                 DockMenuRow::Pin => {
@@ -673,8 +686,8 @@ mod tests {
     #[test]
     fn the_dock_extents_keep_the_shell_defaults() {
         assert_eq!(icon_size(), 40.);
-        assert_eq!(edge_gap(false), 12.);
-        assert_eq!(edge_gap(true), 0.);
+        assert_eq!(edge_gap(DockStyle::Floating), 12.);
+        assert_eq!(edge_gap(DockStyle::Attached), 0.);
     }
 
     #[test]

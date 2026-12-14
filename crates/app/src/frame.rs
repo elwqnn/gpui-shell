@@ -18,6 +18,7 @@ use gpui::{
     WindowBounds, WindowKind, WindowOptions, div, layer_shell::*, point, prelude::*, px,
 };
 use serde::{Deserialize, Serialize};
+use strum::IntoEnumIterator;
 use ui::patterns::ScreenFrame;
 use ui::patterns::frame::{FrameSides, outside_bar};
 
@@ -116,8 +117,7 @@ impl Layout {
         let thickness = thickness(uncapped);
         let strips = if framed && thickness > 0. {
             let sides = sides(config, uncapped);
-            BarPosition::ALL
-                .into_iter()
+            BarPosition::iter()
                 .filter(|edge| sides.is_band(edge.edge()))
                 .map(|edge| (edge, thickness))
                 .collect()

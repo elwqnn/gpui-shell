@@ -1364,7 +1364,7 @@ pub fn config_preview(_: &mut Window, cx: &mut App) -> AnyView {
                         px(0.),
                         cx,
                     )),
-                    format!("{:?} · {}", spec.edge, spec.style.label()),
+                    format!("{:?} · {}", spec.edge, spec.style),
                 )
             }))
             .subtitle("Where the bar sits and how it meets the screen")

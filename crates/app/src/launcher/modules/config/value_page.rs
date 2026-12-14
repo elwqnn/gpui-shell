@@ -4,7 +4,7 @@
 use gpui::Context;
 use ui::IconName;
 
-use super::schema::{ConfigPath, Editable, Editor, Field, ThemeToken};
+use super::schema::{ConfigPath, Editable, Editor, Field};
 use super::section_page::{file_actions, file_facts, watch_revision};
 use crate::launcher::action::{Action, ActionPanel, Outcome};
 use crate::launcher::content::{Content, EmptyView, Inspector, Item, List};
@@ -34,7 +34,6 @@ impl<S: Editable> ValuePage<S> {
         let field = self.field.clone();
         match &self.field.editor {
             Editor::Number {
-                lens,
                 min,
                 max,
                 integer,
@@ -50,7 +49,6 @@ impl<S: Editable> ValuePage<S> {
                 if value < *min || value > *max {
                     return Err(format!("Must be between {min} and {max}"));
                 }
-                let lens = *lens;
                 let shown = match unit {
                     Some(unit) => format!("{query} {unit}"),
                     None => query.to_string(),
@@ -59,10 +57,7 @@ impl<S: Editable> ValuePage<S> {
                     title: format!("Set to {shown}"),
                     subtitle: None,
                     action: Action::new("Set", move |_, cx| {
-                        match field.token {
-                            Some(token) => ThemeToken::write(&[(token, Some(value))], cx),
-                            None => path.write(&field, |s| (lens.set)(s, value), cx),
-                        }
+                        field.set_number(&path, value, cx);
                         Outcome::Pop
                     }),
                 })

@@ -8,6 +8,7 @@ use crate::schemes::schemes;
 
 use super::export;
 use crate::stories::bar_states;
+use ui::Surface;
 use ui::patterns::BarSpec;
 
 struct Row {
@@ -79,15 +80,16 @@ pub fn parse(key: &str, value: &str, cx: &App) -> Option<Leaf> {
 }
 
 /// The value `key` resolves to; an unset override reads what it falls back to.
-fn resolved(key: &str, rows: &[Row]) -> f32 {
+fn resolved(key: &str, rows: &[Row], surfaces: &SurfaceTokens) -> f32 {
+    if let Some(k) = key.strip_prefix("surface.")
+        && let Some(surface) = Surface::iter().find(|s| format!("{s:?}").eq_ignore_ascii_case(k))
+    {
+        return surfaces.of(surface);
+    }
     match rows.iter().find(|row| row.key == key).map(|row| row.value) {
         Some(Leaf::Number(v) | Leaf::Optional(Some(v))) => v,
-        _ => match key {
-            "surface.frame" => resolved("surface.bar", rows),
-            "size.bar_padding" => resolved("size.bar_island_margin", rows),
-            _ if key.starts_with("surface.") => resolved("surface.opacity", rows),
-            _ => 0.,
-        },
+        _ if key == "size.bar_padding" => resolved("size.bar_island_margin", rows, surfaces),
+        _ => 0.,
     }
 }
 
@@ -101,23 +103,6 @@ pub fn chip(id: impl Into<SharedString>, label: impl Into<SharedString>, on: boo
             ButtonStyle::Subtle
         })
         .toggle_state(on)
-}
-
-/// Half a grid unit for dimensions, a hundredth for ratios and alphas.
-fn step(key: &str) -> f32 {
-    let (family, field) = key.split_once('.').unwrap_or((key, ""));
-    match family {
-        "radius" if field == "scale" => 0.05,
-        "grid" | "spacing" | "radius" | "icon" | "size" | "border" => 0.5,
-        "text" if field == "base_size" => 0.5,
-        "roles" if field.ends_with("line_height") => 0.05,
-        "weight" => 50.,
-        "state" if field.starts_with("min_") => 0.1,
-        "shadow" if !field.ends_with("alpha") => 0.5,
-        "motion" if field.ends_with("_ms") => 5.,
-        "motion" if field == "stagger_steps" => 1.,
-        _ => 0.01,
-    }
 }
 
 fn decimals(step: f32) -> i32 {
@@ -259,6 +244,7 @@ impl Render for TokenPanel {
         let palette = cx.theme().palette;
         let query = self.filter.read(cx).value().trim().to_lowercase();
         let rows = rows(cx);
+        let surfaces = cx.theme().tokens().surface.clone();
         let weak = cx.entity().downgrade();
 
         let mut names: Vec<&str> = Vec::new();
@@ -329,7 +315,7 @@ impl Render for TokenPanel {
                             .children(
                                 shown
                                     .into_iter()
-                                    .map(|row| row_view(row, &rows, &colors, &palette)),
+                                    .map(|row| row_view(row, &rows, &surfaces, &colors, &palette)),
                             ),
                     ),
             )
@@ -356,6 +342,7 @@ impl Render for TokenPanel {
 fn row_view(
     row: &Row,
     rows: &[Row],
+    surfaces: &SurfaceTokens,
     colors: &ThemeColors,
     palette: &Base16Palette,
 ) -> impl IntoElement {
@@ -398,12 +385,13 @@ fn row_view(
             )
         });
 
-    let step = step(&row.key);
+    let step = Tokens::step(&row.key);
     let range = row.range.unwrap_or((0., 1000.));
     // `roles.<role>.line_height` reads 0 as auto: size × `text.auto_line_height`.
     let auto = row.key.strip_suffix(".line_height").map(|role| {
         snap(
-            resolved(&format!("{role}.size"), rows) * resolved("text.auto_line_height", rows),
+            resolved(&format!("{role}.size"), rows, surfaces)
+                * resolved("text.auto_line_height", rows, surfaces),
             step,
         )
     });
@@ -411,7 +399,7 @@ fn row_view(
         Leaf::Number(v) => number(key, v, range, step, auto, Leaf::Number).into_any_element(),
         Leaf::Optional(v) => {
             let toggle_key = key.clone();
-            let fallback = snap(resolved(&row.key, rows), step);
+            let fallback = snap(resolved(&row.key, rows, surfaces), step);
             h_flex()
                 .gap(Spacing::Medium.pixels())
                 .child(

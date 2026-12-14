@@ -290,11 +290,8 @@ pub fn validate() -> bool {
         }
         notes
     }) & check::<StoredTheme>(theme::persistence::theme_path(), |theme| {
-        theme
-            .clamped()
-            .iter()
-            .map(|c| format!("clamped: {c}"))
-            .collect()
+        let clamped = theme.clamped().into_iter().map(|c| format!("clamped: {c}"));
+        clamped.chain(theme.retired()).collect()
     }) & check::<State>(state::state_path(), |_| Vec::new())
 }
 

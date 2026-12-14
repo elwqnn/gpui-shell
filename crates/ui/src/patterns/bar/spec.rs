@@ -13,7 +13,19 @@ use crate::{
 };
 
 /// How the bar meets the screen.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Default,
+    Serialize,
+    Deserialize,
+    strum::Display,
+    strum::EnumIter,
+    strum::IntoStaticStr,
+)]
 #[serde(rename_all = "lowercase")]
 pub enum BarStyle {
     /// Flush against the screen edge.
@@ -28,19 +40,6 @@ pub enum BarStyle {
     /// The stock look.
     #[default]
     Bubbles,
-}
-
-impl BarStyle {
-    pub const ALL: [Self; 3] = [Self::Attached, Self::Floating, Self::Bubbles];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Attached => "Attached",
-            Self::Floating => "Floating",
-            Self::Frame => "Frame",
-            Self::Bubbles => "Bubbles",
-        }
-    }
 }
 
 /// An island's corner radius under `tokens`: the surface radius, a pill at
@@ -94,11 +93,7 @@ impl BarSpec {
 
     /// Set the keys `look` owns.
     pub fn apply(&mut self, look: &BarLook) {
-        self.style = if look.attached {
-            BarStyle::Attached
-        } else {
-            BarStyle::Bubbles
-        };
+        self.style = look.style;
         self.show_border = look.show_border;
         self.widget_stretch = look.widget_stretch;
         if let Some(chips) = look.chips {
@@ -138,11 +133,16 @@ impl BarSpec {
         dimension_opt(|s| s.bar_padding).map(f32::from)
     }
 
-    /// A floating bar's distance from the screen edges, read at use time so
-    /// it follows the theme's spacing.
+    /// A floating bar's gap to the screen when `bar.floating.gap` is unset,
+    /// read at use time so it follows the theme's spacing.
+    pub fn default_floating_gap() -> f32 {
+        Spacing::Medium.value()
+    }
+
+    /// A floating bar's distance from the screen edges.
     pub fn floating_gap(&self) -> f32 {
         // The island margin's range: an infinite gap would reach every layout sum.
-        let gap = self.floating_gap.unwrap_or_else(|| Spacing::Medium.value());
+        let gap = self.floating_gap.unwrap_or_else(Self::default_floating_gap);
         gap.max(0.)
             .min(Self::MAX_FLOATING_GAP * crate::tokens().grid.unit)
     }

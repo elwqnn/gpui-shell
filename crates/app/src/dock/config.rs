@@ -5,85 +5,63 @@ use serde::{Deserialize, Serialize};
 use crate::bar::config::BarPosition;
 
 /// Which monitors show a dock.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Serialize,
+    Deserialize,
+    Default,
+    strum::EnumIter,
+    strum::IntoStaticStr,
+)]
 #[serde(rename_all = "lowercase")]
 pub enum DockMonitors {
     /// Only the primary display gets a dock (default).
     #[default]
+    #[strum(to_string = "Primary only")]
     PrimaryOnly,
     /// Every display gets its own dock, scoped to that monitor's windows.
+    #[strum(to_string = "All monitors")]
     All,
 }
 
-impl DockMonitors {
-    pub const ALL: [Self; 2] = [Self::PrimaryOnly, Self::All];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::PrimaryOnly => "Primary only",
-            Self::All => "All monitors",
-        }
-    }
-}
-
 /// When the dock hides itself.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Serialize,
+    Deserialize,
+    Default,
+    strum::EnumIter,
+    strum::IntoStaticStr,
+)]
 #[serde(rename_all = "kebab-case")]
 pub enum DockVisibility {
     /// Never hides.
+    #[strum(to_string = "Always visible")]
     AlwaysVisible,
     /// Hides after a short delay once no window on the dock's monitor is
     /// focused; reveals on pointer-enter at the dock's edge, or as soon as
     /// focus returns to this monitor.
     #[default]
+    #[strum(to_string = "Intelligent hide")]
     IntelligentHide,
     /// Hides only while a window on the dock's monitor's current workspace
     /// covers the dock; comes back when the pointer reaches the dock's edge
     /// or nothing is in the way anymore. On compositors that report no
     /// window geometry (Niri), any window on that workspace counts as
     /// covering it.
+    #[strum(to_string = "Dodge windows")]
     DodgeWindows,
 }
 
-impl DockVisibility {
-    pub const ALL: [Self; 3] = [
-        Self::AlwaysVisible,
-        Self::IntelligentHide,
-        Self::DodgeWindows,
-    ];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::AlwaysVisible => "Always visible",
-            Self::IntelligentHide => "Intelligent hide",
-            Self::DodgeWindows => "Dodge windows",
-        }
-    }
-}
-
-pub use ui::patterns::dock::{DockAlign, DockHoverEffect};
-
-/// How the dock meets the screen edge, like `bar.style`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
-#[serde(rename_all = "lowercase")]
-pub enum DockStyle {
-    /// Inset from the edge with rounded corners all around.
-    #[default]
-    Floating,
-    /// Flush against the edge; only the corners facing the screen are rounded.
-    Attached,
-}
-
-impl DockStyle {
-    pub const ALL: [Self; 2] = [Self::Floating, Self::Attached];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Floating => "Floating",
-            Self::Attached => "Attached",
-        }
-    }
-}
+pub use ui::patterns::dock::{DockAlign, DockHoverEffect, DockStyle};
 
 /// Where the dock sits on its edge: what placement, the dodge rule and the
 /// menus all work from.
@@ -166,14 +144,14 @@ impl DockConfig {
     /// Distance from the screen edge to the dock: the floating inset, or
     /// nothing when attached. Also the gap a stretched dock keeps at its ends.
     pub fn edge_gap(&self) -> f32 {
-        ui::patterns::dock::edge_gap(self.style == DockStyle::Attached)
+        ui::patterns::dock::edge_gap(self.style)
     }
 
     /// The chrome the dock and its `;cfg` preview draw.
     pub fn chrome_style(&self) -> ui::patterns::dock::ChromeStyle {
         ui::patterns::dock::ChromeStyle {
             edge: self.position.edge(),
-            attached: self.style == DockStyle::Attached,
+            style: self.style,
             stretch: self.stretch,
             align: self.align,
         }

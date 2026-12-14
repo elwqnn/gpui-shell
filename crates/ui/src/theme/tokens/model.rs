@@ -208,12 +208,14 @@ macro_rules! plain_token {
 plain_token!(bool => Bool, Slot => Slot, Weight => Weight);
 
 /// Declares token families: `name: Type = default, [min, max];` per key.
+/// `[retired a, b]` after the partial's name keeps old keys loadable: read,
+/// ignored, never written.
 macro_rules! families {
     (@range) => { None };
     (@range $min:expr, $max:expr) => { Some(($min, $max)) };
     ($(
         $(#[$meta:meta])*
-        $name:ident / $partial:ident {
+        $name:ident / $partial:ident $([retired $($old:ident),*])? {
             $( $(#[$fmeta:meta])* $field:ident : $ty:ty = $default:expr $(, [$min:expr, $max:expr])? ; )*
         }
     )*) => {$(
@@ -237,6 +239,11 @@ macro_rules! families {
                 #[serde(skip_serializing_if = "crate::theme::refineable::is_default")]
                 pub $field: <$ty as Token>::Partial,
             )*
+            $($(
+                #[doc(hidden)]
+                #[serde(skip_serializing)]
+                pub $old: Option<f32>,
+            )*)?
         }
 
         impl Token for $name {
@@ -254,11 +261,11 @@ macro_rules! families {
             }
 
             fn diff(&self, base: &Self) -> $partial {
-                $partial { $( $field: self.$field.diff(&base.$field), )* }
+                $partial { $( $field: self.$field.diff(&base.$field), )* $($( $old: None, )*)? }
             }
 
             fn fill(&self) -> $partial {
-                $partial { $( $field: self.$field.fill(), )* }
+                $partial { $( $field: self.$field.fill(), )* $($( $old: None, )*)? }
             }
 
             fn walk(&mut self, key: &str, _: Option<(f32, f32)>, f: &mut Walker<'_>) {
@@ -475,7 +482,7 @@ families! {
 
     /// `[tokens.size]`: named component dimensions in grid units, 0..=500; a
     /// size that sets a window or an exclusive zone has a tighter range.
-    SizeTokens / SizeTokensPartial {
+    SizeTokens / SizeTokensPartial [retired inspector_room] {
         /// The bar, or each island of a bubbles bar, across. Was `bar.size`.
         bar_thickness: f32 = 9.0, [1.0, 50.0];
         /// Padding at the bar's two ends; unset, the bar's rhythm decides.
@@ -501,8 +508,6 @@ families! {
         launcher_thumb_height: f32 = 21.0, [0.0, 500.0];
         launcher_hero_width: f32 = 128.0, [0.0, 500.0];
         launcher_hero_height: f32 = 36.0, [0.0, 500.0];
-        /// `launcher_height` less the query, the act zone and the padding.
-        inspector_room: f32 = 146.0, [0.0, 500.0];
         inspector_gap: f32 = 4.0, [0.0, 500.0];
         inspector_fact_width: f32 = 62.0, [0.0, 500.0];
         inspector_fact_label: f32 = 23.0, [0.0, 500.0];
@@ -747,6 +752,40 @@ impl Tokens {
     /// Every leaf by dotted key, in file order; a value `f` returns replaces it.
     pub fn visit(&mut self, mut f: impl FnMut(&str, Option<(f32, f32)>, Leaf) -> Option<Leaf>) {
         self.walk("", None, &mut f);
+    }
+
+    /// `key`'s `[min, max]` in the families table, as [`visit`](Self::visit)
+    /// reports it.
+    pub fn range(key: &str) -> Option<(f32, f32)> {
+        let mut found = None;
+        Self::default().visit(|k, range, _| {
+            if k == key {
+                found = range;
+            }
+            None
+        });
+        found
+    }
+
+    /// What one step of an editor moves `key` by: half a grid unit for
+    /// dimensions, a hundredth for ratios and alphas. Every family is named,
+    /// so a new one panics here until it gets a step.
+    pub fn step(key: &str) -> f32 {
+        let (family, field) = key.split_once('.').unwrap_or((key, ""));
+        let pick = |cond: bool, yes: f32, no: f32| if cond { yes } else { no };
+        match family {
+            "grid" | "spacing" | "border" | "icon" | "size" => 0.5,
+            "radius" => pick(field == "scale", 0.05, 0.5),
+            "text" => pick(field == "base_size", 0.5, 0.01),
+            "roles" => pick(field.ends_with("line_height"), 0.05, 0.01),
+            "weight" => 50.,
+            "state" => pick(field.starts_with("min_"), 0.1, 0.01),
+            "opacity" | "surface" => 0.01,
+            "shadow" => pick(field.ends_with("alpha"), 0.01, 0.5),
+            "motion" if field.ends_with("_ms") => 5.,
+            "motion" => pick(field == "stagger_steps", 1., 0.01),
+            _ => panic!("no editor step for token family `{family}`"),
+        }
     }
 
     /// Every key as a `[tokens]` file, numbers as written, not widened from f32.
