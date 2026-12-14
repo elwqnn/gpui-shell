@@ -349,7 +349,7 @@ impl Drop for WakeGuard {
 
 /// A service whose background work can be inspected and controlled.
 pub trait ManagedService: Send + Sync {
-    /// Display name, also the key used in configuration.
+    /// Display name, in `;svc` and in logs. The config key is the app's descriptor id.
     fn name(&self) -> &'static str;
 
     fn lifecycle(&self) -> &Lifecycle;

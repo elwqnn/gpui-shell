@@ -1,21 +1,19 @@
-pub mod config;
-
 use std::time::{Duration, SystemTime};
 
-use gpui::{App, Context, Rgba, SharedString};
+use gpui::{App, AppContext, Context, Rgba, SharedString};
 use services::{
     ClipContent, ClipEntry, ClipboardCommand, ClipboardData, ManagedService, ServiceMode,
     ServiceStatus,
 };
 use ui::{IconName, format};
 
-use self::config::ClipboardConfig;
 use crate::launcher::action::{Action, ActionPanel, Outcome};
 use crate::launcher::content::{
     Content, EmptyView, Facet, Facets, Hero, Inspector, Item, Lead, List, Meta, Related,
     RelatedRow, Section, action_rows,
 };
-use crate::launcher::page::{LauncherPage, ModuleDescriptor, ModuleMeta};
+use crate::launcher::modules::config::schema::Field;
+use crate::launcher::page::{Descriptor, LauncherPage, Module, ModuleMeta, Page, Search};
 use crate::state::{AppState, Watched, watch};
 
 const GLYPH: IconName = IconName::GlyphDash;
@@ -27,19 +25,24 @@ const PREVIEW_LINES: usize = 5;
 const TITLE_CHARS: usize = 120;
 const PREVIEW_CLIPS: usize = 3;
 
-pub fn descriptor(config: &ClipboardConfig) -> ModuleDescriptor {
-    ModuleDescriptor::new(
-        ModuleMeta {
-            id: "clipboard",
-            prefix: config.prefix.clone().into(),
-            aliases: config.aliases.clone(),
-            name: "Clipboard",
-            icon: GLYPH,
-            description: "Search clipboard history, text and images",
-        },
-        ClipboardModule::new,
-    )
-    .preview(preview)
+impl Module for ClipboardModule {
+    const DESCRIPTOR: Descriptor = Descriptor {
+        id: "clipboard",
+        name: "Clipboard",
+        icon: GLYPH,
+        description: "Search clipboard history, text and images",
+        prefix: ";clip",
+        aliases: &[";c"],
+        fallback: false,
+        search: Some(Search {
+            position: 4,
+            rows: 3,
+        }),
+        build: |_, cx| Page::new(cx.new(ClipboardModule::new)),
+        preview: Some(preview),
+        keys: |c| c.clipboard.get(),
+        settings: |d| Field::nested(d.id, d.name, |c| &c.clipboard, |c| &mut c.clipboard),
+    };
 }
 
 fn preview(meta: &ModuleMeta, cx: &App) -> Inspector {

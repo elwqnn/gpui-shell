@@ -1,34 +1,45 @@
-pub mod config;
+mod config;
+pub use config::WebConfig;
 
-use gpui::Context;
+use gpui::{AppContext, Context};
 use ui::{IconName, Level, format};
 
-use self::config::{WebConfig, WebProviderConfig};
+use self::config::WebProviderConfig;
+use crate::config::ActiveConfig;
 use crate::launcher::action::{Action, ActionPanel};
 use crate::launcher::content::{
     Content, Fact, Hero, Inspector, Item, Lead, List, Meta, Related, RelatedRow, Section,
 };
-use crate::launcher::page::{LauncherPage, ModuleDescriptor, ModuleMeta};
+use crate::launcher::modules::config::schema::Field;
+use crate::launcher::page::{Descriptor, LauncherPage, Module, Page, Search};
 
 const TRY_WITH: usize = 3;
 
-pub fn descriptor(config: &WebConfig) -> ModuleDescriptor {
-    let providers = config.providers.clone();
-    let prefix = config.prefix.clone();
-    ModuleDescriptor::new(
-        ModuleMeta {
-            id: "web",
-            prefix: config.prefix.clone().into(),
-            aliases: config.aliases.clone(),
-            name: "Web Search",
-            icon: IconName::GlyphEye,
-            description: "Search the web (!g, !yt, !gh, !nix, !ddg)",
+impl Module for WebSearchModule {
+    const DESCRIPTOR: Descriptor = Descriptor {
+        id: "web",
+        name: "Web Search",
+        icon: IconName::GlyphEye,
+        description: "Search the web (!g, !yt, !gh, !nix, !ddg)",
+        prefix: "!",
+        aliases: &[],
+        fallback: true,
+        search: Some(Search {
+            position: 5,
+            rows: 1,
+        }),
+        build: |meta, cx| {
+            let config = &cx.config().launcher.modules.web;
+            let module = WebSearchModule {
+                providers: config.providers.clone(),
+                prefix: meta.prefix.to_string(),
+            };
+            Page::new(cx.new(|_| module))
         },
-        move |_| WebSearchModule {
-            providers: providers.clone(),
-            prefix: prefix.clone(),
-        },
-    )
+        preview: None,
+        keys: |c| (&c.web.prefix, &c.web.aliases),
+        settings: |d| Field::nested(d.id, d.name, |c| &c.web, |c| &mut c.web),
+    };
 }
 
 pub struct WebSearchModule {
@@ -37,7 +48,8 @@ pub struct WebSearchModule {
 }
 
 impl WebSearchModule {
-    /// The provider a leading shebang picks, else the default one.
+    /// The provider a leading shebang picks, else the default one. Unlike a
+    /// module prefix, a shebang is a word: it needs a space or the end after it.
     fn split<'a>(&self, query: &'a str) -> (Option<usize>, &'a str) {
         let query = query.trim();
         for (ix, provider) in self.providers.iter().enumerate() {

@@ -125,7 +125,7 @@ impl SysInfoSubscriber {
 
 impl ManagedService for SysInfoSubscriber {
     fn name(&self) -> &'static str {
-        "Sysinfo"
+        "System Info"
     }
 
     fn lifecycle(&self) -> &Lifecycle {

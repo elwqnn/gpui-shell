@@ -1,4 +1,5 @@
-pub mod config;
+mod config;
+pub use config::WallpaperConfig;
 
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
@@ -7,31 +8,34 @@ use gpui::{App, AppContext, Context, Global, SharedString};
 use services::{Latest, WallpaperCommand, WallpaperData};
 use ui::{ActiveTheme, Base16Palette, IconName, Level, WallpaperPalettes};
 
-use self::config::WallpaperConfig;
+use crate::config::ActiveConfig;
 use crate::launcher::action::{Action, ActionPanel, Outcome};
 use crate::launcher::content::{
     Content, EmptyView, Hero, Inspector, Item, Lead, List, Meta, Related, RelatedRow, Section,
 };
+use crate::launcher::modules::config::schema::Field;
 use crate::launcher::modules::theme::apply_palette;
-use crate::launcher::page::{LauncherPage, ModuleDescriptor, ModuleMeta};
+use crate::launcher::page::{Descriptor, LauncherPage, Module, Page};
 use crate::state::{AppState, Watched};
 use crate::status::Status;
 
 const IMAGE_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "gif", "bmp", "webp"];
 
-pub fn descriptor(config: &WallpaperConfig) -> ModuleDescriptor {
-    let config = config.clone();
-    ModuleDescriptor::new(
-        ModuleMeta {
-            id: "wallpaper",
-            prefix: config.prefix.clone().into(),
-            aliases: config.aliases.clone(),
-            name: "Wallpaper",
-            icon: IconName::GlyphEllipse,
-            description: "Browse and set wallpapers",
-        },
-        move |cx| WallpaperModule::new(&config, cx),
-    )
+impl Module for WallpaperModule {
+    const DESCRIPTOR: Descriptor = Descriptor {
+        id: "wallpaper",
+        name: "Wallpaper",
+        icon: IconName::GlyphEllipse,
+        description: "Browse and set wallpapers",
+        prefix: ";wall",
+        aliases: &[";wp"],
+        fallback: false,
+        search: None,
+        build: |_, cx| Page::new(cx.new(WallpaperModule::new)),
+        preview: None,
+        keys: |c| (&c.wallpaper.prefix, &c.wallpaper.aliases),
+        settings: |d| Field::nested(d.id, d.name, |c| &c.wallpaper, |c| &mut c.wallpaper),
+    };
 }
 
 /// The theme generated from the last applied wallpaper. A global, so it
@@ -93,7 +97,8 @@ pub struct WallpaperModule {
 }
 
 impl WallpaperModule {
-    fn new(config: &WallpaperConfig, cx: &mut Context<Self>) -> Self {
+    fn new(cx: &mut Context<Self>) -> Self {
+        let config = cx.config().launcher.modules.wallpaper.clone();
         let directory = ui::expand_home(&config.directory);
         let scan_dir = directory.clone();
         Content::load_once(

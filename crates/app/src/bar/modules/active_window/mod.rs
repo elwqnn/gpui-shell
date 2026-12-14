@@ -11,6 +11,7 @@ use ui::patterns::bar::parts;
 
 use super::{BarCtx, BarWidget, BarWidgetDescriptor, BarWidgetMeta, boxed, style};
 use crate::config::ActiveConfig;
+use crate::launcher::modules::config::schema::Field;
 use crate::state::{AppState, Watched};
 use crate::status::identity::{self, Kind};
 
@@ -25,6 +26,14 @@ pub const fn descriptor() -> BarWidgetDescriptor {
         },
         |cx| boxed(cx, ActiveWindow::new),
     )
+    .settings(|label| {
+        Field::nested(
+            "active_window",
+            label,
+            |m| &m.active_window,
+            |m| &mut m.active_window,
+        )
+    })
 }
 
 /// Widget that displays the currently focused window's title.
@@ -75,31 +84,7 @@ impl ActiveWindow {
 }
 
 impl BarWidget for ActiveWindow {
-    fn chrome(&self) -> Chrome {
-        Chrome::TITLE.hidden(!self.has_window_content())
-    }
-
-    fn render_vertical(
-        &mut self,
-        ctx: &BarCtx,
-        _window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        self.render(ctx, cx)
-    }
-
-    fn render_horizontal(
-        &mut self,
-        ctx: &BarCtx,
-        _window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        self.render(ctx, cx)
-    }
-}
-
-impl ActiveWindow {
-    fn render(&self, ctx: &BarCtx, cx: &mut Context<Self>) -> AnyElement {
+    fn render(&mut self, ctx: &BarCtx, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let config = &cx.config().bar.modules.active_window;
         let app = self.app_name();
         let title = match config.max_length {
@@ -114,4 +99,10 @@ impl ActiveWindow {
             .id("active-window")
             .into_any_element()
     }
+
+    fn chrome(&self) -> Chrome {
+        Chrome::TITLE.hidden(!self.has_window_content())
+    }
 }
+
+impl ActiveWindow {}

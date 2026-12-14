@@ -10,6 +10,7 @@ use ui::patterns::Chrome;
 
 use super::{BarCtx, BarWidget, BarWidgetDescriptor, BarWidgetMeta, boxed, style};
 use crate::config::ActiveConfig;
+use crate::launcher::modules::config::schema::Field;
 use crate::state::{AppState, Watched};
 
 pub const fn descriptor() -> BarWidgetDescriptor {
@@ -23,6 +24,7 @@ pub const fn descriptor() -> BarWidgetDescriptor {
         },
         |cx| boxed(cx, Battery::new),
     )
+    .settings(|label| Field::nested("battery", label, |m| &m.battery, |m| &mut m.battery))
 }
 
 /// A battery widget that displays the current battery percentage and status.
@@ -37,16 +39,17 @@ impl Battery {
             data: Watched::new(cx, AppState::upower, |this| &mut this.data),
         }
     }
+}
 
-    fn render(&self, ctx: &BarCtx, config: &BatteryConfig) -> AnyElement {
+impl BarWidget for Battery {
+    fn render(&mut self, ctx: &BarCtx, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let config = &cx.config().bar.modules.battery;
         match style::battery(ctx, &self.data, config.show_icon, config.show_percentage) {
             Some(block) => block.id("battery-widget").into_any_element(),
             None => div().into_any_element(),
         }
     }
-}
 
-impl BarWidget for Battery {
     fn chrome(&self) -> Chrome {
         let chip = self
             .data
@@ -56,23 +59,5 @@ impl BarWidget for Battery {
         Chrome::BATTERY
             .hidden(self.data.battery.is_none())
             .with_chips(chip, chip)
-    }
-
-    fn render_vertical(
-        &mut self,
-        ctx: &BarCtx,
-        _window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        self.render(ctx, &cx.config().bar.modules.battery)
-    }
-
-    fn render_horizontal(
-        &mut self,
-        ctx: &BarCtx,
-        _window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        self.render(ctx, &cx.config().bar.modules.battery)
     }
 }

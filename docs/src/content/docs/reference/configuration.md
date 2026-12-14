@@ -141,9 +141,9 @@ to when there are two or more, "Pin to dock" or "Unpin from dock", and "Close"
 
 `[services]` sets how each service starts: `"eager"` (default) starts it with
 the shell, `"lazy"` on first use, `"off"` never. Keys are the service names in
-lowercase: `audio`, `network`, `bluetooth`, `upower`, `mpris`,
-`notifications`, `tray`, `sysinfo`, `privacy`, `wallpaper`, `brightness`,
-`clipboard`. The compositor always runs.
+lowercase (`sysinfo` for System Info): `audio`, `network`, `bluetooth`,
+`upower`, `mpris`, `notifications`, `tray`, `sysinfo`, `privacy`, `wallpaper`,
+`brightness`, `clipboard`. The compositor always runs.
 
 ```toml
 [services]

@@ -21,6 +21,7 @@ use ui::patterns::tray::{TrayMenu, TrayMenuItem, TrayRow, menu_check};
 
 use super::{BarCtx, BarWidget, BarWidgetDescriptor, BarWidgetMeta, boxed};
 use crate::config::Config;
+use crate::launcher::modules::config::schema::{Field, token};
 use crate::state::{AppState, Watched};
 use crate::status::identity::{self, Kind};
 
@@ -35,6 +36,7 @@ pub const fn descriptor() -> BarWidgetDescriptor {
         },
         |cx| boxed(cx, Tray::new),
     )
+    .settings(|_| Field::token("Systray icon size", token!(size.tray_icon)).range(4.0, 200.0))
 }
 
 /// A tray pixmap turned into an image GPUI can draw, kept across renders.
@@ -252,8 +254,10 @@ impl Tray {
         .child(icon_element)
         .into_any_element()
     }
+}
 
-    fn render_strip(&mut self, ctx: &BarCtx, cx: &mut Context<Self>) -> AnyElement {
+impl BarWidget for Tray {
+    fn render(&mut self, ctx: &BarCtx, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let items: Vec<_> = self.data.items.clone();
         let icon_size = f32::from(ui::dimension(|s| s.tray_icon));
         // The hit target pads each icon; the gap shrinks so the icons stay `item_gap` apart.
@@ -270,29 +274,9 @@ impl Tray {
             )
             .into_any_element()
     }
-}
 
-impl BarWidget for Tray {
     fn chrome(&self) -> Chrome {
         Chrome::TRAY.hidden(self.data.items.is_empty())
-    }
-
-    fn render_vertical(
-        &mut self,
-        ctx: &BarCtx,
-        _window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        self.render_strip(ctx, cx)
-    }
-
-    fn render_horizontal(
-        &mut self,
-        ctx: &BarCtx,
-        _window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        self.render_strip(ctx, cx)
     }
 }
 

@@ -1,40 +1,40 @@
 //! Services module - inspect and control the shell's background services.
 
-pub mod config;
-
 use std::time::{Duration, Instant};
 
-use gpui::{App, Context};
+use gpui::{App, AppContext, Context};
 use services::{ServiceMode, ServiceStatus};
 use ui::{Color, IconName, format};
 
-use self::config::ServicesConfig;
 use crate::config::State;
 use crate::launcher::action::{Action, ActionPanel, Outcome};
 use crate::launcher::content::{
     Content, EmptyView, Fact, Hero, Inspector, Item, Lead, List, Meta, Section, action_rows,
 };
-use crate::launcher::page::{LauncherPage, ModuleDescriptor, ModuleMeta};
-use crate::state::{AppState, watch};
+use crate::launcher::modules::config::schema::Field;
+use crate::launcher::page::{Descriptor, LauncherPage, Module, ModuleMeta, Page};
+use crate::state::{SERVICES, watch};
 use crate::status::{self, Status};
 
 const GLYPH: IconName = IconName::GlyphDots;
 
 const RSS_INTERVAL: Duration = Duration::from_secs(1);
 
-pub fn descriptor(config: &ServicesConfig) -> ModuleDescriptor {
-    ModuleDescriptor::new(
-        ModuleMeta {
-            id: "services",
-            prefix: config.prefix.clone().into(),
-            aliases: config.aliases.clone(),
-            name: "Services",
-            icon: GLYPH,
-            description: "Inspect, restart and configure services",
-        },
-        ServicesModule::new,
-    )
-    .preview(preview)
+impl Module for ServicesModule {
+    const DESCRIPTOR: Descriptor = Descriptor {
+        id: "services",
+        name: "Services",
+        icon: GLYPH,
+        description: "Inspect, restart and configure services",
+        prefix: ";svc",
+        aliases: &[";s"],
+        fallback: false,
+        search: None,
+        build: |_, cx| Page::new(cx.new(ServicesModule::new)),
+        preview: Some(preview),
+        keys: |c| c.services.get(),
+        settings: |d| Field::nested(d.id, d.name, |c| &c.services, |c| &mut c.services),
+    };
 }
 
 fn preview(meta: &ModuleMeta, cx: &App) -> Inspector {
@@ -55,6 +55,7 @@ fn preview(meta: &ModuleMeta, cx: &App) -> Inspector {
 /// Snapshot of one service.
 #[derive(Clone)]
 struct ServiceInfo {
+    id: &'static str,
     name: &'static str,
     status: ServiceStatus,
     mode: ServiceMode,
@@ -113,11 +114,8 @@ impl ServiceAction {
         }
     }
 
-    fn run(self, name: &str, cx: &mut App) {
-        let Some(service) = AppState::managed_services(cx)
-            .into_iter()
-            .find(|service| service.name() == name)
-        else {
+    fn run(self, id: &str, cx: &mut App) {
+        let Some(service) = SERVICES.iter().find(|d| d.id == id).map(|d| d.get(cx)) else {
             return;
         };
         match self {
@@ -131,31 +129,32 @@ impl ServiceAction {
                 if mode == ServiceMode::Off {
                     service.stop();
                 }
-                State::set_service_mode(name, mode, cx);
+                State::set_service_mode(id, mode, cx);
             }
         }
     }
 }
 
 fn snapshot(cx: &App) -> Vec<ServiceInfo> {
-    AppState::managed_services(cx)
-        .into_iter()
-        .map(|service| ServiceInfo {
-            name: service.name(),
-            status: service.status(),
-            mode: service.mode(),
-            memory: service.memory_bytes() as u64,
-            controllable: service.controllable(),
+    SERVICES
+        .iter()
+        .map(|d| {
+            let service = d.get(cx);
+            ServiceInfo {
+                id: d.id,
+                name: service.name(),
+                status: service.status(),
+                mode: service.mode(),
+                memory: service.memory_bytes() as u64,
+                controllable: service.controllable(),
+            }
         })
         .collect()
 }
 
 /// Redraw the page whenever any service changes status.
 fn watch_statuses<V: 'static>(cx: &mut Context<V>) {
-    let signals: Vec<_> = AppState::managed_services(cx)
-        .into_iter()
-        .map(|service| service.status_signal())
-        .collect();
+    let signals: Vec<_> = SERVICES.iter().map(|d| d.get(cx).status_signal()).collect();
     for signal in signals {
         watch(cx, signal, |_, _, cx| cx.notify());
     }
@@ -165,12 +164,12 @@ fn watch_statuses<V: 'static>(cx: &mut Context<V>) {
 /// change fires no status signal.
 fn service_action<V: 'static>(
     action: ServiceAction,
-    name: &'static str,
+    id: &'static str,
     title: &str,
     cx: &Context<V>,
 ) -> Action {
     Action::listener(title.to_string(), cx, move |_, _, cx| {
-        action.run(name, cx);
+        action.run(id, cx);
         cx.notify();
         Outcome::Stay
     })
@@ -233,9 +232,9 @@ impl ServicesModule {
     }
 
     fn item(&self, service: &ServiceInfo, retained: u64, cx: &Context<Self>) -> Item {
-        let name = service.name;
+        let (id, name) = (service.id, service.name);
         let mut actions = ActionPanel::new().action(
-            Action::push("Manage", move |cx| ServicePage::new(name, cx))
+            Action::push("Manage", move |cx| ServicePage::new(id, name, cx))
                 .icon(IconName::Settings)
                 .shortcut("ctrl-o"),
         );
@@ -245,7 +244,7 @@ impl ServicesModule {
                 _ => "ctrl-s",
             };
             actions =
-                actions.action(service_action(action, name, action.label(), cx).shortcut(shortcut));
+                actions.action(service_action(action, id, action.label(), cx).shortcut(shortcut));
         }
         if let Some(error) = service.status.error_message() {
             actions = actions.action(Action::copy(error.to_string()).title("Copy Error"));
@@ -309,19 +308,20 @@ impl LauncherPage for ServicesModule {
 }
 
 pub struct ServicePage {
+    id: &'static str,
     name: &'static str,
 }
 
 impl ServicePage {
-    fn new(name: &'static str, cx: &mut Context<Self>) -> Self {
+    fn new(id: &'static str, name: &'static str, cx: &mut Context<Self>) -> Self {
         watch_statuses(cx);
-        Self { name }
+        Self { id, name }
     }
 
     fn info(&self, cx: &App) -> Option<ServiceInfo> {
         snapshot(cx)
             .into_iter()
-            .find(|service| service.name == self.name)
+            .find(|service| service.id == self.id)
     }
 
     fn row(&self, service: &ServiceInfo, action: ServiceAction, cx: &Context<Self>) -> Item {
@@ -335,7 +335,7 @@ impl ServicePage {
         };
         let mut item = Item::new(action.label(), action.label())
             .icon(lead)
-            .action(service_action(action, self.name, "Run", cx))
+            .action(service_action(action, self.id, "Run", cx))
             .inspector(
                 Inspector::new(match action {
                     ServiceAction::SetMode(mode) => format!("Start mode {}", mode.label()),

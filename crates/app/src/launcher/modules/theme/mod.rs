@@ -1,5 +1,4 @@
 mod appearance;
-pub mod config;
 mod registry;
 
 use std::collections::{HashMap, HashSet};
@@ -12,7 +11,6 @@ use services::{
 use ui::patterns::theme_thumbnail;
 use ui::{ActiveTheme, Base16Palette, Color, IconName, Level, Theme, builtin_schemes};
 
-use self::config::ThemesConfig;
 use self::registry::RegistryPage;
 use crate::config::{Config, one_line};
 use crate::launcher::action::{Action, ActionPanel, Outcome};
@@ -20,25 +18,29 @@ use crate::launcher::content::{
     Content, EmptyView, Facet, Facets, Hero, Inspector, Item, Lead, List, Meta, Related,
     RelatedRow, Section,
 };
+use crate::launcher::modules::config::schema::Field;
 use crate::launcher::modules::wallpaper::{
     GeneratedTheme, generated_palettes, generated_theme_name, wallpaper_of_theme_name,
 };
-use crate::launcher::page::{LauncherPage, ModuleDescriptor, ModuleMeta};
+use crate::launcher::page::{Descriptor, LauncherPage, Module, Page};
 use crate::state::AppState;
 use crate::status::{RegistryState, Status};
 
-pub fn descriptor(config: &ThemesConfig) -> ModuleDescriptor {
-    ModuleDescriptor::new(
-        ModuleMeta {
-            id: "themes",
-            prefix: config.prefix.clone().into(),
-            aliases: config.aliases.clone(),
-            name: "Themes",
-            icon: IconName::GlyphRings,
-            description: "Browse and apply themes",
-        },
-        ThemeModule::new,
-    )
+impl Module for ThemeModule {
+    const DESCRIPTOR: Descriptor = Descriptor {
+        id: "themes",
+        name: "Themes",
+        icon: IconName::GlyphRings,
+        description: "Browse and apply themes",
+        prefix: ";theme",
+        aliases: &["~"],
+        fallback: false,
+        search: None,
+        build: |_, cx| Page::new(cx.new(ThemeModule::new)),
+        preview: None,
+        keys: |c| c.themes.get(),
+        settings: |d| Field::nested(d.id, d.name, |c| &c.themes, |c| &mut c.themes),
+    };
 }
 
 /// Where a scheme comes from; also the order of the filter chips.

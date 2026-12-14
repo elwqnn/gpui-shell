@@ -1,5 +1,4 @@
-//! Built-in launcher modules. Adding one means a directory here and a line in
-//! [`registry`].
+//! Built-in launcher modules.
 
 pub mod apps;
 pub mod calculator;
@@ -14,23 +13,21 @@ pub mod wallpaper;
 pub mod web;
 pub mod workspaces;
 
-use super::config::ModulesConfig;
-use super::page::ModuleDescriptor;
+use super::page::{Descriptor, Module};
 
-/// Every module, in the order of the home MODULES list.
-pub fn registry(config: &ModulesConfig) -> Vec<ModuleDescriptor> {
-    vec![
-        apps::descriptor(&config.apps),
-        shell::descriptor(&config.shell),
-        web::descriptor(&config.web),
-        workspaces::descriptor(&config.workspaces),
-        wallpaper::descriptor(&config.wallpaper),
-        theme::descriptor(&config.themes),
-        services::descriptor(&config.services),
-        sysinfo::descriptor(&config.sysinfo),
-        mpris::descriptor(&config.mpris),
-        calculator::descriptor(&config.calculator),
-        clipboard::descriptor(&config.clipboard),
-        config::descriptor(&config.config),
-    ]
-}
+/// Every module, in the order of the home MODULES list. A new module is a
+/// directory here, a line below and its `ModulesConfig` field.
+pub static REGISTRY: [Descriptor; 12] = [
+    apps::AppsModule::DESCRIPTOR,
+    shell::ShellModule::DESCRIPTOR,
+    web::WebSearchModule::DESCRIPTOR,
+    workspaces::WorkspacesModule::DESCRIPTOR,
+    wallpaper::WallpaperModule::DESCRIPTOR,
+    theme::ThemeModule::DESCRIPTOR,
+    services::ServicesModule::DESCRIPTOR,
+    sysinfo::SysInfoModule::DESCRIPTOR,
+    mpris::MprisModule::DESCRIPTOR,
+    calculator::CalculatorModule::DESCRIPTOR,
+    clipboard::ClipboardModule::DESCRIPTOR,
+    config::ConfigModule::DESCRIPTOR,
+];

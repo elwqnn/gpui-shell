@@ -6,11 +6,13 @@
 
 use std::rc::Rc;
 
-use gpui::{App, AppContext, Context, Entity, EntityId, SharedString, Subscription};
+use gpui::{App, Context, Entity, EntityId, SharedString, Subscription};
 use ui::IconName;
 
 use super::Launcher;
+use super::config::ModulesConfig;
 use super::content::{Content, Inspector, Section};
+use super::modules::config::schema::Field;
 
 /// How the launcher knows a module before the module is ever built.
 #[derive(Clone)]
@@ -119,35 +121,59 @@ impl Page {
     }
 }
 
-type BuildModule = dyn Fn(&mut App) -> Page;
 pub type Preview = fn(&ModuleMeta, &App) -> Inspector;
 
-/// A module the launcher builds on first use.
-pub struct ModuleDescriptor {
-    pub meta: ModuleMeta,
-    build: Box<BuildModule>,
-    pub(super) preview: Option<Preview>,
+/// A module's id, also its `[launcher.modules.<id>]` table.
+pub type ModuleId = &'static str;
+
+/// A built-in module: who it is, its default keys and how to build it. The
+/// list is [`super::modules::REGISTRY`].
+pub struct Descriptor {
+    pub id: ModuleId,
+    pub name: &'static str,
+    pub icon: IconName,
+    pub description: &'static str,
+    pub prefix: &'static str,
+    /// Other default prefixes; `[]` in config turns them off.
+    pub aliases: &'static [&'static str],
+    /// Its universal search rows go under "Fallbacks", not in a group.
+    pub fallback: bool,
+    pub search: Option<Search>,
+    pub build: fn(&ModuleMeta, &mut App) -> Page,
+    /// Built from service state, so the module itself is not built.
+    pub preview: Option<Preview>,
+    /// Its prefix and aliases as configured.
+    pub keys: fn(&ModulesConfig) -> (&str, &[String]),
+    /// Its `;cfg` page under `[launcher.modules]`.
+    pub settings: fn(&Descriptor) -> Field<ModulesConfig>,
 }
 
-impl ModuleDescriptor {
-    pub fn new<P: LauncherPage>(
-        meta: ModuleMeta,
-        build: impl Fn(&mut Context<P>) -> P + 'static,
-    ) -> Self {
-        Self {
-            meta,
-            build: Box::new(move |cx| Page::new(cx.new(&build))),
-            preview: None,
+/// A module's group in the universal search.
+#[derive(Clone, Copy)]
+pub struct Search {
+    pub position: u8,
+    pub rows: usize,
+}
+
+impl Descriptor {
+    pub fn default_aliases(&self) -> Vec<String> {
+        self.aliases.iter().map(|a| a.to_string()).collect()
+    }
+
+    pub fn meta(&self, config: &ModulesConfig) -> ModuleMeta {
+        let (prefix, aliases) = (self.keys)(config);
+        ModuleMeta {
+            id: self.id,
+            prefix: prefix.to_string().into(),
+            aliases: aliases.to_vec(),
+            name: self.name,
+            icon: self.icon,
+            description: self.description,
         }
     }
+}
 
-    /// Built from service state, so the module itself is not built.
-    pub fn preview(mut self, preview: Preview) -> Self {
-        self.preview = Some(preview);
-        self
-    }
-
-    pub(super) fn build(&self, cx: &mut App) -> Page {
-        (self.build)(cx)
-    }
+/// The page type a [`Descriptor`] builds.
+pub trait Module: 'static {
+    const DESCRIPTOR: Descriptor;
 }

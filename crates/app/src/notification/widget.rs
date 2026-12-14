@@ -8,9 +8,9 @@ use gpui::{
     AnyElement, App, Bounds, ClickEvent, Context, Pixels, Point, Window, canvas, prelude::*,
 };
 use services::{NotificationCommand, NotificationData, NotificationSubscriber};
+use ui::IconName;
 use ui::patterns::bar::parts;
 use ui::patterns::{Chrome, IslandEnds};
-use ui::{ButtonCommon, ButtonLike, ButtonStyle, Clickable, IconName};
 
 use crate::bar::modules::{BarCtx, BarWidget, BarWidgetDescriptor, BarWidgetMeta, boxed};
 use crate::config::{ActiveConfig, Config};
@@ -88,50 +88,33 @@ impl NotificationWidget {
             NotificationCenter::new(cx)
         });
     }
+}
 
-    fn render(&self, ctx: &BarCtx, cx: &mut Context<Self>) -> AnyElement {
+impl BarWidget for NotificationWidget {
+    fn render(&mut self, ctx: &BarCtx, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let config = &cx.config().notification;
         let icon = if self.data.dnd {
             config.icons.bell_off()
         } else {
             config.icons.bell()
         };
-        ButtonLike::new("notification-widget")
-            .style(ButtonStyle::Transparent)
-            .on_click(cx.listener(|this, event: &ClickEvent, window, cx| {
+        crate::bar::modules::style::button(
+            "notification-widget",
+            cx.listener(|this, event: &ClickEvent, window, cx| {
                 this.toggle_center(event.position(), window, cx)
-            }))
-            .child(parts::bell(ctx, icon, self.data.unread_count, self.pops))
-            .child({
-                let bounds = self.bounds.clone();
-                canvas(move |b, _, _| bounds.set(Some(b)), |_, _, _, _| {})
-                    .absolute()
-                    .size_full()
-            })
-            .into_any_element()
+            }),
+        )
+        .child(parts::bell(ctx, icon, self.data.unread_count, self.pops))
+        .child({
+            let bounds = self.bounds.clone();
+            canvas(move |b, _, _| bounds.set(Some(b)), |_, _, _, _| {})
+                .absolute()
+                .size_full()
+        })
+        .into_any_element()
     }
-}
 
-impl BarWidget for NotificationWidget {
     fn chrome(&self) -> Chrome {
         Chrome::BELL
-    }
-
-    fn render_vertical(
-        &mut self,
-        ctx: &BarCtx,
-        _window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        self.render(ctx, cx)
-    }
-
-    fn render_horizontal(
-        &mut self,
-        ctx: &BarCtx,
-        _window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        self.render(ctx, cx)
     }
 }

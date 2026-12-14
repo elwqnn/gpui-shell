@@ -5,12 +5,13 @@ pub use config::MprisConfig;
 
 use gpui::{AnyElement, App, ClickEvent, Context, Pixels, Point, Window, prelude::*, px};
 use services::MprisData;
+use ui::IconName;
 use ui::patterns::Chrome;
 use ui::patterns::bar::parts;
-use ui::{ButtonCommon, ButtonLike, ButtonStyle, Clickable, IconName};
 
-use super::{BarCtx, BarWidget, BarWidgetDescriptor, BarWidgetMeta, boxed};
+use super::{BarCtx, BarWidget, BarWidgetDescriptor, BarWidgetMeta, boxed, style};
 use crate::config::{ActiveConfig, Config};
+use crate::launcher::modules::config::schema::Field;
 use crate::state::{AppState, Watched};
 use crate::status::Status;
 use crate::status::media::NowPlaying;
@@ -31,6 +32,7 @@ pub const fn descriptor() -> BarWidgetDescriptor {
         },
         |cx| boxed(cx, Mpris::new),
     )
+    .settings(|label| Field::nested("mpris", label, |m| &m.mpris, |m| &mut m.mpris))
 }
 
 /// Bar widget for media status and controls.
@@ -64,51 +66,34 @@ impl Mpris {
 
         ShellWindows::toggle_panel(cx, window, "mpris", config, MprisPanel::new);
     }
+}
 
-    fn render(&self, ctx: &BarCtx, cx: &mut Context<Self>) -> AnyElement {
+impl BarWidget for Mpris {
+    fn render(&mut self, ctx: &BarCtx, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let config = &cx.config().bar.modules.mpris;
         // Hidden when there is no player.
         let Some(now) = NowPlaying::primary(&self.data) else {
             return gpui::Empty.into_any_element();
         };
 
-        ButtonLike::new("mpris-widget")
-            .style(ButtonStyle::Transparent)
-            .on_click(cx.listener(|this, event: &ClickEvent, window, cx| {
+        style::button(
+            "mpris-widget",
+            cx.listener(|this, event: &ClickEvent, window, cx| {
                 this.toggle_panel(event.position(), window, cx);
-            }))
-            .child(parts::media(
-                ctx,
-                config.show_cover,
-                Some(now.heading().into()),
-                now.artist.clone().map(Into::into),
-                now.player.state.icon(),
-                px(config.max_width),
-            ))
-            .into_any_element()
+            }),
+        )
+        .child(parts::media(
+            ctx,
+            config.show_cover,
+            Some(now.heading().into()),
+            now.artist.clone().map(Into::into),
+            now.player.state.icon(),
+            px(config.max_width),
+        ))
+        .into_any_element()
     }
-}
 
-impl BarWidget for Mpris {
     fn chrome(&self) -> Chrome {
         Chrome::MEDIA.hidden(self.data.players.is_empty())
-    }
-
-    fn render_vertical(
-        &mut self,
-        ctx: &BarCtx,
-        _window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        self.render(ctx, cx)
-    }
-
-    fn render_horizontal(
-        &mut self,
-        ctx: &BarCtx,
-        _window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        self.render(ctx, cx)
     }
 }

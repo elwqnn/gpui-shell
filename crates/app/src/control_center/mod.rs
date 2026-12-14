@@ -24,11 +24,11 @@ use ui::Color;
 use ui::patterns::PanelFrame;
 use ui::patterns::control_center::Header;
 
-use crate::config::ActiveConfig;
 use crate::launcher;
+use crate::launcher::modules::config::ConfigModule;
+use crate::launcher::page::Module;
 use crate::state::{AppState, Command, Watched, watch_task};
 use crate::status::icons;
-use crate::windows::ShellWindows;
 
 pub use quick_toggles::ExpandedSection;
 use quick_toggles::ToggleSection;
@@ -225,7 +225,5 @@ fn header(
 
 /// Swap the panel for the launcher on the config editor's page.
 fn open_config_editor(cx: &mut App) {
-    let prefix = cx.config().launcher.modules.config.prefix.clone();
-    ShellWindows::close_panel(cx);
-    launcher::toggle(Some(prefix), cx);
+    launcher::open(ConfigModule::DESCRIPTOR.id, cx);
 }

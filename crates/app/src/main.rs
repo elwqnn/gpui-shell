@@ -18,6 +18,8 @@ mod bar;
 pub mod config;
 pub mod control_center;
 pub mod dock;
+#[cfg(test)]
+mod docs;
 pub(crate) mod frame;
 mod http;
 mod ipc;

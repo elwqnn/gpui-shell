@@ -3,14 +3,15 @@
 use serde::{Deserialize, Serialize};
 use ui::{IconName, IconSource};
 
+use super::WebSearchModule;
 use crate::config::icon::{self, ConfigIcon};
+use crate::launcher::page::Module;
 
 /// Web search module configuration.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct WebConfig {
     pub prefix: String,
-    /// Other prefixes that reach the module; `[]` turns them off.
     pub aliases: Vec<String>,
     pub providers: Vec<WebProviderConfig>,
 }
@@ -18,8 +19,8 @@ pub struct WebConfig {
 impl Default for WebConfig {
     fn default() -> Self {
         Self {
-            prefix: "!".into(),
-            aliases: Vec::new(),
+            prefix: WebSearchModule::DESCRIPTOR.prefix.into(),
+            aliases: WebSearchModule::DESCRIPTOR.default_aliases(),
             providers: vec![
                 WebProviderConfig {
                     shebang: "ddg".into(),

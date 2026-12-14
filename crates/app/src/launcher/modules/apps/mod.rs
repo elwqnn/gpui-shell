@@ -1,7 +1,5 @@
 //! Applications module for searching and launching desktop applications.
 
-pub mod config;
-
 use std::collections::HashMap;
 use std::time::SystemTime;
 
@@ -9,32 +7,37 @@ use gpui::{App, AppContext, Context};
 use services::{Application, Target, Window as CompositorWindow};
 use ui::{IconName, format};
 
-use self::config::AppsConfig;
 use crate::config::State;
 use crate::launcher::action::{Action, ActionPanel, Outcome};
 use crate::launcher::content::{
     Content, Hero, Inspector, Item, Lead, List, Meta, Related, RelatedRow, Section,
 };
-use crate::launcher::page::{LauncherPage, ModuleDescriptor, ModuleMeta};
+use crate::launcher::modules::config::schema::Field;
+use crate::launcher::page::{Descriptor, LauncherPage, Module, ModuleMeta, Page, Search};
 use crate::state::{AppState, watch};
 
 const GLYPH: IconName = IconName::GlyphQuatrefoil;
 pub const RECENT: usize = 5;
 const TRY: usize = 2;
 
-pub fn descriptor(config: &AppsConfig) -> ModuleDescriptor {
-    ModuleDescriptor::new(
-        ModuleMeta {
-            id: "apps",
-            prefix: config.prefix.clone().into(),
-            aliases: config.aliases.clone(),
-            name: "Applications",
-            icon: GLYPH,
-            description: "Search and launch applications",
-        },
-        AppsModule::new,
-    )
-    .preview(preview)
+impl Module for AppsModule {
+    const DESCRIPTOR: Descriptor = Descriptor {
+        id: "apps",
+        name: "Applications",
+        icon: GLYPH,
+        description: "Search and launch applications",
+        prefix: "@",
+        aliases: &[],
+        fallback: false,
+        search: Some(Search {
+            position: 0,
+            rows: 5,
+        }),
+        build: |_, cx| Page::new(cx.new(AppsModule::new)),
+        preview: Some(preview),
+        keys: |c| c.apps.get(),
+        settings: |d| Field::nested(d.id, d.name, |c| &c.apps, |c| &mut c.apps),
+    };
 }
 
 pub struct AppsModule;
@@ -142,12 +145,11 @@ fn preview(meta: &ModuleMeta, cx: &App) -> Inspector {
             .take_while(|c| c.is_alphanumeric())
             .take(4)
             .collect();
-        let query = format!("{} {word}", meta.prefix);
-        RelatedRow::new(query.clone())
+        RelatedRow::new(format!("{} {word}", meta.prefix))
             .lead(Lead::glyph(GLYPH))
             .meta(Meta::text(app.name.clone()))
             .action(Action::new("Search", move |_, _| {
-                Outcome::SetQuery(query.clone())
+                Outcome::open::<AppsModule>(word.clone())
             }))
     });
     inspector.related(Related::new("Try").rows(tries))

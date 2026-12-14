@@ -1,18 +1,20 @@
 //! Shell module: run the typed command in a terminal or in the background.
 
-pub mod config;
+mod config;
+pub use config::ShellConfig;
 
 use std::time::SystemTime;
 
-use gpui::{App, Context, Global};
+use gpui::{App, AppContext, Context, Global};
 use ui::{IconName, format};
 
-use self::config::ShellConfig;
+use crate::config::ActiveConfig;
 use crate::launcher::action::{Action, ActionPanel, Outcome};
 use crate::launcher::content::{
     Content, EmptyView, Hero, Inspector, Item, Lead, List, Meta, Related, RelatedRow, Section,
 };
-use crate::launcher::page::{LauncherPage, ModuleDescriptor, ModuleMeta};
+use crate::launcher::modules::config::schema::Field;
+use crate::launcher::page::{Descriptor, LauncherPage, Module, Page, Search};
 
 const GLYPH: IconName = IconName::GlyphCorner;
 const HISTORY: usize = 30;
@@ -32,23 +34,31 @@ const TERMINALS: &[(&str, &[&str])] = &[
     ("x-terminal-emulator", &["-e", "sh", "-c"]),
 ];
 
-pub fn descriptor(config: &ShellConfig) -> ModuleDescriptor {
-    let terminal = config.terminal.clone();
-    let prefix = config.prefix.clone();
-    ModuleDescriptor::new(
-        ModuleMeta {
-            id: "shell",
-            prefix: config.prefix.clone().into(),
-            aliases: config.aliases.clone(),
-            name: "Shell",
-            icon: GLYPH,
-            description: "Run shell commands in terminal",
+impl Module for ShellModule {
+    const DESCRIPTOR: Descriptor = Descriptor {
+        id: "shell",
+        name: "Shell",
+        icon: GLYPH,
+        description: "Run shell commands in terminal",
+        prefix: "$",
+        aliases: &[],
+        fallback: true,
+        search: Some(Search {
+            position: 6,
+            rows: 1,
+        }),
+        build: |meta, cx| {
+            let config = &cx.config().launcher.modules.shell;
+            let module = ShellModule {
+                terminal: config.terminal.clone(),
+                prefix: meta.prefix.to_string(),
+            };
+            Page::new(cx.new(|_| module))
         },
-        move |_| ShellModule {
-            terminal: terminal.clone(),
-            prefix: prefix.clone(),
-        },
-    )
+        preview: None,
+        keys: |c| (&c.shell.prefix, &c.shell.aliases),
+        settings: |d| Field::nested(d.id, d.name, |c| &c.shell, |c| &mut c.shell),
+    };
 }
 
 #[derive(Default)]

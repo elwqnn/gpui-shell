@@ -1,13 +1,14 @@
+use std::marker::PhantomData;
+
 use serde::{Deserialize, Serialize};
 
 use super::modules::{
-    apps::config::AppsConfig, calculator::config::CalculatorConfig,
-    clipboard::config::ClipboardConfig, config::config::ConfigEditorConfig,
-    mpris::config::MprisConfig, services::config::ServicesConfig, shell::config::ShellConfig,
-    sysinfo::config::SysInfoConfig, theme::config::ThemesConfig,
-    wallpaper::config::WallpaperConfig, web::config::WebConfig,
-    workspaces::config::WorkspacesConfig,
+    apps::AppsModule, calculator::CalculatorModule, clipboard::ClipboardModule,
+    config::ConfigModule, mpris::MprisModule, services::ServicesModule, shell::ShellConfig,
+    sysinfo::SysInfoModule, theme::ThemeModule, wallpaper::WallpaperConfig, web::WebConfig,
+    workspaces::WorkspacesModule,
 };
+use super::page::Module;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -45,24 +46,73 @@ impl Default for LauncherConfig {
     }
 }
 
-/// Configuration for launcher modules.
+/// Configuration for launcher modules, one field per
+/// [`super::modules::REGISTRY`] id.
 #[derive(Default, Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ModulesConfig {
-    pub apps: AppsConfig,
+    pub apps: ModuleKeys<AppsModule>,
     pub shell: ShellConfig,
     pub web: WebConfig,
-    pub workspaces: WorkspacesConfig,
+    pub workspaces: ModuleKeys<WorkspacesModule>,
     pub wallpaper: WallpaperConfig,
-    pub themes: ThemesConfig,
-    pub services: ServicesConfig,
-    pub sysinfo: SysInfoConfig,
-    pub mpris: MprisConfig,
-    pub calculator: CalculatorConfig,
-    pub clipboard: ClipboardConfig,
-    pub config: ConfigEditorConfig,
+    pub themes: ModuleKeys<ThemeModule>,
+    pub services: ModuleKeys<ServicesModule>,
+    pub sysinfo: ModuleKeys<SysInfoModule>,
+    pub mpris: ModuleKeys<MprisModule>,
+    pub calculator: ModuleKeys<CalculatorModule>,
+    pub clipboard: ModuleKeys<ClipboardModule>,
+    pub config: ModuleKeys<ConfigModule>,
     #[serde(default, skip_serializing, deserialize_with = "removed_help")]
     pub help: Option<()>,
+}
+
+/// A module's prefixes; unset keys take `M::DESCRIPTOR`'s. Modules with more
+/// settings hold the two keys themselves: a flattened table loses the line of
+/// a bad value in `--validate`.
+#[derive(Serialize, Deserialize)]
+#[serde(default, bound(serialize = "", deserialize = "M: Module"))]
+pub struct ModuleKeys<M> {
+    pub prefix: String,
+    /// Other prefixes that reach the module; `[]` turns them off.
+    pub aliases: Vec<String>,
+    #[serde(skip)]
+    module: PhantomData<fn() -> M>,
+}
+
+impl<M> ModuleKeys<M> {
+    pub fn get(&self) -> (&str, &[String]) {
+        (&self.prefix, &self.aliases)
+    }
+}
+
+impl<M: Module> Default for ModuleKeys<M> {
+    fn default() -> Self {
+        Self {
+            prefix: M::DESCRIPTOR.prefix.into(),
+            aliases: M::DESCRIPTOR.default_aliases(),
+            module: PhantomData,
+        }
+    }
+}
+
+impl<M> Clone for ModuleKeys<M> {
+    fn clone(&self) -> Self {
+        Self {
+            prefix: self.prefix.clone(),
+            aliases: self.aliases.clone(),
+            module: PhantomData,
+        }
+    }
+}
+
+impl<M> std::fmt::Debug for ModuleKeys<M> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ModuleKeys")
+            .field("prefix", &self.prefix)
+            .field("aliases", &self.aliases)
+            .finish()
+    }
 }
 
 fn removed_help<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<()>, D::Error> {
@@ -80,6 +130,25 @@ mod tests {
                 .expect("parses");
         assert!(config.modules.help.is_none());
         assert_eq!(config.modules.apps.prefix, "@");
+    }
+
+    #[test]
+    fn the_config_tables_are_the_registry_ids() {
+        let defaults = ModulesConfig::default();
+        let table = toml::Table::try_from(&defaults).expect("serializes");
+        let mut keys: Vec<&str> = table.keys().map(String::as_str).collect();
+        let mut ids: Vec<&str> = super::super::modules::REGISTRY
+            .iter()
+            .map(|d| d.id)
+            .collect();
+        keys.sort_unstable();
+        ids.sort_unstable();
+        assert_eq!(keys, ids);
+        for d in &super::super::modules::REGISTRY {
+            let (prefix, aliases) = (d.keys)(&defaults);
+            assert_eq!(prefix, d.prefix, "{}", d.id);
+            assert_eq!(aliases, d.aliases, "{}", d.id);
+        }
     }
 
     #[test]

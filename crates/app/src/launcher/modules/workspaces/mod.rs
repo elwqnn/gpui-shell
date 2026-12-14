@@ -1,34 +1,38 @@
-pub mod config;
-
-use gpui::{App, Context};
+use gpui::{App, AppContext, Context};
 use services::{
     Application, CompositorCommand, CompositorState, Window as CompositorWindow, Workspace,
 };
 use ui::{Color, IconName, format};
 
-use self::config::WorkspacesConfig;
 use crate::launcher::action::{Action, Outcome};
 use crate::launcher::content::{
     Content, Hero, Inspector, Item, Lead, List, Meta, Related, RelatedRow, Section,
 };
 use crate::launcher::modules::apps;
-use crate::launcher::page::{LauncherPage, ModuleDescriptor, ModuleMeta};
+use crate::launcher::modules::config::schema::Field;
+use crate::launcher::page::{Descriptor, LauncherPage, Module, Page, Search};
 use crate::state::{AppState, Watched};
 
 const GLYPH: IconName = IconName::GlyphPills;
 
-pub fn descriptor(config: &WorkspacesConfig) -> ModuleDescriptor {
-    ModuleDescriptor::new(
-        ModuleMeta {
-            id: "workspaces",
-            prefix: config.prefix.clone().into(),
-            aliases: config.aliases.clone(),
-            name: "Workspaces",
-            icon: GLYPH,
-            description: "Switch between workspaces",
-        },
-        WorkspacesModule::new,
-    )
+impl Module for WorkspacesModule {
+    const DESCRIPTOR: Descriptor = Descriptor {
+        id: "workspaces",
+        name: "Workspaces",
+        icon: GLYPH,
+        description: "Switch between workspaces",
+        prefix: ";win",
+        aliases: &[";ws"],
+        fallback: false,
+        search: Some(Search {
+            position: 3,
+            rows: 3,
+        }),
+        build: |_, cx| Page::new(cx.new(WorkspacesModule::new)),
+        preview: None,
+        keys: |c| c.workspaces.get(),
+        settings: |d| Field::nested(d.id, d.name, |c| &c.workspaces, |c| &mut c.workspaces),
+    };
 }
 
 pub struct WorkspacesModule {

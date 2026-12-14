@@ -23,7 +23,7 @@ use ui::patterns::dock::{
     CellContent, DockCell, chrome_length, chrome_thickness, dock_row, hidden_strip, hover_reserve,
     menu_size,
 };
-use ui::{ActiveTheme, IconName, StyledExt, motion};
+use ui::{ActiveTheme, StyledExt, motion};
 
 use crate::config::{ActiveConfig, ConfigSignals, State};
 use crate::state::{AppState, Watched, display_id_for_window, watch};
@@ -554,10 +554,7 @@ impl Dock {
     }
 
     fn render_launcher(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let icon = crate::config::icon::source_or(
-            cx.config().bar.modules.launcher_btn.icon.as_ref(),
-            IconName::Layers,
-        );
+        let icon = cx.config().bar.modules.launcher_btn.icon();
         self.cell(CellContent::Glyph(icon), Vec::new(), cx)
             .render("dock-launcher", window, cx)
             .cursor_pointer()

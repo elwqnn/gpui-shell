@@ -1,10 +1,21 @@
 //! Content helpers for bar widgets that need service data; the drawing is
 //! in `ui::patterns::bar::parts`.
 
-use gpui::Div;
+use gpui::{App, ClickEvent, Div, ElementId, Window};
 use services::UPowerData;
 use ui::patterns::BarCtx;
 use ui::patterns::bar::parts;
+use ui::{ButtonCommon, ButtonLike, ButtonStyle, Clickable};
+
+/// The click target a widget wraps its part in.
+pub fn button(
+    id: impl Into<ElementId>,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> ButtonLike {
+    ButtonLike::new(id)
+        .style(ButtonStyle::Transparent)
+        .on_click(on_click)
+}
 
 /// `62%` on a horizontal bar, `62` on a vertical one.
 pub fn compact_percent(ctx: &BarCtx, value: u32) -> String {

@@ -1,36 +1,36 @@
-pub mod config;
-
-use gpui::{App, Context, SharedString};
+use gpui::{App, AppContext, Context, SharedString};
 use services::{MprisCommand, MprisData, MprisPlayerData, MprisSubscriber, PlayerCommand};
 use ui::patterns::{Handler, MediaControls};
 use ui::{IconName, Level, format, image_source};
 
-use self::config::MprisConfig;
 use crate::bar::modules::mpris::tick_while_playing;
 use crate::launcher::action::{Action, ActionPanel, Outcome};
 use crate::launcher::content::{
     Content, EmptyView, Fact, Hero, Inspector, Item, Lead, List, Meta, Section, action_rows,
 };
-use crate::launcher::page::{LauncherPage, ModuleDescriptor, ModuleMeta};
+use crate::launcher::modules::config::schema::Field;
+use crate::launcher::page::{Descriptor, LauncherPage, Module, ModuleMeta, Page};
 use crate::state::{AppState, Command, Watched};
 use crate::status::media::NowPlaying;
 use crate::status::{self, Status};
 
 const GLYPH: IconName = IconName::GlyphCapsule;
 
-pub fn descriptor(config: &MprisConfig) -> ModuleDescriptor {
-    ModuleDescriptor::new(
-        ModuleMeta {
-            id: "mpris",
-            prefix: config.prefix.clone().into(),
-            aliases: config.aliases.clone(),
-            name: "Media",
-            icon: GLYPH,
-            description: "Play, pause and skip in any media player",
-        },
-        MprisModule::new,
-    )
-    .preview(preview)
+impl Module for MprisModule {
+    const DESCRIPTOR: Descriptor = Descriptor {
+        id: "mpris",
+        name: "Media",
+        icon: GLYPH,
+        description: "Play, pause and skip in any media player",
+        prefix: ";media",
+        aliases: &[";m"],
+        fallback: false,
+        search: None,
+        build: |_, cx| Page::new(cx.new(MprisModule::new)),
+        preview: Some(preview),
+        keys: |c| c.mpris.get(),
+        settings: |d| Field::nested(d.id, d.name, |c| &c.mpris, |c| &mut c.mpris),
+    };
 }
 
 fn preview(meta: &ModuleMeta, cx: &App) -> Inspector {

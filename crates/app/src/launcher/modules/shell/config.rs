@@ -2,12 +2,14 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::ShellModule;
+use crate::launcher::page::Module;
+
 /// Shell module configuration.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ShellConfig {
     pub prefix: String,
-    /// Other prefixes that reach the module; `[]` turns them off.
     pub aliases: Vec<String>,
     pub terminal: String,
 }
@@ -15,8 +17,8 @@ pub struct ShellConfig {
 impl Default for ShellConfig {
     fn default() -> Self {
         Self {
-            prefix: "$".into(),
-            aliases: Vec::new(),
+            prefix: ShellModule::DESCRIPTOR.prefix.into(),
+            aliases: ShellModule::DESCRIPTOR.default_aliases(),
             terminal: String::new(),
         }
     }

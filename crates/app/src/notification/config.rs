@@ -104,13 +104,25 @@ fn removed_expanded<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<()>
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct NotificationIcons {
-    #[serde(with = "icon_field")]
+    #[serde(
+        deserialize_with = "icon::deserialize_lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub bell: Option<ConfigIcon>,
-    #[serde(with = "icon_field")]
+    #[serde(
+        deserialize_with = "icon::deserialize_lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub bell_off: Option<ConfigIcon>,
-    #[serde(with = "icon_field")]
+    #[serde(
+        deserialize_with = "icon::deserialize_lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub close: Option<ConfigIcon>,
-    #[serde(with = "icon_field")]
+    #[serde(
+        deserialize_with = "icon::deserialize_lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub dnd: Option<ConfigIcon>,
 }
 
@@ -129,22 +141,6 @@ impl NotificationIcons {
 
     pub fn dnd(&self) -> IconSource {
         icon::source_or(self.dnd.as_ref(), IconName::BellOff)
-    }
-}
-
-/// `serde(with = ...)` pair so each icon field is both lenient on the way in
-/// and omitted from the written config when it is unset.
-mod icon_field {
-    pub use crate::config::icon::deserialize_lenient as deserialize;
-
-    pub fn serialize<S: serde::Serializer>(
-        icon: &Option<crate::config::icon::ConfigIcon>,
-        serializer: S,
-    ) -> Result<S::Ok, S::Error> {
-        match icon {
-            Some(icon) => serializer.serialize_some(icon),
-            None => serializer.serialize_none(),
-        }
     }
 }
 

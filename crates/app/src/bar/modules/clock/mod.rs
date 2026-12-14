@@ -14,6 +14,7 @@ use ui::patterns::bar::parts;
 
 use super::{BarCtx, BarWidget, BarWidgetDescriptor, BarWidgetMeta, boxed};
 use crate::config::ActiveConfig;
+use crate::launcher::modules::config::schema::Field;
 
 pub const fn descriptor() -> BarWidgetDescriptor {
     BarWidgetDescriptor::new(
@@ -26,6 +27,7 @@ pub const fn descriptor() -> BarWidgetDescriptor {
         },
         |cx| boxed(cx, Clock::new),
     )
+    .settings(|label| Field::nested("clock", label, |m| &m.clock, |m| &mut m.clock))
 }
 
 /// Shown when the configured format is not valid strftime.
@@ -96,6 +98,10 @@ impl Clock {
 impl BarWidget for Clock {
     fn chrome(&self) -> Chrome {
         Chrome::CLOCK
+    }
+
+    fn render(&mut self, ctx: &BarCtx, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        self.render_horizontal(ctx, window, cx)
     }
 
     fn render_vertical(

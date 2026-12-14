@@ -934,7 +934,7 @@ pub fn services(_: &mut Window, cx: &mut App) -> AnyView {
             service("MPRIS", "eager", Color::Level(Level::Success)),
             service("Notifications", "eager", Color::Level(Level::Success)),
             service("Tray", "eager", Color::Level(Level::Success)),
-            service("Sysinfo", "lazy", Color::Level(Level::Success)),
+            service("System Info", "lazy", Color::Level(Level::Success)),
             service("Privacy", "eager", Color::Level(Level::Success)),
             service("Compositor", "eager", Color::Level(Level::Success)),
             service("Clipboard", "eager", Color::Level(Level::Success)),

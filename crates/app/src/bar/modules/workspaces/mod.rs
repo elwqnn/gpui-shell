@@ -101,8 +101,10 @@ impl Workspaces {
         }))
         .into_any_element()
     }
+}
 
-    fn render(&self, ctx: &BarCtx, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+impl BarWidget for Workspaces {
+    fn render(&mut self, ctx: &BarCtx, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let monitor_name = self.current_monitor_name(window, cx);
 
         // Prefer this monitor's own active tag over the compositor-wide
@@ -142,28 +144,8 @@ impl Workspaces {
             )
             .into_any_element()
     }
-}
 
-impl BarWidget for Workspaces {
     fn chrome(&self) -> Chrome {
         Chrome::WORKSPACES
-    }
-
-    fn render_vertical(
-        &mut self,
-        ctx: &BarCtx,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        self.render(ctx, window, cx)
-    }
-
-    fn render_horizontal(
-        &mut self,
-        ctx: &BarCtx,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        self.render(ctx, window, cx)
     }
 }

@@ -139,7 +139,6 @@ fn profile_row<V: 'static>(cx: &Context<V>) -> Item {
     let config = crate::config::Config::global(cx);
     let current = crate::bar::profile::current(&config.bar, cx.theme().tokens())
         .map_or("Custom", |profile| profile.name);
-    let prefix = config.launcher.modules.config.prefix.clone();
     let names: Vec<&str> = ui::profiles().iter().map(|p| p.name).collect();
     Item::new("appearance:profile", "Profile")
         .subtitle(names.join(", "))
@@ -155,8 +154,8 @@ fn profile_row<V: 'static>(cx: &Context<V>) -> Item {
             current.to_string(),
         ))
         .action(
-            Action::new("Choose a profile", move |_, _| {
-                Outcome::SetQuery(format!("{prefix}profile"))
+            Action::new("Choose a profile", |_, _| {
+                Outcome::open::<crate::launcher::modules::config::ConfigModule>("profile")
             })
             .icon(IconName::ChevronRight),
         )

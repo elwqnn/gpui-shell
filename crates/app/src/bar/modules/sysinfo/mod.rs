@@ -6,7 +6,7 @@ use gpui::{AnyElement, Context, Window, prelude::*};
 use services::SysInfoData;
 use ui::patterns::Chrome;
 use ui::patterns::bar::parts;
-use ui::{ButtonCommon, ButtonLike, ButtonStyle, Clickable, IconName, Level, Thresholds};
+use ui::{IconName, Level, Thresholds};
 
 mod config;
 pub use config::SysInfoConfig;
@@ -14,6 +14,9 @@ pub use config::SysInfoConfig;
 use super::{BarCtx, BarWidget, BarWidgetDescriptor, BarWidgetMeta, boxed, style};
 use crate::config::ActiveConfig;
 use crate::launcher;
+use crate::launcher::modules::config::schema::Field;
+use crate::launcher::modules::sysinfo::SysInfoModule;
+use crate::launcher::page::Module;
 use crate::state::{AppState, Watched};
 
 pub const fn descriptor() -> BarWidgetDescriptor {
@@ -27,6 +30,7 @@ pub const fn descriptor() -> BarWidgetDescriptor {
         },
         |cx| boxed(cx, SysInfo::new),
     )
+    .settings(|label| Field::nested("sysinfo", label, |m| &m.sysinfo, |m| &mut m.sysinfo))
 }
 
 /// SysInfo widget showing CPU and memory usage in the bar.
@@ -99,47 +103,29 @@ impl SysInfo {
 
         stats
     }
-
-    fn render(&self, ctx: &BarCtx, cx: &mut Context<Self>) -> AnyElement {
-        let stats = self.stats(ctx, &cx.config().bar.modules.sysinfo);
-
-        ButtonLike::new("sysinfo-widget")
-            .style(ButtonStyle::Transparent)
-            .on_click(cx.listener(|_, _, _, cx| {
-                let prefix = cx.config().launcher.modules.sysinfo.prefix.clone();
-                launcher::toggle(Some(prefix), cx);
-            }))
-            .child(
-                parts::stats(ctx).children(
-                    stats
-                        .into_iter()
-                        .map(|stat| parts::stat(ctx, stat.icon, stat.text, stat.level)),
-                ),
-            )
-            .into_any_element()
-    }
 }
 
 impl BarWidget for SysInfo {
+    fn render(&mut self, ctx: &BarCtx, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let stats = self.stats(ctx, &cx.config().bar.modules.sysinfo);
+
+        style::button(
+            "sysinfo-widget",
+            cx.listener(|_, _, _, cx| {
+                launcher::open(SysInfoModule::DESCRIPTOR.id, cx);
+            }),
+        )
+        .child(
+            parts::stats(ctx).children(
+                stats
+                    .into_iter()
+                    .map(|stat| parts::stat(ctx, stat.icon, stat.text, stat.level)),
+            ),
+        )
+        .into_any_element()
+    }
+
     fn chrome(&self) -> Chrome {
         Chrome::STATS
-    }
-
-    fn render_vertical(
-        &mut self,
-        ctx: &BarCtx,
-        _window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        self.render(ctx, cx)
-    }
-
-    fn render_horizontal(
-        &mut self,
-        ctx: &BarCtx,
-        _window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        self.render(ctx, cx)
     }
 }

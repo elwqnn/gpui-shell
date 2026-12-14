@@ -28,8 +28,8 @@ use ui::{
 use self::action::{Action, ActionPanel, Outcome};
 use self::content::{Content, EmptyView, Inspector, Item, Lead, List, Meta, Section};
 use self::matcher::{Ranked, Ranker};
-use self::modules::apps;
-use self::page::{ModuleDescriptor, ModuleMeta, Page};
+use self::modules::{REGISTRY, apps};
+use self::page::{Module, ModuleId, ModuleMeta, Page};
 use crate::config::Config;
 use crate::keybinds::{
     Backspace, Cancel, Confirm, CursorDown, CursorLeft, CursorRight, CursorUp, DeleteWordBack,
@@ -41,15 +41,6 @@ use crate::keybinds::{
 const ROWS_PER_PAGE: usize = 7;
 const GRID_COLUMNS: usize = 2;
 const PLACEHOLDER: &str = "Search apps, modules and settings…";
-/// Universal search groups in order, with their row limit.
-const GROUPS: [(&str, usize); 5] = [
-    ("apps", 5),
-    ("calculator", 1),
-    ("config", 3),
-    ("workspaces", 3),
-    ("clipboard", 3),
-];
-const FALLBACKS: [&str; 2] = ["web", "shell"];
 
 /// `module` is `None` on the home.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -92,7 +83,6 @@ pub struct Launcher {
     input: InputBuffer,
     focus_handle: FocusHandle,
     list: VariableListScrollHandle,
-    registry: Vec<ModuleDescriptor>,
     metas: Vec<ModuleMeta>,
     /// Built on first route, so modules nobody opens never start their services.
     modules: Vec<Option<Page>>,
@@ -135,10 +125,9 @@ pub struct Launcher {
 }
 
 impl Launcher {
-    pub fn new(initial_input: Option<String>, cx: &mut Context<Self>) -> Self {
-        let config = Config::global(cx).launcher.clone();
-        let registry = modules::registry(&config.modules);
-        let metas: Vec<ModuleMeta> = registry.iter().map(|d| d.meta.clone()).collect();
+    fn new(start: Option<Start>, cx: &mut Context<Self>) -> Self {
+        let config = &Config::global(cx).launcher.modules;
+        let metas: Vec<ModuleMeta> = REGISTRY.iter().map(|d| d.meta(config)).collect();
         let route = Route {
             module: None,
             query: String::new(),
@@ -148,11 +137,10 @@ impl Launcher {
             input: InputBuffer::default(),
             focus_handle: cx.focus_handle(),
             list: VariableListScrollHandle::new(0),
-            modules: registry.iter().map(|_| None).collect(),
-            searched: registry.iter().map(|_| None).collect(),
+            modules: vec![None; REGISTRY.len()],
+            searched: vec![None; REGISTRY.len()],
             home_groups: Vec::new(),
             unmatched: false,
-            registry,
             metas,
             subscriptions: Vec::new(),
             stack: Vec::new(),
@@ -182,22 +170,36 @@ impl Launcher {
             ),
             inspector_fade: true,
         };
-        if let Some(input) = initial_input {
-            launcher.set_input(input, cx);
+        if let Some(start) = start {
+            launcher.apply(start, cx);
         }
         launcher
     }
 
-    pub fn set_input(&mut self, input: String, cx: &mut Context<Self>) {
-        self.pop_to_root(cx);
-        self.scope = None;
-        match route::scope(&input, &self.metas, true) {
-            Some((module, rest)) => {
-                self.scope = Some(module);
-                self.input.set_text(rest);
-            }
-            None => self.input.set_text(input),
+    fn apply(&mut self, start: Start, cx: &mut Context<Self>) {
+        match start {
+            Start::Input(input) => self.set_input(input, cx),
+            Start::Module(id) => self.open(id, String::new(), cx),
         }
+    }
+
+    pub fn set_input(&mut self, input: String, cx: &mut Context<Self>) {
+        match route::scope(&input, &self.metas, true) {
+            Some((module, rest)) => self.enter(Some(module), rest, cx),
+            None => self.enter(None, input, cx),
+        }
+    }
+
+    /// Scope to a module by id, so a deep link survives a prefix change.
+    pub fn open(&mut self, id: ModuleId, query: String, cx: &mut Context<Self>) {
+        let module = self.metas.iter().position(|meta| meta.id == id);
+        self.enter(module, query, cx);
+    }
+
+    fn enter(&mut self, scope: Option<usize>, text: String, cx: &mut Context<Self>) {
+        self.pop_to_root(cx);
+        self.scope = scope;
+        self.input.set_text(text);
         self.take_help();
         self.routed_input = String::from("\0");
         self.reroute(cx);
@@ -222,7 +224,7 @@ impl Launcher {
 
     fn ensure_module(&mut self, ix: usize, cx: &mut Context<Self>) -> Option<Page> {
         if self.modules.get(ix).is_some_and(Option::is_none) {
-            let page = self.registry[ix].build(cx);
+            let page = (REGISTRY[ix].build)(&self.metas[ix], cx);
             self.subscriptions.push(page.observe(cx));
             self.modules[ix] = Some(page);
         }
@@ -521,6 +523,7 @@ impl Launcher {
             Outcome::Pop => self.pop(cx),
             Outcome::PopToRoot => self.pop_to_root(cx),
             Outcome::SetQuery(text) => self.set_input(text, cx),
+            Outcome::Open(id, query) => self.open(id, query, cx),
         }
     }
 
@@ -809,7 +812,8 @@ impl Launcher {
         }
         if query.is_empty() {
             // Recent is the apps module's group; build it so its notifies arrive.
-            if let Some(ix) = self.metas.iter().position(|meta| meta.id == "apps") {
+            let apps = apps::AppsModule::DESCRIPTOR.id;
+            if let Some(ix) = self.metas.iter().position(|meta| meta.id == apps) {
                 self.ensure_module(ix, cx);
                 self.home_groups.push(ix);
             }
@@ -833,13 +837,13 @@ impl Launcher {
             .exact()
             .items(modules.into_iter().map(|ix| {
                 let meta = self.metas[ix].clone();
-                let preview = self.registry[ix].preview;
-                let prefix = meta.prefix.to_string();
+                let preview = REGISTRY[ix].preview;
+                let id = meta.id;
                 Item::new(format!("module:{}", meta.id), meta.name)
                     .icon(Lead::glyph(meta.icon))
                     .meta(Meta::text(meta.prefix.clone()))
                     .action(
-                        Action::new("Enter Scope", move |_, _| Outcome::SetQuery(prefix.clone()))
+                        Action::new("Enter Scope", move |_, _| Outcome::Open(id, String::new()))
                             .icon(IconName::ArrowRight),
                     )
                     .inspect(move |cx| match preview {
@@ -867,28 +871,43 @@ impl Launcher {
     }
 
     fn universal(&mut self, query: &str, mut list: List, cx: &mut Context<Self>) -> List {
-        for (id, limit) in GROUPS {
-            if let Some(section) = self.group(id, query, cx) {
-                list = list.section(section.limit(limit));
-            }
-        }
+        let mut searched: Vec<_> = REGISTRY.iter().filter(|d| d.search.is_some()).collect();
+        searched.sort_by_key(|d| d.search.map(|s| s.position));
 
         let mut fallbacks: Vec<Item> = Vec::new();
-        for id in FALLBACKS {
-            if let Some(section) = self.group(id, query, cx) {
-                fallbacks.extend(section.items.iter().cloned());
+        // The first fallback row also offers each other fallback's main action.
+        let mut borrowed: Vec<Action> = Vec::new();
+        for d in searched {
+            let rows = d.search.map_or(0, |s| s.rows);
+            let Some(section) = self.group(d.id, query, cx) else {
+                continue;
+            };
+            if !d.fallback {
+                list = list.section(section.limit(rows));
+                continue;
+            }
+            for item in section.items.iter().take(rows) {
+                if !fallbacks.is_empty()
+                    && let Some(main) = item.actions.get(0)
+                {
+                    let title = format!("{} in {}", main.title, d.name);
+                    borrowed.push(main.clone().title(title));
+                }
+                fallbacks.push(item.clone());
             }
         }
-        if let [web, shell, ..] = fallbacks.as_mut_slice()
-            && let (Some(search), Some(run)) = (web.actions.get(0), shell.actions.get(0))
+        if let Some(first) = fallbacks.first_mut()
+            && let Some(main) = first.actions.get(0)
+            && !borrowed.is_empty()
         {
-            let mut actions = ActionPanel::new()
-                .action(search.clone())
-                .action(run.clone().title("Run in Shell"));
-            for action in web.actions.iter().skip(1) {
-                actions = actions.action(action.clone());
+            let mut actions = ActionPanel::new().action(main.clone());
+            for action in borrowed
+                .into_iter()
+                .chain(first.actions.iter().skip(1).cloned())
+            {
+                actions = actions.action(action);
             }
-            web.actions = actions;
+            first.actions = actions;
         }
         let all_modules = Item::new("fallback:modules", "Show all modules")
             .icon(Lead::glyph(IconName::GlyphRing))
@@ -1364,17 +1383,31 @@ fn launcher_size(cfg: &config::LauncherConfig, cx: &App) -> Size<gpui::Pixels> {
     ))
 }
 
+/// What a freshly opened launcher shows.
+enum Start {
+    Input(String),
+    Module(ModuleId),
+}
+
+/// Open the launcher scoped to a module, closing any open panel first.
+pub fn open(id: ModuleId, cx: &mut App) {
+    crate::windows::ShellWindows::close_panel(cx);
+    show(Some(Start::Module(id)), cx);
+}
+
 /// Toggle the launcher window with optional prefilled input.
 ///
 /// - Closed: opens it, with `input` if given.
 /// - Open with `input`: replaces the input.
 /// - Open without `input`: closes it.
 pub fn toggle(input: Option<String>, cx: &mut App) {
+    show(input.map(Start::Input), cx);
+}
+
+fn show(start: Option<Start>, cx: &mut App) {
     if let Some(handle) = crate::windows::ShellWindows::take_launcher(cx) {
-        if let Some(input_text) = input {
-            let update_result = handle.update(cx, |launcher, _, cx| {
-                launcher.set_input(input_text, cx);
-            });
+        if let Some(start) = start {
+            let update_result = handle.update(cx, |launcher, _, cx| launcher.apply(start, cx));
             if update_result.is_ok() {
                 crate::windows::ShellWindows::set_launcher(cx, Some(handle));
                 return;
@@ -1418,7 +1451,7 @@ pub fn toggle(input: Option<String>, cx: &mut App) {
         move |window, cx| {
             let handle = window.window_handle().downcast();
             crate::windows::ShellWindows::set_launcher(cx, handle);
-            cx.new(|cx| Launcher::new(input, cx))
+            cx.new(|cx| Launcher::new(start, cx))
         },
     );
 }

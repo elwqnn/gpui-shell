@@ -6,10 +6,10 @@ use std::rc::Rc;
 
 use gpui::{AnyElement, Bounds, Context, Pixels, Point, Window, canvas, prelude::*};
 use services::{AudioData, BatteryLevel, BluetoothData, NetworkData, PrivacyData, UPowerData};
+use ui::IconName;
 use ui::dimension;
 use ui::patterns::Chrome;
 use ui::patterns::bar::parts;
-use ui::{ButtonCommon, ButtonLike, ButtonStyle, Clickable, IconName};
 
 mod config;
 pub use config::SettingsConfig;
@@ -101,8 +101,10 @@ impl Settings {
         let bluetooth = Bluetooth::new(&self.bluetooth);
         matches!(bluetooth, Bluetooth::Connected(_)).then(|| bluetooth.icon())
     }
+}
 
-    fn render(&self, ctx: &BarCtx, cx: &mut Context<Self>) -> AnyElement {
+impl BarWidget for Settings {
+    fn render(&mut self, ctx: &BarCtx, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let volume_icon = icons::volume_icon(self.audio.sink_volume.round(), self.audio.sink_muted);
         let battery = style::battery(ctx, &self.upower, true, true);
         let icons: Vec<IconName> = [
@@ -114,23 +116,22 @@ impl Settings {
         .flatten()
         .collect();
 
-        ButtonLike::new("settings-widget")
-            .style(ButtonStyle::Transparent)
-            .on_click(cx.listener(|this, event: &gpui::ClickEvent, window, cx| {
+        style::button(
+            "settings-widget",
+            cx.listener(|this, event: &gpui::ClickEvent, window, cx| {
                 this.toggle_panel(event.position(), window, cx);
-            }))
-            .child(parts::status(ctx, &self.privacy_icons(), &icons, battery))
-            .child({
-                let bounds = self.bounds.clone();
-                canvas(move |b, _, _| bounds.set(Some(b)), |_, _, _, _| {})
-                    .absolute()
-                    .size_full()
-            })
-            .into_any_element()
+            }),
+        )
+        .child(parts::status(ctx, &self.privacy_icons(), &icons, battery))
+        .child({
+            let bounds = self.bounds.clone();
+            canvas(move |b, _, _| bounds.set(Some(b)), |_, _, _, _| {})
+                .absolute()
+                .size_full()
+        })
+        .into_any_element()
     }
-}
 
-impl BarWidget for Settings {
     fn chrome(&self) -> Chrome {
         let battery_chip = self
             .upower
@@ -138,23 +139,5 @@ impl BarWidget for Settings {
             .as_ref()
             .is_some_and(|battery| battery.level() != BatteryLevel::Normal);
         Chrome::STATUS.with_chips(!self.privacy_icons().is_empty(), battery_chip)
-    }
-
-    fn render_vertical(
-        &mut self,
-        ctx: &BarCtx,
-        _window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        self.render(ctx, cx)
-    }
-
-    fn render_horizontal(
-        &mut self,
-        ctx: &BarCtx,
-        _window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        self.render(ctx, cx)
     }
 }

@@ -2,12 +2,14 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::WallpaperModule;
+use crate::launcher::page::Module;
+
 /// Wallpaper module configuration.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct WallpaperConfig {
     pub prefix: String,
-    /// Other prefixes that reach the module; `[]` turns them off.
     pub aliases: Vec<String>,
     pub directory: String,
     #[serde(default, skip_serializing, deserialize_with = "removed_columns")]
@@ -22,8 +24,8 @@ pub struct WallpaperConfig {
 impl Default for WallpaperConfig {
     fn default() -> Self {
         Self {
-            prefix: ";wall".into(),
-            aliases: vec![";wp".into()],
+            prefix: WallpaperModule::DESCRIPTOR.prefix.into(),
+            aliases: WallpaperModule::DESCRIPTOR.default_aliases(),
             directory: "~/Pictures/Wallpapers".into(),
             columns: None,
             matugen: true,

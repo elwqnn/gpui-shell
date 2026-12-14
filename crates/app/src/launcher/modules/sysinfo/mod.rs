@@ -1,32 +1,32 @@
-pub mod config;
-
-use gpui::{App, Context};
+use gpui::{App, AppContext, Context};
 use services::{SysInfoData, SysInfoSample};
 use ui::{IconName, format};
 
-use self::config::SysInfoConfig;
 use crate::launcher::action::{Action, ActionPanel};
 use crate::launcher::content::{
     Content, Hero, Inspector, Item, Lead, List, Meta, Section, action_rows,
 };
-use crate::launcher::page::{LauncherPage, ModuleDescriptor, ModuleMeta};
+use crate::launcher::modules::config::schema::Field;
+use crate::launcher::page::{Descriptor, LauncherPage, Module, ModuleMeta, Page};
 use crate::state::{AppState, Watched, watch};
 
 const GLYPH: IconName = IconName::GlyphPie;
 
-pub fn descriptor(config: &SysInfoConfig) -> ModuleDescriptor {
-    ModuleDescriptor::new(
-        ModuleMeta {
-            id: "sysinfo",
-            prefix: config.prefix.clone().into(),
-            aliases: config.aliases.clone(),
-            name: "System Info",
-            icon: GLYPH,
-            description: "CPU, memory, temperature, network and disks at a glance",
-        },
-        SysInfoModule::new,
-    )
-    .preview(preview)
+impl Module for SysInfoModule {
+    const DESCRIPTOR: Descriptor = Descriptor {
+        id: "sysinfo",
+        name: "System Info",
+        icon: GLYPH,
+        description: "CPU, memory, temperature, network and disks at a glance",
+        prefix: ";sys",
+        aliases: &[],
+        fallback: false,
+        search: None,
+        build: |_, cx| Page::new(cx.new(SysInfoModule::new)),
+        preview: Some(preview),
+        keys: |c| c.sysinfo.get(),
+        settings: |d| Field::nested(d.id, d.name, |c| &c.sysinfo, |c| &mut c.sysinfo),
+    };
 }
 
 fn preview(meta: &ModuleMeta, cx: &App) -> Inspector {
