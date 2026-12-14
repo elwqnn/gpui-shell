@@ -1,6 +1,8 @@
 use std::rc::Rc;
 
-use gpui::{AnyElement, Bounds, Div, Entity, ScrollHandle, div, point, size};
+use gpui::{
+    AnyElement, Bounds, Div, Entity, FocusHandle, Focusable, ScrollHandle, div, point, size,
+};
 use ui::patterns::control_center::{
     BluetoothCard, DeviceRow, Header, LevelSlider, NetworkRow, NetworkState, PasswordPrompt,
     PowerActions, Tile, Toggles, VpnRow, WifiCard, bluetooth_card, levels_card, password_card,
@@ -206,12 +208,14 @@ fn wifi(fixture: Fixture, cx: &App) -> Div {
     )
 }
 
-fn password(error: bool, cx: &App) -> Div {
+fn password(error: bool, field: Option<Entity<TextField>>, cx: &App) -> Div {
     password_card(
         PasswordPrompt {
             ssid: "Atelier 3F".into(),
             detail: "Secured · signal 64%".into(),
-            field: render_masked_input_line(&InputBuffer::new("hunter22"), "Password", '•', cx),
+            field: field
+                .map(IntoElement::into_any_element)
+                .unwrap_or_else(|| div().into_any_element()),
             error: error.then(|| "Wrong or missing password".into()),
             connecting: false,
             can_submit: true,
@@ -302,17 +306,25 @@ pub struct ControlCenterState {
     fixture: Fixture,
     scroll: ScrollHandle,
     tooltip: Option<Entity<Tooltip>>,
+    field: Option<Entity<TextField>>,
+    /// The prompt opens focused, as in the app.
+    pending_focus: Option<FocusHandle>,
 }
 
 impl Render for ControlCenterState {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if let Some(handle) = self.pending_focus.take() {
+            window.focus(&handle, cx);
+        }
         let fixture = self.fixture;
         let section: Option<AnyElement> = match fixture.section {
             Section::None => None,
             Section::Wifi | Section::WifiConnecting | Section::Tooltip => {
                 Some(wifi(fixture, cx).into_any_element())
             }
-            Section::Password { error } => Some(password(error, cx).into_any_element()),
+            Section::Password { error } => {
+                Some(password(error, self.field.clone(), cx).into_any_element())
+            }
             Section::Bluetooth { empty } => Some(bluetooth(empty, cx).into_any_element()),
             Section::Vpn => Some(vpn(cx).into_any_element()),
             Section::Power => Some(power(cx).into_any_element()),
@@ -358,10 +370,21 @@ fn forget_tooltip() -> Tooltip {
 
 fn view(fixture: Fixture, cx: &mut App) -> AnyView {
     let tooltip = (fixture.section == Section::Tooltip).then(|| cx.new(|_| forget_tooltip()));
+    let field = matches!(fixture.section, Section::Password { .. }).then(|| {
+        cx.new(|cx| {
+            TextField::with_value(cx, "hunter22")
+                .bare()
+                .masked('•')
+                .placeholder("Password")
+        })
+    });
+    let pending_focus = field.as_ref().map(|field| field.focus_handle(cx));
     cx.new(|_| ControlCenterState {
         fixture,
         scroll: ScrollHandle::new(),
         tooltip,
+        field,
+        pending_focus,
     })
     .into()
 }

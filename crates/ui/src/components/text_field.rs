@@ -10,7 +10,7 @@
 //! The [`TextField`] entity owns content, selection, marked (IME) range and
 //! focus handle; a private `TextElement` shapes and paints the line and
 //! registers the input target; an [`EntityInputHandler`] impl does the
-//! UTF-16 <-> UTF-8 conversions the platform needs. Keys are bound by
+//! UTF-16 <-> UTF-8 conversions the platform needs. Keys are registered by
 //! [`crate::init`].
 //!
 //! Multi-line mode ([`TextField::multi_line`]): Shift+Enter inserts a
@@ -23,7 +23,7 @@ use std::rc::Rc;
 
 use crate::components::icon::{Icon, IconName, IconSize};
 use crate::components::input::field_chrome;
-use crate::theme::{ActiveTheme, Color, Spacing, border_width, dimension};
+use crate::theme::{ActiveTheme, Color, Radius, Spacing, border_width, dimension};
 use gpui::{
     App, Bounds, ClipboardItem, Context, Element, ElementId, ElementInputHandler, Entity,
     EntityInputHandler, EventEmitter, FocusHandle, Focusable, GlobalElementId, InspectorElementId,
@@ -41,7 +41,6 @@ use crate::traits::StringHandler;
 // Actions
 // -----------------------------------------------------------------------
 //
-// Module scope so both the `Render` impl and `crate::init` can reach them.
 // Namespaced `ui_text_field` to avoid colliding with a host app's bindings.
 
 actions!(
@@ -94,6 +93,8 @@ struct UndoSnapshot {
 }
 
 const UNDO_CAP: usize = 256;
+/// The most one paste or IME commit inserts.
+const INSERT_CAP: usize = 4096;
 
 /// Emitted when the user presses Enter. The payload is the field value at the
 /// moment of submission.
@@ -133,6 +134,14 @@ pub struct TextField {
     /// `None` reads `size.text_field_width` at render.
     width: Option<Pixels>,
     icon: Option<IconName>,
+    /// No chrome, width or height: the host draws the field around it.
+    bare: bool,
+    /// Drawn once per grapheme in place of the content.
+    mask: Option<char>,
+    /// The masked text and the content offset where each grapheme starts.
+    masked: Option<(SharedString, Vec<usize>)>,
+    /// The launcher query: taller caret, tighter placeholder.
+    query: bool,
     /// Preserved column for up/down navigation, in pixels from line start.
     goal_x: Option<Pixels>,
     on_change: Option<StringHandler>,
@@ -162,6 +171,10 @@ impl TextField {
             min_lines: 3,
             width: None,
             icon: None,
+            bare: false,
+            mask: None,
+            masked: None,
+            query: false,
             goal_x: None,
             on_change: None,
             on_submit: None,
@@ -177,7 +190,7 @@ impl TextField {
         let content: SharedString = value.into().into();
         this.selected_range = content.len()..content.len();
         this.content = content;
-        this.line_ranges_cache = None;
+        this.content_changed();
         this
     }
 
@@ -193,6 +206,27 @@ impl TextField {
 
     pub fn width(mut self, width: Pixels) -> Self {
         self.width = Some(width);
+        self
+    }
+
+    /// Drop the chrome, width and height, for a host that draws its own box.
+    pub fn bare(mut self) -> Self {
+        self.bare = true;
+        self
+    }
+
+    /// A bare field with the launcher query's caret.
+    pub fn query(mut self) -> Self {
+        self.bare = true;
+        self.query = true;
+        self
+    }
+
+    /// Draw `mask` per grapheme, and keep the text out of copy, undo, submit
+    /// and the IME.
+    pub fn masked(mut self, mask: char) -> Self {
+        self.mask = Some(mask);
+        self.content_changed();
         self
     }
 
@@ -227,6 +261,33 @@ impl TextField {
         &self.content
     }
 
+    /// The value without an IME preedit still being composed.
+    pub fn committed(&self) -> String {
+        match &self.marked_range {
+            Some(marked) => [&self.content[..marked.start], &self.content[marked.end..]].concat(),
+            None => self.content.to_string(),
+        }
+    }
+
+    pub fn set_placeholder(
+        &mut self,
+        placeholder: impl Into<SharedString>,
+        cx: &mut Context<Self>,
+    ) {
+        let placeholder = placeholder.into();
+        if placeholder != self.placeholder {
+            self.placeholder = placeholder;
+            cx.notify();
+        }
+    }
+
+    pub fn select_all(&mut self, cx: &mut Context<Self>) {
+        self.undo_boundary();
+        self.goal_x = None;
+        self.move_to(0, cx);
+        self.select_to(self.content.len(), cx);
+    }
+
     /// Replace the value programmatically.
     pub fn set_value(&mut self, value: impl Into<String>, cx: &mut Context<Self>) {
         let new: SharedString = value.into().into();
@@ -238,7 +299,7 @@ impl TextField {
         self.undo_stack.clear();
         self.redo_stack.clear();
         self.pending_edit_kind = None;
-        self.line_ranges_cache = None;
+        self.content_changed();
         cx.notify();
     }
 
@@ -258,11 +319,14 @@ impl TextField {
         self.selection_reversed = snap.selection_reversed;
         self.marked_range = None;
         self.pending_edit_kind = None;
-        self.line_ranges_cache = None;
+        self.content_changed();
     }
 
     /// Called before a mutation.
     fn push_undo(&mut self, kind: EditKind) {
+        if self.mask.is_some() {
+            return;
+        }
         let groupable = matches!(
             kind,
             EditKind::Insert | EditKind::DeleteBack | EditKind::DeleteForward
@@ -314,25 +378,64 @@ impl TextField {
     }
 
     fn previous_boundary(&self, offset: usize) -> usize {
-        self.content
-            .grapheme_indices(true)
-            .rev()
-            .find_map(|(idx, _)| (idx < offset).then_some(idx))
-            .unwrap_or(0)
+        previous_grapheme(&self.content, offset)
     }
 
     fn next_boundary(&self, offset: usize) -> usize {
-        self.content
-            .grapheme_indices(true)
-            .find_map(|(idx, _)| (idx > offset).then_some(idx))
-            .unwrap_or(self.content.len())
+        next_grapheme(&self.content, offset)
     }
 
+    fn content_changed(&mut self) {
+        self.line_ranges_cache = None;
+        self.masked = self.mask.map(|mask| {
+            let starts: Vec<usize> = self
+                .content
+                .grapheme_indices(true)
+                .map(|(i, _)| i)
+                .collect();
+            (mask.to_string().repeat(starts.len()).into(), starts)
+        });
+    }
+
+    /// The text drawn: the content, or its mask.
+    fn display_text(&self) -> SharedString {
+        self.masked
+            .as_ref()
+            .map_or_else(|| self.content.clone(), |(text, _)| text.clone())
+    }
+
+    /// A content offset as an offset into [`Self::display_text`].
+    fn display_offset(&self, offset: usize) -> usize {
+        match (self.mask, &self.masked) {
+            (Some(mask), Some((_, starts))) => {
+                starts.partition_point(|&start| start < offset) * mask.len_utf8()
+            }
+            _ => offset,
+        }
+    }
+
+    fn content_offset(&self, display: usize) -> usize {
+        match (self.mask, &self.masked) {
+            (Some(mask), Some((_, starts))) => starts
+                .get(display / mask.len_utf8())
+                .copied()
+                .unwrap_or(self.content.len()),
+            _ => display,
+        }
+    }
+
+    // A masked field jumps to the ends, so word moves do not reveal spaces.
     fn previous_word_boundary(&self, offset: usize) -> usize {
+        if self.mask.is_some() {
+            return 0;
+        }
         previous_word_boundary(&self.content, offset)
     }
 
     fn next_word_boundary(&self, offset: usize) -> usize {
+        if self.mask.is_some() {
+            return self.content.len();
+        }
         next_word_boundary(&self.content, offset)
     }
 
@@ -356,7 +459,7 @@ impl TextField {
         let row_idx = ((dy / line_height) as usize).min(self.last_rows.len() - 1);
         let row = &self.last_rows[row_idx];
         let local_x = (position.x - bounds.left()).max(px(0.0));
-        row.byte_start + row.line.closest_index_for_x(local_x)
+        self.content_offset(row.byte_start + row.line.closest_index_for_x(local_x))
     }
 
     // ---------- multi-line geometry ----------
@@ -405,6 +508,7 @@ impl TextField {
     /// X coordinate of `offset` within its own logical line, using the last
     /// shaped layout.
     fn x_for_offset(&self, offset: usize) -> Pixels {
+        let offset = self.display_offset(offset);
         let Some(row) = self
             .last_rows
             .iter()
@@ -424,7 +528,7 @@ impl TextField {
         }
         let idx = line_idx.min(self.last_rows.len() - 1);
         let row = &self.last_rows[idx];
-        row.byte_start + row.line.closest_index_for_x(x)
+        self.content_offset(row.byte_start + row.line.closest_index_for_x(x))
     }
 
     fn notify_change(&self, window: &mut Window, cx: &mut Context<Self>) {
@@ -438,16 +542,7 @@ impl TextField {
     // ---------- UTF-16 <-> UTF-8 conversion (for IME) ----------
 
     fn offset_from_utf16(&self, offset: usize) -> usize {
-        let mut utf8 = 0;
-        let mut utf16 = 0;
-        for ch in self.content.chars() {
-            if utf16 >= offset {
-                break;
-            }
-            utf16 += ch.len_utf16();
-            utf8 += ch.len_utf8();
-        }
-        utf8
+        utf8_offset(&self.content, offset)
     }
 
     fn offset_to_utf16(&self, offset: usize) -> usize {
@@ -581,10 +676,7 @@ impl TextField {
     }
 
     fn on_select_all(&mut self, _: &SelectAll, _: &mut Window, cx: &mut Context<Self>) {
-        self.undo_boundary();
-        self.goal_x = None;
-        self.move_to(0, cx);
-        self.select_to(self.content.len(), cx);
+        self.select_all(cx);
     }
 
     fn on_home(&mut self, _: &Home, _: &mut Window, cx: &mut Context<Self>) {
@@ -709,7 +801,7 @@ impl TextField {
     }
 
     fn on_copy(&mut self, _: &Copy, _: &mut Window, cx: &mut Context<Self>) {
-        if !self.selected_range.is_empty() {
+        if self.mask.is_none() && !self.selected_range.is_empty() {
             cx.write_to_clipboard(ClipboardItem::new_string(
                 self.content[self.selected_range.clone()].to_string(),
             ));
@@ -717,7 +809,7 @@ impl TextField {
     }
 
     fn on_cut(&mut self, _: &Cut, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.selected_range.is_empty() {
+        if self.mask.is_none() && !self.selected_range.is_empty() {
             cx.write_to_clipboard(ClipboardItem::new_string(
                 self.content[self.selected_range.clone()].to_string(),
             ));
@@ -729,13 +821,7 @@ impl TextField {
 
     fn on_paste(&mut self, _: &Paste, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
-            // Single-line field: flatten newlines to spaces so a multi-line
-            // clipboard payload can't silently split the content.
-            let sanitized = if self.multi_line {
-                text
-            } else {
-                text.replace('\n', " ")
-            };
+            let sanitized = sanitize(&text, self.multi_line);
             self.push_undo(EditKind::Paste);
             let range = self.selected_range.clone();
             self.perform_edit(range, &sanitized, window, cx);
@@ -743,7 +829,10 @@ impl TextField {
     }
 
     fn handle_submit(&mut self, _: &Submit, window: &mut Window, cx: &mut Context<Self>) {
-        let value = self.content.to_string();
+        let value = match self.mask {
+            Some(_) => String::new(),
+            None => self.content.to_string(),
+        };
         if let Some(handler) = self.on_submit.clone() {
             handler(&value, window, cx);
         }
@@ -793,7 +882,7 @@ impl TextField {
         out.push_str(new_text);
         out.push_str(&self.content[range.end..]);
         self.content = out.into();
-        self.line_ranges_cache = None;
+        self.content_changed();
         let cursor = range.start + new_text.len();
         self.selected_range = cursor..cursor;
         self.marked_range.take();
@@ -841,6 +930,9 @@ impl EntityInputHandler for TextField {
         _window: &mut Window,
         _cx: &mut Context<Self>,
     ) -> Option<String> {
+        if self.mask.is_some() {
+            return None;
+        }
         let range = self.range_from_utf16(&range_utf16);
         actual_range.replace(self.range_to_utf16(&range));
         Some(self.content[range].to_string())
@@ -885,6 +977,7 @@ impl EntityInputHandler for TextField {
             .map(|r| self.range_from_utf16(r))
             .or(self.marked_range.clone())
             .unwrap_or(self.selected_range.clone());
+        let new_text = &sanitize(new_text, self.multi_line);
         let kind = if new_text.is_empty() {
             EditKind::DeleteBack
         } else {
@@ -907,6 +1000,7 @@ impl EntityInputHandler for TextField {
             .map(|r| self.range_from_utf16(r))
             .or(self.marked_range.clone())
             .unwrap_or(self.selected_range.clone());
+        let new_text = &sanitize(new_text, self.multi_line);
         // IME composition groups with typing; an unmark (see `unmark_text`)
         // ends the group so the next real edit pushes a fresh snapshot.
         self.push_undo(EditKind::Insert);
@@ -916,17 +1010,20 @@ impl EntityInputHandler for TextField {
         out.push_str(new_text);
         out.push_str(&self.content[range.end..]);
         self.content = out.into();
-        self.line_ranges_cache = None;
+        self.content_changed();
 
         self.marked_range = if new_text.is_empty() {
             None
         } else {
             Some(range.start..range.start + new_text.len())
         };
+        let len = self.content.len();
         self.selected_range = new_selected_range_utf16
             .as_ref()
-            .map(|r| self.range_from_utf16(r))
-            .map(|r| r.start + range.start..r.end + range.end)
+            .map(|r| {
+                let r = ime_selection(new_text, range.start, r);
+                r.start.min(len)..r.end.min(len)
+            })
             .unwrap_or_else(|| {
                 let cursor = range.start + new_text.len();
                 cursor..cursor
@@ -995,6 +1092,8 @@ struct TextPrepaintState {
     cursor: Option<PaintQuad>,
     selections: Vec<PaintQuad>,
     line_height: Pixels,
+    /// A bare field's placeholder sits after the caret.
+    text_x: Pixels,
 }
 
 impl Element for TextElement {
@@ -1053,12 +1152,23 @@ impl Element for TextElement {
         let selection_color = colors.element_selected;
 
         let input = self.input.read(cx);
-        let content = input.content.clone();
-        let selected_range = input.selected_range.clone();
-        let cursor = input.cursor_offset();
-        let marked_range = input.marked_range.clone();
-        let multi_line = input.multi_line;
+        let content = input.display_text();
+        let selected_range = input.display_offset(input.selected_range.start)
+            ..input.display_offset(input.selected_range.end);
+        let cursor = input.display_offset(input.cursor_offset());
+        let marked_range = input
+            .marked_range
+            .as_ref()
+            .map(|r| input.display_offset(r.start)..input.display_offset(r.end));
+        let multi_line = input.multi_line && input.mask.is_none();
         let placeholder = input.placeholder.clone();
+        let bare = input.bare;
+        let query = input.query;
+        let caret_height = if query {
+            dimension(|s| s.query_caret_height)
+        } else {
+            dimension(|s| s.caret_height)
+        };
         let style = window.text_style();
 
         let line_height = window.line_height();
@@ -1158,7 +1268,7 @@ impl Element for TextElement {
             };
             let cursor_x = rows[line_idx].line.x_for_index(local);
             let caret_width = dimension(|s| s.accent_line);
-            let caret_height = dimension(|s| s.caret_height).min(line_height);
+            let caret_height = caret_height.min(line_height);
             let caret_y =
                 bounds.top() + line_height * line_idx as f32 + (line_height - caret_height) / 2.;
             (
@@ -1196,22 +1306,37 @@ impl Element for TextElement {
                     x1
                 };
                 let top = bounds.top() + line_height * row_idx as f32;
-                quads.push(fill(
-                    Bounds::from_corners(
-                        point(bounds.left() + x0, top),
-                        point(bounds.left() + right, top + line_height),
-                    ),
-                    selection_color,
-                ));
+                let pad = Spacing::XXSmall.pixels();
+                quads.push(
+                    fill(
+                        Bounds::from_corners(
+                            point(bounds.left() + x0 - pad, top),
+                            point(bounds.left() + right + pad, top + line_height),
+                        ),
+                        selection_color,
+                    )
+                    .corner_radii(Radius::Small.pixels()),
+                );
             }
             (None, quads)
         };
 
+        let gap = if query {
+            Spacing::XXSmall
+        } else {
+            Spacing::XSmall
+        };
+        let text_x = if bare && show_placeholder {
+            dimension(|s| s.accent_line) + gap.pixels()
+        } else {
+            px(0.)
+        };
         TextPrepaintState {
             rows,
             cursor: cursor_quad,
             selections,
             line_height,
+            text_x,
         }
     }
 
@@ -1237,7 +1362,10 @@ impl Element for TextElement {
         let line_height = prepaint.line_height;
         let rows = std::mem::take(&mut prepaint.rows);
         for (idx, row) in rows.iter().enumerate() {
-            let origin = point(bounds.left(), bounds.top() + line_height * idx as f32);
+            let origin = point(
+                bounds.left() + prepaint.text_x,
+                bounds.top() + line_height * idx as f32,
+            );
             row.line
                 .paint(origin, line_height, gpui::TextAlign::Left, None, window, cx)
                 .ok();
@@ -1330,19 +1458,22 @@ impl Render for TextField {
             .on_mouse_move(cx.listener(Self::on_mouse_move))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_mouse_up))
-            .w(self
-                .width
-                .unwrap_or_else(|| dimension(|s| s.text_field_width)))
             .map(|el| {
-                if self.multi_line {
+                if self.bare {
+                    return el.w_full().items_center();
+                }
+                let el = el.w(self
+                    .width
+                    .unwrap_or_else(|| dimension(|s| s.text_field_width)));
+                let el = if self.multi_line {
                     // Auto-grow: the inner TextElement reports a height of
                     // (lines * line_height), and the outer box follows.
                     el.py(Spacing::Medium.pixels()).items_start()
                 } else {
                     el.h(dimension(|s| s.control_large)).items_center()
-                }
+                };
+                field_chrome(el, is_focused, false, cx)
             })
-            .map(|el| field_chrome(el, is_focused, false, cx))
             .cursor_text()
             .when_some(self.icon, |el, icon| {
                 el.child(Icon::new(icon).size(IconSize::Medium).color(Color::Muted))
@@ -1361,6 +1492,59 @@ impl Render for TextField {
                     .child(TextElement { input: cx.entity() }),
             )
     }
+}
+
+fn previous_grapheme(content: &str, offset: usize) -> usize {
+    content
+        .grapheme_indices(true)
+        .rev()
+        .find_map(|(idx, _)| (idx < offset).then_some(idx))
+        .unwrap_or(0)
+}
+
+fn next_grapheme(content: &str, offset: usize) -> usize {
+    content
+        .grapheme_indices(true)
+        .find_map(|(idx, _)| (idx > offset).then_some(idx))
+        .unwrap_or(content.len())
+}
+
+/// Clipboard or IME text as a field takes it: no control characters on one
+/// line, at most [`INSERT_CAP`] bytes.
+fn sanitize(text: &str, multi_line: bool) -> String {
+    let mut text = &text[..text.floor_char_boundary(INSERT_CAP)];
+    if !multi_line {
+        // A pasted password often ends in a newline.
+        text = text.trim_end_matches(['\r', '\n']);
+    }
+    text.chars()
+        .filter(|&c| c != '\r')
+        .map(|c| match c {
+            '\n' | '\t' if multi_line => c,
+            c if c.is_control() => ' ',
+            c => c,
+        })
+        .collect()
+}
+
+/// A UTF-16 offset into `text` as a byte offset.
+fn utf8_offset(text: &str, utf16: usize) -> usize {
+    let mut utf8 = 0;
+    let mut count = 0;
+    for ch in text.chars() {
+        if count >= utf16 {
+            break;
+        }
+        count += ch.len_utf16();
+        utf8 += ch.len_utf8();
+    }
+    utf8
+}
+
+/// An IME selection, given in UTF-16 within the preedit `text` that starts
+/// at byte `start`, as a byte range of the content.
+fn ime_selection(text: &str, start: usize, selected_utf16: &Range<usize>) -> Range<usize> {
+    start + utf8_offset(text, selected_utf16.start)..start + utf8_offset(text, selected_utf16.end)
 }
 
 fn is_word(s: &str) -> bool {
@@ -1395,7 +1579,7 @@ pub fn text_field(cx: &mut App, initial: impl Into<String>) -> Entity<TextField>
 // Keybinding registration
 // -----------------------------------------------------------------------
 
-/// Register the default keybindings for [`TextField`].
+/// The one key set for every [`TextField`].
 pub fn bind_text_field_keys(cx: &mut App) {
     use gpui::KeyBinding;
     cx.bind_keys([
@@ -1424,6 +1608,12 @@ pub fn bind_text_field_keys(cx: &mut App) {
         KeyBinding::new("alt-delete", DeleteWordRight, Some("TextField")),
         KeyBinding::new("ctrl-backspace", DeleteWordLeft, Some("TextField")),
         KeyBinding::new("ctrl-delete", DeleteWordRight, Some("TextField")),
+        // The launcher's emacs-ish chords, kept for its users.
+        KeyBinding::new("ctrl-b", WordLeft, Some("TextField")),
+        KeyBinding::new("ctrl-w", WordRight, Some("TextField")),
+        KeyBinding::new("ctrl-h", Left, Some("TextField")),
+        KeyBinding::new("ctrl-f", Right, Some("TextField")),
+        KeyBinding::new("ctrl-l", Right, Some("TextField")),
         KeyBinding::new("home", Home, Some("TextField")),
         KeyBinding::new("end", End, Some("TextField")),
         KeyBinding::new("backspace", Backspace, Some("TextField")),
@@ -1448,7 +1638,44 @@ pub fn bind_text_field_keys(cx: &mut App) {
 
 #[cfg(test)]
 mod tests {
-    use super::{next_word_boundary, previous_word_boundary};
+    use super::{
+        INSERT_CAP, ime_selection, next_grapheme, next_word_boundary, previous_grapheme,
+        previous_word_boundary, sanitize,
+    };
+
+    #[test]
+    fn ime_selection_counts_within_the_preedit() {
+        // "ééé" is 6 bytes; a caret after the preedit "x" sits at 7.
+        assert_eq!(ime_selection("x", 6, &(1..1)), 7..7);
+        assert_eq!(ime_selection("éx", 0, &(1..2)), 2..3);
+    }
+
+    #[test]
+    fn sanitize_flattens_controls_and_caps_on_a_char_boundary() {
+        assert_eq!(sanitize("a\r\nb\tc\u{1b}", false), "a b c ");
+        assert_eq!(sanitize("hunter22\r\n", false), "hunter22");
+        assert_eq!(sanitize("a\r\nb\tc\n", true), "a\nb\tc\n");
+        // "é" is 2 bytes, so the cap falls inside one.
+        let long = format!("a{}", "é".repeat(INSERT_CAP));
+        assert_eq!(sanitize(&long, false).len(), INSERT_CAP - 1);
+    }
+
+    #[test]
+    fn grapheme_moves_keep_a_combining_accent_with_its_letter() {
+        // "e" + U+0301 is one grapheme of 3 bytes.
+        let text = "ae\u{301}b";
+        assert_eq!(previous_grapheme(text, 4), 1);
+        assert_eq!(next_grapheme(text, 1), 4);
+        assert_eq!(previous_grapheme(text, 0), 0);
+        assert_eq!(next_grapheme(text, text.len()), text.len());
+    }
+
+    #[test]
+    fn word_moves_cross_accented_words_whole() {
+        assert_eq!(next_word_boundary("café au lait", 0), 5);
+        assert_eq!(previous_word_boundary("café au lait", 5), 0);
+        assert_eq!(previous_word_boundary("ünïcode wörd", 13), 10);
+    }
 
     #[test]
     fn next_word_boundary_jumps_to_word_end() {

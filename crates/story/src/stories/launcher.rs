@@ -14,7 +14,7 @@ const MATCHES: &[(IconName, &str, &str)] = &[
 ];
 
 pub struct LauncherStory {
-    input: InputBuffer,
+    input: Entity<TextField>,
     selected: usize,
 }
 
@@ -50,19 +50,16 @@ impl Render for LauncherStory {
                             })
                     }),
             );
-        let frame = LauncherFrame::new(
-            ScopeChip::none(),
-            render_query_line(&self.input, "Search…", cx),
-        )
-        .trailing(scope_count("4 results"))
-        .index(index)
-        .inspector(render_inspector(&inspector, None, None, window, cx))
-        .act(
-            ActionBar::new(vec!["Home".into()])
-                .secondary(ActionHint::new("Show Details", "shift enter"))
-                .secondary(ActionHint::new("Actions", "tab"))
-                .primary(ActionHint::new("Open", "enter")),
-        );
+        let frame = LauncherFrame::new(ScopeChip::none(), self.input.clone())
+            .trailing(scope_count("4 results"))
+            .index(index)
+            .inspector(render_inspector(&inspector, None, None, window, cx))
+            .act(
+                ActionBar::new(vec!["Home".into()])
+                    .secondary(ActionHint::new("Show Details", "shift enter"))
+                    .secondary(ActionHint::new("Actions", "tab"))
+                    .primary(ActionHint::new("Open", "enter")),
+            );
 
         // The room the shell would give it: the pane it is drawn in, as a screen.
         let size =
@@ -87,8 +84,12 @@ impl Render for LauncherStory {
 }
 
 pub fn build(_window: &mut Window, cx: &mut App) -> AnyView {
-    cx.new(|_cx| LauncherStory {
-        input: InputBuffer::new("fire"),
+    cx.new(|cx| LauncherStory {
+        input: cx.new(|cx| {
+            TextField::with_value(cx, "fire")
+                .query()
+                .placeholder("Search…")
+        }),
         selected: 0,
     })
     .into()

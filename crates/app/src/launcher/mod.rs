@@ -11,7 +11,7 @@ use std::rc::Rc;
 use std::time::Instant;
 
 use gpui::{
-    AnimationExt as _, AnyElement, App, Bounds, ClickEvent, Context, ElementId, EntityId,
+    AnimationExt as _, AnyElement, App, Bounds, ClickEvent, Context, ElementId, Entity, EntityId,
     FocusHandle, Focusable, MouseButton, Point, SharedString, Size, Subscription, Window,
     WindowBackgroundAppearance, WindowBounds, WindowKind, WindowOptions, div, layer_shell::*,
     point, prelude::*, px,
@@ -21,8 +21,8 @@ use ui::patterns::{
     ScopeChip, ThumbCell, cell_gap, cell_height, render_inspector, scope_count,
 };
 use ui::{
-    ActiveTheme, IconName, InputBuffer, SectionLabel, Spacing, ThumbnailCache, VariableList,
-    VariableListScrollHandle, motion, render_query_line,
+    ActiveTheme, IconName, SectionLabel, Spacing, TextField, ThumbnailCache, VariableList,
+    VariableListScrollHandle, motion, text_field,
 };
 
 use self::action::{Action, ActionPanel, Outcome};
@@ -32,9 +32,7 @@ use self::modules::{REGISTRY, apps};
 use self::page::{Module, ModuleId, ModuleMeta, Page};
 use crate::config::Config;
 use crate::keybinds::{
-    Backspace, Cancel, Confirm, CursorDown, CursorLeft, CursorRight, CursorUp, DeleteWordBack,
-    PageDown, PageUp, SecondaryConfirm, SelectAll, SelectLeft, SelectRight, SelectWordLeft,
-    SelectWordRight, ToggleActions, WordLeft, WordRight,
+    Cancel, Confirm, CursorDown, CursorUp, PageDown, PageUp, SecondaryConfirm, ToggleActions,
 };
 
 /// Rows to jump on Page Up/Down.
@@ -72,15 +70,17 @@ struct Pushed {
     crumb: SharedString,
 }
 
-#[derive(Default)]
 struct ActionMenu {
-    filter: String,
+    field: Entity<TextField>,
+    /// The filter `selected` was reset for.
+    seen: String,
     selected: usize,
+    _observe: Subscription,
 }
 
 pub struct Launcher {
     fit: crate::windows::WindowFit,
-    input: InputBuffer,
+    input: Entity<TextField>,
     focus_handle: FocusHandle,
     list: VariableListScrollHandle,
     metas: Vec<ModuleMeta>,
@@ -89,7 +89,8 @@ pub struct Launcher {
     subscriptions: Vec<Subscription>,
     stack: Vec<Pushed>,
     scope: Option<usize>,
-    /// Input text the query was taken from, so it is parsed once per edit.
+    /// Committed input the query was taken from, so it is parsed once per
+    /// edit and an IME preedit never reaches the search.
     routed_input: String,
     route: Route,
     body: Option<Content>,
@@ -133,8 +134,34 @@ impl Launcher {
             query: String::new(),
         };
 
+        let input = cx.new(|cx| TextField::new(cx).query());
+        let observe = cx.observe(&input, |this, _, cx| this.sync(cx));
+        let this = cx.weak_entity();
+        // Ahead of the text keys, so an item's alt-left or ctrl-x still runs.
+        let shortcuts = cx.intercept_keystrokes(move |event, window, cx| {
+            let m = event.keystroke.modifiers;
+            if !(m.control || m.alt || m.platform)
+                || crate::keybinds::shell_binds(
+                    &cx.key_bindings().borrow(),
+                    &event.keystroke,
+                    &window.context_stack(),
+                )
+            {
+                return;
+            }
+            let ran = this
+                .update(cx, |this, cx| {
+                    this.focus_handle.contains_focused(window, cx)
+                        && this.run_shortcut(&event.keystroke, window, cx)
+                })
+                .unwrap_or(false);
+            if ran {
+                cx.stop_propagation();
+            }
+        });
+
         let mut launcher = Launcher {
-            input: InputBuffer::default(),
+            input,
             focus_handle: cx.focus_handle(),
             list: VariableListScrollHandle::new(0),
             modules: vec![None; REGISTRY.len()],
@@ -142,7 +169,7 @@ impl Launcher {
             home_groups: Vec::new(),
             unmatched: false,
             metas,
-            subscriptions: Vec::new(),
+            subscriptions: vec![observe, shortcuts],
             stack: Vec::new(),
             scope: None,
             routed_input: String::new(),
@@ -199,17 +226,22 @@ impl Launcher {
     fn enter(&mut self, scope: Option<usize>, text: String, cx: &mut Context<Self>) {
         self.pop_to_root(cx);
         self.scope = scope;
-        self.input.set_text(text);
-        self.take_help();
+        self.set_text(text, cx);
+        self.take_help(cx);
         self.routed_input = String::from("\0");
         self.reroute(cx);
     }
 
-    fn take_help(&mut self) {
-        if self.scope.is_none() && self.input.text().trim() == "?" {
-            self.input.set_text(String::new());
+    fn set_text(&mut self, text: String, cx: &mut Context<Self>) {
+        self.input.update(cx, |input, cx| input.set_value(text, cx));
+    }
+
+    fn take_help(&mut self, cx: &mut Context<Self>) {
+        let text = self.input.read(cx).committed();
+        if self.scope.is_none() && text.trim() == "?" {
+            self.set_text(String::new(), cx);
             self.set_modules_first(true);
-        } else if !self.input.is_empty() {
+        } else if !text.is_empty() {
             self.set_modules_first(false);
         }
     }
@@ -254,14 +286,14 @@ impl Launcher {
         if self.stack.is_empty() {
             &self.route.query
         } else {
-            self.input.text()
+            &self.routed_input
         }
     }
 
     fn route_for_input(&self) -> Route {
         Route {
             module: self.scope,
-            query: self.input.text().trim().to_string(),
+            query: self.routed_input.trim().to_string(),
         }
     }
 
@@ -289,24 +321,25 @@ impl Launcher {
 
     /// Re-route after an edit. Cheap when the text did not change.
     fn sync(&mut self, cx: &mut Context<Self>) {
-        if self.input.text() == self.routed_input {
+        let text = self.input.read(cx).committed();
+        if text == self.routed_input {
             return;
         }
         if self.stack.is_empty()
             && self.scope.is_none()
-            && let Some((module, rest)) = route::scope(self.input.text(), &self.metas, false)
+            && let Some((module, rest)) = route::scope(&text, &self.metas, false)
         {
             self.scope = Some(module);
-            self.input.set_text(rest);
+            self.set_text(rest, cx);
         }
         if self.stack.is_empty() {
-            self.take_help();
+            self.take_help(cx);
         }
         self.reroute(cx);
     }
 
     fn reroute(&mut self, cx: &mut Context<Self>) {
-        self.routed_input = self.input.text().to_string();
+        self.routed_input = self.input.read(cx).committed();
         cx.notify();
 
         if self.stack.is_empty() {
@@ -387,6 +420,9 @@ impl Launcher {
             pushed.crumb = title.clone();
         }
         self.body = Some(body);
+        let placeholder = self.placeholder();
+        self.input
+            .update(cx, |input, cx| input.set_placeholder(placeholder, cx));
         self.rank();
 
         if let Some(id) = keep
@@ -536,13 +572,15 @@ impl Launcher {
         self.stack.push(Pushed {
             page,
             _observe: observe,
-            input: self.input.text().to_string(),
+            input: self.input.read(cx).committed(),
             selected: self.selected_item().map(|item| item.id.clone()),
             crumb,
         });
         let text = input.unwrap_or_default();
-        self.input.set_text(text.clone());
-        self.input.select_all();
+        self.input.update(cx, |input, cx| {
+            input.set_value(text.clone(), cx);
+            input.select_all(cx);
+        });
         self.routed_input = text;
         self.clear_body();
         self.invalidate(true, cx);
@@ -563,14 +601,15 @@ impl Launcher {
     }
 
     fn restore_below(&mut self, popped: Pushed, cx: &mut Context<Self>) {
-        self.input.set_text(popped.input.clone());
+        self.set_text(popped.input.clone(), cx);
         self.routed_input = popped.input;
         self.restore = popped.selected;
         self.clear_body();
         self.invalidate(false, cx);
     }
 
-    fn navigate(&mut self, key: NavKey, window: &mut Window, cx: &mut Context<Self>) {
+    /// False when the key is left to the text field: a caret move.
+    fn navigate(&mut self, key: NavKey, window: &mut Window, cx: &mut Context<Self>) -> bool {
         self.refresh(cx);
         if self.menu.is_some() {
             return self.navigate_menu(key, window, cx);
@@ -579,7 +618,10 @@ impl Launcher {
         let grid = self.is_grid();
         let count = self.entries.len();
         match key {
-            NavKey::Enter => return self.activate(0, window, cx),
+            NavKey::Enter => {
+                self.activate(0, window, cx);
+                return true;
+            }
             NavKey::Left | NavKey::Right => {
                 let left = key == NavKey::Left;
                 let row =
@@ -590,12 +632,8 @@ impl Launcher {
                             _ => None,
                         });
                 let facets = self.body.as_ref().and_then(|b| b.facets.as_deref());
-                match sideways(
-                    left,
-                    self.selected,
-                    row,
-                    self.input.is_empty() && facets.is_some(),
-                ) {
+                let empty = self.input.read(cx).value().is_empty();
+                match sideways(left, self.selected, row, empty && facets.is_some()) {
                     Sideways::Select(ix) => self.selected = ix,
                     Sideways::Facet(step) => {
                         if let Some(facets) = facets
@@ -605,8 +643,7 @@ impl Launcher {
                             on_change(value, window, cx);
                         }
                     }
-                    Sideways::Cursor if left => self.input.move_left(false),
-                    Sideways::Cursor => self.input.move_right(false),
+                    Sideways::Cursor => return false,
                     Sideways::Stay => {}
                 }
             }
@@ -619,6 +656,7 @@ impl Launcher {
         }
         self.scroll_to_selected();
         cx.notify();
+        true
     }
 
     /// Move to the same column in the next or previous row of items.
@@ -666,48 +704,30 @@ impl Launcher {
         self.list.scroll_to_item(row);
     }
 
-    fn edit(&mut self, cx: &mut Context<Self>, edit: impl FnOnce(&mut InputBuffer)) {
-        if self.menu.is_some() {
-            return;
+    /// Backspace on an empty query steps back; false leaves it to the field.
+    fn backspace(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.menu.is_some() || !self.input.read(cx).value().is_empty() {
+            return false;
         }
-        edit(&mut self.input);
-        self.sync(cx);
-        cx.notify();
-    }
-
-    fn type_text(&mut self, text: &str, cx: &mut Context<Self>) {
-        match &mut self.menu {
-            Some(menu) => {
-                menu.filter.push_str(text);
-                menu.selected = 0;
-                cx.notify();
-            }
-            None => self.edit(cx, |input| input.insert_str(text)),
-        }
-    }
-
-    fn backspace(&mut self, cx: &mut Context<Self>) {
-        if let Some(menu) = &mut self.menu {
-            menu.filter.pop();
-            menu.selected = 0;
-            cx.notify();
-        } else if self.input.is_empty() && !self.stack.is_empty() {
+        if !self.stack.is_empty() {
             self.pop(cx);
-        } else if self.input.is_empty() && self.scope.is_some() {
+        } else if self.scope.is_some() {
             self.clear_scope(cx);
-        } else if self.input.is_empty() && self.modules_first {
+        } else if self.modules_first {
             self.set_modules_first(false);
             self.reroute(cx);
         } else {
-            self.edit(cx, InputBuffer::backspace);
+            return false;
         }
+        true
     }
 
     fn cancel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.menu.take().is_some() {
             cx.notify();
-        } else if !self.input.is_empty() {
-            self.edit(cx, InputBuffer::clear);
+        } else if !self.input.read(cx).value().is_empty() {
+            self.set_text(String::new(), cx);
+            self.sync(cx);
         } else if !self.stack.is_empty() {
             self.pop(cx);
         } else if self.scope.is_some() {
@@ -727,16 +747,35 @@ impl Launcher {
             None => self
                 .current_actions()
                 .is_some_and(|actions| !actions.is_empty())
-                .then(ActionMenu::default),
+                .then(|| {
+                    let field =
+                        cx.new(|cx| TextField::new(cx).bare().placeholder("Search actions…"));
+                    let _observe = cx.observe(&field, |this, field, cx| {
+                        let filter = field.read(cx).committed();
+                        if let Some(menu) = &mut this.menu
+                            && menu.seen != filter
+                        {
+                            menu.seen = filter;
+                            menu.selected = 0;
+                            cx.notify();
+                        }
+                    });
+                    ActionMenu {
+                        field,
+                        seen: String::new(),
+                        selected: 0,
+                        _observe,
+                    }
+                }),
         };
         cx.notify();
     }
 
-    fn menu_actions(&self) -> Vec<(Option<SharedString>, usize, Action)> {
+    fn menu_actions(&self, cx: &App) -> Vec<(Option<SharedString>, usize, Action)> {
         let filter = self
             .menu
             .as_ref()
-            .map(|menu| menu.filter.to_lowercase())
+            .map(|menu| menu.field.read(cx).committed().to_lowercase())
             .unwrap_or_default();
         let Some(actions) = self.current_actions() else {
             return Vec::new();
@@ -756,23 +795,27 @@ impl Launcher {
             .collect()
     }
 
-    fn navigate_menu(&mut self, key: NavKey, window: &mut Window, cx: &mut Context<Self>) {
-        let actions = self.menu_actions();
-        let Some(menu) = &mut self.menu else { return };
+    fn navigate_menu(&mut self, key: NavKey, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let actions = self.menu_actions(cx);
+        let Some(menu) = &mut self.menu else {
+            return false;
+        };
         let count = actions.len();
         match key {
             NavKey::Enter => {
                 if let Some((_, _, action)) = actions.get(menu.selected) {
                     self.run(action, window, cx);
                 }
-                return;
+                return true;
             }
+            // The filter's caret.
+            NavKey::Left | NavKey::Right => return false,
             _ if count == 0 => {}
             NavKey::Up => menu.selected = (menu.selected + count - 1) % count,
             NavKey::Down => menu.selected = (menu.selected + 1) % count,
-            NavKey::Left | NavKey::Right => {}
         }
         cx.notify();
+        true
     }
 
     /// Run the current action bound to `keystroke`, if any.
@@ -1109,7 +1152,7 @@ impl Launcher {
         let mut inspector = self.inspector(cx);
         let this = cx.entity().downgrade();
         let menu = self.menu.as_ref().map(|menu| {
-            let actions = self.menu_actions();
+            let actions = self.menu_actions(cx);
             inspector.subtitle = Some(
                 format!(
                     "{} actions. Type to filter, enter runs the selected action.",
@@ -1129,7 +1172,7 @@ impl Launcher {
             let runs: Vec<Action> = actions.into_iter().map(|(_, _, action)| action).collect();
             let this = this.clone();
             MenuView {
-                filter: menu.filter.clone().into(),
+                filter: menu.field.clone().into_any_element(),
                 entries,
                 selected: menu.selected,
                 on_click: Some(Rc::new(move |ix, window, cx| {
@@ -1180,8 +1223,9 @@ impl Launcher {
             ActionBar::new(self.breadcrumb()).on_back(move |window, cx| back(&(), window, cx));
         let toggle = cx.listener(|this, _: &(), _, cx| this.toggle_menu(cx));
         if self.menu.is_some() {
-            let run =
-                cx.listener(|this, _: &(), window, cx| this.navigate(NavKey::Enter, window, cx));
+            let run = cx.listener(|this, _: &(), window, cx| {
+                this.navigate(NavKey::Enter, window, cx);
+            });
             return bar
                 .secondary(
                     ActionHint::new("Close Menu", "tab")
@@ -1266,15 +1310,16 @@ impl Render for Launcher {
         // A theme reload that changes the launcher tokens resizes it in place.
         let wanted = launcher_size(&Config::global(cx).launcher, cx);
         self.fit.request(window, wanted);
-        if !self.focus_handle.is_focused(window) {
-            self.focus_handle.focus(window, cx);
+        let field = self.menu.as_ref().map_or(&self.input, |menu| &menu.field);
+        let focus = field.read(cx).focus_handle(cx);
+        if !focus.is_focused(window) {
+            focus.focus(window, cx);
         }
         self.refresh(cx);
         if self.cascade_since.is_none() && !self.rows.is_empty() {
             self.cascade_since = Some(Instant::now());
         }
 
-        let query = render_query_line(&self.input, &self.placeholder(), cx);
         let trailing = self.render_trailing(cx);
         let index = self.render_index(cx);
         let key = self
@@ -1309,60 +1354,28 @@ impl Render for Launcher {
             .on_action(cx.listener(|this, _: &CursorDown, window, cx| {
                 this.navigate(NavKey::Down, window, cx);
             }))
-            .on_action(cx.listener(|this, _: &CursorLeft, window, cx| {
-                this.navigate(NavKey::Left, window, cx);
-            }))
-            .on_action(cx.listener(|this, _: &CursorRight, window, cx| {
-                this.navigate(NavKey::Right, window, cx);
-            }))
             .on_action(cx.listener(|this, _: &PageUp, _, cx| this.page(false, cx)))
             .on_action(cx.listener(|this, _: &PageDown, _, cx| this.page(true, cx)))
-            .on_action(cx.listener(|this, _: &Backspace, _, cx| this.backspace(cx)))
-            .on_action(cx.listener(|this, _: &DeleteWordBack, _, cx| {
-                this.edit(cx, InputBuffer::delete_word_back);
-            }))
-            .on_action(cx.listener(|this, _: &WordLeft, _, cx| {
-                this.edit(cx, |input| input.move_word_left(false));
-            }))
-            .on_action(cx.listener(|this, _: &WordRight, _, cx| {
-                this.edit(cx, |input| input.move_word_right(false));
-            }))
-            .on_action(cx.listener(|this, _: &SelectWordLeft, _, cx| {
-                this.edit(cx, |input| input.move_word_left(true));
-            }))
-            .on_action(cx.listener(|this, _: &SelectWordRight, _, cx| {
-                this.edit(cx, |input| input.move_word_right(true));
-            }))
-            .on_action(cx.listener(|this, _: &SelectLeft, _, cx| {
-                this.edit(cx, |input| input.move_left(true));
-            }))
-            .on_action(cx.listener(|this, _: &SelectRight, _, cx| {
-                this.edit(cx, |input| input.move_right(true));
-            }))
-            .on_action(cx.listener(|this, _: &SelectAll, _, cx| {
-                this.edit(cx, InputBuffer::select_all);
-            }))
-            .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
-                let keystroke = &event.keystroke;
-                let m = keystroke.modifiers;
-                if m.control || m.alt || m.platform {
-                    if this.run_shortcut(keystroke, window, cx) {
-                        cx.stop_propagation();
-                    }
-                    return;
+            // Ahead of the field: these keys move the selection or step back
+            // unless only the caret has somewhere to go.
+            .capture_action(cx.listener(|this, _: &text_field::Left, window, cx| {
+                if this.navigate(NavKey::Left, window, cx) {
+                    cx.stop_propagation();
                 }
-                let typed = keystroke.key_char.clone().or_else(|| {
-                    (keystroke.key.chars().count() == 1).then(|| keystroke.key.clone())
-                });
-                if let Some(text) = typed
-                    && !text.chars().any(char::is_control)
-                {
-                    this.type_text(&text, cx);
+            }))
+            .capture_action(cx.listener(|this, _: &text_field::Right, window, cx| {
+                if this.navigate(NavKey::Right, window, cx) {
+                    cx.stop_propagation();
+                }
+            }))
+            .capture_action(cx.listener(|this, _: &text_field::Backspace, _, cx| {
+                if this.backspace(cx) {
+                    cx.stop_propagation();
                 }
             }))
             .size_full()
             .child(
-                LauncherFrame::new(self.scope_chip(), query)
+                LauncherFrame::new(self.scope_chip(), self.input.clone())
                     .trailing(trailing)
                     .index(index)
                     .inspector(inspector)

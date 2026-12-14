@@ -207,3 +207,15 @@ The launcher supports vim-style navigation via Ctrl key combinations alongside s
 | `Shift+Right`      |                        | Select right        |
 | `Ctrl+Shift+Left`  |                        | Select word left    |
 | `Ctrl+Shift+Right` |                        | Select word right   |
+| `Home` / `End`     |                        | Move to the start or end |
+| `Delete`           |                        | Delete character forward |
+| `Ctrl+Delete`      |                        | Delete word forward |
+| `Ctrl+C` / `Ctrl+X` / `Ctrl+V` |            | Copy, cut, paste    |
+| `Ctrl+Z`           |                        | Undo                |
+| `Ctrl+Shift+Z`     | `Ctrl+Y`              | Redo                |
+
+`Alt` works in place of `Ctrl` for the word moves and deletes. The action
+menu filter and the Wi-Fi password field edit with the same keys. A shortcut
+that the current item lists beats these text keys, so `Alt+Left` skips to the
+previous track in the media module; the launcher keys above still win, so
+`Ctrl+D` pages down in `;clip`.

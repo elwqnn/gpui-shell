@@ -48,12 +48,15 @@ struct State {
 
 type Build = fn(&App) -> State;
 
-pub struct LauncherState(Build);
+pub struct LauncherState {
+    build: Build,
+    query: Entity<TextField>,
+    filter: Entity<TextField>,
+}
 
 impl Render for LauncherState {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let state = (self.0)(cx);
-        let query = render_query_line(&InputBuffer::new(state.query), state.placeholder, cx);
+        let state = (self.build)(cx);
         let trailing = match state.trailing {
             Trailing::Count(text) => scope_count(text),
             Trailing::Facets(items, selected) => Facets::new(
@@ -73,7 +76,7 @@ impl Render for LauncherState {
                 .map(|(ix, line)| render_line(ix, line)),
         );
         let menu = state.menu.map(|entries| MenuView {
-            filter: "".into(),
+            filter: self.filter.clone().into_any_element(),
             entries,
             selected: 0,
             on_click: None,
@@ -88,7 +91,7 @@ impl Render for LauncherState {
             .max_w_full()
             .max_h_full()
             .child(
-                LauncherFrame::new(scope_chip(state.scope), query)
+                LauncherFrame::new(scope_chip(state.scope), self.query.clone())
                     .trailing(trailing)
                     .index(index)
                     .inspector(inspector)
@@ -132,8 +135,20 @@ fn render_line(ix: usize, line: Line) -> AnyElement {
     }
 }
 
-fn build(cx: &mut App, state: Build) -> AnyView {
-    cx.new(|_| LauncherState(state)).into()
+fn build(cx: &mut App, build: Build) -> AnyView {
+    let state = build(cx);
+    let query = cx.new(|cx| {
+        TextField::with_value(cx, state.query)
+            .query()
+            .placeholder(state.placeholder)
+    });
+    let filter = cx.new(|cx| TextField::new(cx).bare().placeholder("Search actions…"));
+    cx.new(|_| LauncherState {
+        build,
+        query,
+        filter,
+    })
+    .into()
 }
 
 fn row(lead: impl Into<Lead>, title: &'static str, meta: &'static str) -> Line {

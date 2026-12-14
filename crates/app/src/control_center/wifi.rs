@@ -6,24 +6,22 @@
 
 use std::rc::Rc;
 
-use gpui::{AnyElement, Context, FocusHandle, KeyDownEvent, Window, div, prelude::*};
+use gpui::{
+    AnyElement, Context, Entity, FocusHandle, Focusable, Subscription, Window, div, prelude::*,
+};
 use services::{AccessPoint, NetworkCommand, NetworkData, WifiAttempt, WifiAttemptStatus};
 use ui::patterns::Handler;
 use ui::patterns::control_center::{
     NetworkRow, NetworkState, PasswordPrompt, WifiCard, password_card, wifi_card,
 };
-use ui::{InputBuffer, render_masked_input_line};
+use ui::{StyledExt, TextField, TextRole};
 
-use crate::keybinds::{
-    Backspace, Cancel, Confirm, CursorLeft, CursorRight, DeleteWordBack, SelectAll, SelectLeft,
-    SelectRight, SelectWordLeft, SelectWordRight, WordLeft, WordRight,
-};
+use crate::keybinds::{Cancel, Confirm};
 use crate::state::{AppState, Command, Watched};
 use crate::status::{connection, icons};
 
 pub struct WifiSection {
     network: Watched<NetworkData>,
-    focus_handle: FocusHandle,
     /// Gets focus back when the prompt closes.
     parent_focus: FocusHandle,
     prompt: Option<Prompt>,
@@ -35,7 +33,8 @@ pub struct WifiSection {
 
 struct Prompt {
     ssid: String,
-    input: InputBuffer,
+    field: Entity<TextField>,
+    _observe: Subscription,
 }
 
 enum PendingFocus {
@@ -49,9 +48,9 @@ impl WifiSection {
             cx,
             AppState::network,
             |this| &mut this.network,
-            |this, _, _| {
+            |this, _, cx| {
                 let data = NetworkData::clone(&this.network);
-                this.on_network(&data);
+                this.on_network(&data, cx);
             },
         );
         let attempt = network.wifi_attempt.clone();
@@ -65,7 +64,6 @@ impl WifiSection {
 
         Self {
             network,
-            focus_handle: cx.focus_handle(),
             parent_focus,
             prompt: None,
             pending_focus: None,
@@ -73,7 +71,7 @@ impl WifiSection {
         }
     }
 
-    fn on_network(&mut self, data: &NetworkData) {
+    fn on_network(&mut self, data: &NetworkData, cx: &mut Context<Self>) {
         if let Some(prompt) = &self.prompt
             && data.wifi_ssid() == Some(prompt.ssid.as_str())
         {
@@ -96,14 +94,23 @@ impl WifiSection {
                 .iter()
                 .any(|ap| &ap.ssid == ssid && !ap.public)
         {
-            self.open_prompt(ssid.clone());
+            self.open_prompt(ssid.clone(), cx);
         }
     }
 
-    fn open_prompt(&mut self, ssid: String) {
+    fn open_prompt(&mut self, ssid: String, cx: &mut Context<Self>) {
+        let field = cx.new(|cx| {
+            TextField::new(cx)
+                .bare()
+                .masked('•')
+                .placeholder("Password")
+        });
+        // The Connect button follows the field's emptiness.
+        let _observe = cx.observe(&field, |_, _, cx| cx.notify());
         self.prompt = Some(Prompt {
             ssid,
-            input: InputBuffer::default(),
+            field,
+            _observe,
         });
         self.pending_focus = Some(PendingFocus::Prompt);
     }
@@ -122,7 +129,7 @@ impl WifiSection {
 
     fn select_network(&mut self, ap: &AccessPoint, cx: &mut Context<Self>) {
         if !ap.public && !ap.known {
-            self.open_prompt(ap.ssid.clone());
+            self.open_prompt(ap.ssid.clone(), cx);
         } else {
             self.close_prompt();
             // Known networks connect with NM's saved credentials.
@@ -138,45 +145,25 @@ impl WifiSection {
         let Some(prompt) = &self.prompt else {
             return;
         };
-        if prompt.input.is_empty() || is_connecting(&self.network, &prompt.ssid) {
+        let password = prompt.field.read(cx).committed();
+        if password.is_empty() || is_connecting(&self.network, &prompt.ssid) {
             return;
         }
         AppState::network(cx).dispatch(NetworkCommand::Connect {
             ssid: prompt.ssid.clone(),
-            password: Some(prompt.input.text().to_string()),
+            password: Some(password),
         });
-    }
-
-    fn edit(&mut self, cx: &mut Context<Self>, edit: impl FnOnce(&mut InputBuffer)) {
-        if let Some(prompt) = &mut self.prompt {
-            edit(&mut prompt.input);
-            cx.notify();
-        }
-    }
-
-    fn on_key_down(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) {
-        let keystroke = &event.keystroke;
-        if keystroke.modifiers.control || keystroke.modifiers.alt {
-            return;
-        }
-        let ch = keystroke
-            .key_char
-            .as_ref()
-            .and_then(|s| s.chars().next())
-            .or_else(|| {
-                let mut chars = keystroke.key.chars();
-                chars.next().filter(|_| chars.next().is_none())
-            });
-        if let Some(ch) = ch.filter(|ch| !ch.is_control()) {
-            self.edit(cx, |input| input.insert_str(&ch.to_string()));
-        }
     }
 }
 
 impl Render for WifiSection {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         match self.pending_focus.take() {
-            Some(PendingFocus::Prompt) => self.focus_handle.focus(window, cx),
+            Some(PendingFocus::Prompt) => {
+                if let Some(prompt) = &self.prompt {
+                    prompt.field.focus_handle(cx).focus(window, cx);
+                }
+            }
             Some(PendingFocus::Parent) => self.parent_focus.focus(window, cx),
             None => {}
         }
@@ -278,62 +265,28 @@ impl WifiSection {
             })
         };
 
+        let empty = prompt.field.read(cx).value().is_empty();
         let card = password_card(
             PasswordPrompt {
                 ssid: prompt.ssid.clone().into(),
                 detail: detail.into(),
-                field: render_masked_input_line(&prompt.input, "Password", '•', cx),
+                field: div()
+                    .w_full()
+                    .when(!empty, |el| el.text_role(TextRole::DataMd))
+                    .child(prompt.field.clone())
+                    .into_any_element(),
                 error: error.map(Into::into),
                 connecting,
-                can_submit: !connecting && !prompt.input.is_empty(),
+                can_submit: !connecting && !empty,
                 on_cancel: Some(on(Self::cancel_prompt)),
                 on_connect: Some(on(Self::submit)),
             },
             cx,
         );
         card.id("wifi-password")
-            .track_focus(&self.focus_handle)
             .key_context("WifiPassword")
-            .on_action(
-                cx.listener(|this, _: &Backspace, _, cx| this.edit(cx, InputBuffer::backspace)),
-            )
-            .on_action(cx.listener(|this, _: &DeleteWordBack, _, cx| {
-                this.edit(cx, InputBuffer::delete_word_back)
-            }))
-            .on_action(
-                cx.listener(|this, _: &CursorLeft, _, cx| this.edit(cx, |i| i.move_left(false))),
-            )
-            .on_action(
-                cx.listener(|this, _: &CursorRight, _, cx| this.edit(cx, |i| i.move_right(false))),
-            )
-            .on_action(
-                cx.listener(|this, _: &WordLeft, _, cx| this.edit(cx, |i| i.move_word_left(false))),
-            )
-            .on_action(
-                cx.listener(|this, _: &WordRight, _, cx| {
-                    this.edit(cx, |i| i.move_word_right(false))
-                }),
-            )
-            .on_action(cx.listener(|this, _: &SelectWordLeft, _, cx| {
-                this.edit(cx, |i| i.move_word_left(true))
-            }))
-            .on_action(cx.listener(|this, _: &SelectWordRight, _, cx| {
-                this.edit(cx, |i| i.move_word_right(true))
-            }))
-            .on_action(
-                cx.listener(|this, _: &SelectLeft, _, cx| this.edit(cx, |i| i.move_left(true))),
-            )
-            .on_action(
-                cx.listener(|this, _: &SelectRight, _, cx| this.edit(cx, |i| i.move_right(true))),
-            )
-            .on_action(
-                cx.listener(|this, _: &SelectAll, _, cx| this.edit(cx, InputBuffer::select_all)),
-            )
             .on_action(cx.listener(|this, _: &Cancel, _, cx| this.cancel_prompt(cx)))
             .on_action(cx.listener(|this, _: &Confirm, _, cx| this.submit(cx)))
-            .on_key_down(
-                cx.listener(|this, event: &KeyDownEvent, _, cx| this.on_key_down(event, cx)),
-            )
             .into_any_element()
     }
 }

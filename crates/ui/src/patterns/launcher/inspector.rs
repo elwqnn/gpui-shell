@@ -219,7 +219,8 @@ pub struct MenuEntry {
 }
 
 pub struct MenuView {
-    pub filter: SharedString,
+    /// The filter's text field, drawn inside the filter box.
+    pub filter: AnyElement,
     pub entries: Vec<MenuEntry>,
     pub selected: usize,
     pub on_click: Option<RowHandler>,
@@ -425,12 +426,6 @@ fn render_menu(menu: MenuView, room: f32, cx: &App) -> AnyElement {
         used <= room
     });
 
-    let filter_empty = menu.filter.is_empty();
-    let filter: SharedString = if filter_empty {
-        "Search actions…".into()
-    } else {
-        menu.filter.clone()
-    };
     let rows = visible
         .map(|line| match line {
             Line::Header(title, count) => SectionLabel::new(title.clone())
@@ -477,13 +472,11 @@ fn render_menu(menu: MenuView, room: f32, cx: &App) -> AnyElement {
                 )
                 .child(
                     div()
+                        .flex_1()
+                        .min_w_0()
+                        .overflow_hidden()
                         .text_role(TextRole::Body)
-                        .text_color(if filter_empty {
-                            colors.text_placeholder
-                        } else {
-                            colors.text
-                        })
-                        .child(filter),
+                        .child(menu.filter),
                 ),
         )
         .child(div().w_full().flex().flex_col().children(rows));

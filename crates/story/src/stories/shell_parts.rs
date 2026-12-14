@@ -1,6 +1,6 @@
 //! Shell parts, one story each, drawn on a panel. Hover is live: point at a part.
 
-use gpui::{AnyElement, div};
+use gpui::{AnyElement, Entity, FocusHandle, Focusable, div};
 use ui::patterns::{PanelSurface, surface_gap, surface_padding};
 
 use crate::prelude::*;
@@ -452,32 +452,27 @@ pub fn meter(_: &mut Window, cx: &mut App) -> AnyView {
     })
 }
 
-pub fn text_field(_: &mut Window, cx: &mut App) -> AnyView {
-    story(cx, |_, cx| {
-        let placeholder = || {
-            Label::new("Password")
-                .role(TextRole::Body)
-                .color(Color::Placeholder)
+/// Real bare fields; the plain focus one opens focused, the masked one on a click.
+struct TextFieldStory {
+    fields: [Entity<TextField>; 6],
+    pending_focus: Option<FocusHandle>,
+}
+
+impl Render for TextFieldStory {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if let Some(handle) = self.pending_focus.take() {
+            window.focus(&handle, cx);
+        }
+        let [plain, typed, typed_error, masked, dots, dots_error] = self.fields.clone();
+        let field = |content: Entity<TextField>| {
+            InputField::new(content.into_any_element()).icon(IconName::Lock)
         };
-        let typed = InputBuffer::new("Studio 5G");
-        let dots = || Label::new("••••••••").role(TextRole::DataMd);
-        let field = |content: AnyElement| InputField::new(content).icon(IconName::Lock);
         page(vec![
             group(
                 "shell/text-field",
                 vec![
-                    example(
-                        "default",
-                        stage(316., cx, field(placeholder().into_any_element())),
-                    ),
-                    example(
-                        "focus",
-                        stage(
-                            316.,
-                            cx,
-                            field(render_input_line(&typed, "Password", cx)).focused(true),
-                        ),
-                    ),
+                    example("default", stage(316., cx, field(plain))),
+                    example("focus", stage(316., cx, field(typed).focused(true))),
                     example(
                         "error",
                         stage(
@@ -485,14 +480,7 @@ pub fn text_field(_: &mut Window, cx: &mut App) -> AnyView {
                             cx,
                             v_flex()
                                 .gap(Spacing::Medium.pixels())
-                                .child(
-                                    field(
-                                        Label::new("Studio 5G")
-                                            .role(TextRole::Body)
-                                            .into_any_element(),
-                                    )
-                                    .error(true),
-                                )
+                                .child(field(typed_error).error(true))
                                 .child(Banner::new(Level::Error, "Wrong password").line()),
                         ),
                     ),
@@ -501,32 +489,38 @@ pub fn text_field(_: &mut Window, cx: &mut App) -> AnyView {
             group(
                 "masked",
                 vec![
-                    example(
-                        "default",
-                        stage(316., cx, field(placeholder().into_any_element())),
-                    ),
-                    example(
-                        "focus",
-                        stage(
-                            316.,
-                            cx,
-                            field(render_masked_input_line(
-                                &InputBuffer::new("hunter22"),
-                                "Password",
-                                '•',
-                                cx,
-                            ))
-                            .focused(true),
-                        ),
-                    ),
-                    example(
-                        "error",
-                        stage(316., cx, field(dots().into_any_element()).error(true)),
-                    ),
+                    example("default", stage(316., cx, field(masked))),
+                    example("focus", stage(316., cx, field(dots).focused(true))),
+                    example("error", stage(316., cx, field(dots_error).error(true))),
                 ],
             ),
         ])
+    }
+}
+
+pub fn text_field(_: &mut Window, cx: &mut App) -> AnyView {
+    let mut field = |value: &str, masked: bool| {
+        cx.new(|cx| {
+            let field = TextField::with_value(cx, value)
+                .bare()
+                .placeholder("Password");
+            if masked { field.masked('•') } else { field }
+        })
+    };
+    let fields = [
+        field("", false),
+        field("Studio 5G", false),
+        field("Studio 5G", false),
+        field("", true),
+        field("hunter22", true),
+        field("hunter22", true),
+    ];
+    let pending_focus = Some(fields[1].focus_handle(cx));
+    cx.new(|_| TextFieldStory {
+        fields,
+        pending_focus,
     })
+    .into()
 }
 
 pub fn banner(_: &mut Window, cx: &mut App) -> AnyView {
