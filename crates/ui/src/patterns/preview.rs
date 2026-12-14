@@ -9,7 +9,7 @@ use super::bar::parts;
 use super::frame::FrameSides;
 use super::{BarEdge, BarSpec, Chrome, IslandMember, ScreenFrame};
 use crate::{
-    ActiveTheme, Color, Label, LabelCommon, Radius, Spacing, TextSize, Theme, border_width,
+    ActiveTheme, Color, Label, LabelCommon, Radius, Spacing, TextSize, Theme, Tokens, border_width,
 };
 
 pub const SCREEN_WIDTH: f32 = 200.;
@@ -94,21 +94,24 @@ pub fn captioned(screen: Div, text: impl Into<SharedString>) -> AnyElement {
         .into_any_element()
 }
 
-/// The bar's thickness held legible, as a factor on all of it.
-fn bar_scale(spec: &BarSpec) -> f32 {
-    (f32::from(legible(spec.size(), 4., 18.)) / spec.size().max(1.)).min(1.)
+/// The bar's thickness under `tokens` held legible, as a factor on all of it.
+fn bar_scale(tokens: &Tokens) -> f32 {
+    let size = BarSpec::size_in(tokens);
+    (f32::from(legible(size, 4., 18.)) / size.max(1.)).min(1.)
 }
 
 /// `spec`'s bar along the top of a strip that holds it, `zoom` times the
 /// thumbnail scale: the launcher heroes' miniature bar.
 pub fn bar_strip(mut spec: BarSpec, theme: Theme, zoom: f32) -> Div {
     spec.edge = BarEdge::Top;
-    let (gap, thickness) = spec.fit(f32::INFINITY);
+    let (gap, thickness) = spec.fit_in(f32::INFINITY, theme.tokens());
     let gap = if spec.framed { 0. } else { gap };
     div()
         .relative()
         .flex_none()
-        .h(px((2. * gap + thickness) * bar_scale(&spec) * zoom))
+        .h(px((2. * gap + thickness)
+            * bar_scale(theme.tokens())
+            * zoom))
         .child(bar(spec, px(0.), theme, zoom))
 }
 
@@ -116,7 +119,8 @@ pub fn bar_strip(mut spec: BarSpec, theme: Theme, zoom: f32) -> Div {
 /// and ctx under `theme` at `zoom` times the miniature scale, with stand-ins
 /// for the widgets.
 pub fn bar(spec: BarSpec, band: Pixels, theme: Theme, zoom: f32) -> Div {
-    let k = bar_scale(&spec) * zoom;
+    let k = bar_scale(theme.tokens()) * zoom;
+    let window = spec.window_in(band, k, theme.tokens());
     let ctx = spec.ctx(&theme).scaled(k);
     let vertical = ctx.vertical;
     let unit = unit() * zoom;
@@ -156,7 +160,7 @@ pub fn bar(spec: BarSpec, band: Pixels, theme: Theme, zoom: f32) -> Div {
             ],
             false,
         ));
-    spec.window(band, k).child(surface)
+    window.child(surface)
 }
 
 /// The shell's frame `sides` at miniature scale: the band held legible,

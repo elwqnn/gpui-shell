@@ -67,7 +67,8 @@ pub enum Hero {
         history: Vec<f32>,
     },
     Image(Lead),
-    Theme(Base16Palette),
+    /// `palette` on the live bar `BarSpec`.
+    Theme(Base16Palette, BarSpec),
     /// The bar `spec` draws, as `profile` would leave it.
     Bar(BarSpec, Option<&'static Profile>),
     Provider {
@@ -79,6 +80,8 @@ pub enum Hero {
     },
     Workspace {
         windows: Vec<(Lead, SharedString)>,
+        /// The live bar.
+        bar: BarSpec,
     },
     Status {
         glyph: IconName,
@@ -444,13 +447,13 @@ impl Hero {
                     cx,
                 ))
                 .into_any_element(),
-            Hero::Theme(palette) => {
+            Hero::Theme(palette, bar) => {
                 well.flex()
                     .flex_col()
                     .justify_center()
                     .gap(Spacing::Large.pixels())
                     .px(Spacing::XLarge.pixels())
-                    .child(mini_bar(palette_theme(palette, cx), HERO_BAR))
+                    .child(mini_bar(*bar, palette_theme(palette, cx), HERO_BAR))
                     .child(
                         div()
                             .flex()
@@ -525,14 +528,14 @@ impl Hero {
                         ),
                 )
                 .into_any_element(),
-            Hero::Workspace { windows } => well
+            Hero::Workspace { windows, bar } => well
                 .flex()
                 .flex_col()
                 .items_center()
                 .justify_center()
                 .gap(Spacing::Medium.pixels())
                 .py(Spacing::Large.pixels())
-                .child(mini_bar(cx.theme().clone(), HERO_BAR * 0.75).w(grid(80.)))
+                .child(mini_bar(*bar, cx.theme().clone(), HERO_BAR * 0.75).w(grid(80.)))
                 .child(div().flex().gap(Spacing::Large.pixels()).children(
                     windows.iter().take(2).map(|(lead, title)| {
                         card.paint(div())
@@ -647,9 +650,9 @@ fn palette_rows(p: &Base16Palette) -> [[Hsla; 8]; 2] {
 /// The heroes' bar at real size, as the thumbnail scale's multiple.
 const HERO_BAR: f32 = 1. / preview::SCALE;
 
-/// The default bar under `theme`, `zoom` times the thumbnail scale.
-fn mini_bar(theme: Theme, zoom: f32) -> Div {
-    preview::bar_strip(BarSpec::default(), theme, zoom)
+/// `bar` under `theme`, `zoom` times the thumbnail scale.
+fn mini_bar(bar: BarSpec, theme: Theme, zoom: f32) -> Div {
+    preview::bar_strip(bar, theme, zoom)
 }
 
 /// The live theme with `palette` in place of its own colors and overrides.
@@ -671,7 +674,8 @@ fn profile_bar(mut spec: BarSpec, profile: Option<&Profile>, cx: &App) -> Div {
     preview::bar_strip(spec, theme, HERO_BAR)
 }
 
-pub fn theme_thumbnail(palette: &Base16Palette, cx: &App) -> AnyElement {
+/// `palette` on the live bar `bar`, as a theme grid cell.
+pub fn theme_thumbnail(palette: &Base16Palette, bar: BarSpec, cx: &App) -> AnyElement {
     let inset = grid(3.);
     div()
         .relative()
@@ -680,7 +684,7 @@ pub fn theme_thumbnail(palette: &Base16Palette, cx: &App) -> AnyElement {
         .rounded(inset_radius(Radius::Large.pixels(), border_width()))
         .bg(palette.base00)
         .child(
-            mini_bar(palette_theme(palette, cx), 1.)
+            mini_bar(bar, palette_theme(palette, cx), 1.)
                 .absolute()
                 .left(grid(2.))
                 .top(grid(2.))

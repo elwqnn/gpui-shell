@@ -14,7 +14,7 @@ use ui::patterns::theme_thumbnail;
 use ui::{ActiveTheme, Base16Palette, IconName, Level, Theme, builtin_schemes};
 
 use self::registry::RegistryPage;
-use crate::config::{Config, one_line};
+use crate::config::{ActiveConfig, Config, one_line};
 use crate::launcher::action::{Action, ActionPanel, Outcome};
 use crate::launcher::content::{
     Content, EmptyView, Filter, Hero, Inspector, Item, Lead, List, Meta, Related, RelatedRow,
@@ -412,7 +412,7 @@ fn inspector(entry: &Entry, more: Related, cx: &App) -> Inspector {
         "light"
     };
     let inspector = Inspector::new(entry.title())
-        .hero(Hero::Theme(palette))
+        .hero(Hero::Theme(palette, cx.config().bar_spec()))
         .subtitle(format!("{} · {}", entry.source, entry.detail))
         .fact("Source", entry.source.to_string().to_lowercase())
         .fact("Variant", variant)
@@ -449,7 +449,9 @@ impl ThemeModule {
 
         Item::new(ix.to_string(), entry.title())
             .keywords(format!("{} {}", entry.source, entry.detail))
-            .icon(Lead::picture(move |_, cx| theme_thumbnail(&palette, cx)))
+            .icon(Lead::picture(move |_, cx| {
+                theme_thumbnail(&palette, cx.config().bar_spec(), cx)
+            }))
             .meta(Meta::chosen(active, "Active"))
             .inspect(move |cx| inspector(&shown, more.clone(), cx))
             .actions(actions)

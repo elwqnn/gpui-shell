@@ -791,6 +791,7 @@ pub fn workspaces(_: &mut Window, cx: &mut App) -> AnyView {
                     ),
                     (ghostty(), "nix flake update".into()),
                 ],
+                bar: BarSpec::default(),
             })
             .subtitle("eDP-1 · 2 windows")
             .fact("Monitor", "eDP-1")
@@ -868,7 +869,7 @@ pub fn wallpaper_state(_: &mut Window, cx: &mut App) -> AnyView {
 fn theme_cell(scheme: &'static str, name: &'static str, active: bool) -> Cell {
     let p = palette(scheme);
     cell(
-        Lead::picture(move |_, cx| theme_thumbnail(&p, cx)),
+        Lead::picture(move |_, cx| theme_thumbnail(&p, BarSpec::default(), cx)),
         name,
         active.then_some("Active"),
         active,
@@ -906,7 +907,7 @@ pub fn themes(_: &mut Window, cx: &mut App) -> AnyView {
             Line::Cells(vec![theme_cell("Nord", "nord", false)]),
         ],
         inspector: Inspector::new("palette-v1")
-            .hero(Hero::Theme(cx.theme().palette))
+            .hero(Hero::Theme(cx.theme().palette, BarSpec::default()))
             .tag("Active", Level::Accent)
             .subtitle("Built-in · Dark")
             .fact("Source", "built-in")

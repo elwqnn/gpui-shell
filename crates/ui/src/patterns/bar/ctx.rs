@@ -278,8 +278,11 @@ impl BarCtx {
     }
 
     pub(super) fn islands(vertical: bool, theme: &Theme) -> Self {
-        let colors = theme.colors();
-        let rhythm = BarRhythm::derive(Self::island());
+        let (colors, tokens) = (theme.colors(), theme.tokens());
+        let island = px(super::BarSpec::size_in(tokens));
+        let units = |units: f32| px(units * tokens.grid.unit);
+        let margin = units(tokens.size.bar_island_margin);
+        let rhythm = BarRhythm::derive(island);
         let bare = ChipGeometry {
             padding_main: px(0.),
             padding_cross: px(0.),
@@ -302,17 +305,14 @@ impl BarCtx {
             segment: SegmentStyle {
                 fill: Some(colors.surface_background),
                 border: Some(colors.border),
-                radius: px(super::island_radius(
-                    theme.tokens(),
-                    f32::from(Self::island()),
-                )),
-                thickness: Self::island(),
+                radius: px(super::island_radius(tokens, f32::from(island))),
+                thickness: island,
                 padding: None,
-                gap: Self::island_gap(),
-                inset: Self::island_margin(),
+                gap: units(tokens.size.bar_island_gap),
+                inset: margin,
             },
             rhythm,
-            end_padding: Self::island_margin(),
+            end_padding: margin,
             scale: 1.,
         }
     }

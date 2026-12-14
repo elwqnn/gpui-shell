@@ -8,9 +8,7 @@ use super::{
     BarChipStyle, BarCtx, BarEdge, BarInk, BarMetrics, BarRhythm, BarShape, BarSurface,
     CellMetrics, ChipGeometry, SegmentStyle,
 };
-use crate::{
-    BarLook, Radius, Spacing, Theme, Tokens, border_width, dimension, dimension_opt, inset_radius,
-};
+use crate::{BarLook, Radius, Spacing, Theme, Tokens, border_width, dimension, inset_radius};
 
 /// How the bar meets the screen.
 #[derive(
@@ -128,9 +126,13 @@ impl BarSpec {
         }
     }
 
-    /// Padding in px at the bar's two ends; `None` leaves it to the style.
-    pub fn padding(&self) -> Option<f32> {
-        dimension_opt(|s| s.bar_padding).map(f32::from)
+    /// Padding in px at the bar's two ends under `tokens`; `None` leaves it
+    /// to the style.
+    fn padding_in(tokens: &Tokens) -> Option<f32> {
+        tokens
+            .size
+            .bar_padding
+            .map(|units| units * tokens.grid.unit)
     }
 
     /// A floating bar's gap to the screen when `bar.floating.gap` is unset,
@@ -141,19 +143,30 @@ impl BarSpec {
 
     /// A floating bar's distance from the screen edges.
     pub fn floating_gap(&self) -> f32 {
+        self.floating_gap_in(&crate::tokens())
+    }
+
+    fn floating_gap_in(&self, tokens: &Tokens) -> f32 {
+        let unit = tokens.grid.unit;
         // The island margin's range: an infinite gap would reach every layout sum.
-        let gap = self.floating_gap.unwrap_or_else(Self::default_floating_gap);
-        gap.max(0.)
-            .min(Self::MAX_FLOATING_GAP * crate::tokens().grid.unit)
+        let gap = self
+            .floating_gap
+            .unwrap_or(Spacing::Medium.units(tokens) * unit);
+        gap.max(0.).min(Self::MAX_FLOATING_GAP * unit)
     }
 
     /// Distance from the screen edge to the bar's far side: what the bar
     /// takes away from the rest of the output.
     pub fn depth(&self) -> f32 {
+        self.depth_in(&crate::tokens())
+    }
+
+    fn depth_in(&self, tokens: &Tokens) -> f32 {
+        let size = Self::size_in(tokens);
         match self.style {
-            BarStyle::Floating => self.floating_gap() + self.size(),
-            BarStyle::Bubbles => self.size() + self.segment_spacing().inset * 2.,
-            BarStyle::Attached | BarStyle::Frame => self.size(),
+            BarStyle::Floating => self.floating_gap_in(tokens) + size,
+            BarStyle::Bubbles => size + self.segment_spacing_in(tokens).inset * 2.,
+            BarStyle::Attached | BarStyle::Frame => size,
         }
     }
 
@@ -161,14 +174,19 @@ impl BarSpec {
     /// exclusive zones may take `half` px across: together never more than
     /// `half`.
     pub fn fit(&self, half: f32) -> (f32, f32) {
+        self.fit_in(half, &crate::tokens())
+    }
+
+    /// [`Self::fit`] under `tokens`, for a preview of another theme.
+    pub fn fit_in(&self, half: f32, tokens: &Tokens) -> (f32, f32) {
         let gap = match self.style {
-            BarStyle::Floating => self.floating_gap().min(half / 2.),
+            BarStyle::Floating => self.floating_gap_in(tokens).min(half / 2.),
             BarStyle::Attached | BarStyle::Frame | BarStyle::Bubbles => 0.,
         };
         // Islands carry their margin inside a transparent window.
         let thickness = match self.style {
-            BarStyle::Bubbles => self.depth(),
-            BarStyle::Attached | BarStyle::Frame | BarStyle::Floating => self.size(),
+            BarStyle::Bubbles => self.depth_in(tokens),
+            BarStyle::Attached | BarStyle::Frame | BarStyle::Floating => Self::size_in(tokens),
         };
         (gap, thickness.clamp(1., (half - gap).max(1.)))
     }
@@ -178,20 +196,24 @@ impl BarSpec {
     /// has no chip chrome to tell entries apart, so its segments keep a
     /// breath of padding at their ends unless the theme sets one.
     pub(crate) fn segment_spacing(&self) -> SegmentSpacing {
-        let padding = dimension_opt(|s| s.bar_segment_padding);
+        self.segment_spacing_in(&crate::tokens())
+    }
+
+    fn segment_spacing_in(&self, tokens: &Tokens) -> SegmentSpacing {
+        let (size, unit) = (&tokens.size, tokens.grid.unit);
         let (gap, inset) = match self.style {
-            BarStyle::Bubbles => (BarCtx::island_gap(), BarCtx::island_margin()),
-            BarStyle::Attached | BarStyle::Floating | BarStyle::Frame => (px(0.), px(0.)),
+            BarStyle::Bubbles => (size.bar_island_gap * unit, size.bar_island_margin * unit),
+            BarStyle::Attached | BarStyle::Floating | BarStyle::Frame => (0., 0.),
         };
-        let padding = match padding {
-            Some(padding) => padding,
-            None if self.widget_stretch => self.rhythm().breath,
-            None => px(0.),
+        let padding = match size.bar_segment_padding {
+            Some(units) => units * unit,
+            None if self.widget_stretch => f32::from(Self::rhythm_in(tokens).breath),
+            None => 0.,
         };
         SegmentSpacing {
-            gap: f32::from(gap),
-            inset: f32::from(inset),
-            padding: f32::from(padding),
+            gap,
+            inset,
+            padding,
         }
     }
 
@@ -212,24 +234,29 @@ impl BarSpec {
     /// its edge padding and the segment inset on both sides. Explicit, so a
     /// stretched chip or a square workspace cell is exact rather than
     /// "fill whatever is left".
-    pub(crate) fn segment_thickness(&self) -> f32 {
+    pub(crate) fn segment_thickness(&self, tokens: &Tokens) -> f32 {
+        let size = Self::size_in(tokens);
         if self.style == BarStyle::Bubbles {
-            return self.size();
+            return size;
         }
         let edge = if self.edge.is_vertical() {
             f32::from(BarSurface::vertical_edge_padding()) * 2.
         } else {
             0.
         };
-        let inset = self.segment_spacing().inset * 2.;
-        (self.size() - self.border_thickness() - edge - inset).max(0.)
+        let inset = self.segment_spacing_in(tokens).inset * 2.;
+        (size - self.border_thickness() - edge - inset).max(0.)
     }
 
     /// The spacing grid everything in and around the bar is laid out on,
     /// from the size itself: hairlines draw over it, so chips stay on the
     /// grid whatever the border.
     pub(crate) fn rhythm(&self) -> BarRhythm {
-        BarRhythm::derive(px(self.size()))
+        Self::rhythm_in(&crate::tokens())
+    }
+
+    fn rhythm_in(tokens: &Tokens) -> BarRhythm {
+        BarRhythm::derive(px(Self::size_in(tokens)))
     }
 
     /// How far a panel opened from the bar sits from it and from the screen
@@ -269,7 +296,12 @@ impl BarSpec {
     /// are `band` deep: flush with its edge as a frame side, else its gap
     /// in past the strips.
     pub fn window(&self, band: Pixels, scale: f32) -> Div {
-        let (gap, thickness) = self.fit(f32::INFINITY);
+        self.window_in(band, scale, &crate::tokens())
+    }
+
+    /// [`Self::window`] under `tokens`.
+    pub fn window_in(&self, band: Pixels, scale: f32, tokens: &Tokens) -> Div {
+        let (gap, thickness) = self.fit_in(f32::INFINITY, tokens);
         let (gap, thickness) = (px(gap * scale), px(thickness * scale));
         let (out, along) = if self.framed {
             (px(0.), band)
@@ -298,26 +330,29 @@ impl BarSpec {
     /// What the bar hands its widgets.
     pub fn ctx(&self, theme: &Theme) -> BarCtx {
         if self.style == BarStyle::Bubbles {
-            self.island_ctx(theme, px(self.segment_thickness()))
+            self.island_ctx(theme, px(self.segment_thickness(theme.tokens())))
         } else {
             self.chip_ctx(theme)
         }
     }
 
     fn island_ctx(&self, theme: &Theme, thickness: Pixels) -> BarCtx {
-        let colors = theme.colors();
-        let spacing = self.segment_spacing();
+        let (colors, tokens) = (theme.colors(), theme.tokens());
+        let spacing = self.segment_spacing_in(tokens);
         let mut ctx = BarCtx::islands(self.edge.is_vertical(), theme);
         ctx.segment = SegmentStyle {
             fill: Some(theme.surface_for(crate::Surface::Bar)),
             border: self.show_border.then_some(colors.border),
             radius: px(island_radius(theme.tokens(), f32::from(thickness))),
             thickness,
-            padding: dimension_opt(|s| s.bar_segment_padding),
+            padding: tokens
+                .size
+                .bar_segment_padding
+                .map(|units| px(units * tokens.grid.unit)),
             gap: px(spacing.gap),
             inset: px(spacing.inset),
         };
-        ctx.end_padding = px(self.padding().unwrap_or(spacing.inset).max(0.));
+        ctx.end_padding = px(Self::padding_in(tokens).unwrap_or(spacing.inset).max(0.));
         // The design margins around each part, kept in an island thinner than 36.
         let fit = |size: Pixels, margin: Spacing| size.min(thickness - margin.pixels()).max(px(0.));
         let cell = fit(ctx.metrics.cell.height, Spacing::Medium);
@@ -337,9 +372,9 @@ impl BarSpec {
 
     fn chip_ctx(&self, theme: &Theme) -> BarCtx {
         let vertical = self.edge.is_vertical();
-        let colors = theme.colors();
-        let spacing = self.segment_spacing();
-        let thickness = px(self.segment_thickness());
+        let (colors, tokens) = (theme.colors(), theme.tokens());
+        let spacing = self.segment_spacing_in(tokens);
+        let thickness = px(self.segment_thickness(tokens));
         let segment = SegmentStyle {
             fill: None,
             border: None,
@@ -351,7 +386,7 @@ impl BarSpec {
             inset: px(spacing.inset),
         };
         // From the bar, not the segment: an inset must not shrink the chips.
-        let rhythm = self.rhythm();
+        let rhythm = Self::rhythm_in(tokens);
         let chip_radius = match self.style {
             BarStyle::Floating => {
                 inset_radius(Radius::BarFloating.pixels(), rhythm.breath + segment.inset)
@@ -387,7 +422,7 @@ impl BarSpec {
             };
             metrics.cell_gap = border_width();
         }
-        let end_padding = match self.padding() {
+        let end_padding = match Self::padding_in(tokens) {
             Some(padding) => px(padding.max(0.)),
             None if self.widget_stretch => px(0.),
             None => rhythm.unit,
@@ -602,7 +637,7 @@ mod tests {
         spec.apply(&profile("Blocky").bar);
         assert_eq!(spec.shape(&crate::tokens()), BarShape::Attached);
         assert_eq!(spec.fit(f32::INFINITY), (0., 36.));
-        assert_eq!(spec.segment_thickness(), spec.size());
+        assert_eq!(spec.segment_thickness(&crate::tokens()), spec.size());
         assert_eq!(
             spec.segment_spacing().padding,
             f32::from(spec.rhythm().breath)
@@ -682,6 +717,24 @@ mod tests {
         assert_eq!(sharp.ctx(&theme).segment.radius, px(8.));
         let (stock, theme) = preview("Floating");
         assert_eq!(stock.ctx(&theme).segment.radius, px(18.));
+    }
+
+    /// A preview sizes its islands from the theme it is given, not the live one.
+    #[test]
+    fn a_preview_follows_its_themes_island_size() {
+        let mut tokens = Tokens::default();
+        (tokens.size.bar_thickness, tokens.size.bar_island_gap) = (12., 4.);
+        tokens.size.bar_island_margin = 5.;
+        let mut theme = Theme::default();
+        theme.set_token_file(tokens.to_partial());
+        let unit = theme.tokens().grid.unit;
+        let spec = BarSpec::default();
+        let ctx = spec.ctx(&theme);
+        assert_eq!(ctx.segment.thickness, px(12. * unit));
+        assert_eq!(ctx.segment.gap, px(4. * unit));
+        assert_eq!(ctx.end_padding, px(5. * unit));
+        let (_, thickness) = spec.fit_in(f32::INFINITY, theme.tokens());
+        assert_eq!(thickness, (12. + 2. * 5.) * unit);
     }
 
     /// Parts in an island nest in its corner: pills at the stock radius,
@@ -795,33 +848,36 @@ mod tests {
             ..attached()
         };
         assert_eq!(attached.size(), 36.0);
-        assert_eq!(attached.segment_thickness(), 35.0);
+        assert_eq!(attached.segment_thickness(&crate::tokens()), 35.0);
 
         let borderless = BarSpec {
             show_border: false,
             ..attached
         };
-        assert_eq!(borderless.segment_thickness(), 36.0);
+        assert_eq!(borderless.segment_thickness(&crate::tokens()), 36.0);
 
         let floating = BarSpec {
             style: BarStyle::Floating,
             ..attached
         };
-        assert_eq!(floating.segment_thickness(), 34.0);
+        assert_eq!(floating.segment_thickness(&crate::tokens()), 34.0);
 
         // Islands are `size` thick; the margin sits outside them.
         let bubbles = BarSpec {
             style: BarStyle::Bubbles,
             ..attached
         };
-        assert_eq!(bubbles.segment_thickness(), 36.0);
+        assert_eq!(bubbles.segment_thickness(&crate::tokens()), 36.0);
         assert_eq!(bubbles.depth(), 36.0 + 2.0 * 12.0);
 
         let vertical = BarSpec {
             edge: BarEdge::Left,
             ..attached
         };
-        assert_eq!(vertical.segment_thickness(), 36.0 - 1.0 - 2.0);
+        assert_eq!(
+            vertical.segment_thickness(&crate::tokens()),
+            36.0 - 1.0 - 2.0
+        );
     }
 
     #[test]

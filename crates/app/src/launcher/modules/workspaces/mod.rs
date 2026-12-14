@@ -4,6 +4,7 @@ use services::{
 };
 use ui::{IconName, Level, format};
 
+use crate::config::ActiveConfig;
 use crate::launcher::action::{Action, Outcome};
 use crate::launcher::content::{
     Content, Hero, Inspector, Item, Lead, List, Meta, Related, RelatedRow, Section,
@@ -70,6 +71,7 @@ fn inspector(ws: &Workspace, title: &str, cx: &App) -> Inspector {
                 .zip(&leads)
                 .map(|(window, (lead, _))| (lead.clone(), window.title.clone().into()))
                 .collect(),
+            bar: cx.config().bar_spec(),
         })
         .subtitle(format!(
             "{} · {}",
