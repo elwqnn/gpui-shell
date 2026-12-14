@@ -12,7 +12,7 @@
     x   24–244   OUTSIDE THE PROCESS   rows y 100 / 212 / 292 / 388 / 484 / 596
     x  268–620   crates/services       frame y 84–476; boxes x 284–604 on the same rows
     x  660–1132  crates/app            frame y 84–676
-                   x 676–872   glue    AppState, watch, panel.rs, keybinds, Config, ipc
+                   x 676–872   glue    AppState, Watched, windows.rs, keybinds, Config, ipc
                    x 882       signal bus feeding every window
                    x 892–1116  windows Bar, Dock, Panels, Launcher, OSD, popups, Frame
     x 1164–1496  crates/ui + assets    frame y 84–676
@@ -28,7 +28,7 @@
   Colours are literal hex on purpose: some viewers can't resolve var().
 -->
   <title id="title">GPUi Shell architecture</title>
-  <desc id="desc">One process. crates/services talks to everything outside it: D-Bus daemons, compositor IPC, PulseAudio, PipeWire, udev, desktop files and wl-clipboard, each through a service that holds its state in a Mutable. crates/app holds every service in the AppState global; state::watch turns their signals into re-renders of the layer-shell windows: per-display bar, dock and frame (which closes a panel on a click outside it), panels, launcher, OSD and notification popups. Windows send commands back with dispatch. Config and theme files are hot-reloaded with inotify, and a second gpuishell invocation reaches the running one through a unix socket. crates/ui provides the components, shell patterns and theme the windows render with; crates/assets the icons; crates/story is a dev-only gallery.</desc>
+  <desc id="desc">One process. crates/services talks to everything outside it: D-Bus daemons, compositor IPC, PulseAudio, PipeWire, udev, desktop files and wl-clipboard, each through a service that holds its state in a Mutable. crates/app holds every service in the AppState global; state::Watched turns their signals into re-renders of the layer-shell windows: per-display bar, dock and frame (which closes a panel on a click outside it), panels, launcher, OSD and notification popups. Windows send commands back with dispatch. Config and theme files are hot-reloaded with inotify, and a second gpuishell invocation reaches the running one through a unix socket. crates/ui provides the components, shell patterns and theme the windows render with; crates/assets the icons; crates/story is a dev-only gallery.</desc>
   <style>
     .bg{fill:#f6f8fa}
     .frame{fill:#ffffff;fill-opacity:.55;stroke:#d0d7de;stroke-dasharray:6 4}
@@ -176,12 +176,12 @@
   <path class="edge" d="M774 196V212" marker-end="url(#arrow)"/>
 
   <rect class="app" x="676" y="212" width="196" height="80" rx="8"/>
-  <text class="t" x="692" y="236">state::watch()</text>
+  <text class="t" x="692" y="236">Watched&lt;T&gt;</text>
   <text class="s" x="692" y="258">signal → field</text>
   <text class="s" x="692" y="276">→ cx.notify()</text>
 
   <rect class="app" x="676" y="308" width="196" height="64" rx="8"/>
-  <text class="t" x="692" y="332">panel.rs</text>
+  <text class="t" x="692" y="332">windows.rs</text>
   <text class="s" x="692" y="354">one panel at a time</text>
 
   <rect class="app" x="676" y="388" width="196" height="56" rx="8"/>
@@ -254,7 +254,7 @@
   <rect class="ui" x="1180" y="212" width="300" height="80" rx="8"/>
   <text class="t" x="1196" y="236">ui::patterns</text>
   <text class="s" x="1196" y="258">BarChip · ScreenFrame · LauncherFrame</text>
-  <text class="s" x="1196" y="276">PanelSurface · OsdIndicator</text>
+  <text class="s" x="1196" y="276">SurfaceChrome · OsdIndicator</text>
 
   <rect class="ui" x="1180" y="308" width="300" height="64" rx="8"/>
   <text class="t" x="1196" y="332">ui::theme</text>
@@ -282,17 +282,17 @@
 
   <rect class="svc" x="316" y="752" width="276" height="68" rx="8"/>
   <text class="t" x="332" y="776">listener loop (tokio)</text>
-  <text class="s" x="332" y="798">exits once !token.alive()</text>
+  <text class="s" x="332" y="798">ends when the token cancels</text>
 
   <path class="edge" d="M592 786H648" marker-end="url(#arrow)"/>
-  <text class="lbl" x="620" y="778" text-anchor="middle">lock_mut</text>
+  <text class="lbl" x="620" y="778" text-anchor="middle">write</text>
 
   <rect class="svc" x="648" y="752" width="220" height="68" rx="8"/>
   <text class="t" x="664" y="776">Mutable&lt;Data&gt;</text>
   <text class="s" x="664" y="798">subscribe() · get()</text>
 
   <path class="edge" d="M868 786H948" marker-end="url(#arrow)"/>
-  <text class="lbl" x="908" y="778" text-anchor="middle">watch</text>
+  <text class="lbl" x="908" y="778" text-anchor="middle">Watched</text>
 
   <rect class="win" x="948" y="752" width="220" height="68" rx="8"/>
   <text class="t" x="964" y="776">widget re-renders</text>

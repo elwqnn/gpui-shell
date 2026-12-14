@@ -105,7 +105,7 @@ position = "bottom"       # "top", "bottom", "left", or "right"
 style = "floating"        # "floating" (12 px from the edge, rounded) or "attached" (flush to the edge)
 stretch = false           # true spans the whole edge
 align = "center"          # "start", "center" or "end": where the icons sit along the edge
-launcher = false          # true adds a button at the start that opens the launcher
+launcher = false          # true adds a button at the start that opens the launcher, with bar.modules.launcher_btn.icon
 reserve_space = false     # true keeps windows off the dock, like the bar; it then never hides
 monitors = "primaryonly"  # "primaryonly" or "all"
 visibility = "intelligent-hide"
@@ -129,7 +129,8 @@ Right-click an icon for its menu: the app name with "Not running" or "1
 window", "Open" (or "New window" when the app runs), the open windows to jump
 to when there are two or more, "Pin to dock" or "Unpin from dock", and "Close"
 (or "Close all windows"). Pinning from the menu writes `state.toml`, which overrides
-`pinned` here.
+`pinned` here. An app started from the dock shows in the launcher's RECENT,
+like one started from the launcher.
 
 `visibility` accepts (ignored while `reserve_space` is on):
 
@@ -152,6 +153,14 @@ clipboard = "lazy"
 ```
 
 A mode set from `;svc` is saved to `state.toml` and overrides the one here.
+
+## Cache
+
+Thumbnails, theme previews, clipboard images and notification images go to
+`$XDG_CACHE_HOME/gpuishell/`, else `~/.cache/gpuishell/`, else
+`$XDG_RUNTIME_DIR/gpuishell-cache/`. With none of the three the shell keeps
+no disk cache; it never falls back to `/tmp`. Clipboard and notification
+files are readable by you only (folders `0700`, files `0600`).
 
 ## Removed keys
 

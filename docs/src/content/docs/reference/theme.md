@@ -245,7 +245,7 @@ windows; a bar, dock or frame never reserves more than half the screen:
 | `dock_icon` | `10` | 1-100 | a dock icon at rest |
 | `launcher_width`, `launcher_height` | `275`, `180` | 1-500 | the launcher window |
 | `notification_center_width`, `notification_center_height` | `105`, `135` | 1-500 | the notification center panel |
-| `toast_width` | `90` | 1-500 | a toast and a notification popup |
+| `toast_width` | `90` | 1-500 | a notification popup, the shell's one toast |
 | `notification_popup_height` | `80` | 1-500 | the window a popup stack may grow to |
 | `osd_length`, `osd_breadth` | `70`, `14` | 1-500 | the OSD window, along and across its slider |
 | `media_width`, `media_max_height` | `95`, `150` | 0-500 | the media panel |
@@ -255,6 +255,10 @@ windows; a bar, dock or frame never reserves more than half the screen:
 
 `bar_island_margin`, `bar_island_gap` apply to the `bubbles` style; the
 flush styles keep their islands against each other and the edge.
+
+`inspector_room` (now computed) and `toast_min_width` (one toast, one width)
+are retired: an old file still loads, with a warning, and the next theme save
+drops them.
 
 The parts inside them:
 
@@ -272,7 +276,7 @@ The parts inside them:
 | `dock_menu_header_height`, `dock_menu_header_inset`, `dock_handle_length` | `10`, `3`, `12` | 0-500 | the dock menu |
 | `menu_row_inset`, `menu_min_width` | `3`, `45` | 0-500 | menus |
 | `tooltip_anchor_gap`, `tooltip_window_edge`, `popover_offset` | `2`, `1`, `1` | 0-500 | tooltips and popovers |
-| `panel_enter` | `1` | 0-500 | how far a panel, menu, OSD or launcher row rises as it enters, and the bell count pops |
+| `panel_enter` | `1` | 0-500 | the one enter lift: how far a panel, menu, chip, popup, OSD or launcher row rises as it enters, and the bell count pops |
 | `scrollbar_thickness`, `fade_width` | `2`, `12` | 0-500 | scroll areas |
 | `control_xsmall`, `control_small`, `control_medium`, `control_large`, `control_xlarge` | `5`, `6`, `7`, `8`, `9` | 0-500 | control heights |
 | `dot`, `accent_bar`, `accent_line` | `2`, `4`, `0.5` | 0-500 | indicators |

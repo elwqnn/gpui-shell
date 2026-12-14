@@ -50,6 +50,11 @@ notification has no timer and stays until you dismiss it.
 The popups close while the notification center is open. Do not disturb
 hides the popups, and the center still lists the new notifications.
 
+Notification images (image data, or a PNG, JPEG, GIF, BMP, WebP or SVG file
+of at most 16 MiB) are copied to `notifications/` under the
+[cache directory](/gpui-shell/reference/configuration/#cache); other files
+are ignored.
+
 ## Removed options
 
 `popup_card_collapsed_height` and `popup_card_expanded_height` have no effect.

@@ -15,13 +15,13 @@ nix develop        # or `direnv allow`
 cargo run
 ```
 
-The dev shell provides the same toolchain (nightly, from
+The dev shell provides the same toolchain (stable 1.100.0, from
 `rust-toolchain.toml`) and system libraries that CI uses.
 
 ## Without Nix
 
-Install a nightly Rust toolchain via rustup (`rust-toolchain.toml` selects it
-automatically), plus the development headers for:
+Install Rust via rustup (`rust-toolchain.toml` pins stable 1.100.0 and selects
+it automatically), plus the development headers for:
 
 `wayland`, `libxkbcommon`, `vulkan-loader`, `fontconfig`, `freetype`,
 `openssl`, `libpulseaudio`, `pipewire`, `systemd` (libudev), `libxcb`, and

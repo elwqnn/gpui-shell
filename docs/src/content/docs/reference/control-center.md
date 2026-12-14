@@ -18,9 +18,13 @@ opacity of every panel is `[tokens.surface] panel`, unset following
 
 - **Header**: battery level and status, then the charge limit (only when the
   battery supports one), the power profile (gauge, zap, moon), the config
-  editor and the Power section.
+  editor and the Power section. The battery takes the warning colour at
+  UPower's low level and the error colour at its critical level (20 % and
+  5 % when UPower gives no level); charging shows only in the icon, never
+  as green.
 - **Levels**: volume and brightness in one card. Brightness shows only with a
-  backlight. The icon mutes the volume; `−` and `+` step by 5 %.
+  backlight. The icon mutes the volume and turns grey while
+  muted; `−` and `+` step by 5 %.
 - **Toggles**: WiFi and Bluetooth, then Mic and VPN. VPN shows only with a
   saved VPN profile. The chevron of a tile opens its section.
 - **Section**: one card under the tiles, one section at a time.

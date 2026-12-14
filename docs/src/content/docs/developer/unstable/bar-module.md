@@ -68,6 +68,7 @@ use ui::patterns::bar::parts;
 
 use super::{BarCtx, BarWidget, BarWidgetDescriptor, BarWidgetMeta, boxed};
 use crate::config::ActiveConfig;
+use crate::launcher::modules::config::schema::Field;
 
 pub const fn descriptor() -> BarWidgetDescriptor {
     BarWidgetDescriptor::new(
@@ -80,6 +81,8 @@ pub const fn descriptor() -> BarWidgetDescriptor {
         },
         |cx| boxed(cx, Uptime::new),
     )
+    // Its `;cfg` row; leave it out for a widget without settings.
+    .settings(|label| Field::nested("uptime", label, |m| &m.uptime, |m| &mut m.uptime))
 }
 
 pub struct Uptime {
@@ -88,22 +91,11 @@ pub struct Uptime {
 
 impl Uptime {
     pub fn new(cx: &mut Context<Self>) -> Self {
-        cx.spawn(async move |this, cx| {
-            loop {
-                cx.background_executor()
-                    .timer(Duration::from_secs(60))
-                    .await;
-                let alive = this.update(cx, |this, cx| {
-                    this.secs = read_uptime();
-                    cx.notify();
-                });
-                // The entity is gone (bar closed or reloaded): stop the timer.
-                if alive.is_err() {
-                    break;
-                }
-            }
-        })
-        .detach();
+        // Stops by itself when the entity is gone (bar closed or reloaded).
+        crate::task::every(cx, || Duration::from_secs(60), |this, cx| {
+            this.secs = read_uptime();
+            cx.notify();
+        });
 
         Uptime {
             secs: read_uptime(),
@@ -111,7 +103,8 @@ impl Uptime {
     }
 
     fn label(&self) -> String {
-        format!("{}h{:02}", self.secs / 3600, self.secs / 60 % 60)
+        // "3h 12m", or "42m" under an hour.
+        ui::format::duration(Duration::from_secs(self.secs))
     }
 }
 
@@ -152,11 +145,13 @@ impl BarWidget for Uptime {
 or column for the orientation), `icon`, `value`, `stat` (an icon and a
 value), `icon_row`, `chip` and the parts of the stock widgets. The stories
 draw the same parts, so a widget built from them can get a story with
-fixture data. For a status colour past a threshold use `ctx.ink.status`;
-the rest of the time draw with `ctx.ink.text` and `ctx.ink.muted`.
+fixture data. For a status colour use `ctx.ink.level(level)` with a
+`ui::Level` (from `app/src/status/` for service state); the rest of the time
+draw with `ctx.ink.text` and `ctx.ink.muted`. Numbers become text through
+`ui::format`.
 
-Use `cx.background_executor().timer(..)` for timers, never
-`tokio::time::sleep`. GPUI tasks don't run on tokio.
+Use `crate::task::{every, after}` for timers, never `tokio::time::sleep`.
+GPUI tasks don't run on tokio.
 
 ### Chrome
 
@@ -174,17 +169,21 @@ shares an island; `.with_chips(..)` marks a chip at the start or end.
 ### Data from a service
 
 If your module shows system state, read it from a service instead of polling.
-Subscribe in `new` and keep a copy of the data
+Hold a `Watched` copy of the data, which re-renders on each change
 (from `bar/modules/battery/mod.rs`):
 
 ```rust
-let upower = AppState::upower(cx).clone();
-let initial = upower.get();
+pub struct Battery {
+    data: Watched<UPowerData>,
+}
 
-watch(cx, upower.subscribe(), |this, data, cx| {
-    this.data = data;
-    cx.notify();
-});
+impl Battery {
+    pub fn new(cx: &mut Context<Self>) -> Self {
+        Battery {
+            data: Watched::new(cx, AppState::upower, |this| &mut this.data),
+        }
+    }
+}
 ```
 
 If your module changes something, call
@@ -206,9 +205,10 @@ the state yourself.
    The config parser, the layout editor and the "add widget" list all read
    `REGISTRY`, so nothing else has to know the name.
 2. **`bar/config.rs`**: add `pub uptime: UptimeConfig` to `ModulesConfig`,
-   which makes `[bar.modules.uptime]` load. To edit it from the launcher's
-   config module, add an `Editable` impl and a `"Uptime"` arm to
-   `widget_field` in `launcher/modules/config/sections.rs`.
+   which makes `[bar.modules.uptime]` load. The `.settings(..)` row in the
+   descriptor shows it in `;cfg`; it needs an `Editable` impl for
+   `UptimeConfig` in `launcher/modules/config/sections.rs` (see
+   `ClockConfig`).
 
 ## 3. Try it
 
