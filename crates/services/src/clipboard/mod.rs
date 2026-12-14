@@ -278,8 +278,11 @@ impl ClipboardSubscriber {
         };
 
         let mut evicted = Vec::new();
-        token.write(&self.data, |data| evicted = data.entries.push(entry));
-        if !token.alive() {
+        if !token.write(&self.data, |data| {
+            evicted = data.entries.push(entry.clone())
+        }) {
+            // A stale run keeps no entry, so it keeps no file either.
+            self.store.remove_files(&[entry]);
             return Ok(());
         }
         self.persist(evicted).await

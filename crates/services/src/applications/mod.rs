@@ -175,10 +175,12 @@ impl Default for ApplicationsService {
 
 /// Scan for desktop applications in standard XDG directories.
 fn scan_applications() -> Vec<Application> {
-    let mut seen = HashMap::new();
+    scan_dirs(get_application_dirs())
+}
 
-    // Standard XDG directories for desktop entries
-    let dirs = get_application_dirs();
+/// `dirs` in priority order: the first entry of a name wins.
+fn scan_dirs(dirs: Vec<PathBuf>) -> Vec<Application> {
+    let mut seen = HashMap::new();
 
     for dir in dirs {
         if let Ok(entries) = fs::read_dir(&dir) {
@@ -188,7 +190,7 @@ fn scan_applications() -> Vec<Application> {
                     && let Some(app) = parse_desktop_file(&path)
                 {
                     // Use name as key to deduplicate (user entries override system)
-                    seen.insert(app.name.clone(), app);
+                    seen.entry(app.name.clone()).or_insert(app);
                 }
             }
         }
@@ -452,5 +454,25 @@ mod tests {
         assert_eq!(parsed.categories, ["System", "TerminalEmulator"]);
 
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_user_entry_overrides_the_system_one() {
+        let root = std::env::temp_dir().join(format!("gpuishell-apps-{}", std::process::id()));
+        let (user, system) = (root.join("user"), root.join("system"));
+        for (dir, exec) in [(&user, "mine"), (&system, "theirs")] {
+            std::fs::create_dir_all(dir).unwrap();
+            std::fs::write(
+                dir.join("app.desktop"),
+                format!("[Desktop Entry]\nName=App\nExec={exec}\n"),
+            )
+            .unwrap();
+        }
+
+        let apps = scan_dirs(vec![user, system]);
+        assert_eq!(apps.len(), 1);
+        assert_eq!(apps[0].exec, "mine");
+
+        std::fs::remove_dir_all(&root).unwrap();
     }
 }
