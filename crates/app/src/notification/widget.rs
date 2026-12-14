@@ -1,7 +1,7 @@
 //! The bell in the bar: unread count, do-not-disturb state, and the
 //! notification center behind a click.
 
-use gpui::{AnyElement, App, ClickEvent, Context, Pixels, Point, Window, prelude::*};
+use gpui::{AnyElement, App, Bounds, ClickEvent, Context, Pixels, Point, Window, prelude::*};
 use services::{NotificationCommand, NotificationData, NotificationSubscriber};
 use ui::IconName;
 use ui::patterns::bar::parts;
@@ -56,11 +56,7 @@ impl NotificationWidget {
     }
 
     fn toggle_center(&self, at: Point<Pixels>, window: &Window, cx: &mut App) {
-        // The chip ends of the island lie past the widget.
-        let anchor = match self.bounds.get() {
-            Some(bounds) => PanelAnchor::Island(bounds.dilate(IslandEnds::CHIP.get(false).1)),
-            None => PanelAnchor::Click(at),
-        };
+        let anchor = self.bounds.get().map_or(PanelAnchor::Click(at), anchor);
         self.subscriber.dispatch(NotificationCommand::MarkAllRead);
         ShellWindows::toggle_panel(
             cx,
@@ -73,9 +69,14 @@ impl NotificationWidget {
     }
 }
 
+/// The chip ends of the island lie past the widget.
+fn anchor(widget: Bounds<Pixels>) -> PanelAnchor {
+    PanelAnchor::Island(widget.dilate(IslandEnds::CHIP.get(false).1))
+}
+
 /// Toggle the center from outside the bar (`gpuishell --toggle`).
 pub fn toggle_center(cx: &mut App) {
-    ShellWindows::toggle_panel_at_end(
+    ShellWindows::toggle_panel_from_bar(
         cx,
         PanelId::NotificationCenter,
         ui::patterns::notification::center_size,
@@ -84,7 +85,14 @@ pub fn toggle_center(cx: &mut App) {
 }
 
 impl BarWidget for NotificationWidget {
-    fn render(&mut self, ctx: &BarCtx, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    fn render(&mut self, ctx: &BarCtx, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        ShellWindows::anchor_panel(
+            cx,
+            window,
+            PanelId::NotificationCenter,
+            &self.bounds,
+            anchor,
+        );
         let config = &cx.config().notification;
         let icon = if self.data.dnd {
             config.icons.bell_off()

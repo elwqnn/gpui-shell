@@ -372,6 +372,19 @@ pub fn place_panel(
     }
 }
 
+/// The output the compositor has focused, matched to a gpui display by name.
+fn focused_display(cx: &App) -> Option<DisplayId> {
+    let state = crate::state::AppState::compositor(cx).get();
+    let name = state.focused_monitor.as_deref()?;
+    cx.displays()
+        .iter()
+        .map(|display| display.id())
+        .find(|&id| {
+            crate::state::monitor_for_display(Some(id), &state, cx)
+                .is_some_and(|monitor| monitor.name == name)
+        })
+}
+
 /// Centred on the island, unless that runs past a screen edge: then the
 /// panel's edge lines up with the island's edge on that side. A bare click
 /// just stops at the screen edge.
@@ -541,6 +554,16 @@ pub struct ShellWindows {
     singles: HashMap<SingleKey, AnyWindowHandle>,
     /// Singletons requested but not built yet.
     opening: HashSet<SingleKey>,
+    /// Bar widgets a panel opens under, for `gpuishell --toggle`.
+    anchors: Vec<IslandAnchor>,
+}
+
+/// A bar widget's island and where its panel opens against it.
+struct IslandAnchor {
+    id: PanelId,
+    window: AnyWindowHandle,
+    bounds: std::rc::Weak<std::cell::Cell<Option<Bounds<Pixels>>>>,
+    anchor: fn(Bounds<Pixels>) -> PanelAnchor,
 }
 
 impl Global for ShellWindows {}
@@ -797,7 +820,71 @@ impl ShellWindows {
         Self::toggle_panel_on_display(cx, display_id, id, size, placement, build)
     }
 
-    /// [`Self::toggle_panel`] without a click (`gpuishell --toggle`): on the
+    /// Let [`Self::toggle_panel_from_bar`] open `id` under this widget's
+    /// island, placed by `anchor`. Call on render, where the window is known.
+    pub fn anchor_panel(
+        cx: &mut App,
+        window: &Window,
+        id: PanelId,
+        bounds: &ui::BoundsSlot,
+        anchor: fn(Bounds<Pixels>) -> PanelAnchor,
+    ) {
+        let bounds = Rc::downgrade(bounds);
+        let known = cx.try_global::<Self>().is_some_and(|this| {
+            this.anchors
+                .iter()
+                .any(|known| known.bounds.ptr_eq(&bounds))
+        });
+        if known {
+            return;
+        }
+        let open = cx.windows();
+        let this = cx.default_global::<Self>();
+        this.anchors
+            .retain(|known| known.bounds.strong_count() > 0 && open.contains(&known.window));
+        this.anchors.push(IslandAnchor {
+            id,
+            window: window.window_handle(),
+            bounds,
+            anchor,
+        });
+    }
+
+    /// [`Self::toggle_panel`] without a click (`gpuishell --toggle`): under
+    /// its widget's island on the focused output, as a click places it, or
+    /// [`Self::toggle_panel_at_end`] when that bar does not show the widget.
+    pub fn toggle_panel_from_bar<V: Render + 'static>(
+        cx: &mut App,
+        id: PanelId,
+        cap: fn() -> Size<Pixels>,
+        build: impl FnOnce(&mut Context<V>) -> V + 'static,
+    ) {
+        let focused = focused_display(cx);
+        let island = cx.try_global::<Self>().and_then(|this| {
+            this.anchors
+                .iter()
+                .filter(|island| {
+                    island.id == id
+                        && focused.is_some()
+                        && this.displays.get(&island.window).copied() == focused
+                        && Self::is_alive(cx, island.window)
+                })
+                .find_map(|island| {
+                    let bounds = island.bounds.upgrade()?.get()?;
+                    Some((island.window, (island.anchor)(bounds)))
+                })
+        });
+        match island {
+            Some((handle, at)) => {
+                let _ = handle.update(cx, |_, window, cx| {
+                    Self::toggle_panel(cx, window, id, at, cap, build)
+                });
+            }
+            None => Self::toggle_panel_at_end(cx, id, cap, build),
+        }
+    }
+
+    /// [`Self::toggle_panel`] without a click or an island: on the
     /// compositor's output, in the corner at the end of the bar's edge.
     pub fn toggle_panel_at_end<V: Render + 'static>(
         cx: &mut App,

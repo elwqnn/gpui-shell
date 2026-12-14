@@ -165,7 +165,7 @@ A mode set from `;svc` is saved to `state.toml` and overrides the one here.
 | `gpuishell --toggle <name>` | Open or close a panel, or show an OSD with the current level. `<name>` is `control-center`, `notification-center`, `osd-volume` or `osd-brightness` |
 | `gpuishell --validate` | Check the config files and exit |
 
-A panel opened with `--toggle` sits in the corner at the end of the bar's edge, on the output the compositor picks. Bind it like the launcher:
+A panel opened with `--toggle` opens on the focused output, under its bar widget (`Settings` or `Notifications`) as a click would. When that bar does not show the widget, it sits in the corner at the end of the bar's edge. Bind it like the launcher:
 
 ```ini
 bind = $mainMod, N, exec, gpuishell --toggle notification-center

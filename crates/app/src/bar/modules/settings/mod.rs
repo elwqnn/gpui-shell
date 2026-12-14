@@ -1,7 +1,7 @@
 //! The status island: privacy chips, network, volume, Bluetooth and the
 //! battery. Clicking opens the Control Center panel.
 
-use gpui::{AnyElement, Context, Pixels, Point, Window, prelude::*};
+use gpui::{AnyElement, Bounds, Context, Pixels, Point, Window, prelude::*};
 use services::{AudioData, BatteryLevel, BluetoothData, NetworkData, PrivacyData, UPowerData};
 use ui::IconName;
 use ui::patterns::Chrome;
@@ -56,12 +56,12 @@ impl Settings {
 
     /// Toggle the control center panel.
     fn toggle_panel(&self, at: Point<Pixels>, window: &Window, cx: &mut gpui::App) {
-        let at = self.bounds.get().map_or(at, |bounds| bounds.center());
+        let at = self.bounds.get().map_or(PanelAnchor::Click(at), anchor);
         ShellWindows::toggle_panel(
             cx,
             window,
             PanelId::ControlCenter,
-            PanelAnchor::Click(at),
+            at,
             ui::patterns::control_center::panel_size,
             ControlCenter::new,
         );
@@ -87,8 +87,24 @@ impl Settings {
     }
 }
 
+/// The control center opens centred on the island.
+fn anchor(island: Bounds<Pixels>) -> PanelAnchor {
+    PanelAnchor::Click(island.center())
+}
+
+/// Toggle the control center from outside the bar (`gpuishell --toggle`).
+pub fn toggle_panel(cx: &mut gpui::App) {
+    ShellWindows::toggle_panel_from_bar(
+        cx,
+        PanelId::ControlCenter,
+        ui::patterns::control_center::panel_size,
+        ControlCenter::new,
+    );
+}
+
 impl BarWidget for Settings {
-    fn render(&mut self, ctx: &BarCtx, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    fn render(&mut self, ctx: &BarCtx, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        ShellWindows::anchor_panel(cx, window, PanelId::ControlCenter, &self.bounds, anchor);
         let volume_icon = icons::volume_icon(self.audio.sink_volume.round(), self.audio.sink_muted);
         let battery = style::battery(ctx, &self.upower, true, true);
         let icons: Vec<IconName> = [

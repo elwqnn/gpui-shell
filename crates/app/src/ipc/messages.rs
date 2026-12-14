@@ -3,10 +3,8 @@ use services::NotificationCommand;
 use strum::IntoEnumIterator;
 
 use crate::args::Args;
-use crate::control_center::ControlCenter;
 use crate::state::AppState;
-use crate::windows::{PanelId, ShellWindows};
-use crate::{launcher, notification, osd};
+use crate::{bar, launcher, notification, osd};
 
 const LAUNCHER_PREFIX: &str = "ipc:launcher:";
 const TOGGLE_PREFIX: &str = "ipc:toggle:";
@@ -34,12 +32,7 @@ impl Toggle {
 
     fn run(self, cx: &mut App) {
         match self {
-            Self::ControlCenter => ShellWindows::toggle_panel_at_end(
-                cx,
-                PanelId::ControlCenter,
-                ui::patterns::control_center::panel_size,
-                ControlCenter::new,
-            ),
+            Self::ControlCenter => bar::modules::settings::toggle_panel(cx),
             Self::NotificationCenter => {
                 AppState::notification(cx).dispatch(NotificationCommand::MarkAllRead);
                 notification::widget::toggle_center(cx);
