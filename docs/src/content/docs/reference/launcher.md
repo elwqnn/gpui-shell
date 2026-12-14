@@ -190,7 +190,7 @@ The launcher supports vim-style navigation via Ctrl key combinations alongside s
 | `Page Down`      | `Ctrl+D`              | Page down       |
 | `Enter`          |                        | Run the primary action |
 | `Shift+Enter`    |                        | Second action (e.g. run a shell command in the background) |
-| `Tab`            |                        | Open or close the action menu in the inspector; type to filter it |
+| `Tab`            |                        | Open or close the action menu in the inspector; type to filter it. After the item's actions it lists the inspector's related rows (e.g. `;theme` Appearance) |
 | `Left` / `Right` |                        | Change the facet while the query is empty (`;theme`, `;clip`) |
 | `Escape`         |                        | Up one level: close the menu, clear the query, close the page, remove the scope, leave the `?` home, then close |
 

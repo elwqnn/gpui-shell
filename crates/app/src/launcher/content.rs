@@ -339,13 +339,17 @@ impl Item {
     }
 }
 
+/// The title of [`action_rows`], which the action menu leaves out: they
+/// repeat the item's own actions.
+pub const ACTION_ROWS: &str = "Actions";
+
 pub fn action_rows(actions: &ActionPanel) -> Related {
     action_rows_in(actions, 0..actions.iter().count())
 }
 
 /// [`action_rows`] in `order`; each row keeps the keys of its place in the panel.
 pub fn action_rows_in(actions: &ActionPanel, order: impl IntoIterator<Item = usize>) -> Related {
-    Related::new("Actions").rows(order.into_iter().filter_map(|ix| {
+    Related::new(ACTION_ROWS).rows(order.into_iter().filter_map(|ix| {
         let action = actions.get(ix)?;
         let mut row = RelatedRow::new(action.title.clone()).action(action.clone());
         if let Some(icon) = action.icon {

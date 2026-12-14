@@ -747,54 +747,59 @@ impl Launcher {
         self.refresh(cx);
         self.menu = match self.menu {
             Some(_) => None,
-            None => self
-                .current_actions()
-                .is_some_and(|actions| !actions.is_empty())
-                .then(|| {
-                    let field =
-                        cx.new(|cx| TextField::new(cx).bare().placeholder("Search actions…"));
-                    let _observe = cx.observe(&field, |this, field, cx| {
-                        let filter = field.read(cx).committed();
-                        if let Some(menu) = &mut this.menu
-                            && menu.seen != filter
-                        {
-                            menu.seen = filter;
-                            menu.selected = 0;
-                            cx.notify();
-                        }
-                    });
-                    ActionMenu {
-                        field,
-                        seen: String::new(),
-                        selected: 0,
-                        _observe,
+            None => (!self.menu_actions(cx).is_empty()).then(|| {
+                let field = cx.new(|cx| TextField::new(cx).bare().placeholder("Search actions…"));
+                let _observe = cx.observe(&field, |this, field, cx| {
+                    let filter = field.read(cx).committed();
+                    if let Some(menu) = &mut this.menu
+                        && menu.seen != filter
+                    {
+                        menu.seen = filter;
+                        menu.selected = 0;
+                        cx.notify();
                     }
-                }),
+                });
+                ActionMenu {
+                    field,
+                    seen: String::new(),
+                    selected: 0,
+                    _observe,
+                }
+            }),
         };
         cx.notify();
     }
 
-    fn menu_actions(&self, cx: &App) -> Vec<(Option<SharedString>, usize, Action)> {
+    /// The menu's entries: section, keys and action. The inspector's
+    /// related rows follow the item's actions, so the keyboard reaches them.
+    fn menu_actions(&self, cx: &App) -> Vec<(Option<SharedString>, Option<SharedString>, Action)> {
         let filter = self
             .menu
             .as_ref()
             .map(|menu| menu.field.read(cx).committed().to_lowercase())
             .unwrap_or_default();
-        let Some(actions) = self.current_actions() else {
-            return Vec::new();
-        };
-        actions
-            .sections
-            .iter()
-            .flat_map(|section| {
-                section
-                    .actions
-                    .iter()
-                    .map(|action| (section.title.clone(), action.clone()))
-            })
+        let own = self
+            .current_actions()
+            .into_iter()
+            .flat_map(|actions| &actions.sections)
+            .flat_map(|section| section.actions.iter().map(|a| (section.title.clone(), a)))
             .enumerate()
-            .filter(|(_, (_, action))| action.title.to_lowercase().contains(&filter))
-            .map(|(ix, (section, action))| (section, ix, action))
+            .map(|(ix, (section, action))| (section, action.menu_keys(ix), action.clone()));
+        let related = self
+            .inspector(cx)
+            .related
+            .into_iter()
+            .filter(|related| related.title != content::ACTION_ROWS)
+            .flat_map(|related| {
+                let title = related.title;
+                // Their shortcuts are not the item's, so none is shown.
+                related
+                    .rows
+                    .into_iter()
+                    .filter_map(move |row| Some((Some(title.clone()), None, row.action?)))
+            });
+        own.chain(related)
+            .filter(|(_, _, action)| action.title.to_lowercase().contains(&filter))
             .collect()
     }
 
@@ -1170,11 +1175,11 @@ impl Launcher {
             );
             let entries = actions
                 .iter()
-                .map(|(section, ix, action)| MenuEntry {
+                .map(|(section, keys, action)| MenuEntry {
                     section: section.clone(),
                     icon: action.icon,
                     title: action.title.clone(),
-                    keys: action.menu_keys(*ix),
+                    keys: keys.clone(),
                     destructive: action.destructive,
                 })
                 .collect();
