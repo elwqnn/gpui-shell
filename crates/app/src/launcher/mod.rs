@@ -1446,12 +1446,27 @@ struct OpenedOver(Option<services::Window>);
 
 impl Global for OpenedOver {}
 
-/// The window the launcher opened over: with the launcher open, the
-/// compositor reports no focused window. It stays set after a close, so an
+/// The window the launcher opened over, also under a panel: with either open,
+/// the compositor reports no focused window. It stays set after a close, so an
 /// action can still reach the window.
 #[allow(dead_code, reason = "the clipboard paste and the pass module read it")]
 pub fn opened_over(cx: &App) -> Option<&services::Window> {
     cx.try_global::<OpenedOver>()?.0.as_ref()
+}
+
+/// The focused window, else the last focused one if a monitor shows it: a
+/// panel holds the keyboard over it, an empty workspace does not.
+fn window_under(state: &services::CompositorState) -> Option<&services::Window> {
+    let shown = |w: &services::Window| {
+        state
+            .monitors
+            .iter()
+            .any(|m| [m.active_workspace_id, m.special_workspace_id].contains(&w.workspace_id))
+    };
+    state.active_window().or_else(|| {
+        let mut windows = state.windows.iter();
+        windows.find(|w| w.focus_order == Some(0) && shown(w))
+    })
 }
 
 /// How long the compositor gets to take a closed launcher away.
@@ -1500,8 +1515,8 @@ fn show(start: Option<Start>, cx: &mut App) {
         return;
     }
 
-    let focused = AppState::compositor(cx).get().active_window().cloned();
-    cx.set_global(OpenedOver(focused));
+    let under = window_under(&AppState::compositor(cx).get()).cloned();
+    cx.set_global(OpenedOver(under));
     ShellWindows::close_panel(cx);
 
     let cfg = &Config::global(cx).launcher;
@@ -1630,6 +1645,30 @@ mod tests {
             assert_eq!(this.selected, 2);
             assert!(this.menu.is_some());
         });
+    }
+
+    #[test]
+    fn the_launcher_opens_over_the_window_under_a_panel() {
+        let window = |id: &str, workspace_id, focus_order| services::Window {
+            id: id.into(),
+            workspace_id,
+            focus_order,
+            ..Default::default()
+        };
+        let mut state = services::CompositorState {
+            monitors: vec![services::Monitor {
+                active_workspace_id: 2,
+                ..Default::default()
+            }],
+            windows: vec![window("a", 2, Some(1)), window("b", 2, Some(0))],
+            ..Default::default()
+        };
+        let under = |state: &services::CompositorState| window_under(state).map(|w| w.id.clone());
+        assert_eq!(under(&state).as_deref(), Some("b"));
+        state.windows[0].is_focused = true;
+        assert_eq!(under(&state).as_deref(), Some("a"));
+        state.windows = vec![window("c", 1, Some(0)), window("d", 2, None)];
+        assert_eq!(under(&state), None);
     }
 
     #[test]
