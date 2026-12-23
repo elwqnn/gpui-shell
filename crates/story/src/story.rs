@@ -443,7 +443,10 @@ mod snapshots {
                 .unwrap();
             cx.run_until_parked();
             let name = format!("{:?}-{}.png", story.category, story.name);
-            cx.capture_screenshot(window.into())
+            let shot = cx.capture_screenshot(window.into()).unwrap();
+            let (width, height) = (shot.size().width.0 as u32, shot.size().height.0 as u32);
+            let rgba = shot.pixels().iter().flat_map(|&[b, g, r, a]| [r, g, b, a]);
+            image::RgbaImage::from_raw(width, height, rgba.collect())
                 .unwrap()
                 .save(out.join(name.replace(['/', ' '], "_")))
                 .unwrap();

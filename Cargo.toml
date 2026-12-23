@@ -5,8 +5,8 @@ default-members = ["crates/app"]
 resolver = "3"
 
 [workspace.dependencies]
-gpui = { version = "0.3", features = ["wayland"] }
-gpui_platform = { version = "0.3", features = ["wayland"] }
+gpui = { git = "https://github.com/zed-industries/gpui", rev = "e8be7fa6a8f4fdbf45be2ac95eb4a075395095b0", features = ["wayland"] }
+gpui_platform = { git = "https://github.com/zed-industries/gpui", rev = "e8be7fa6a8f4fdbf45be2ac95eb4a075395095b0", features = ["wayland"] }
 ui = { path = "crates/ui" }
 assets = { path = "crates/assets" }
 services = { path = "crates/services" }

@@ -1,6 +1,6 @@
 //! The UI fonts and the Figma text styles: the one place to switch to Booton.
 
-use gpui::{FontFeatures, FontWeight, Pixels, Rems, px, rems};
+use gpui::{FontFeatureTag, FontFeatures, FontWeight, Pixels, Rems, px, rems};
 
 use super::tokens::{self, RoleSpec, TextSize, Tokens, Weight};
 
@@ -27,14 +27,10 @@ impl FontFamily {
     }
 
     pub fn features(self) -> FontFeatures {
-        FontFeatures(
-            self.spec()
-                .1
-                .iter()
-                .map(|tag| (tag.to_string(), 1))
-                .collect::<Vec<_>>()
-                .into(),
-        )
+        FontFeatures::new(self.spec().1.iter().map(|tag| {
+            let tag: FontFeatureTag = tag.parse().expect("a four-letter tag");
+            (tag, 1)
+        }))
     }
 }
 

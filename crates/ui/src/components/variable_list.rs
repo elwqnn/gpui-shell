@@ -170,3 +170,75 @@ impl ScrollTarget for VariableListScrollHandle {
         self.state.scrollbar_drag_ended();
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use gpui::{Context, FocusHandle, KeyDownEvent, Render, TestAppContext, prelude::*};
+
+    use super::*;
+    use crate::components::list::step_selection;
+
+    const ROWS: usize = 52;
+
+    struct Rows {
+        list: VariableListScrollHandle,
+        selected: usize,
+        focus: FocusHandle,
+    }
+
+    impl Render for Rows {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let selected = self.selected;
+            div()
+                .w(px(400.0))
+                .h(px(600.0))
+                .track_focus(&self.focus)
+                .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+                    let down = event.keystroke.key == "down";
+                    this.selected = step_selection(Some(this.selected), ROWS, down, |_| true)
+                        .expect("the list has rows");
+                    this.list.scroll_to_item(this.selected);
+                    cx.notify();
+                }))
+                .child(
+                    VariableList::new(self.list.clone(), move |ix, _, _| {
+                        div()
+                            .h(px(36.0))
+                            .when(ix == selected, |row| {
+                                row.debug_selector(|| "selected".into())
+                            })
+                            .into_any_element()
+                    })
+                    .size_full(),
+                )
+        }
+    }
+
+    #[gpui::test]
+    fn the_selected_row_stays_in_view(cx: &mut TestAppContext) {
+        let list = VariableListScrollHandle::new(ROWS);
+        let (_, cx) = cx.add_window_view(|window, cx| {
+            let focus = cx.focus_handle();
+            focus.focus(window, cx);
+            Rows {
+                list: list.clone(),
+                selected: 0,
+                focus,
+            }
+        });
+        let mut assert_in_view = |key: &str, row: usize| {
+            cx.simulate_keystrokes(key);
+            let view = list.viewport();
+            let bounds = cx.debug_bounds("selected");
+            assert!(
+                bounds.is_some_and(|row| row.top() >= view.top() && row.bottom() <= view.bottom()),
+                "row {row} at {bounds:?} is outside {view:?}"
+            );
+        };
+        for row in 1..ROWS {
+            assert_in_view("down", row);
+        }
+        assert_in_view("down", 0);
+        assert_in_view("up", ROWS - 1);
+    }
+}
