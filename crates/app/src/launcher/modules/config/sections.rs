@@ -711,9 +711,21 @@ impl Editable for ControlCenterConfig {
     fn fields() -> Vec<Field<Self>> {
         vec![
             Field::text(
+                "power_actions.lock",
+                "Lock command",
+                lens!(power_actions.lock),
+            )
+            .hint(TextHint::Command),
+            Field::text(
                 "power_actions.sleep",
                 "Sleep command",
                 lens!(power_actions.sleep),
+            )
+            .hint(TextHint::Command),
+            Field::text(
+                "power_actions.logout",
+                "Log out command",
+                lens!(power_actions.logout),
             )
             .hint(TextHint::Command),
             Field::text(
@@ -743,6 +755,7 @@ impl Editable for DockConfig {
                 "placement",
                 "Position and behaviour",
                 vec![
+                    Field::toggle("enabled", "Enabled", lens!(enabled)).describe("Show the dock"),
                     Field::choice("position", "Position", lens!(position), BarEdge::iter()),
                     Field::choice("style", "Style", lens!(style), DockStyle::iter())
                         .describe("Floating off the edge like a card, or attached flush to it"),

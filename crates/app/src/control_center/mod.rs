@@ -30,6 +30,7 @@ use crate::launcher::page::Module;
 use crate::state::{AppState, Command, Watched, watch_task};
 use crate::status::icons;
 
+use power::PowerSection;
 pub use quick_toggles::ExpandedSection;
 use quick_toggles::ToggleSection;
 use wifi::WifiSection;
@@ -45,6 +46,8 @@ pub struct ControlCenter {
     focus_handle: FocusHandle,
     /// Present while the WiFi section is expanded.
     wifi: Option<Entity<WifiSection>>,
+    /// Present while the Power section is expanded.
+    power: Option<Entity<PowerSection>>,
     /// Signals only the expanded section reads; dropped when it collapses.
     section_watch: Option<Task<()>>,
     /// Take focus back on the next render, e.g. from a closed WiFi prompt.
@@ -63,6 +66,7 @@ impl ControlCenter {
             expanded: ExpandedSection::None,
             focus_handle: cx.focus_handle(),
             wifi: None,
+            power: None,
             section_watch: None,
             refocus: false,
             scroll: ScrollHandle::new(),
@@ -82,6 +86,9 @@ impl ControlCenter {
             let parent_focus = self.focus_handle.clone();
             cx.new(|cx| WifiSection::new(parent_focus, cx))
         });
+
+        self.power =
+            (self.expanded == ExpandedSection::Power).then(|| cx.new(|_| PowerSection::default()));
 
         // Per-row progress comes from the queue, not the item list.
         self.section_watch = match self.expanded {
@@ -129,7 +136,7 @@ impl Render for ControlCenter {
                 Some(bluetooth::section(&self.bluetooth, cx).into_any_element())
             }
             ExpandedSection::Vpn => Some(vpn::section(&self.network, cx).into_any_element()),
-            ExpandedSection::Power => Some(power::section(cx).into_any_element()),
+            ExpandedSection::Power => self.power.clone().map(|power| power.into_any_element()),
         };
 
         div()
@@ -212,7 +219,9 @@ fn header(upower: &UPowerData, power_open: bool, on_power: ui::Handler, cx: &App
         profile_icon: icons::power_profile_icon(upower.power_profile),
         power_open,
         on_charge_limit: charge_limit.map(|on| service.command(UPowerCommand::SetChargeLimit(!on))),
-        on_profile: Some(service.command(UPowerCommand::CyclePowerProfile)),
+        on_profile: upower
+            .power_profiles_available
+            .then(|| service.command(UPowerCommand::CyclePowerProfile)),
         on_config: Some(Rc::new(|_, cx| open_config_editor(cx))),
         on_power: Some(on_power),
     }

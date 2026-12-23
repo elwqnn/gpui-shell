@@ -11,8 +11,8 @@ use std::rc::Rc;
 use crate::theme::{ActiveTheme, Color, Radius, Spacing, TextRole, dimension, motion};
 use gpui::{
     AnimationExt as _, App, Bounds, DragMoveEvent, ElementId, EntityId, IntoElement, MouseButton,
-    Pixels, Render, RenderOnce, SharedString, SpringPlayback, Styled, Window, div, prelude::*,
-    relative,
+    MouseUpEvent, Pixels, Render, RenderOnce, SharedString, SpringPlayback, Styled, Window, div,
+    prelude::*, relative,
 };
 
 use crate::components::label::{Label, LabelCommon};
@@ -199,7 +199,8 @@ impl RenderOnce for Slider {
                                     .h_full()
                                     .w(relative(fraction))
                                     .rounded_l(track_height / 2.)
-                                    .bg(fill_bg),
+                                    .bg(fill_bg)
+                                    .debug_selector(|| "slider-fill".into()),
                             )
                             .when(!disabled, |this| {
                                 this.child(
@@ -236,7 +237,14 @@ impl RenderOnce for Slider {
                     let down_handler = handler.clone();
                     let down_state = drag_value.clone();
                     let move_state = drag_value.clone();
-                    let end_state = drag_value;
+                    // Drop back to the owner's value once the drag ends.
+                    let end = move |_: &MouseUpEvent, _: &mut Window, cx: &mut App| {
+                        drag_value.update(cx, |state, cx| {
+                            if state.0.take().is_some() {
+                                cx.notify();
+                            }
+                        });
+                    };
 
                     this
                         // Click anywhere on the track to jump there.
@@ -279,14 +287,8 @@ impl RenderOnce for Slider {
                                 handler(val, window, cx);
                             }
                         })
-                        // Drop back to the owner's value once the drag ends.
-                        .on_mouse_up(MouseButton::Left, move |_, _, cx| {
-                            end_state.update(cx, |state, cx| {
-                                if state.0.take().is_some() {
-                                    cx.notify();
-                                }
-                            });
-                        })
+                        .on_mouse_up(MouseButton::Left, end.clone())
+                        .on_mouse_up_out(MouseButton::Left, end)
                 },
             );
 
@@ -358,7 +360,47 @@ fn value_from_fraction(frac: f32, min: f32, max: f32, step: Option<f32>) -> f32 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gpui::{point, px, size};
+    use gpui::{Context, Modifiers, TestAppContext, point, px, size};
+
+    struct Owner(f32);
+
+    impl Render for Owner {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div()
+                .p(px(100.))
+                .w(px(400.))
+                .child(Slider::new("level", self.0).on_change(|_, _, _| {}))
+        }
+    }
+
+    /// The width of the fill after a drag that ends at `y`, once the owner
+    /// sets another value.
+    fn fill_after_release(y: f32, cx: &mut TestAppContext) -> (Pixels, Pixels) {
+        cx.update(|cx| {
+            let mut theme = crate::Theme::default();
+            theme.animations = false;
+            crate::Theme::set(theme, cx);
+        });
+        let (owner, cx) = cx.add_window_view(|_, _| Owner(40.));
+        let at = |x: f32, y: f32| point(px(x), px(y));
+        cx.simulate_mouse_down(at(180., 108.), MouseButton::Left, Modifiers::none());
+        cx.simulate_mouse_move(at(220., 108.), MouseButton::Left, Modifiers::none());
+        cx.simulate_mouse_move(at(240., y), MouseButton::Left, Modifiers::none());
+        let dragged = cx.debug_bounds("slider-fill").unwrap().size.width;
+        cx.simulate_mouse_up(at(240., y), MouseButton::Left, Modifiers::none());
+        owner.update(cx, |owner, cx| {
+            owner.0 = 10.;
+            cx.notify();
+        });
+        cx.run_until_parked();
+        (dragged, cx.debug_bounds("slider-fill").unwrap().size.width)
+    }
+
+    #[gpui::test]
+    fn a_release_ends_the_drag_wherever_the_pointer_is(cx: &mut TestAppContext) {
+        assert_eq!(fill_after_release(108., cx), (px(140.), px(20.)));
+        assert_eq!(fill_after_release(300., cx), (px(140.), px(20.)));
+    }
 
     #[test]
     fn zero_fraction_returns_min() {

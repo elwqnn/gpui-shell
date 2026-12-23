@@ -24,7 +24,7 @@ use crate::config::Config;
 use crate::dock::config::DockAlign;
 use crate::state::AppState;
 use crate::status::icons;
-use crate::windows::{Placement, ShellWindows, SurfaceKind, edge_anchor};
+use crate::windows::{PanelId, Placement, ShellWindows, SurfaceKind, edge_anchor};
 
 impl OsdPosition {
     fn edge(self) -> BarEdge {
@@ -171,7 +171,8 @@ impl<T: PartialEq + Copy> Baseline<T> {
     }
 }
 
-/// Show the OSD for every change in `values`, a stream of (active, value).
+/// Show the OSD for every change in `values`, a stream of (active, value), but
+/// while the control center is open: its sliders show the same level.
 fn follow<T: PartialEq + Copy + 'static>(
     values: impl Stream<Item = (bool, T)> + 'static,
     kind: fn(T) -> OsdKind,
@@ -182,7 +183,13 @@ fn follow<T: PartialEq + Copy + 'static>(
         let mut values = Box::pin(values);
         while let Some((active, value)) = values.next().await {
             if let Some(value) = baseline.observe(active, value) {
-                cx.update(|cx| show_osd(kind(value), cx));
+                cx.update(|cx| {
+                    if ShellWindows::active_panel(cx) == Some(PanelId::ControlCenter) {
+                        close_osd(cx);
+                    } else {
+                        show_osd(kind(value), cx);
+                    }
+                });
             }
         }
     })
@@ -217,7 +224,38 @@ pub fn init(cx: &mut App) {
 
 #[cfg(test)]
 mod tests {
-    use super::Baseline;
+    use super::{Baseline, OsdKind, OsdView, follow, show_osd};
+    use crate::windows::tests::{init, toggle};
+    use crate::windows::{PanelId, ShellWindows, SurfaceKind};
+    use gpui::TestAppContext;
+
+    #[gpui::test]
+    fn the_osd_stays_closed_while_the_control_center_is_open(cx: &mut TestAppContext) {
+        init(cx);
+        let kind = |level| OsdKind::Brightness { level };
+        let osd_open = |cx: &TestAppContext| {
+            cx.read(|cx| ShellWindows::single::<OsdView>(cx, SurfaceKind::OSD, None).is_some())
+        };
+        let change = |cx: &mut TestAppContext| {
+            let values = futures_util::stream::iter([(true, 40), (true, 45)]);
+            cx.update(|cx| follow(values, kind, cx));
+            cx.run_until_parked();
+            osd_open(cx)
+        };
+
+        assert!(change(cx));
+        cx.update(|cx| toggle(PanelId::ControlCenter, false, cx));
+        cx.run_until_parked();
+        assert!(!change(cx));
+
+        cx.update(|cx| show_osd(kind(45), cx));
+        cx.run_until_parked();
+        assert!(osd_open(cx), "a toggle shows it");
+
+        cx.update(|cx| toggle(PanelId::Mpris, false, cx));
+        cx.run_until_parked();
+        assert!(change(cx));
+    }
 
     #[test]
     fn startup_is_quiet() {
