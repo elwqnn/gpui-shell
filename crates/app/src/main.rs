@@ -10,6 +10,7 @@
 //!   gpuishell --toggle control-center - Open or close a panel, or show an OSD
 
 use crate::ipc::IpcSubscriber;
+use anyhow::Context as _;
 use assets::Assets;
 use gpui_platform::application;
 use tracing_subscriber::EnvFilter;
@@ -85,11 +86,11 @@ async fn run() -> anyhow::Result<()> {
     // Initialize services (requires async)
     let services = state::init_services()
         .await
-        .expect("Failed to initialize services");
+        .context("Failed to initialize services")?;
 
     // Create and run the GPUI application
     let http_client =
-        http::ReqwestClient::new("gpuishell").expect("Failed to build the HTTP client");
+        http::ReqwestClient::new("gpuishell").context("Failed to build the HTTP client")?;
     let app = application()
         .with_assets(Assets {})
         .with_http_client(http_client);
