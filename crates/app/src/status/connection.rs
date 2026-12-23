@@ -83,10 +83,12 @@ pub fn network_icon(network: &NetworkData) -> IconName {
     }
 }
 
+#[derive(Debug, PartialEq)]
 pub enum Bluetooth {
     Off,
     On,
-    Connected(usize),
+    Connected(SharedString),
+    Many(usize),
 }
 
 impl Bluetooth {
@@ -94,9 +96,11 @@ impl Bluetooth {
         if bluetooth.state != BluetoothState::Active {
             return Self::Off;
         }
-        match bluetooth.connected_devices().count() {
-            0 => Self::On,
-            n => Self::Connected(n),
+        let mut connected = bluetooth.connected_devices();
+        match (connected.next(), connected.count()) {
+            (None, _) => Self::On,
+            (Some(device), 0) => Self::Connected(device.name.clone().into()),
+            (Some(_), rest) => Self::Many(rest + 1),
         }
     }
 }
@@ -106,14 +110,15 @@ impl Status for Bluetooth {
         match self {
             Self::Off => "Off".into(),
             Self::On => "On".into(),
-            Self::Connected(n) => format!("{n} conn").into(),
+            Self::Connected(name) => name.clone(),
+            Self::Many(n) => format!("{n} devices").into(),
         }
     }
 
     fn icon(&self) -> IconName {
         match self {
             Self::Off => IconName::BluetoothOff,
-            Self::On | Self::Connected(_) => IconName::Bluetooth,
+            Self::On | Self::Connected(_) | Self::Many(_) => IconName::Bluetooth,
         }
     }
 
@@ -121,7 +126,7 @@ impl Status for Bluetooth {
         match self {
             Self::Off => Level::Muted,
             Self::On => Level::Neutral,
-            Self::Connected(_) => Level::Success,
+            Self::Connected(_) | Self::Many(_) => Level::Success,
         }
     }
 }
@@ -183,5 +188,38 @@ impl Busy for NetworkCommand {
             Self::DisconnectVpn(p) => Some((p.as_str(), "Disconnecting...")),
             _ => None,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use services::BluetoothDevice;
+
+    #[test]
+    fn bluetooth_names_one_device_and_counts_more() {
+        let label = |state, connected: &[bool]| {
+            let devices = connected.iter().enumerate().map(|(ix, &connected)| {
+                let path = format!("/org/bluez/hci0/dev_{ix}");
+                BluetoothDevice {
+                    name: format!("Headset {ix}"),
+                    battery: None,
+                    path: path.try_into().unwrap(),
+                    connected,
+                    paired: true,
+                    icon: None,
+                }
+            });
+            let status = Bluetooth::new(&BluetoothData {
+                state,
+                devices: devices.collect(),
+                discovering: false,
+            });
+            status.label()
+        };
+        assert_eq!(label(BluetoothState::Inactive, &[true]), "Off");
+        assert_eq!(label(BluetoothState::Active, &[false]), "On");
+        assert_eq!(label(BluetoothState::Active, &[false, true]), "Headset 1");
+        assert_eq!(label(BluetoothState::Active, &[true, true]), "2 devices");
     }
 }

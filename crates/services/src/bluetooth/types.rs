@@ -64,6 +64,8 @@ impl BluetoothData {
 pub enum BluetoothCommand {
     /// Toggle Bluetooth power on/off.
     Toggle,
+    /// Turn Bluetooth on or off.
+    SetPowered(bool),
     /// Start scanning for nearby devices.
     StartDiscovery,
     /// Stop scanning for devices.

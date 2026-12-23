@@ -84,6 +84,10 @@ impl BluetoothSubscriber {
                     }
                 }
             }
+            BluetoothCommand::SetPowered(powered) => {
+                debug!("Setting Bluetooth powered: {powered}");
+                bluetooth.set_powered(powered).await?;
+            }
             BluetoothCommand::StartDiscovery => {
                 debug!("Starting Bluetooth discovery");
                 bluetooth.start_discovery().await?;

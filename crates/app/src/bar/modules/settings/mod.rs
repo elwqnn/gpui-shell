@@ -1,8 +1,11 @@
 //! The status island: privacy chips, network, volume, Bluetooth and the
-//! battery. Clicking opens the Control Center panel.
+//! battery. Clicking opens the Control Center panel, the wheel changes the
+//! volume.
 
-use gpui::{AnyElement, Bounds, Context, Pixels, Point, Window, prelude::*};
-use services::{AudioData, BatteryLevel, BluetoothData, NetworkData, PrivacyData, UPowerData};
+use gpui::{AnyElement, Bounds, Context, Pixels, Point, ScrollEvent, Window, div, prelude::*};
+use services::{
+    AudioCommand, AudioData, BatteryLevel, BluetoothData, NetworkData, PrivacyData, UPowerData,
+};
 use ui::IconName;
 use ui::patterns::Chrome;
 use ui::patterns::bar::parts;
@@ -16,6 +19,9 @@ use crate::state::{AppState, Watched};
 use crate::status::connection::{self, Bluetooth};
 use crate::status::{Status, icons};
 use crate::windows::{PanelAnchor, PanelId, ShellWindows};
+
+/// The volume of one wheel notch, as the `-` and `+` of the panel.
+const VOLUME_STEP: i32 = 5;
 
 pub const fn descriptor() -> BarWidgetDescriptor {
     BarWidgetDescriptor::new(
@@ -39,6 +45,7 @@ pub struct Settings {
     upower: Watched<UPowerData>,
     /// The island content, so the panel opens centred on it.
     bounds: ui::BoundsSlot,
+    scroll: style::ScrollNotches,
 }
 
 impl Settings {
@@ -51,6 +58,7 @@ impl Settings {
             privacy: Watched::new(cx, AppState::privacy, |this| &mut this.privacy),
             upower: Watched::new(cx, AppState::upower, |this| &mut this.upower),
             bounds: Default::default(),
+            scroll: Default::default(),
         }
     }
 
@@ -83,7 +91,15 @@ impl Settings {
     /// Shown only while a device is connected.
     fn bluetooth_icon(&self) -> Option<IconName> {
         let bluetooth = Bluetooth::new(&self.bluetooth);
-        matches!(bluetooth, Bluetooth::Connected(_)).then(|| bluetooth.icon())
+        matches!(bluetooth, Bluetooth::Connected(_) | Bluetooth::Many(_)).then(|| bluetooth.icon())
+    }
+
+    fn scroll_volume(&mut self, event: &ScrollEvent, cx: &gpui::App) {
+        let step = self.scroll.add(&event.delta) * VOLUME_STEP;
+        if step != 0 {
+            AppState::audio(cx)
+                .dispatch(AudioCommand::AdjustSinkVolume(step.clamp(-100, 100) as i8));
+        }
     }
 }
 
@@ -116,15 +132,20 @@ impl BarWidget for Settings {
         .flatten()
         .collect();
 
-        style::button(
+        let island = style::button(
             "settings-widget",
             cx.listener(|this, event: &gpui::ClickEvent, window, cx| {
                 this.toggle_panel(event.position(), window, cx);
             }),
         )
         .child(parts::status(ctx, &self.privacy_icons(), &icons, battery))
-        .child(ui::bounds_of(&self.bounds))
-        .into_any_element()
+        .child(ui::bounds_of(&self.bounds));
+
+        div()
+            .id("settings-scroll")
+            .on_scroll(cx.listener(|this, event, _, cx| this.scroll_volume(event, cx)))
+            .child(island)
+            .into_any_element()
     }
 
     fn chrome(&self) -> Chrome {
