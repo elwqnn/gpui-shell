@@ -234,12 +234,14 @@ impl<'a> NetworkManager<'a> {
     /// how it ends.
     ///
     /// A saved profile is reused, with `password` replacing its key when
-    /// given and the network is in range. Otherwise a new profile is created from the strongest AP, or for
-    /// a hidden network when no AP shows this SSID.
+    /// given and the network is in range. Otherwise a new profile is created
+    /// from the strongest AP. It is a hidden network when `hidden` says so or
+    /// when no AP shows this SSID.
     pub async fn connect_by_ssid(
         &self,
         ssid: &str,
         password: Option<String>,
+        hidden: bool,
     ) -> Result<Activation> {
         let saved = self.saved_profiles().await?.wifi;
         let existing = saved.get(ssid).and_then(|paths| paths.first()).cloned();
@@ -274,7 +276,7 @@ impl<'a> NetworkManager<'a> {
         }
 
         debug!("Creating new connection for {}", ssid);
-        let settings = wifi_settings(ssid, password, visible.is_none());
+        let settings = wifi_settings(ssid, password, hidden, visible.is_some());
         let (profile, active) = self
             .0
             .add_and_activate_connection(settings, &device, ap)
@@ -487,9 +489,10 @@ fn wifi_settings(
     ssid: &str,
     password: Option<String>,
     hidden: bool,
+    in_range: bool,
 ) -> HashMap<&str, HashMap<&str, Value<'_>>> {
     let mut wireless = HashMap::from([("ssid", Value::Array(ssid.as_bytes().into()))]);
-    if hidden {
+    if hidden || !in_range {
         wireless.insert("hidden", Value::Bool(true));
     }
     let mut settings = HashMap::from([
@@ -504,9 +507,8 @@ fn wifi_settings(
     ]);
     if let Some(password) = password {
         let mut security = HashMap::from([("psk", Value::Str(password.into()))]);
-        // NM fills in `key-mgmt` from the AP, which keeps WPA3/SAE working. A
-        // hidden network has no AP to read it from.
-        if hidden {
+        // NM fills in `key-mgmt` from the AP, which keeps WPA3/SAE working.
+        if !in_range {
             security.insert("key-mgmt", Value::Str("wpa-psk".into()));
         }
         settings.insert("802-11-wireless-security", security);
@@ -711,17 +713,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_a_hidden_network_names_its_key_management() {
-        let visible = wifi_settings("Home", Some("key".into()), false);
-        assert!(!visible["802-11-wireless"].contains_key("hidden"));
-        assert!(!visible["802-11-wireless-security"].contains_key("key-mgmt"));
-
-        let hidden = wifi_settings("Home", Some("key".into()), true);
-        assert_eq!(hidden["802-11-wireless"]["hidden"], Value::Bool(true));
-        assert_eq!(
-            hidden["802-11-wireless-security"]["key-mgmt"],
-            Value::Str("wpa-psk".into())
-        );
-        assert!(!wifi_settings("Open", None, true).contains_key("802-11-wireless-security"));
+    fn only_a_network_out_of_range_names_its_key_management() {
+        for (hidden, in_range) in [(false, true), (true, true), (false, false), (true, false)] {
+            let settings = wifi_settings("Home", Some("key".into()), hidden, in_range);
+            assert_eq!(
+                settings["802-11-wireless"].get("hidden"),
+                (hidden || !in_range).then_some(&Value::Bool(true))
+            );
+            assert_eq!(
+                settings["802-11-wireless-security"].get("key-mgmt"),
+                (!in_range).then_some(&Value::Str("wpa-psk".into()))
+            );
+        }
+        let open = wifi_settings("Open", None, true, false);
+        assert!(!open.contains_key("802-11-wireless-security"));
     }
 }

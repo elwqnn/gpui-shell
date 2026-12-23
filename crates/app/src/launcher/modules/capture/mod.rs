@@ -312,6 +312,7 @@ fn join(wifi: Wifi) -> Action {
             network.dispatch(NetworkCommand::Connect {
                 ssid: wifi.ssid.clone(),
                 password,
+                hidden: wifi.hidden,
             });
         }
         Outcome::Stay
@@ -361,6 +362,7 @@ mod tests {
         let wifi = Wifi {
             ssid: "Home".into(),
             password: Some("from the code".into()),
+            hidden: false,
             joinable: true,
         };
         let mut network = NetworkData::default();

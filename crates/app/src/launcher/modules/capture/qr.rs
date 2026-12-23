@@ -19,7 +19,9 @@ pub enum Kind {
 pub struct Wifi {
     pub ssid: String,
     pub password: Option<String>,
-    /// False when the shell cannot join it: WEP, a login, a bad name.
+    pub hidden: bool,
+    /// False when the shell cannot join it: WEP, a login, a bad name, or a
+    /// field it does not know.
     pub joinable: bool,
 }
 
@@ -74,36 +76,48 @@ fn host(text: &str) -> Option<String> {
 }
 
 /// Fields such as `T:WPA;S:name;P:key;H:true;;`, where `\` escapes a character.
-/// Returns them with the key masked, and what they mean.
+/// Returns them with the key masked, and what they mean. An unknown or a second
+/// field can be the rest of a key with a bare `;` in it, so it is masked too.
 fn wifi(fields: &str) -> (String, Wifi) {
-    let (mut shown, mut ssid, mut password, mut security) =
-        (String::new(), String::new(), None, String::new());
+    let (mut shown, mut known) = (String::new(), true);
+    let (mut ssid, mut password, mut security, mut hidden) = (None, None, None, None);
     for field in split_unescaped(fields) {
-        let (name, value) = field.split_once(':').unwrap_or((field, ""));
-        match name.trim().to_ascii_uppercase().as_str() {
-            "P" if !value.is_empty() => {
+        let (name, value) = field.split_once(':').unwrap_or(("", field));
+        let flag = value.trim().to_ascii_lowercase().parse::<bool>();
+        match (name.trim().to_ascii_uppercase().as_str(), flag) {
+            ("S", _) if ssid.is_none() => ssid = Some(unescape(value)),
+            ("T", _) if security.is_none() => security = Some(value.trim().to_ascii_uppercase()),
+            ("H", Ok(flag)) if hidden.is_none() => hidden = Some(flag),
+            ("P", _) if password.is_none() => {
                 password = Some(unescape(value));
-                shown.push_str(&format!("{name}:{MASK};"));
+                if !value.is_empty() {
+                    shown.push_str(&format!("{name}:{MASK};"));
+                    continue;
+                }
+            }
+            _ => {
+                known = false;
+                shown.push_str(&format!("{MASK};"));
                 continue;
             }
-            "S" => ssid = unescape(value),
-            "T" => security = value.trim().to_ascii_uppercase(),
-            _ => {}
         }
         shown.push_str(field);
         shown.push(';');
     }
+    let (ssid, security) = (ssid.unwrap_or_default(), security.unwrap_or_default());
+    let password = password.filter(|password| !password.is_empty());
     let open = matches!(security.as_str(), "" | "NOPASS") && password.is_none();
     let personal = matches!(
         security.as_str(),
         "" | "WPA" | "WPA2" | "WPA3" | "WPA/WPA2" | "WPA2/WPA3" | "SAE"
     ) && password.is_some();
-    let joinable = (1..=32).contains(&ssid.len()) && (open || personal);
+    let joinable = known && (1..=32).contains(&ssid.len()) && (open || personal);
     (
         shown,
         Wifi {
             ssid,
             password,
+            hidden: hidden.unwrap_or_default(),
             joinable,
         },
     )
@@ -177,10 +191,23 @@ mod tests {
         let (wifi, shown) = wifi_of(r"WIFI:T:WPA;S:Caf\;e\:1;P:a\\b\;c;H:true;;");
         assert_eq!(wifi.ssid, "Caf;e:1");
         assert_eq!(wifi.password.as_deref(), Some(r"a\b;c"));
-        assert!(wifi.joinable);
+        assert!(wifi.joinable && wifi.hidden);
         assert_eq!(shown, r"WIFI:T:WPA;S:Caf\;e\:1;P:••••••••;H:true;");
 
-        assert!(wifi_of("WIFI:S:Open;T:nopass;;").0.joinable);
+        for (fields, masked) in [
+            ("P:abc;secret9;;", "P:••••••••;••••••••;"),
+            ("P:abc;secret:9;;", "P:••••••••;••••••••;"),
+            ("P:abc;S:secret9;;", "P:••••••••;••••••••;"),
+            ("P:abc;H:secret9;;", "P:••••••••;••••••••;"),
+            ("P:;secret9;;", "P:;••••••••;"),
+        ] {
+            let (wifi, shown) = wifi_of(&format!("WIFI:T:WPA;S:Home;{fields}"));
+            assert_eq!(shown, format!("WIFI:T:WPA;S:Home;{masked}"));
+            assert!(!wifi.joinable && wifi.ssid == "Home", "{fields}");
+        }
+
+        let (open, _) = wifi_of("WIFI:S:Open;T:nopass;P:;H:false;;");
+        assert!(open.joinable && open.password.is_none() && !open.hidden);
         assert!(!wifi_of("WIFI:S:Old;T:WEP;P:12345;;").0.joinable);
         assert!(!wifi_of("WIFI:S:Work;T:WPA2-EAP;P:x;;").0.joinable);
         assert!(!wifi_of("WIFI:T:WPA;P:x;;").0.joinable);

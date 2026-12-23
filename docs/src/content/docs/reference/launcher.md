@@ -178,7 +178,7 @@ The picture folder is `XDG_PICTURES_DIR` of `user-dirs.dirs`, or `~/Pictures`. T
 After a scan, the launcher shows the full text of each code. Nothing opens or joins before you press `Enter`:
 
 - **Link**: opens an `http` or `https` link of 600 characters or less, in plain ASCII. The **Host** fact shows where it goes. Any other link is text, which you can copy.
-- **Wi-Fi network**: joins the network. A network that you saved before first uses its saved key. The key is masked on the page.
+- **Wi-Fi network**: joins the network. A network that you saved before first uses its saved key. The key is masked on the page. A code with a field that the shell does not know can only be copied.
 - **One-time password key**: copies the text. The key is masked on the page.
 
 A copy of a Wi-Fi key or a one-time password key stays out of the clipboard history. It needs wl-clipboard 2.3 or later.
