@@ -20,7 +20,7 @@ A prefix that a longer prefix or alias can still become waits for the next chara
 With no scope and an empty input, the launcher shows the home:
 
 - **RECENT**: the last 5 apps that you launched from the launcher or the dock, with the time since the launch.
-- **MODULES**: the 15 modules, then your [extensions](/gpui-shell/reference/extensions/), each with its glyph and its prefix. The inspector shows a live preview of the module: the recent apps for Applications, the player for Media, CPU and memory for System Info, the last 3 clips for Clipboard, the running services for Services.
+- **MODULES**: the 16 modules, then your [extensions](/gpui-shell/reference/extensions/), each with its glyph and its prefix. The inspector shows a live preview of the module: the recent apps for Applications, the player for Media, CPU and memory for System Info, the last 3 clips for Clipboard, the running services for Services.
 
 `Enter` on a recent app opens it. `Enter` on a module enters its scope.
 
@@ -126,6 +126,7 @@ The `[launcher.modules.help]` section is no longer used. A config that still has
 | Media | `;media` | `;m` | Each player with a status dot; a track with no title shows the player's name | Cover, progress and controls |
 | Calculator | `=` | | The result, the steps, the results you copied | The result in large digits |
 | Clipboard | `;clip` | `;c` | Facets All, Text, Images; Images shows a grid | The clip, wrapped, with its characters and lines |
+| Passwords | `;pass` | | The names of the entries, then "Generate" for a new name | The name and the actions |
 | Emoji | `;emoji` | | The emoji that you used last, then all emoji by group | The emoji, its group and its shortcodes |
 | Capture | `;cap` | | The QR codes of the last scan, then "Screenshot Region" and "Scan QR Code" | The full text of the code and what you can do with it |
 | Commands | `;cmd` | | The system controls with their state, the panels, then the power actions | The actions |
@@ -181,6 +182,68 @@ View the health status of all system services (Audio, Network, Bluetooth, UPower
 [launcher.modules.services]
 prefix = ";svc"
 aliases = [";s"]
+```
+
+### Clipboard Module
+
+Find a text, an image or a file that you copied.
+
+**Invoke with:** `;clip` (alias `;c`)
+
+| Key | Action |
+| --- | --- |
+| `Enter` | **Paste**: copies the entry, closes the launcher and pastes into the window that had the focus. In a terminal it sends `Ctrl+Shift+V`, else `Ctrl+V` |
+| `Shift+Enter` | **Copy to Clipboard** |
+| `Ctrl+Shift+X` | **Delete Entry** |
+| `Ctrl+Shift+D` | **Clear History**. It asks for a second press |
+
+The shell sends the paste keys only when that window has the keyboard again. When another window, a layer such as a screenshot tool, or the lock screen has it, the entry is only copied. The paste needs `wtype`.
+
+| Option    | Type       | Default   | Description                                    |
+| --------- | ---------- | --------- | ---------------------------------------------- |
+| `prefix`  | `string`   | `";clip"` | Command prefix to invoke the clipboard module. |
+| `aliases` | `[string]` | `[";c"]`  | More prefixes that invoke the clipboard module. |
+
+#### Example
+
+```toml
+[launcher.modules.clipboard]
+prefix = ";clip"
+aliases = [";c"]
+```
+
+### Passwords Module
+
+Copy, paste or generate a password of your [pass](https://www.passwordstore.org/) store. The password is the first line of an entry. The names show only in this module, not in the universal search.
+
+**Invoke with:** `;pass`
+
+| Key | Action |
+| --- | --- |
+| `Enter` | **Copy Password** |
+| `Shift+Enter` | **Paste Password**: copies it, then pastes it into the window that had the focus, as `;clip` does. It does not press `Enter` |
+
+Type a name that does not exist, for example `web/shop`, to get **Generate**. It makes a password with `pass generate` and copies it. It never changes an entry that exists.
+
+The launcher closes first, so the passphrase prompt of GnuPG can get the keys. It waits 2 minutes at most.
+
+A notification says when nothing was copied, or when the password was copied but not pasted.
+
+- The password stays on the clipboard for 45 seconds, or until you copy something else. If the shell ends before that, the password stays.
+- The password stays out of the clipboard history. Another program of your user can read the clipboard during that time, and a clipboard manager that ignores the password hint can store it.
+
+The module needs `pass`, wl-clipboard 2.3 or later, and `wtype` to paste. The store is `PASSWORD_STORE_DIR`, or `~/.password-store`. The list does not show hidden files and stops at 8 folder levels.
+
+| Option    | Type       | Default   | Description                                    |
+| --------- | ---------- | --------- | ---------------------------------------------- |
+| `prefix`  | `string`   | `";pass"` | Command prefix to invoke the passwords module. |
+| `aliases` | `[string]` | `[]`      | More prefixes that invoke the passwords module. |
+
+#### Example
+
+```toml
+[launcher.modules.pass]
+prefix = ";pass"
 ```
 
 ### Emoji Module
