@@ -219,6 +219,7 @@ fn output_changes(cx: &mut App) -> Mutable<u32> {
 
     // A display has an integer scale, so 1.25 to 1.5 is no display event: only the windows see it.
     let asked = Rc::new(RefCell::new(HashMap::new()));
+    let reloads = outputs.clone();
     cx.observe_new::<Bar>(move |_, window, cx| {
         let Some(window) = window else { return };
         let Some(display_id) = display_id_for_window(window, cx) else {
@@ -228,9 +229,11 @@ fn output_changes(cx: &mut App) -> Mutable<u32> {
         let placed = monitor_for_display(Some(display_id), &state, cx).map_or(0., |m| m.scale);
         let mut scale = window.scale_factor();
         let (asked, changed) = (asked.clone(), changed.clone());
+        let (reloads, born) = (reloads.clone(), reloads.get());
         cx.observe_window_bounds(window, move |_, window, cx| {
             let next = window.scale_factor();
-            if std::mem::replace(&mut scale, next) == next {
+            // A reload since then already replaces this bar.
+            if std::mem::replace(&mut scale, next) == next || reloads.get() != born {
                 return;
             }
             let stale = stale_scale(
