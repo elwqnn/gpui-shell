@@ -83,11 +83,15 @@ fn wifi(fields: &str) -> (String, Wifi) {
     let (mut ssid, mut password, mut security, mut hidden) = (None, None, None, None);
     for field in split_unescaped(fields) {
         let (name, value) = field.split_once(':').unwrap_or(("", field));
-        let flag = value.trim().to_ascii_lowercase().parse::<bool>();
+        // Some generators write an empty `H:`.
+        let flag = match value.trim().to_ascii_lowercase().as_str() {
+            "" => Some(false),
+            value => value.parse().ok(),
+        };
         match (name.trim().to_ascii_uppercase().as_str(), flag) {
             ("S", _) if ssid.is_none() => ssid = Some(unescape(value)),
             ("T", _) if security.is_none() => security = Some(value.trim().to_ascii_uppercase()),
-            ("H", Ok(flag)) if hidden.is_none() => hidden = Some(flag),
+            ("H", Some(flag)) if hidden.is_none() => hidden = Some(flag),
             ("P", _) if password.is_none() => {
                 password = Some(unescape(value));
                 if !value.is_empty() {
@@ -131,7 +135,7 @@ fn split_unescaped(fields: &str) -> Vec<&str> {
             escaped = c == '\\' && !escaped;
             ends
         })
-        .filter(|field| !field.is_empty())
+        .filter(|field| !field.trim().is_empty())
         .collect()
 }
 
@@ -200,10 +204,21 @@ mod tests {
             ("P:abc;S:secret9;;", "P:••••••••;••••••••;"),
             ("P:abc;H:secret9;;", "P:••••••••;••••••••;"),
             ("P:;secret9;;", "P:;••••••••;"),
+            ("P:abc;H:;H:;;", "P:••••••••;H:;••••••••;"),
         ] {
             let (wifi, shown) = wifi_of(&format!("WIFI:T:WPA;S:Home;{fields}"));
             assert_eq!(shown, format!("WIFI:T:WPA;S:Home;{masked}"));
             assert!(!wifi.joinable && wifi.ssid == "Home", "{fields}");
+        }
+
+        for text in [
+            "WIFI:T:WPA;S:Home;P:abc;;\n",
+            "WIFI:T:WPA;S:Home;P:abc;H:;;",
+            "WIFI:T:WPA;S:Home;P:abc;H: ;; \r\n",
+        ] {
+            let (wifi, _) = wifi_of(text);
+            assert!(wifi.joinable && !wifi.hidden, "{text:?}");
+            assert_eq!(wifi.password.as_deref(), Some("abc"));
         }
 
         let (open, _) = wifi_of("WIFI:S:Open;T:nopass;P:;H:false;;");

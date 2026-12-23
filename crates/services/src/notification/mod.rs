@@ -174,18 +174,24 @@ impl NotificationData {
 /// slot again replaces its card instead of stacking a second one, so a config
 /// error that re-fires on every bad save stays a single card.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
 pub enum LocalSlot {
     ConfigError,
     ThemeError,
     ConfigWriteError,
     Battery,
+    /// Something the user started did not work, such as a paste.
+    ActionFailed,
 }
 
 impl LocalSlot {
+    /// The lowest id a slot can have, whatever slots come later.
+    const LOWEST: u32 = u32::MAX - u8::MAX as u32;
+
     /// Slot ids count down from the top of the range and the daemon's count up
     /// from 1, so the two can never meet.
     fn id(self) -> u32 {
-        u32::MAX - self as u32
+        u32::MAX - u32::from(self as u8)
     }
 }
 
@@ -771,13 +777,13 @@ impl NotificationServer {
 /// it hands out, so counting from 1 again would quietly delete old entries.
 /// Local slot ids live at the top of the range and are skipped.
 fn first_free_id(data: &NotificationData) -> u32 {
-    let lowest_slot = LocalSlot::ConfigError
-        .id()
-        .min(LocalSlot::ThemeError.id())
-        .min(LocalSlot::ConfigWriteError.id())
-        .min(LocalSlot::Battery.id());
-    data.notifications
-        .next_id(|n| if n.id < lowest_slot { n.id.into() } else { 0 }) as u32
+    data.notifications.next_id(|n| {
+        if n.id < LocalSlot::LOWEST {
+            n.id.into()
+        } else {
+            0
+        }
+    }) as u32
 }
 
 fn remove_notification(data: &Mutable<NotificationData>, id: u32) -> bool {
@@ -1138,7 +1144,9 @@ mod tests {
         let notifications = NotificationSubscriber::new();
         assert_eq!(first_free_id(&notifications.get()), 1);
 
-        notifications.post_local(LocalSlot::ConfigError, "bad".into(), String::new());
+        for slot in [LocalSlot::ConfigError, LocalSlot::ActionFailed] {
+            notifications.post_local(slot, "bad".into(), String::new());
+        }
         {
             let mut data = notifications.data.lock_mut();
             for id in [3, 7] {

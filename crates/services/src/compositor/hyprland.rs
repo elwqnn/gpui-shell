@@ -288,6 +288,12 @@ pub fn execute_command(cmd: CompositorCommand) -> Result<()> {
     Ok(())
 }
 
+/// The id of the focused window.
+pub fn focused_id() -> Option<String> {
+    let window = query::<HyprClient>("activewindow").ok()?;
+    Some(window.address).filter(|address| !address.is_empty())
+}
+
 /// Fetch the complete compositor state from Hyprland.
 /// Used for initial state and occasional full refresh.
 pub fn fetch_full_state() -> Result<CompositorState> {
@@ -330,10 +336,7 @@ pub fn fetch_full_state() -> Result<CompositorState> {
         .map(|w| w.monitor)
         .filter(|m| !m.is_empty());
 
-    let focused = query::<HyprClient>("activewindow")
-        .ok()
-        .map(|w| w.address)
-        .filter(|a| !a.is_empty());
+    let focused = focused_id();
     for w in windows.iter_mut() {
         w.is_focused = focused.as_ref() == Some(&w.id);
     }
