@@ -30,7 +30,6 @@ use crate::state::{AppState, Command, Watched, watch};
 use crate::status::icons;
 
 use power::PowerSection;
-#[allow(unused_imports)]
 pub(crate) use power::{command as power_command, run_power_command};
 pub use quick_toggles::ExpandedSection;
 use quick_toggles::{PowerSwitch, ToggleSection, bluetooth_wanted, wifi_wanted};

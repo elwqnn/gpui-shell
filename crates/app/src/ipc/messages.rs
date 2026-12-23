@@ -33,7 +33,7 @@ impl Toggle {
             .join(", ")
     }
 
-    fn run(self, cx: &mut App) {
+    pub(crate) fn run(self, cx: &mut App) {
         match self {
             Self::ControlCenter => bar::modules::settings::toggle_panel(cx),
             Self::NotificationCenter => {
