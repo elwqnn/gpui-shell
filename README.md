@@ -74,13 +74,24 @@ in `theme.toml`, and a Base16 palette.
 ### Launcher
 
 - **Command launcher** with prefix-based view routing
-- **Apps** — application search and launcher (freedesktop desktop files)
-- **Shell** — run shell commands
-- **Workspaces** — workspace management
-- **Theme** — switch between light/dark and accent colors
-- **Wallpaper** — set desktop wallpaper
-- **Web** — quick web search
-- **Home** — `?` lists every module with its prefix; plain text searches apps, settings, workspaces and the clipboard at the same time
+- **Applications** `@` — application search and launcher (freedesktop desktop files)
+- **Shell** `$` — run shell commands in a terminal
+- **Web Search** `!` — search the web with several providers
+- **Workspaces** `;win` — switch between windows and workspaces
+- **Wallpaper** `;wall` — browse and set wallpapers
+- **Themes** `;theme` — browse and apply themes
+- **Services** `;svc` — inspect, restart and configure the services of the shell
+- **System Info** `;sys` — CPU, memory, temperature, network and disks
+- **Media** `;media` — control any MPRIS media player
+- **Calculator** `=` — evaluate arithmetic
+- **Clipboard** `;clip` — search the clipboard history, text and images
+- **Passwords** `;pass` — copy, paste or generate a password with `pass`
+- **Emoji** `;emoji` — find an emoji by its name or its shortcode
+- **Capture** `;cap` — take a screenshot of a region or scan a QR code
+- **Commands** `;cmd` — switch the system controls and the session
+- **Config** `;cfg` — edit `config.toml`
+- **Extensions** — add your own module with [a manifest and a program](docs/src/content/docs/reference/extensions.md)
+- **Home** — `?` lists every module with its prefix; plain text searches apps, commands, settings, windows, workspaces and the clipboard at the same time
 
 ### Control Center
 

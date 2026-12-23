@@ -102,6 +102,8 @@ Module APIs. The design discussion is open now, and the code lands here:
       `Context`, so stateful modules drop their interior-mutability
       workarounds, and one path for click and Enter.
 - [x] Port the built-in bar modules and launcher modules to the new APIs.
+- [x] [Launcher extensions](docs/src/content/docs/reference/extensions.md): a
+      folder with a manifest and a program that prints JSON adds a module.
 - [ ] Rewrite the "Adding a bar module" and "Adding a launcher module" guides
       against the new APIs, and move them out of `developer/unstable/`.
 
@@ -113,17 +115,23 @@ Launcher quality:
       parse the query once per change instead of once per row.
 - [x] Unify the launcher and panel window registries so only one surface is
       open at a time.
+- [x] Universal search: text with no prefix searches apps, commands,
+      settings, windows, the clipboard and modules at the same time.
 
 Input:
 
-- [ ] Shared menu key context, so navigation and text editing are bound once
-      instead of copied across the launcher, control center and dock picker.
+- [x] Shared key contexts, so navigation and text editing are bound once
+      instead of copied across the launcher, control center and dock:
+      `TextField` for every text field, `Panel` for every panel and menu.
+      The launcher list keeps its own keys.
 - [ ] User-configurable keybindings in `config.toml`.
 
 New launcher modules, written against the new API (propose yours):
 
 - [x] Calculator, clipboard history, power/session commands.
-- [ ] Emoji picker.
+- [x] Emoji picker.
+- [x] Passwords from the `pass` store.
+- [x] Region screenshots and a QR code reader.
 
 ## v0.5: Polish, performance & consistency
 
@@ -146,8 +154,10 @@ Parity & UX:
       bar module and launcher module), with gaps filed as issues.
 - [ ] Multi-monitor audit: bar, OSD, notifications and dock on hotplug and
       scale changes.
-- [ ] Accessibility pass: keyboard reachability of every control-center
-      control, and contrast checks for built-in themes.
+- [x] Accessibility pass: keyboard reachability of every control-center
+      control, and contrast checks for the text and icons of built-in themes.
+- [ ] Accessibility, the rest: keyboard access to the bar and the dock, and
+      contrast checks for the status colours (success, warning, error).
 - [x] Every `ui::patterns` surface and bar module has a story in
       `cargo run -p story`.
 
