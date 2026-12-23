@@ -260,12 +260,15 @@ pub fn popup_stack(
         .id("notification-popup-stack")
         .w_full()
         .max_h_full()
-        .p(surface_padding())
+        .px(surface_padding())
+        .pb(surface_padding())
         .child(
             v_flex()
                 .id("notification-popup-cards")
                 .min_h(px(0.))
                 .overflow_y_scroll()
+                // Inside the scroll area, which clips, so a leaving card can rise into it.
+                .pt(surface_padding())
                 .gap(surface_gap())
                 .children(popups),
         )
