@@ -49,9 +49,18 @@ impl WorkspacesModule {
 
     fn windows(&self, cx: &App) -> Vec<Item> {
         let apps = AppState::applications(cx).all();
-        let windows = self.compositor.windows.iter();
-        windows.map(|window| window_item(window, apps)).collect()
+        by_focus(&self.compositor.windows)
+            .into_iter()
+            .map(|window| window_item(window, apps))
+            .collect()
     }
+}
+
+/// The last focused window first, the ones that never had focus last.
+fn by_focus(windows: &[CompositorWindow]) -> Vec<&CompositorWindow> {
+    let mut windows: Vec<_> = windows.iter().collect();
+    windows.sort_by_key(|window| window.focus_order.unwrap_or(u32::MAX));
+    windows
 }
 
 fn window_lead(window: &CompositorWindow, apps: &[Application]) -> (Lead, String) {
@@ -204,5 +213,19 @@ mod tests {
         );
         assert_eq!(untitled.title.as_ref(), "ghostty");
         assert_eq!(untitled.subtitle, None);
+    }
+
+    #[test]
+    fn windows_go_by_focus_order() {
+        let windows =
+            [("a", None), ("b", Some(2)), ("c", None), ("d", Some(0))].map(|(id, focus_order)| {
+                CompositorWindow {
+                    id: id.into(),
+                    focus_order,
+                    ..Default::default()
+                }
+            });
+        let ids: Vec<_> = by_focus(&windows).iter().map(|w| w.id.as_str()).collect();
+        assert_eq!(ids, ["d", "b", "a", "c"]);
     }
 }
