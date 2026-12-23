@@ -12,6 +12,7 @@
 use crate::ipc::IpcSubscriber;
 use anyhow::Context as _;
 use assets::Assets;
+use gpui::QuitMode;
 use gpui_platform::application;
 use tracing_subscriber::EnvFilter;
 
@@ -92,6 +93,8 @@ async fn run() -> anyhow::Result<()> {
     let http_client =
         http::ReqwestClient::new("gpuishell").context("Failed to build the HTTP client")?;
     let app = application()
+        // Unplugging the only output closes every window.
+        .with_quit_mode(QuitMode::Explicit)
         .with_assets(Assets {})
         .with_http_client(http_client);
     app.run(move |cx| {

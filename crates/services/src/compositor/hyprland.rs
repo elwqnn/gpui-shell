@@ -343,14 +343,19 @@ pub fn start_listener(data: Mutable<CompositorState>, token: RunToken) {
 /// Least time between two resyncs after unparsed events.
 const RESYNC_GAP: Duration = Duration::from_millis(500);
 
-/// Refetch the full state, keeping what Hyprland does not send again.
+/// Copy to a refetched `state` what only events carry.
+pub fn keep_unsent(old: &CompositorState, state: &mut CompositorState) {
+    state.submap.clone_from(&old.submap);
+    for w in state.windows.iter_mut() {
+        w.is_urgent = old.windows.iter().any(|o| o.is_urgent && o.id == w.id);
+    }
+}
+
+/// Refetch the full state after a gap in the events.
 fn resync_state(data: &Mutable<CompositorState>, token: &RunToken) -> Result<()> {
     let mut state = fetch_full_state()?;
     token.write(data, |old| {
-        state.submap = old.submap.take();
-        for w in state.windows.iter_mut() {
-            w.is_urgent = old.windows.iter().any(|o| o.is_urgent && o.id == w.id);
-        }
+        keep_unsent(old, &mut state);
         *old = state;
     });
     Ok(())
