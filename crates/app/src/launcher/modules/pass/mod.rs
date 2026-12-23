@@ -22,7 +22,7 @@ use crate::task::spawn_latest;
 
 const MAX_DEPTH: usize = 8;
 /// The user can have to type a passphrase.
-const PASS_TIME: Duration = Duration::from_secs(120);
+const PASS_TIME: Duration = Duration::from_mins(2);
 
 impl Module for PassModule {
     const DESCRIPTOR: Descriptor = Descriptor {
