@@ -16,7 +16,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use anyhow::{Result, anyhow};
 use futures_signals::signal::{Mutable, Signal};
 use tokio::sync::{mpsc, oneshot};
-use tracing::{debug, warn};
+use tracing::{debug, error, warn};
 
 use crate::lifecycle::RunToken;
 
@@ -219,7 +219,7 @@ impl<C: Clone + Debug + Send + Sync + 'static> JobQueue<C> {
                     break;
                 };
                 if let Err(e) = &outcome {
-                    warn!(service = name, command = %label, "command failed: {e:#}");
+                    error!(service = name, command = %label, "command failed: {e:#}");
                 }
                 if let Some(reply) = job.reply {
                     let _ = reply.send(outcome);
@@ -282,7 +282,7 @@ impl<C: Debug> JobReceiver<C> {
             let label = format!("{:?}", job.command);
             let outcome = handler(job.command);
             if let Err(e) = &outcome {
-                warn!(service = self.name, command = %label, "command failed: {e:#}");
+                error!(service = self.name, command = %label, "command failed: {e:#}");
             }
             if let Some(reply) = job.reply {
                 let _ = reply.send(outcome);

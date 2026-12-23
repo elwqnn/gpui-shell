@@ -4,7 +4,6 @@
 
 use std::sync::Arc;
 
-use chrono::Utc;
 use futures_signals::signal::SignalExt;
 use futures_util::StreamExt;
 use gpui::{
@@ -35,20 +34,30 @@ struct NotificationPopupStack {
     /// Popups that just went away, with their old index, until they faded out.
     leaving: Vec<(usize, Arc<Notification>)>,
     hovered: bool,
-    /// Where the countdowns stand still while the popups are held.
-    held_since_ms: Option<i64>,
     fit: WindowFit,
     input_region: InputRegion,
 }
 
 impl NotificationPopupStack {
-    fn new(subscriber: NotificationSubscriber, notifications: Vec<Arc<Notification>>) -> Self {
+    fn new(
+        subscriber: NotificationSubscriber,
+        notifications: Vec<Arc<Notification>>,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        // A window closed under the pointer, by us or with its output, never sees it leave.
+        cx.on_release(|this, _| {
+            if this.hovered {
+                this.subscriber
+                    .dispatch(NotificationCommand::HoldPopups(false));
+            }
+        })
+        .detach();
+
         Self {
             subscriber,
             notifications,
             leaving: Vec::new(),
             hovered: false,
-            held_since_ms: None,
             fit: WindowFit::default(),
             input_region: InputRegion::default(),
         }
@@ -118,9 +127,6 @@ impl NotificationPopupStack {
             .map(|(notification, leaving)| NotificationPopup {
                 item: notification_item(notification, false, &self.subscriber, owner, cx),
                 compact: !fanned,
-                expiry: (!leaving)
-                    .then(|| expiry_fraction(notification, self.held_since_ms))
-                    .flatten(),
                 leaving,
             })
             .collect();
@@ -133,17 +139,6 @@ impl Render for NotificationPopupStack {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl gpui::IntoElement {
         window.set_rem_size(cx.theme().font_size());
         let config = cx.config().notification.clone();
-        self.held_since_ms = self.subscriber.popups_held_since_ms();
-
-        // The expiry tracks move every frame while something counts down.
-        let counting = self.held_since_ms.is_none()
-            && self
-                .notifications
-                .iter()
-                .any(|notification| notification.expires_at_ms.is_some());
-        if counting {
-            window.request_animation_frame();
-        }
 
         let measure = self.build_stack(cx);
         // Fanned out, every popup shows in full, bounded only by the screen.
@@ -180,20 +175,6 @@ impl Render for NotificationPopupStack {
             .size_full()
             .when(paint, |el| el.child(self.build_stack(cx)))
     }
-}
-
-/// How much of the popup's time is left, frozen while the popups are held.
-/// A card under the top one has not started yet.
-fn expiry_fraction(notification: &Notification, held_since_ms: Option<i64>) -> Option<f32> {
-    if notification.timeout_ms <= 0 {
-        return None;
-    }
-    let Some(expires_at) = notification.expires_at_ms else {
-        return Some(1.0);
-    };
-    let now = held_since_ms.unwrap_or_else(|| Utc::now().timestamp_millis());
-    let remaining = (expires_at - now).max(0) as f32;
-    Some((remaining / notification.timeout_ms as f32).clamp(0.0, 1.0))
 }
 
 /// The edge the popups sit on, and their end of it.
@@ -285,8 +266,6 @@ fn sync_popup(subscriber: &NotificationSubscriber, cx: &mut App) {
     let kind = SurfaceKind::POPUP;
     if notifications.is_empty() {
         ShellWindows::close_singles(cx, kind, &[]);
-        // A window closed under the pointer never saw it leave.
-        subscriber.dispatch(NotificationCommand::HoldPopups(false));
         return;
     }
 
@@ -304,13 +283,19 @@ fn sync_popup(subscriber: &NotificationSubscriber, cx: &mut App) {
                 popup.set_notifications(notifications.clone(), cx);
             },
             move |_, cx| {
-                let view = cx.new(|_| NotificationPopupStack::new(sub.clone(), shown));
+                let view = cx.new(|cx| NotificationPopupStack::new(sub.clone(), shown, cx));
                 // Catch up with what changed while it opened, once it exists.
                 cx.defer(move |cx| sync_popup(&sub, cx));
                 view
             },
         );
     }
+}
+
+/// Show the popups on the outputs of now.
+pub fn reopen(cx: &mut App) {
+    let subscriber = AppState::notification(cx).clone();
+    sync_popup(&subscriber, cx);
 }
 
 pub fn init(cx: &mut App) {

@@ -10,7 +10,9 @@
 //!   gpuishell --toggle control-center - Open or close a panel, or show an OSD
 
 use crate::ipc::IpcSubscriber;
+use anyhow::Context as _;
 use assets::Assets;
+use gpui::QuitMode;
 use gpui_platform::application;
 use tracing_subscriber::EnvFilter;
 
@@ -33,8 +35,27 @@ mod status;
 mod task;
 mod windows;
 
+/// Fixed thresholds: glibc raises its own after one large block is freed, and
+/// then keeps hundreds of MB of decoded images in the heap.
+#[cfg(target_env = "gnu")]
+fn return_freed_memory() {
+    unsafe extern "C" {
+        safe fn mallopt(param: i32, value: i32) -> i32;
+    }
+    const M_TRIM_THRESHOLD: i32 = -1;
+    const M_MMAP_THRESHOLD: i32 = -3;
+    mallopt(M_MMAP_THRESHOLD, 256 * 1024);
+    mallopt(M_TRIM_THRESHOLD, 256 * 1024);
+}
+
+fn main() -> anyhow::Result<()> {
+    #[cfg(target_env = "gnu")]
+    return_freed_memory();
+    run()
+}
+
 #[tokio::main]
-async fn main() {
+async fn run() -> anyhow::Result<()> {
     #[cfg(not(target_os = "linux"))]
     compile_error!("This application requires a Linux system with Wayland.");
 
@@ -60,18 +81,20 @@ async fn main() {
     // Try to acquire single-instance lock or signal existing instance.
     // Secondary path exits immediately after signaling the primary instance.
     let Some(ipc) = IpcSubscriber::init(&args) else {
-        return;
+        return Ok(());
     };
 
     // Initialize services (requires async)
     let services = state::init_services()
         .await
-        .expect("Failed to initialize services");
+        .context("Failed to initialize services")?;
 
     // Create and run the GPUI application
     let http_client =
-        http::ReqwestClient::new("gpuishell").expect("Failed to build the HTTP client");
+        http::ReqwestClient::new("gpuishell").context("Failed to build the HTTP client")?;
     let app = application()
+        // Unplugging the only output closes every window.
+        .with_quit_mode(QuitMode::Explicit)
         .with_assets(Assets {})
         .with_http_client(http_client);
     app.run(move |cx| {
@@ -91,6 +114,7 @@ async fn main() {
         bar::init(cx);
         notification::init(cx);
         osd::init(cx);
+        status::battery::init(cx);
         launcher::init(cx);
 
         // Now that the notification service is up, say what didn't parse.
@@ -98,4 +122,5 @@ async fn main() {
 
         ipc.start(cx);
     });
+    Ok(())
 }

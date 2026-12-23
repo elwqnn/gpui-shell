@@ -295,3 +295,22 @@ impl std::fmt::Debug for NetworkCommand {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_logged_connect_hides_its_password() {
+        let logged = format!(
+            "{:?}",
+            NetworkCommand::Connect {
+                ssid: "home".into(),
+                password: Some("hunter2".into()),
+                hidden: false,
+            }
+        );
+        assert!(logged.contains("home") && logged.contains("<redacted>"));
+        assert!(!logged.contains("hunter2"));
+    }
+}
