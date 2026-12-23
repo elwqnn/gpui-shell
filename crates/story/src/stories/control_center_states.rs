@@ -127,7 +127,7 @@ fn tiles(fixture: Fixture) -> Div {
     let bt_status = if section == (Section::Bluetooth { empty: true }) {
         "On"
     } else {
-        "1 conn"
+        "WH-1000XM4"
     };
     let vpn_on = section == Section::Vpn;
     toggles(Toggles {
