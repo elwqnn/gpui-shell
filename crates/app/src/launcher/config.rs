@@ -4,9 +4,9 @@ use serde::{Deserialize, Serialize};
 
 use super::modules::{
     apps::AppsModule, calculator::CalculatorModule, capture::CaptureModule,
-    clipboard::ClipboardModule, config::ConfigModule, mpris::MprisModule, services::ServicesModule,
-    shell::ShellConfig, sysinfo::SysInfoModule, theme::ThemeModule, wallpaper::WallpaperConfig,
-    web::WebConfig, workspaces::WorkspacesModule,
+    clipboard::ClipboardModule, commands::CommandsModule, config::ConfigModule, mpris::MprisModule,
+    services::ServicesModule, shell::ShellConfig, sysinfo::SysInfoModule, theme::ThemeModule,
+    wallpaper::WallpaperConfig, web::WebConfig, workspaces::WorkspacesModule,
 };
 use super::page::Module;
 
@@ -51,6 +51,7 @@ pub struct ModulesConfig {
     pub calculator: ModuleKeys<CalculatorModule>,
     pub clipboard: ModuleKeys<ClipboardModule>,
     pub capture: ModuleKeys<CaptureModule>,
+    pub commands: ModuleKeys<CommandsModule>,
     pub config: ModuleKeys<ConfigModule>,
     #[serde(default, skip_serializing, deserialize_with = "removed_help")]
     pub help: Option<()>,

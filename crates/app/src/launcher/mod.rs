@@ -917,6 +917,7 @@ impl Launcher {
                 let id = meta.id;
                 Item::new(format!("module:{}", meta.id), meta.name)
                     .icon(Lead::glyph(meta.icon))
+                    .keywords(meta.description)
                     .meta(Meta::text(meta.prefix.clone()))
                     .action(
                         Action::new("Open", move |_, _| Outcome::Open(id, String::new()))
@@ -927,6 +928,13 @@ impl Launcher {
                         None => meta.inspector(),
                     })
             }))
+    }
+
+    /// The modules as rows of the universal search.
+    fn named_modules(&self) -> Section {
+        let mut modules = self.module_section(0..self.metas.len());
+        modules.exact = false;
+        modules.limit(3)
     }
 
     fn group(&mut self, id: &str, query: &str, cx: &mut Context<Self>) -> Option<Section> {
@@ -996,7 +1004,7 @@ impl Launcher {
                 Inspector::new("Show all modules")
                     .subtitle("Every module and its prefix. Enter on one enters it."),
             );
-        list.section(
+        list.section(self.named_modules()).section(
             Section::new("Fallbacks")
                 .exact()
                 .items(fallbacks)
@@ -1619,6 +1627,16 @@ mod tests {
         cx.simulate_keystrokes("tab escape");
         assert_eq!(title(&launcher, cx), "End");
         assert_eq!(*log.borrow(), ["End one"]);
+    }
+
+    #[gpui::test]
+    fn a_module_is_found_by_its_name(cx: &mut TestAppContext) {
+        let (launcher, _, cx) = open(cx);
+        let modules = launcher.read_with(cx, |this, _| this.named_modules());
+        for (query, found) in [("clipboard", "Clipboard"), ("windows", "Workspaces")] {
+            let ranked = Ranker::default().rank(query, &modules.items);
+            assert_eq!(modules.items[ranked[0].index].title, found, "{query}");
+        }
     }
 
     #[gpui::test]

@@ -142,7 +142,6 @@ impl Action {
     /// Ask for a second press: the first one changes the title to "Confirm"
     /// for [`CONFIRM_FOR`]. The title tells the action from the others of its
     /// item, so no two may share one.
-    #[allow(dead_code, reason = "the session commands and Clear History use it")]
     pub fn confirm(mut self) -> Self {
         self.confirm = true;
         self
