@@ -62,7 +62,7 @@ impl Render for PowerSection {
     }
 }
 
-fn command(commands: &PowerActionsConfig, action: PowerAction) -> &str {
+pub(crate) fn command(commands: &PowerActionsConfig, action: PowerAction) -> &str {
     match action {
         PowerAction::Lock => &commands.lock,
         PowerAction::Sleep => &commands.sleep,
@@ -72,7 +72,7 @@ fn command(commands: &PowerActionsConfig, action: PowerAction) -> &str {
     }
 }
 
-fn run_power_command(command: &str) {
+pub(crate) fn run_power_command(command: &str) {
     if let Err(err) = services::process::spawn("sh", &["-c", command]) {
         tracing::warn!("Failed to run power action '{command}': {err}");
     }
