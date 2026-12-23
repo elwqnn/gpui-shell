@@ -55,6 +55,18 @@ pub async fn run(
     time: Duration,
     max_bytes: usize,
 ) -> io::Result<Output> {
+    run_when(program, args, async { Ok(input) }, time, max_bytes).await
+}
+
+/// [`run`], for a program that starts now and acts when `input` comes. If it
+/// never does, or is an error, the program ends before its stdin closes.
+pub async fn run_when(
+    program: &str,
+    args: &[&str],
+    input: impl Future<Output = io::Result<impl AsRef<[u8]>>>,
+    time: Duration,
+    max_bytes: usize,
+) -> io::Result<Output> {
     let mut child = tokio::process::Command::new(program)
         .args(args)
         .stdin(Stdio::piped())
@@ -62,16 +74,22 @@ pub async fn run(
         .stderr(Stdio::piped())
         .process_group(0)
         .spawn()?;
-    // Declared after `child`, so it drops first: the pid is not reaped yet.
+    // Declared after `child`, so it drops first: the pid is not reaped yet and
+    // the stdin that waits for `input` is still open.
     let mut group = Group(child.id().and_then(|id| Pid::from_raw(id as i32)));
-    let (Some(stdin), Some(stdout), Some(stderr)) =
-        (child.stdin.take(), child.stdout.take(), child.stderr.take())
-    else {
+    let (Some(stdout), Some(stderr)) = (child.stdout.take(), child.stderr.take()) else {
         return Err(io::Error::other(format!("{program} has no pipes")));
     };
     let work = async {
+        let write = async {
+            let input = input.await?;
+            match child.stdin.take() {
+                Some(stdin) => write_all(stdin, input.as_ref()).await,
+                None => Ok(()),
+            }
+        };
         let ((), stdout, stderr) = tokio::try_join!(
-            write_all(stdin, input),
+            write,
             read_up_to(stdout, max_bytes, program),
             read_tail(stderr, STDERR_TAIL)
         )?;
@@ -142,6 +160,8 @@ async fn read_tail(mut from: impl AsyncRead + Unpin, keep: usize) -> io::Result<
 
 #[cfg(test)]
 mod tests {
+    use std::future::pending;
+
     use super::*;
 
     const LONG: Duration = Duration::from_secs(20);
@@ -204,6 +224,49 @@ mod tests {
         assert_eq!(copied.stdout, input);
         let ignored = run("true", &[], &input, LONG, 0).await.expect("runs");
         assert!(ignored.status.success());
+    }
+
+    #[tokio::test]
+    async fn a_program_with_no_input_ends_before_it_acts() {
+        let (file, acted) = (pid_file("gate"), pid_file("acted"));
+        let script = format!(
+            "echo $$ > '{}'; cat >/dev/null; echo > '{}'",
+            file.display(),
+            acted.display()
+        );
+        let gated = |script: String, input: Option<&'static str>, file: std::path::PathBuf| async move {
+            let input = async {
+                pid_in(&file).await;
+                input.ok_or(io::ErrorKind::Interrupted.into())
+            };
+            run_when("sh", &["-c", &script], input, LONG, 64).await
+        };
+
+        let error = gated(script.clone(), None, file.clone()).await;
+        assert_eq!(error.unwrap_err().kind(), io::ErrorKind::Interrupted);
+        assert!(ends(pid_in(&file).await).await && !acted.exists());
+        std::fs::remove_file(&file).expect("the first run wrote it");
+
+        let waits = script.clone();
+        let task = tokio::spawn(async move {
+            run_when(
+                "sh",
+                &["-c", &waits],
+                pending::<io::Result<&str>>(),
+                LONG,
+                64,
+            )
+            .await
+        });
+        let pid = pid_in(&file).await;
+        task.abort();
+        assert!(ends(pid).await && !acted.exists());
+
+        let output = gated(script, Some("go"), file.clone()).await;
+        assert!(output.expect("runs").status.success() && acted.exists());
+        for file in [file, acted] {
+            let _ = std::fs::remove_file(file);
+        }
     }
 
     #[tokio::test]
