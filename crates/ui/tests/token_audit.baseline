@@ -13,6 +13,10 @@
 1 crates/app/src/frame.rs
 # socket timeouts and poll interval, not design
 3 crates/app/src/ipc/service.rs
+# the time an action waits for its confirmation, not motion
+1 crates/app/src/launcher/action.rs
+# the wait for the compositor to unmap the launcher, not motion
+1 crates/app/src/launcher/mod.rs
 # one day, for the "yesterday" label
 1 crates/app/src/launcher/modules/clipboard/mod.rs
 # a sample slider level
