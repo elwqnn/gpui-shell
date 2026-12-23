@@ -14,7 +14,7 @@ use std::time::SystemTime;
 
 use anyhow::{Context, bail};
 use serde::{Deserialize, Serialize};
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::Command;
 use tracing::debug;
 
@@ -38,6 +38,10 @@ const TEXT_TYPES: &[&str] = &[
     "TEXT",
 ];
 const URI_LIST: &str = "text/uri-list";
+/// Runs for each selection change. It drains the offer, so the source never
+/// hits a closed pipe, then prints the line that wakes us. When nobody reads
+/// that line, the shell is gone, and it ends `wl-paste` too.
+const ON_CHANGE: &str = "cat >/dev/null; trap '' PIPE; echo 2>/dev/null || kill $PPID";
 /// Set by Firefox and Chromium on "Copy Image", which also offers the
 /// image's URL as text.
 const BROWSER_IMAGE_HINTS: &[&str] = &["text/_moz_htmlcontext", "chromium/x-source-url"];
@@ -139,7 +143,7 @@ impl ClipboardSubscriber {
                         )
                     }
                 };
-                wl_copy(&mime, &bytes).await
+                wl_copy(&["--type", &mime], &bytes).await
             }
             ClipboardCommand::Delete(id) => {
                 let mut removed = Vec::new();
@@ -191,11 +195,9 @@ impl ClipboardSubscriber {
             token.write(&self.data, |data| data.entries = entries.into());
         }
 
-        // The watch command drains the offer so the source never hits a
-        // closed pipe, then prints the line that wakes us.
         // Not `process::spawn`: it streams stdout for the run's lifetime.
         let mut child = Command::new("wl-paste")
-            .args(["--watch", "sh", "-c", "cat >/dev/null; echo"])
+            .args(["--watch", "sh", "-c", ON_CHANGE])
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -412,12 +414,19 @@ async fn read_text(mime: &str) -> anyhow::Result<String> {
     Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 
+/// Copy a secret, so that this history and others skip it. A `wl-copy` older
+/// than 2.3 has no `--sensitive`: then the copy fails.
+pub async fn copy_sensitive(text: &str) -> anyhow::Result<()> {
+    let args = ["--sensitive", "--type", "text/plain;charset=utf-8"];
+    wl_copy(&args, text.as_bytes()).await
+}
+
 /// `wl-copy` forks to serve the selection, so this returns once it has the
 /// data.
-async fn wl_copy(mime: &str, bytes: &[u8]) -> anyhow::Result<()> {
+pub(crate) async fn wl_copy(args: &[&str], bytes: &[u8]) -> anyhow::Result<()> {
     // Not `process::output`: the data goes through a stdin pipe.
     let mut child = Command::new("wl-copy")
-        .args(["--type", mime])
+        .args(args)
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
@@ -426,13 +435,14 @@ async fn wl_copy(mime: &str, bytes: &[u8]) -> anyhow::Result<()> {
     let mut stdin = child.stdin.take().context("wl-copy has no stdin")?;
     stdin.write_all(bytes).await?;
     drop(stdin);
-    let output = child.wait_with_output().await?;
-    if !output.status.success() {
-        bail!(
-            "wl-copy exited with {}: {}",
-            output.status,
-            String::from_utf8_lossy(&output.stderr).trim()
-        );
+    // Not `wait_with_output`: the fork keeps stderr open until the next copy.
+    let status = child.wait().await?;
+    if !status.success() {
+        let mut message = String::new();
+        if let Some(mut stderr) = child.stderr.take() {
+            stderr.read_to_string(&mut message).await?;
+        }
+        bail!("wl-copy exited with {status}: {}", message.trim());
     }
     Ok(())
 }
@@ -440,6 +450,25 @@ async fn wl_copy(mime: &str, bytes: &[u8]) -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn the_watcher_ends_at_the_next_copy_without_a_reader() {
+        // Stands in for `wl-paste --watch`: a change every 50 ms.
+        let watcher = r#"while :; do sh -c "$0" </dev/null; sleep 0.05; done"#;
+        let mut child = Command::new("sh")
+            .args(["-c", watcher, ON_CHANGE])
+            .stdout(Stdio::piped())
+            .kill_on_drop(true)
+            .spawn()
+            .unwrap();
+        let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+        for _ in 0..3 {
+            assert_eq!(lines.next_line().await.unwrap().as_deref(), Some(""));
+        }
+        drop(lines);
+        let ended = tokio::time::timeout(std::time::Duration::from_secs(10), child.wait());
+        assert!(!ended.await.expect("still runs").unwrap().success());
+    }
 
     fn entry(id: u64, text: &str) -> ClipEntry {
         ClipEntry {

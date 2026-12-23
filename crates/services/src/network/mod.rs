@@ -98,9 +98,14 @@ impl NetworkSubscriber {
                     self.data.update_if_changed(|d| d.scanning = false);
                 }
             }
-            NetworkCommand::Connect { ssid, password } => {
+            NetworkCommand::Connect {
+                ssid,
+                password,
+                hidden,
+            } => {
                 debug!("Connecting to: {}", ssid);
-                self.connect(&conn, &nm, ssid, password, token).await?;
+                let connect = self.connect(&conn, &nm, ssid, password, hidden, token);
+                connect.await?;
             }
             NetworkCommand::Disconnect(ssid) => {
                 debug!("Disconnecting: {}", ssid);
@@ -144,6 +149,7 @@ impl NetworkSubscriber {
         nm: &NetworkManager<'_>,
         ssid: String,
         password: Option<String>,
+        hidden: bool,
         token: &RunToken,
     ) -> anyhow::Result<()> {
         let ticket = self.attempt.begin();
@@ -165,7 +171,7 @@ impl NetworkSubscriber {
         };
         set_status(Some(WifiAttemptStatus::Connecting));
 
-        let activation = match nm.connect_by_ssid(&ssid, password).await {
+        let activation = match nm.connect_by_ssid(&ssid, password, hidden).await {
             Ok(activation) => activation,
             Err(e) => {
                 set_status(Some(WifiAttemptStatus::Failed(e.to_string())));

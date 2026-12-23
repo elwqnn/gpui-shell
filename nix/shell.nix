@@ -18,6 +18,8 @@
   rustToolchain,
   matugen,
   wl-clipboard,
+  grim,
+  slurp,
   cargo-flamegraph,
   perf,
   heaptrack,
@@ -46,6 +48,8 @@ mkShell rec {
     rustToolchain
     matugen
     wl-clipboard
+    grim
+    slurp
 
     # Prompts in scripts/ (flamegraph.sh, heaptrack.sh, release.sh).
     gum
