@@ -394,7 +394,7 @@ async fn run(data: Mutable<MprisData>, token: RunToken) -> anyhow::Result<()> {
         .context("connecting to the session bus")?;
     info!("MPRIS subscriber started");
     let (data, conn) = (&data, &conn);
-    snapshot_then_listen(
+    let following = snapshot_then_listen(
         data,
         &token,
         || async move {
@@ -403,8 +403,12 @@ async fn run(data: Mutable<MprisData>, token: RunToken) -> anyhow::Result<()> {
                 .context("fetching MPRIS players")
         },
         || listen(data, conn),
-    )
-    .await
+    );
+    // The property streams of a player never end, not even with their connection.
+    tokio::select! {
+        result = following => result,
+        _ = conn.closed() => anyhow::bail!("the session bus connection closed"),
+    }
 }
 
 /// Follow the current players until one comes or goes (`Ok`) or the bus

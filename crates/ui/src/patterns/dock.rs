@@ -19,6 +19,7 @@ use crate::{
     v_flex,
 };
 
+const CELL_GROUP: &str = "dock-cell";
 const MAX_SEGMENTS: usize = 5;
 /// Share of the icon a magnified cell grows by.
 const MAGNIFY: f32 = 0.3;
@@ -216,6 +217,8 @@ pub struct DockCell {
     pub hover: DockHoverEffect,
     /// Draws the hover effect without a pointer.
     pub hovered: bool,
+    /// Draws the press without a pointer.
+    pub pressed: bool,
     pub content: CellContent,
     /// One entry per window: whether it has focus.
     pub windows: Vec<bool>,
@@ -305,7 +308,10 @@ impl DockCell {
             .items_center()
             .justify_center()
             .rounded(radius)
+            .when(self.pressed, |cell| cell.bg(colors.ghost_element_active))
             .child(lead)
+            .id((id.clone(), "cell"))
+            .group_active(CELL_GROUP, move |s| s.bg(colors.ghost_element_active))
             // Unclamped, so a lift overshoots with the bouncy spring.
             .with_spring(
                 (id.clone(), "lift"),
@@ -389,6 +395,7 @@ impl DockCell {
             BarEdge::Top | BarEdge::Left => item.child(row).child(cell_area),
         }
         .id(id)
+        .group(CELL_GROUP)
         // On the whole item, not the moving cell, so the hover area holds still.
         .on_hover(track)
     }

@@ -21,6 +21,7 @@ pub struct ToggleTile {
     label: SharedString,
     status: Option<SharedString>,
     on: bool,
+    pressed: bool,
     expanded: Option<bool>,
     on_click: Option<ClickHandler>,
     on_expand: Option<ClickHandler>,
@@ -34,6 +35,7 @@ impl ToggleTile {
             label: label.into(),
             status: None,
             on: false,
+            pressed: false,
             expanded: None,
             on_click: None,
             on_expand: None,
@@ -42,6 +44,12 @@ impl ToggleTile {
 
     pub fn status(mut self, status: impl Into<SharedString>) -> Self {
         self.status = Some(status.into());
+        self
+    }
+
+    /// Draw the hover and the press of the toggle without a pointer.
+    pub fn pressed(mut self, pressed: bool) -> Self {
+        self.pressed = pressed;
         self
     }
 
@@ -79,18 +87,22 @@ impl RenderOnce for ToggleTile {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let colors = *cx.theme().colors();
         let open = self.expanded == Some(true);
+        let radius = Radius::Large.pixels();
+        // The zones have no fill, so the tint lies over the tile's.
+        let tint = colors.ghost_element_active;
         let tile = h_flex()
             .id(self.id)
             .flex_1()
             .min_w_0()
             .items_stretch()
             .overflow_hidden()
-            .rounded(Radius::Large.pixels())
+            .rounded(radius)
             .when(open && !self.on, |this| {
                 this.border(border_width()).border_color(colors.accent)
             });
 
         motion::hover_toggle(tile, self.on, window, cx, move |this, hovered, on| {
+            let hovered = if self.pressed { 1. } else { hovered };
             let rest = motion::mix(colors.background, colors.accent, on);
             let hover = motion::mix(colors.element_hover, colors.accent.fade(Opacity::Hover), on);
             let ink = |color| Color::Custom(motion::mix(color, colors.background, on));
@@ -104,6 +116,9 @@ impl RenderOnce for ToggleTile {
                         .pl(Spacing::Large.pixels())
                         .pr(Spacing::XSmall.pixels())
                         .py(Spacing::Medium.pixels())
+                        .rounded_l(radius)
+                        .when(self.expanded.is_none(), |this| this.rounded_r(radius))
+                        .when(self.pressed, |this| this.bg(tint))
                         .cursor_pointer()
                         .child(
                             Icon::new(self.icon)
@@ -130,7 +145,8 @@ impl RenderOnce for ToggleTile {
                                 }),
                         )
                         .when_some(self.on_click, |this, handler| {
-                            this.on_click(move |event, window, cx| handler(event, window, cx))
+                            this.active(move |s| s.bg(tint))
+                                .on_click(move |event, window, cx| handler(event, window, cx))
                         }),
                 )
                 .when_some(self.expanded, |this, open| {
@@ -140,6 +156,7 @@ impl RenderOnce for ToggleTile {
                             .w(dimension(|s| s.control_medium))
                             .flex_none()
                             .justify_center()
+                            .rounded_r(radius)
                             .cursor_pointer()
                             .child(
                                 Icon::new(Expands::Below.chevron(open))
@@ -147,7 +164,8 @@ impl RenderOnce for ToggleTile {
                                     .color(ink(colors.text)),
                             )
                             .when_some(self.on_expand, |this, handler| {
-                                this.on_click(move |event, window, cx| handler(event, window, cx))
+                                this.active(move |s| s.bg(tint))
+                                    .on_click(move |event, window, cx| handler(event, window, cx))
                             }),
                     )
                 })
