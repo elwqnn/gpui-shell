@@ -118,8 +118,8 @@ through `state::Watched<T>`. Rule: write only on a real change
 
 `services::Recent<T, CAP>` (`services/src/recent.rs`): newest first, capped,
 `push_by` to keep an item once. Launches, shell and calculator history,
-clips, notifications and sysinfo samples use it; the owner decides
-persistence (launches in `state.toml`). Rule: one history type for every
+clips, emoji, notifications and sysinfo samples use it; the owner decides
+persistence (launches and used emoji in `state.toml`). Rule: one history type for every
 bounded list.
 
 ### Launch

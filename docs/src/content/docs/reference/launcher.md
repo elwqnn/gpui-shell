@@ -20,7 +20,7 @@ A prefix that a longer prefix or alias can still become waits for the next chara
 With no scope and an empty input, the launcher shows the home:
 
 - **RECENT**: the last 5 apps that you launched from the launcher or the dock, with the time since the launch.
-- **MODULES**: the 14 modules, then your [extensions](/gpui-shell/reference/extensions/), each with its glyph and its prefix. The inspector shows a live preview of the module: the recent apps for Applications, the player for Media, CPU and memory for System Info, the last 3 clips for Clipboard, the running services for Services.
+- **MODULES**: the 15 modules, then your [extensions](/gpui-shell/reference/extensions/), each with its glyph and its prefix. The inspector shows a live preview of the module: the recent apps for Applications, the player for Media, CPU and memory for System Info, the last 3 clips for Clipboard, the running services for Services.
 
 `Enter` on a recent app opens it. `Enter` on a module enters its scope.
 
@@ -126,6 +126,7 @@ The `[launcher.modules.help]` section is no longer used. A config that still has
 | Media | `;media` | `;m` | Each player with a status dot; a track with no title shows the player's name | Cover, progress and controls |
 | Calculator | `=` | | The result, the steps, the results you copied | The result in large digits |
 | Clipboard | `;clip` | `;c` | Facets All, Text, Images; Images shows a grid | The clip, wrapped, with its characters and lines |
+| Emoji | `;emoji` | | The emoji that you used last, then all emoji by group | The emoji, its group and its shortcodes |
 | Capture | `;cap` | | The QR codes of the last scan, then "Screenshot Region" and "Scan QR Code" | The full text of the code and what you can do with it |
 | Commands | `;cmd` | | The system controls with their state, the panels, then the power actions | The actions |
 | Config | `;cfg` | | Sections, then keys, then options | A preview, the key facts, the values as rows |
@@ -180,6 +181,28 @@ View the health status of all system services (Audio, Network, Bluetooth, UPower
 [launcher.modules.services]
 prefix = ";svc"
 aliases = [";s"]
+```
+
+### Emoji Module
+
+Find an emoji by its name or by its shortcode: `thumbs up` and `+1` both find 👍. The names are in English.
+
+**Invoke with:** `;emoji`
+
+`Enter` copies the emoji. `Tab` lists the other skin tones, when the emoji has them.
+
+The **Recent** section shows the 16 emoji that you used last, each with the skin tone that you chose. The shell keeps them in `state.toml`.
+
+| Option    | Type       | Default    | Description                                |
+| --------- | ---------- | ---------- | ------------------------------------------ |
+| `prefix`  | `string`   | `";emoji"` | Command prefix to invoke the emoji module. |
+| `aliases` | `[string]` | `[]`       | More prefixes that invoke the emoji module. |
+
+#### Example
+
+```toml
+[launcher.modules.emoji]
+prefix = ";emoji"
 ```
 
 ### Capture Module
