@@ -210,14 +210,16 @@ async fn run(
             };
             let read = capture::read_text(&png, &languages);
             let text = notifications.while_slow("Reading the text…", read).await?;
-            let text = text.context("No text found")?;
-            Ok(Some(Report::Text(Code::plain(text))))
+            let code = Code::plain(text.context("No text found")?);
+            clipboard::copy_text(&code.text).await?;
+            Ok(Some(Report::Text(code)))
         }
         Job::Colour => {
             let Some(png) = grab(capture::choose_point().await?).await? else {
                 return Ok(None);
             };
-            let colour = capture::read_colour(&png).await?;
+            let colour = capture::read_colour(&png)?;
+            clipboard::copy_text(&colour).await?;
             Ok(Some(Report::Colour(colour)))
         }
     }

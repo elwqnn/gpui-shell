@@ -30,10 +30,26 @@ pub async fn choose_region() -> Result<Option<String>> {
     choose(&["-w", "0", "-b", "80808066"]).await
 }
 
-/// Let the user click one point, as a region of one pixel.
+/// Let the user click one point. It is the last pixel of the region.
 pub async fn choose_point() -> Result<Option<String>> {
     // No tint: it would change the colour under the pointer.
-    choose(&["-p", "-w", "0", "-b", "00000000"]).await
+    let args = ["-p", "-w", "0", "-b", "00000000", "-f", "%x %y %X %Y"];
+    let point = choose(&args).await?;
+    point
+        .map(|point| up_to(&point).with_context(|| format!("slurp gave no point: {point}")))
+        .transpose()
+}
+
+/// The region that ends at `point`, given in the layout and in its output.
+/// `grim` blends pixels unless a region starts on the edge of one. A scale is a
+/// multiple of 1/120, so each 120th step from the edge of the output does.
+fn up_to(point: &str) -> Option<String> {
+    let numbers: Result<Vec<i32>, _> = point.split(' ').map(str::parse).collect();
+    let [x, y, in_x, in_y] = numbers.ok()?[..] else {
+        return None;
+    };
+    let (left, up) = (in_x % 120, in_y % 120);
+    Some(format!("{},{} {}x{}", x - left, y - up, left + 1, up + 1))
 }
 
 async fn choose(args: &[&str]) -> Result<Option<String>> {
@@ -109,30 +125,19 @@ fn languages(list: &str) -> Option<String> {
     (!names.is_empty()).then(|| names.join("+"))
 }
 
-/// The text in `png`, copied. `None` when there is none.
+/// The text in `png`. `None` when there is none.
 pub async fn read_text(png: &[u8], languages: &str) -> Result<Option<String>> {
     let args = ["stdin", "stdout", "-l", languages];
     let output = tool("tesseract", &args, png, READ, MAX_TEXTS).await?;
     let text = String::from_utf8(succeeded("tesseract", output)?)?;
     let text = text.trim();
-    if text.is_empty() {
-        return Ok(None);
-    }
-    clipboard::copy_text(text).await?;
-    Ok(Some(text.to_string()))
+    Ok((!text.is_empty()).then(|| text.to_string()))
 }
 
-/// The colour of the first pixel of `png` as `#RRGGBB`, copied.
-pub async fn read_colour(png: &[u8]) -> Result<String> {
-    let colour = colour(png)?;
-    clipboard::copy_text(&colour).await?;
-    Ok(colour)
-}
-
-/// A fractional scale can give more than one pixel for a point.
-fn colour(png: &[u8]) -> Result<String> {
+/// The colour of the last pixel of `png` as `#RRGGBB`, see [`choose_point`].
+pub fn read_colour(png: &[u8]) -> Result<String> {
     let picture = image::load_from_memory_with_format(png, ImageFormat::Png)?.to_rgb8();
-    let pixel = picture.get_pixel_checked(0, 0);
+    let pixel = picture.pixels().next_back();
     let [r, g, b] = pixel.context("The picture has no pixel")?.0;
     Ok(format!("#{r:02X}{g:02X}{b:02X}"))
 }
@@ -264,14 +269,38 @@ mod tests {
     }
 
     #[test]
-    fn a_colour_is_the_first_pixel() {
+    fn a_colour_is_the_last_pixel() {
         for side in [1, 2] {
             let mut picture = image::RgbImage::from_pixel(side, side, image::Rgb([9, 9, 9]));
-            picture.put_pixel(0, 0, image::Rgb([0x0a, 0xb0, 0xff]));
+            picture.put_pixel(side - 1, side - 1, image::Rgb([0x0a, 0xb0, 0xff]));
             let mut png = io::Cursor::new(Vec::new());
             picture.write_to(&mut png, ImageFormat::Png).unwrap();
-            assert_eq!(colour(png.get_ref()).unwrap(), "#0AB0FF");
+            assert_eq!(read_colour(png.get_ref()).unwrap(), "#0AB0FF");
         }
+    }
+
+    /// `grim` gives `length * scale` pixels, with no part of one.
+    #[test]
+    fn a_point_ends_a_region_of_whole_pixels() {
+        let (out_x, out_y) = (3001, -77);
+        for scale in [120, 150, 160, 180, 240] {
+            for at in 0..700 {
+                let region = up_to(&format!("{} {} {at} {at}", out_x + at, out_y + at)).unwrap();
+                let (from, size) = region.split_once(' ').unwrap();
+                let (x, y) = from.split_once(',').unwrap();
+                let (width, height) = size.split_once('x').unwrap();
+                for (from, length, out) in [(x, width, out_x), (y, height, out_y)] {
+                    let start = from.parse::<i32>().unwrap() - out;
+                    let length: i32 = length.parse().unwrap();
+                    assert!(start >= 0 && start + length == at + 1, "{region}");
+                    assert_eq!(start * scale % 120, 0, "{region} starts in a pixel");
+                    let end = start * scale / 120 + length * scale / 120;
+                    let point = at * scale + 1..=(at + 1) * scale;
+                    assert!(point.contains(&(end * 120)), "{at} at {scale}/120");
+                }
+            }
+        }
+        assert_eq!(up_to("1 2 3"), None);
     }
 
     #[test]
