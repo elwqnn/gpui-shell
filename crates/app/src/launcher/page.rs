@@ -14,15 +14,18 @@ use super::config::ModulesConfig;
 use super::content::{Content, Inspector, Section};
 use super::modules::config::schema::Field;
 
-/// How the launcher knows a module before the module is ever built.
+/// How the launcher knows a module before the module is ever built. A built-in
+/// gets it from its [`Descriptor`]; one found at run time makes its own.
 #[derive(Clone)]
 pub struct ModuleMeta {
-    pub id: &'static str,
+    pub id: SharedString,
     pub prefix: SharedString,
     pub aliases: Vec<String>,
-    pub name: &'static str,
+    pub name: SharedString,
     pub icon: IconName,
-    pub description: &'static str,
+    pub description: SharedString,
+    pub build: Build,
+    pub preview: Option<Preview>,
 }
 
 impl ModuleMeta {
@@ -35,8 +38,8 @@ impl ModuleMeta {
 
     /// The base of a module row's inspector on the home.
     pub fn inspector(&self) -> Inspector {
-        let inspector = Inspector::new(self.name)
-            .subtitle(self.description)
+        let inspector = Inspector::new(self.name.clone())
+            .subtitle(self.description.clone())
             .fact("Prefix", self.prefix.clone());
         let aliases: Vec<&str> = self
             .aliases
@@ -121,9 +124,12 @@ impl Page {
     }
 }
 
+/// One function can build many modules: it tells them apart by the id.
+pub type Build = fn(&ModuleMeta, &mut App) -> Page;
+
 pub type Preview = fn(&ModuleMeta, &App) -> Inspector;
 
-/// A module's id, also its `[launcher.modules.<id>]` table.
+/// A built-in module's id, also its `[launcher.modules.<id>]` table.
 pub type ModuleId = &'static str;
 
 /// A built-in module: who it is, its default keys and how to build it. The
@@ -139,7 +145,7 @@ pub struct Descriptor {
     /// Its universal search rows go under "Fallbacks", not in a group.
     pub fallback: bool,
     pub search: Option<Search>,
-    pub build: fn(&ModuleMeta, &mut App) -> Page,
+    pub build: Build,
     /// Built from service state, so the module itself is not built.
     pub preview: Option<Preview>,
     /// Its prefix and aliases as configured.
@@ -163,12 +169,14 @@ impl Descriptor {
     pub fn meta(&self, config: &ModulesConfig) -> ModuleMeta {
         let (prefix, aliases) = (self.keys)(config);
         ModuleMeta {
-            id: self.id,
+            id: self.id.into(),
             prefix: prefix.to_string().into(),
             aliases: aliases.to_vec(),
-            name: self.name,
+            name: self.name.into(),
             icon: self.icon,
-            description: self.description,
+            description: self.description.into(),
+            build: self.build,
+            preview: self.preview,
         }
     }
 }

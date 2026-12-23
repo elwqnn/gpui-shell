@@ -25,10 +25,17 @@ opacity of every panel is `[tokens.surface] panel`, unset following
   as green.
 - **Levels**: volume and brightness in one card. Brightness shows only with a
   backlight. The icon mutes the volume and turns grey while
-  muted; `−` and `+` step by 5 %.
+  muted; `−` and `+` step by 5 %. The chevron of the volume opens the Audio
+  section.
 - **Toggles**: WiFi and Bluetooth, then Mic and VPN. VPN shows only with a
-  saved VPN profile. The chevron of a tile opens its section.
+  saved VPN profile. The chevron of a tile opens its section. A WiFi or
+  Bluetooth switch that takes more than 100 ms shows "Turning on..." or
+  "Turning off..." and takes no click until it ends. The Bluetooth tile shows
+  the name of the connected device, or the count when there are more.
 - **Section**: one card under the tiles, one section at a time.
+  - Audio: the devices under OUTPUT and INPUT, the default one marked. Click
+    another device to make it the default. The running streams that follow the
+    default move to it.
   - WiFi: the networks, connected first. A saved network shows "Saved" and a
     forget button on hover. A lock marks a secured network without a saved
     password. A secured network asks for its password in the card.

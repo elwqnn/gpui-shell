@@ -112,6 +112,7 @@ impl State {
             .services
             .insert(name.to_lowercase(), mode);
         Self::save(cx);
+        ConfigSignals::publish(cx);
     }
 
     pub fn launches(cx: &App) -> &[Launch] {

@@ -6,9 +6,9 @@ use gpui::{
 use ui::Handler;
 use ui::patterns::PanelFrame;
 use ui::patterns::control_center::{
-    BluetoothCard, DeviceRow, Header, LevelSlider, NetworkRow, NetworkState, PasswordPrompt,
-    PowerAction, Tile, Toggles, VpnRow, WifiCard, bluetooth_card, levels_card, password_card,
-    power_card, toggles, vpn_card, wifi_card,
+    AudioRow, BluetoothCard, DeviceRow, Header, LevelSlider, NetworkRow, NetworkState,
+    PasswordPrompt, PowerAction, Tile, Toggles, VpnRow, WifiCard, audio_card, bluetooth_card,
+    levels_card, password_card, power_card, toggles, vpn_card, wifi_card,
 };
 
 use crate::prelude::*;
@@ -16,6 +16,7 @@ use crate::prelude::*;
 #[derive(Clone, Copy, PartialEq)]
 enum Section {
     None,
+    Audio,
     Wifi,
     WifiConnecting,
     Password { error: bool },
@@ -80,7 +81,7 @@ fn header(fixture: Fixture) -> Header {
     }
 }
 
-fn level(id: &str, icon: IconName, value: u8, muted: bool) -> LevelSlider {
+fn level(id: &str, icon: IconName, value: u8, muted: bool, expanded: Option<bool>) -> LevelSlider {
     LevelSlider {
         id: id.to_string().into(),
         icon,
@@ -90,16 +91,20 @@ fn level(id: &str, icon: IconName, value: u8, muted: bool) -> LevelSlider {
         on_icon: None,
         on_change: None,
         on_step: None,
+        expanded,
+        on_expand: None,
     }
 }
 
 fn levels(fixture: Fixture, cx: &App) -> Div {
+    let open = Some(fixture.section == Section::Audio);
     let volume = if fixture.charging {
-        level("volume", IconName::VolumeOff, 72, true)
+        level("volume", IconName::VolumeOff, 72, true, open)
     } else {
-        level("volume", IconName::Volume, 72, false)
+        level("volume", IconName::Volume, 72, false, open)
     };
-    let brightness = (!fixture.charging).then(|| level("brightness", IconName::Sun, 60, false));
+    let brightness =
+        (!fixture.charging).then(|| level("brightness", IconName::Sun, 60, false, None));
     levels_card([Some(volume), brightness].into_iter().flatten(), cx)
 }
 
@@ -122,7 +127,7 @@ fn tiles(fixture: Fixture) -> Div {
     let bt_status = if section == (Section::Bluetooth { empty: true }) {
         "On"
     } else {
-        "1 conn"
+        "WH-1000XM4"
     };
     let vpn_on = section == Section::Vpn;
     toggles(Toggles {
@@ -140,6 +145,24 @@ fn tiles(fixture: Fixture) -> Div {
         vpn: (!fixture.charging)
             .then(|| tile(if vpn_on { "wg-home" } else { "Off" }, vpn_on, Some(vpn_on))),
     })
+}
+
+fn audio(cx: &App) -> Div {
+    let row = |name: &str, icon: IconName, active: bool| AudioRow {
+        id: name.to_string().into(),
+        name: name.to_string().into(),
+        icon,
+        active,
+        on_click: None,
+    };
+    audio_card(
+        vec![
+            row("Built-in speakers", IconName::Volume, false),
+            row("WH-1000XM4", IconName::Headphones, true),
+        ],
+        vec![row("Internal microphone", IconName::Mic, true)],
+        cx,
+    )
 }
 
 fn network(ssid: &str, signal: IconName, state: NetworkState, hovered: bool) -> NetworkRow {
@@ -312,6 +335,7 @@ impl Render for ControlCenterState {
         let fixture = self.fixture;
         let section: Option<AnyElement> = match fixture.section {
             Section::None => None,
+            Section::Audio => Some(audio(cx).into_any_element()),
             Section::Wifi | Section::WifiConnecting | Section::Tooltip => {
                 Some(wifi(fixture, cx).into_any_element())
             }
@@ -436,6 +460,10 @@ pub fn power_open(_: &mut Window, cx: &mut App) -> AnyView {
 
 pub fn power_confirm(_: &mut Window, cx: &mut App) -> AnyView {
     view(state(Section::Power { confirm: true }), cx)
+}
+
+pub fn audio_devices(_: &mut Window, cx: &mut App) -> AnyView {
+    view(state(Section::Audio), cx)
 }
 
 pub fn tooltip(_: &mut Window, cx: &mut App) -> AnyView {

@@ -3,18 +3,13 @@
 mod config;
 pub use config::WorkspacesConfig;
 
-use gpui::{AnyElement, Context, Pixels, Window, prelude::*, px};
+use gpui::{AnyElement, Context, Window, prelude::*};
 use services::{CompositorCommand, CompositorState};
 use ui::IconName;
 use ui::patterns::Chrome;
 use ui::patterns::bar::parts;
 
-/// What one scroll-wheel line counts as, and the jitter a trackpad may
-/// send without switching workspace. Input thresholds, not layout.
-const SCROLL_LINE: Pixels = px(1.0);
-const SCROLL_DEADZONE: Pixels = px(0.5);
-
-use super::{BarCtx, BarWidget, BarWidgetDescriptor, BarWidgetMeta, boxed};
+use super::{BarCtx, BarWidget, BarWidgetDescriptor, BarWidgetMeta, boxed, style};
 use crate::state::{AppState, Watched};
 
 pub const fn descriptor() -> BarWidgetDescriptor {
@@ -34,6 +29,7 @@ pub const fn descriptor() -> BarWidgetDescriptor {
 pub struct Workspaces {
     compositor: services::CompositorSubscriber,
     state: Watched<CompositorState>,
+    scroll: style::ScrollNotches,
 }
 
 impl Workspaces {
@@ -42,6 +38,7 @@ impl Workspaces {
         Self {
             compositor: AppState::compositor(cx).clone(),
             state: Watched::new(cx, AppState::compositor, |this| &mut this.state),
+            scroll: Default::default(),
         }
     }
 
@@ -123,10 +120,9 @@ impl BarWidget for Workspaces {
             .id("workspaces")
             .on_scroll(
                 cx.listener(|this, event: &gpui::ScrollEvent, _window, _cx| {
-                    let delta = event.delta.pixel_delta(SCROLL_LINE);
-                    if delta.y.abs() > SCROLL_DEADZONE {
-                        let direction = if delta.y > Pixels::ZERO { -1 } else { 1 };
-                        this.scroll_workspace(direction);
+                    let notches = this.scroll.add(&event.delta);
+                    if notches != 0 {
+                        this.scroll_workspace(-notches.signum());
                     }
                 }),
             )
