@@ -225,7 +225,7 @@ Control the system by name, from `;cmd` or from the universal search.
 | --- | --- |
 | WiFi, Bluetooth, Do Not Disturb | Turns it on or off. The launcher stays open and shows the new state |
 | Mute | Mutes or unmutes the output |
-| Notification Center, Control Center | Closes the launcher and opens the panel, or closes an open one |
+| Notification Center, Control Center | Closes the launcher and opens the panel |
 | Lock, Sleep, Log out, Reboot, Power off | Runs the command of `[control_center.power_actions]`. Log out, Reboot and Power off ask for a second press |
 
 A command does not show when its service is `off`, when there is no Bluetooth adapter or when its power command is empty.
