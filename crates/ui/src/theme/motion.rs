@@ -12,6 +12,8 @@ use gpui::{
     Styled, Window, WindowId, ease_out_quint,
 };
 
+use super::ThemeColors;
+use super::contrast::composite;
 use super::tokens::{self, SpringTokens, Tokens, dimension};
 use crate::traits::HoverHandler;
 
@@ -302,6 +304,12 @@ pub fn mix(from: Hsla, to: Hsla, t: f32) -> Hsla {
         }
     };
     Rgba::interpolate(clear(from, to).into(), clear(to, from).into(), t).into()
+}
+
+/// `fill` while a mouse button holds the element down, for `.active(..)`,
+/// which replaces the fill: the press tint over it, with no ease.
+pub fn pressed(fill: Hsla, colors: &ThemeColors) -> Hsla {
+    composite(colors.ghost_element_active, fill)
 }
 
 /// Use in place of `.hover(..)`: `animate` gets 0 at rest to 1 hovered, in
@@ -627,6 +635,25 @@ mod tests {
         let mid = Rgba::from(mid);
         assert!((mid.r - rgb.r).abs() < 1e-4 && (mid.b - rgb.b).abs() < 1e-4);
         assert!((mid.a - 0.5).abs() < 1e-4);
+    }
+
+    #[test]
+    fn a_press_tints_any_fill() {
+        let theme = crate::Theme::default();
+        let colors = theme.colors();
+        let near = |a: Hsla, b: Hsla| {
+            let (a, b) = (Rgba::from(a), Rgba::from(b));
+            [(a.r, b.r), (a.g, b.g), (a.b, b.b), (a.a, b.a)]
+                .iter()
+                .all(|(a, b)| (a - b).abs() < 1e-3)
+        };
+        let tint = colors.ghost_element_active;
+        assert!(near(pressed(transparent_black(), colors), tint));
+        for fill in [colors.element_hover, colors.accent] {
+            let held = pressed(fill, colors);
+            assert_eq!(held.a, 1.);
+            assert!(!near(held, fill));
+        }
     }
 
     #[test]

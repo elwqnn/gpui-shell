@@ -10,8 +10,8 @@ use gpui::{
 use super::{BarChip, BarCtx, BarSegment, IslandEnds};
 use crate::patterns::surface::artwork;
 use crate::{
-    ClickHandler, Color, FontFamily, Icon, IconName, IconSize, IconSource, Label, LabelCommon,
-    Level, StyledExt, TextRole, border_width, h_flex, motion, v_flex,
+    ActiveTheme, ClickHandler, Color, FontFamily, Icon, IconName, IconSize, IconSource, Label,
+    LabelCommon, Level, StyledExt, TextRole, border_width, h_flex, motion, v_flex,
 };
 use motion::mix;
 
@@ -150,6 +150,8 @@ impl WorkspaceCell {
 
 impl RenderOnce for WorkspaceCell {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let colors = *cx.theme().colors();
+        let pressable = self.on_click.is_some();
         let cell = div()
             .id(self.id)
             .flex()
@@ -164,9 +166,13 @@ impl RenderOnce for WorkspaceCell {
         let lerp = |a: Pixels, b: Pixels, t: f32| a + (b - a) * t;
         motion::hover_toggle(cell, self.active, window, cx, move |el, hovered, on| {
             let hover = mix(gpui::transparent_black(), self.hover, hovered);
+            let fill = mix(hover, self.fill, on);
             el.w(lerp(self.idle.0, self.lit.0, on))
                 .h(lerp(self.idle.1, self.lit.1, on))
-                .bg(mix(hover, self.fill, on))
+                .bg(fill)
+                .when(pressable, |el| {
+                    el.active(move |s| s.bg(motion::pressed(fill, &colors)))
+                })
                 .child(
                     Icon::new(workspace_glyph(self.n))
                         .size(self.glyph_size)

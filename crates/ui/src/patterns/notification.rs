@@ -172,12 +172,13 @@ pub fn popup_leave() -> Duration {
     motion::fast()
 }
 
-/// A `leaving` popup fades out; at rest it lies over the card that replaces it.
+/// A `leaving` popup fades out, `over` the card that replaces it or in its own room.
 #[derive(IntoElement)]
 pub struct NotificationPopup {
     pub item: NotificationItem,
     pub compact: bool,
     pub leaving: bool,
+    pub over: bool,
 }
 
 impl RenderOnce for NotificationPopup {
@@ -196,11 +197,11 @@ impl RenderOnce for NotificationPopup {
         if !self.leaving {
             return motion::enter(popup, ("notification-popup-enter", id), motion::Enter::Fade);
         }
-        // A leave, not an enter: it rises out a full gap, faster, and a compact one stops taking room.
-        let compact = self.compact;
+        // A leave, not an enter: it rises out a full gap, faster.
+        let over = self.over;
         let leave = motion::animation(motion::Transition::Fade, popup_leave(), motion::ease_out());
         popup.with_animation(("notification-popup-leave", id), leave, move |popup, t| {
-            let popup = if compact {
+            let popup = if over {
                 popup.absolute().left_0().w_full()
             } else {
                 popup.relative()
@@ -259,12 +260,15 @@ pub fn popup_stack(
         .id("notification-popup-stack")
         .w_full()
         .max_h_full()
-        .p(surface_padding())
+        .px(surface_padding())
+        .pb(surface_padding())
         .child(
             v_flex()
                 .id("notification-popup-cards")
                 .min_h(px(0.))
                 .overflow_y_scroll()
+                // Inside the scroll area, which clips, so a leaving card can rise into it.
+                .pt(surface_padding())
                 .gap(surface_gap())
                 .children(popups),
         )
