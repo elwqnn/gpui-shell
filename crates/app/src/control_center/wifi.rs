@@ -136,6 +136,7 @@ impl WifiSection {
             AppState::network(cx).dispatch(NetworkCommand::Connect {
                 ssid: ap.ssid.clone(),
                 password: None,
+                hidden: false,
             });
         }
         cx.notify();
@@ -152,6 +153,7 @@ impl WifiSection {
         AppState::network(cx).dispatch(NetworkCommand::Connect {
             ssid: prompt.ssid.clone(),
             password: Some(password),
+            hidden: false,
         });
     }
 }

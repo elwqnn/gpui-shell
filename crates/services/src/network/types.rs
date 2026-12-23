@@ -252,6 +252,9 @@ pub enum NetworkCommand {
     Connect {
         ssid: String,
         password: Option<String>,
+        /// It does not broadcast its name. A network out of the scan list is
+        /// tried as hidden too.
+        hidden: bool,
     },
     /// Disconnect the active WiFi connection by SSID.
     Disconnect(String),
@@ -274,10 +277,15 @@ impl std::fmt::Debug for NetworkCommand {
             }
             Self::ToggleWifi => f.write_str("ToggleWifi"),
             Self::RequestScan => f.write_str("RequestScan"),
-            Self::Connect { ssid, password } => f
+            Self::Connect {
+                ssid,
+                password,
+                hidden,
+            } => f
                 .debug_struct("Connect")
                 .field("ssid", ssid)
                 .field("password", &password.as_ref().map(|_| "<redacted>"))
+                .field("hidden", hidden)
                 .finish(),
             Self::Disconnect(ssid) => f.debug_tuple("Disconnect").field(ssid).finish(),
             Self::Forget(ssid) => f.debug_tuple("Forget").field(ssid).finish(),
@@ -299,6 +307,7 @@ mod tests {
             NetworkCommand::Connect {
                 ssid: "home".into(),
                 password: Some("hunter2".into()),
+                hidden: false,
             }
         );
         assert!(logged.contains("home") && logged.contains("<redacted>"));

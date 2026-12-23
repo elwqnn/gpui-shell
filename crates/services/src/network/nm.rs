@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::ops::Deref;
 use std::time::Duration;
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use futures_util::StreamExt;
 use tracing::debug;
 use zbus::proxy::CacheProperties;
@@ -234,68 +234,56 @@ impl<'a> NetworkManager<'a> {
     /// how it ends.
     ///
     /// A saved profile is reused, with `password` replacing its key when
-    /// given. Otherwise a new profile is created from the strongest AP.
+    /// given and the network is in range. Otherwise a new profile is created
+    /// from the strongest AP. It is a hidden network when `hidden` says so or
+    /// when no AP shows this SSID.
     pub async fn connect_by_ssid(
         &self,
         ssid: &str,
         password: Option<String>,
+        hidden: bool,
     ) -> Result<Activation> {
         let saved = self.saved_profiles().await?.wifi;
         let existing = saved.get(ssid).and_then(|paths| paths.first()).cloned();
 
         let aps = self.access_points(&saved).await?;
-        let ap = aps
-            .iter()
-            .find(|a| a.ssid == ssid)
-            .ok_or_else(|| anyhow::anyhow!("Access point '{}' not found", ssid))?;
+        let visible = aps.iter().find(|a| a.ssid == ssid);
+        let any_ap = ObjectPath::try_from("/")?;
+        let (device, ap) = match visible {
+            Some(ap) => (ap.device_path.clone(), &ap.path),
+            None => {
+                let devices = self.wireless_devices().await?;
+                let device = devices.into_iter().next().context("No Wi-Fi device")?;
+                (device.into_inner(), &any_ap)
+            }
+        };
 
         if let Some(profile) = existing {
             debug!("Activating known connection for {}", ssid);
-            if let Some(password) = password {
+            if let Some(password) = password.filter(|_| visible.is_some()) {
                 self.set_psk(&profile, password).await?;
             }
-            let root = ObjectPath::try_from("/")?;
             let active = self
                 .0
-                .activate_connection(&profile, &ap.device_path, &root)
+                .activate_connection(&profile, &device, &any_ap)
                 .await?;
             return Ok(Activation {
                 active,
-                device: ap.device_path.clone(),
+                device,
                 profile,
                 created: None,
             });
         }
 
         debug!("Creating new connection for {}", ssid);
-        let mut settings: HashMap<&str, HashMap<&str, Value<'_>>> = HashMap::from([
-            (
-                "802-11-wireless",
-                HashMap::from([("ssid", Value::Array(ssid.as_bytes().into()))]),
-            ),
-            (
-                "connection",
-                HashMap::from([
-                    ("id", Value::Str(ssid.into())),
-                    ("type", Value::Str("802-11-wireless".into())),
-                ]),
-            ),
-        ]);
-        // NM fills in `key-mgmt` from the AP, which keeps WPA3/SAE working.
-        if let Some(password) = password {
-            settings.insert(
-                "802-11-wireless-security",
-                HashMap::from([("psk", Value::Str(password.into()))]),
-            );
-        }
-
+        let settings = wifi_settings(ssid, password, hidden, visible.is_some());
         let (profile, active) = self
             .0
-            .add_and_activate_connection(settings, &ap.device_path, &ap.path)
+            .add_and_activate_connection(settings, &device, ap)
             .await?;
         Ok(Activation {
             active,
-            device: ap.device_path.clone(),
+            device,
             profile: profile.clone(),
             created: Some(profile),
         })
@@ -496,6 +484,38 @@ enum Settle {
     Idle,
 }
 
+/// The settings of a new profile for `ssid`.
+fn wifi_settings(
+    ssid: &str,
+    password: Option<String>,
+    hidden: bool,
+    in_range: bool,
+) -> HashMap<&str, HashMap<&str, Value<'_>>> {
+    let mut wireless = HashMap::from([("ssid", Value::Array(ssid.as_bytes().into()))]);
+    if hidden || !in_range {
+        wireless.insert("hidden", Value::Bool(true));
+    }
+    let mut settings = HashMap::from([
+        ("802-11-wireless", wireless),
+        (
+            "connection",
+            HashMap::from([
+                ("id", Value::Str(ssid.into())),
+                ("type", Value::Str("802-11-wireless".into())),
+            ]),
+        ),
+    ]);
+    if let Some(password) = password {
+        let mut security = HashMap::from([("psk", Value::Str(password.into()))]);
+        // NM fills in `key-mgmt` from the AP, which keeps WPA3/SAE working.
+        if !in_range {
+            security.insert("key-mgmt", Value::Str("wpa-psk".into()));
+        }
+        settings.insert("802-11-wireless-security", security);
+    }
+    settings
+}
+
 /// Wait until `activation` is up, or say why it failed.
 ///
 /// NM may retire the active connection it returned and carry on with a new
@@ -685,5 +705,27 @@ fn failure(active_reason: u32, device_reason: Option<u32>) -> WifiAttemptStatus 
         (3, _) => WifiAttemptStatus::Failed("Disconnected while connecting".into()),
         (6, _) => WifiAttemptStatus::Failed("Timed out".into()),
         (reason, _) => WifiAttemptStatus::Failed(format!("Connection failed (reason {reason})")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_network_out_of_range_names_its_key_management() {
+        for (hidden, in_range) in [(false, true), (true, true), (false, false), (true, false)] {
+            let settings = wifi_settings("Home", Some("key".into()), hidden, in_range);
+            assert_eq!(
+                settings["802-11-wireless"].get("hidden"),
+                (hidden || !in_range).then_some(&Value::Bool(true))
+            );
+            assert_eq!(
+                settings["802-11-wireless-security"].get("key-mgmt"),
+                (!in_range).then_some(&Value::Str("wpa-psk".into()))
+            );
+        }
+        let open = wifi_settings("Open", None, true, false);
+        assert!(!open.contains_key("802-11-wireless-security"));
     }
 }
