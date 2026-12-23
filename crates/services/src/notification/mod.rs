@@ -237,11 +237,6 @@ impl NotificationSubscriber {
             .collect()
     }
 
-    /// The instant the popups' countdowns froze at, while they are held.
-    pub fn popups_held_since_ms(&self) -> Option<i64> {
-        self.data.lock_ref().popups_held_since_ms
-    }
-
     /// Post a notification from the shell itself. We *are* the notification
     /// daemon, so it goes straight into the state rather than out over D-Bus -
     /// which also means it still shows when the bus name went to someone else
@@ -302,6 +297,8 @@ impl NotificationSubscriber {
                         Arc::make_mut(item).read = true;
                     }
                     data.recompute_unread();
+                    data.popup_ids.clear();
+                    data.start_top_countdown();
                 });
             }
             NotificationCommand::HoldPopups(held) => {
@@ -1025,6 +1022,26 @@ mod tests {
         assert!(notifications.get().notifications.is_empty());
     }
 
+    /// The user reads them in the center, so none may pop up again after it.
+    #[test]
+    fn marking_all_read_empties_the_popup_queue() {
+        let notifications = NotificationSubscriber::new();
+        notifications.post_local(LocalSlot::ConfigError, "critical".into(), String::new());
+        notifications.data.lock_mut().push(Notification {
+            id: 7,
+            timeout_ms: DEFAULT_TIMEOUT_MS,
+            ..Notification::default()
+        });
+        assert_eq!(notifications.popup_notifications(9).len(), 2);
+
+        notifications.dispatch(NotificationCommand::MarkAllRead);
+
+        let data = notifications.get();
+        assert!(data.popup_ids.is_empty());
+        assert_eq!((data.notifications.len(), data.unread_count), (2, 0));
+        assert!(data.notifications.iter().all(|n| n.expires_at_ms.is_none()));
+    }
+
     /// A file that parses again clears its own card and nothing else: neither
     /// the other file's, nor anything that came in over the bus.
     #[test]
@@ -1186,7 +1203,7 @@ mod tests {
 
         // Held, the card that reaches the top starts at the hold instant.
         notifications.dispatch(NotificationCommand::HoldPopups(true));
-        let since = notifications.popups_held_since_ms().unwrap();
+        let since = notifications.get().popups_held_since_ms.unwrap();
         remove_notification(data, 2);
         assert_eq!(popup_deadline(data, 1), Some(None));
         let expires = |id| {

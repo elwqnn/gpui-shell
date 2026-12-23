@@ -12,9 +12,9 @@ use super::{PanelSurface, panel_scrollbar, surface_gap, surface_padding};
 use crate::traits::Handler;
 use crate::{
     ActiveTheme, Avatar, AvatarSize, Button, ButtonCommon, ButtonSize, ButtonStyle, Clickable,
-    Color, EmptyState, IconButton, IconSource, Label, LabelCommon, Level, PanelHeader, ProgressBar,
-    Radius, Spacing, StyledExt, Surface, TextRole, Toggleable, dimension, h_flex, motion,
-    tooltip_above, v_flex,
+    Color, EmptyState, IconButton, IconSource, Label, LabelCommon, Level, PanelHeader, Radius,
+    Spacing, StyledExt, Surface, TextRole, Toggleable, dimension, h_flex, motion, tooltip_above,
+    v_flex,
 };
 
 const PEEK_RADIUS: Radius = Radius::Large;
@@ -172,13 +172,11 @@ pub fn popup_leave() -> Duration {
     motion::fast()
 }
 
-/// `expiry` is the share of its time left. A `leaving` popup fades out; at
-/// rest it lies over the card that replaces it.
+/// A `leaving` popup fades out; at rest it lies over the card that replaces it.
 #[derive(IntoElement)]
 pub struct NotificationPopup {
     pub item: NotificationItem,
     pub compact: bool,
-    pub expiry: Option<f32>,
     pub leaving: bool,
 }
 
@@ -194,11 +192,7 @@ impl RenderOnce for NotificationPopup {
             .when(item.level == Level::Error, |popup| popup.error_tone(cx));
         let on_click = item.on_click.clone();
         let id = item.id;
-        let popup = clickable(popup, on_click)
-            .child(body(item, self.compact, window, cx))
-            .when_some(self.expiry, |popup, left| {
-                popup.child(ProgressBar::new(left, 1.).thickness(Spacing::XXSmall.pixels()))
-            });
+        let popup = clickable(popup, on_click).child(body(item, self.compact, window, cx));
         if !self.leaving {
             return motion::enter(popup, ("notification-popup-enter", id), motion::Enter::Fade);
         }
