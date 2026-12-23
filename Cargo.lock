@@ -5815,6 +5815,7 @@ dependencies = [
  "libpulse-binding",
  "niri-ipc",
  "pipewire",
+ "rustix",
  "serde",
  "serde-saphyr",
  "serde_json",

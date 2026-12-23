@@ -3,6 +3,13 @@
 use std::io;
 use std::process::{Command, Output, Stdio};
 use std::thread;
+use std::time::Duration;
+
+use rustix::process::{Pid, Signal, kill_process_group};
+use tokio::io::{AsyncRead, AsyncReadExt};
+
+/// Bytes of stderr that [`run`] keeps, from its end.
+const STDERR_TAIL: usize = 4096;
 
 /// Start `program` and reap it on a thread so it never lingers as a zombie.
 pub fn spawn(program: &str, args: &[&str]) -> io::Result<()> {
@@ -24,9 +31,177 @@ pub fn output(program: &str, args: &[&str]) -> io::Result<Output> {
         .output()
 }
 
+/// Run `program` and capture its output, for `time` and `max_bytes` of stdout
+/// at most. Past a limit, or when the future drops, its whole process group
+/// ends. After a normal exit, what it left in the background stays.
+pub async fn run(
+    program: &str,
+    args: &[&str],
+    time: Duration,
+    max_bytes: usize,
+) -> io::Result<Output> {
+    let mut child = tokio::process::Command::new(program)
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .process_group(0)
+        .spawn()?;
+    // Declared after `child`, so it drops first: the pid is not reaped yet.
+    let mut group = Group(child.id().and_then(|id| Pid::from_raw(id as i32)));
+    let (Some(stdout), Some(stderr)) = (child.stdout.take(), child.stderr.take()) else {
+        return Err(io::Error::other(format!("{program} has no output pipes")));
+    };
+    let work = async {
+        let (stdout, stderr) = tokio::try_join!(
+            read_up_to(stdout, max_bytes, program),
+            read_tail(stderr, STDERR_TAIL)
+        )?;
+        let status = child.wait().await?;
+        group.0 = None;
+        Ok(Output {
+            status,
+            stdout,
+            stderr,
+        })
+    };
+    tokio::time::timeout(time, work).await.unwrap_or_else(|_| {
+        Err(io::Error::new(
+            io::ErrorKind::TimedOut,
+            format!("{program} did not end in {time:?}"),
+        ))
+    })
+}
+
+struct Group(Option<Pid>);
+
+impl Drop for Group {
+    fn drop(&mut self) {
+        if let Some(pid) = self.0 {
+            let _ = kill_process_group(pid, Signal::KILL);
+        }
+    }
+}
+
+async fn read_up_to(
+    from: impl AsyncRead + Unpin,
+    max_bytes: usize,
+    program: &str,
+) -> io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    from.take(max_bytes as u64 + 1)
+        .read_to_end(&mut bytes)
+        .await?;
+    if bytes.len() > max_bytes {
+        return Err(io::Error::new(
+            io::ErrorKind::FileTooLarge,
+            format!("{program} wrote more than {max_bytes} bytes"),
+        ));
+    }
+    Ok(bytes)
+}
+
+async fn read_tail(mut from: impl AsyncRead + Unpin, keep: usize) -> io::Result<Vec<u8>> {
+    let mut tail = Vec::new();
+    let mut chunk = [0; 1024];
+    loop {
+        let read = from.read(&mut chunk).await?;
+        if read == 0 {
+            return Ok(tail);
+        }
+        tail.extend_from_slice(&chunk[..read]);
+        tail.drain(..tail.len().saturating_sub(keep));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const LONG: Duration = Duration::from_secs(20);
+
+    async fn sh(script: &str, time: Duration, max_bytes: usize) -> io::Result<Output> {
+        run("sh", &["-c", script], time, max_bytes).await
+    }
+
+    /// The pid that a script wrote, once it did.
+    async fn pid_in(path: &std::path::Path) -> i32 {
+        loop {
+            if let Some(pid) = std::fs::read_to_string(path)
+                .ok()
+                .and_then(|text| text.strip_suffix('\n')?.parse().ok())
+            {
+                return pid;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+
+    async fn ends(pid: i32) -> bool {
+        for _ in 0..200 {
+            let stat = std::fs::read_to_string(format!("/proc/{pid}/stat"));
+            if stat.is_err() || stat.is_ok_and(|stat| stat.contains(") Z ")) {
+                return true;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        false
+    }
+
+    fn pid_file(name: &str) -> std::path::PathBuf {
+        let path = std::env::temp_dir().join(format!("gpuishell-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        path
+    }
+
+    #[tokio::test]
+    async fn a_run_returns_its_output_and_the_end_of_stderr() {
+        let output = sh(
+            "echo out; yes error | head -n 5000 >&2; echo last >&2; exit 3",
+            LONG,
+            64,
+        )
+        .await
+        .expect("runs");
+        assert_eq!(output.stdout, b"out\n");
+        assert_eq!(output.status.code(), Some(3));
+        assert_eq!(output.stderr.len(), STDERR_TAIL);
+        assert!(output.stderr.ends_with(b"last\n"));
+        let missing = run("gpuishell-no-such-program", &[], LONG, 64).await;
+        assert_eq!(missing.unwrap_err().kind(), io::ErrorKind::NotFound);
+    }
+
+    #[tokio::test]
+    async fn a_run_past_its_time_leaves_no_orphan() {
+        let file = pid_file("timeout");
+        let script = format!("sleep 60 & echo $! > '{}'; wait", file.display());
+        let error = sh(&script, Duration::from_millis(500), 64).await;
+        assert_eq!(error.unwrap_err().kind(), io::ErrorKind::TimedOut);
+        assert!(ends(pid_in(&file).await).await);
+        let _ = std::fs::remove_file(file);
+    }
+
+    #[tokio::test]
+    async fn a_run_with_too_much_output_leaves_no_orphan() {
+        let file = pid_file("output");
+        let script = format!("sleep 60 & echo $! > '{}'; yes", file.display());
+        let error = sh(&script, LONG, 1000).await;
+        assert_eq!(error.unwrap_err().kind(), io::ErrorKind::FileTooLarge);
+        assert!(ends(pid_in(&file).await).await);
+        assert_eq!(sh("printf 12345", LONG, 5).await.unwrap().stdout, b"12345");
+        let _ = std::fs::remove_file(file);
+    }
+
+    #[tokio::test]
+    async fn a_dropped_run_leaves_no_orphan() {
+        let file = pid_file("drop");
+        let script = format!("sleep 60 & echo $! > '{}'; wait", file.display());
+        let task = tokio::spawn(async move { sh(&script, LONG, 64).await });
+        let pid = pid_in(&file).await;
+        task.abort();
+        assert!(ends(pid).await);
+        let _ = std::fs::remove_file(file);
+    }
 
     #[test]
     fn a_missing_program_is_an_error() {
