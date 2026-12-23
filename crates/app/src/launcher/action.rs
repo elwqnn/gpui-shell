@@ -102,13 +102,12 @@ impl Action {
         .icon(IconName::Copy)
     }
 
-    /// Open a URL or path with `xdg-open`.
+    /// Open a URL or path with `xdg-open`. The target can be private: no log
+    /// and no notification has it.
     pub fn open(target: impl Into<SharedString>) -> Self {
         let target = target.into();
         Self::new("Open", move |_, _| {
-            if let Err(err) = services::process::spawn("xdg-open", &[target.as_ref()]) {
-                tracing::warn!("Failed to open {target}: {err}");
-            }
+            services::process::open(&target);
             Outcome::Close
         })
         .icon(IconName::ExternalLink)

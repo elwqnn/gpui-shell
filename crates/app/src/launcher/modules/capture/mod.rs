@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use gpui::{App, AppContext, Context, Global, SharedString};
 use services::{ManagedService, NetworkCommand, NetworkData, ServiceMode, WifiAttemptStatus};
-use services::{capture, clipboard, process};
+use services::{capture, clipboard};
 use tokio::task::AbortHandle;
 use tokio::time::{Instant, sleep_until};
 use ui::{IconName, format};
@@ -179,21 +179,6 @@ fn copy_secret(title: &'static str, text: impl Into<SharedString>) -> Action {
     .icon(IconName::Copy)
 }
 
-/// Not `Action::open`, which logs its target when it fails.
-fn open_link(link: SharedString) -> Action {
-    Action::new("Open Link", move |_, cx| {
-        match process::spawn_silent("xdg-open", &[&link]) {
-            Ok(()) => Outcome::Close,
-            Err(err) => {
-                let message = format!("xdg-open did not start: {err}");
-                cx.default_global::<Captures>().report = Some(Report::Failed(message.into()));
-                Outcome::Stay
-            }
-        }
-    })
-    .icon(IconName::ExternalLink)
-}
-
 pub struct CaptureModule {
     report: Option<Report>,
 }
@@ -272,7 +257,7 @@ fn code_item(ix: usize, code: &Code, cx: &App) -> Item {
         }
         Kind::Link(host) => {
             inspector = inspector.fact("Host", host.clone());
-            actions = actions.action(open_link(text.clone()));
+            actions = actions.action(Action::open(text.clone()).title("Open Link"));
             (SharedString::from(host.clone()), IconName::Link)
         }
         Kind::Wifi(wifi) => {

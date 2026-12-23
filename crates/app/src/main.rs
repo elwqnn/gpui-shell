@@ -120,6 +120,7 @@ async fn start() -> anyhow::Result<()> {
         notification::init(cx);
         osd::init(cx);
         status::battery::init(cx);
+        status::failure::init(cx);
         launcher::init(cx);
 
         // Now that the notification service is up, say what didn't parse.

@@ -220,4 +220,5 @@ fn run_in_terminal(command: String, preferred: String) {
         tracing::debug!("Terminal '{terminal}' not available, trying the next");
     }
     tracing::warn!("No terminal found to run `{command}`");
+    services::jobs::report("Terminal");
 }

@@ -214,17 +214,13 @@ impl TraySubscriber {
             }
             TrayCommand::SecondaryActivate { item_name } => {
                 debug!("Secondary-activating tray item {}", item_name);
-                item_proxy(&conn, &item_name)
-                    .await?
-                    .secondary_activate(0, 0)
-                    .await?;
+                let item = item_proxy(&conn, &item_name).await?;
+                optional(item.secondary_activate(0, 0).await);
             }
             TrayCommand::ContextMenu { item_name } => {
                 debug!("Context menu for tray item {}", item_name);
-                item_proxy(&conn, &item_name)
-                    .await?
-                    .context_menu(0, 0)
-                    .await?;
+                let item = item_proxy(&conn, &item_name).await?;
+                optional(item.context_menu(0, 0).await);
             }
             TrayCommand::AboutToShow { item_name, menu_id } => {
                 if !self.has_menu(&item_name) {
@@ -241,6 +237,13 @@ impl TraySubscriber {
         }
 
         Ok(())
+    }
+}
+
+/// Many apps do not have the method, so a click that does nothing is normal.
+fn optional(call: zbus::Result<()>) {
+    if let Err(err) = call {
+        debug!("The tray item did not take the click: {err}");
     }
 }
 

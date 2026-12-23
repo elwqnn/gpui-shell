@@ -5,7 +5,7 @@
 use std::rc::Rc;
 
 use gpui::{Context, Render, Window, prelude::*};
-use services::Latest;
+use services::{Latest, process};
 use ui::Handler;
 use ui::patterns::control_center::{PowerAction, power_card};
 
@@ -70,7 +70,9 @@ pub(crate) fn command(commands: &PowerActionsConfig, action: PowerAction) -> &st
 }
 
 pub(crate) fn run_power_command(command: &str) {
-    if let Err(err) = services::process::spawn("sh", &["-c", command]) {
+    let args = ["-c", command];
+    let started = process::spawn_reported("sh", &args, "Power action", |code| code != 0);
+    if let Err(err) = started {
         tracing::warn!("Failed to run power action '{command}': {err}");
     }
 }
@@ -79,6 +81,18 @@ pub(crate) fn run_power_command(command: &str) {
 mod tests {
     use super::*;
     use gpui::TestAppContext;
+    use services::jobs;
+
+    #[tokio::test]
+    async fn a_power_command_that_fails_is_reported() {
+        let mut failures = jobs::failures();
+        run_power_command("exit 3");
+        let wait = std::time::Duration::from_secs(20);
+        let reported = tokio::time::timeout(wait, async {
+            while failures.recv().await != Ok("Power action") {}
+        });
+        reported.await.expect("a report");
+    }
 
     #[gpui::test]
     fn ending_the_session_takes_two_presses_within_three_seconds(cx: &mut TestAppContext) {
