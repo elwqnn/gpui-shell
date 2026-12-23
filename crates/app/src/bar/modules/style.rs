@@ -14,6 +14,7 @@ pub fn button(
 ) -> ButtonLike {
     ButtonLike::new(id)
         .style(ButtonStyle::Transparent)
+        .no_focus()
         .on_click(on_click)
 }
 

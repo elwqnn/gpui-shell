@@ -1,5 +1,8 @@
 //! Keyboard focus of a control: a tab stop, a ring, a role and a name.
 
+use std::cell::Cell;
+use std::rc::Rc;
+
 use gpui::{
     App, Bounds, Div, Element, Global, Hsla, Pixels, Role, ScrollHandle, SharedString, Stateful,
     Window, canvas, div, prelude::*,
@@ -38,11 +41,17 @@ pub(crate) fn control_on(
     let Some(id) = Element::id(&el) else {
         return el;
     };
-    let focus = window
-        .use_keyed_state((id, "focus"), cx, |_, cx| cx.focus_handle().tab_stop(true))
+    let (focus, shown) = window
+        .use_keyed_state((id, "focus"), cx, |_, cx| {
+            (cx.focus_handle().tab_stop(true), Rc::new(Cell::new(false)))
+        })
         .read(cx)
         .clone();
-    let ring = (focus.is_focused(window) && window.last_input_was_keyboard()).then(|| {
+    let focused = focus.is_focused(window);
+    if !focused {
+        shown.set(false);
+    }
+    let ring = (focused && window.last_input_was_keyboard()).then(|| {
         let colors = cx.theme().colors();
         let color = if fill == colors.accent {
             colors.background
@@ -56,15 +65,32 @@ pub(crate) fn control_on(
             .border(width)
             .border_color(color)
             .debug_selector(|| "focus-ring".into())
-            .child(canvas(reveal, |_, _, _, _| {}).absolute().inset(-width));
+            .child(
+                canvas(
+                    // Once for each focus, so the wheel can scroll it away.
+                    move |bounds, window, cx| {
+                        if !shown.replace(true) {
+                            reveal(bounds, window, cx);
+                        }
+                    },
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .inset(-width),
+            );
         ring.style().corner_radii = el.style().corner_radii.clone();
         ring
     });
-    el.track_focus(&focus)
+    named(el, role, label)
+        .track_focus(&focus)
         .on_any_mouse_down(|_, window, _| window.prevent_default())
-        .role(role)
-        .when_some(label, |el, label| el.aria_label(label))
         .children(ring)
+}
+
+/// The role and the name of a control, with no focus.
+pub(crate) fn named(el: Stateful<Div>, role: Role, label: Option<SharedString>) -> Stateful<Div> {
+    el.role(role)
+        .when_some(label, |el, label| el.aria_label(label))
 }
 
 /// Runs `handler` on the Delete key while the focus is in `el`.
@@ -85,8 +111,13 @@ fn reveal(control: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
     let Some(FocusScroll(scroll)) = cx.try_global() else {
         return;
     };
+    let (view, clip) = (scroll.bounds(), window.content_mask().bounds);
+    // The header above a list is not in its scroll area.
+    if clip.top() < view.top() || clip.bottom() > view.bottom() {
+        return;
+    }
     let mut offset = scroll.offset();
-    let y = offset_to_show(offset.y, scroll.max_offset().y, control, scroll.bounds());
+    let y = offset_to_show(offset.y, scroll.max_offset().y, control, view);
     if y != offset.y {
         offset.y = y;
         scroll.set_offset(offset);
@@ -113,15 +144,15 @@ fn offset_to_show(
 #[cfg(test)]
 mod tests {
     use std::cell::RefCell;
-    use std::rc::Rc;
 
     use gpui::{
         Bounds, Context, Entity, Focusable, KeyUpEvent, Keystroke, Modifiers, MouseMoveEvent,
-        Render, TestAppContext, VisualTestContext, point, px, size,
+        Render, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext, WeakFocusHandle,
+        point, px, size,
     };
 
     use super::*;
-    use crate::patterns::control_center::{NetworkRow, NetworkState};
+    use crate::patterns::control_center::{NetworkRow, NetworkState, WifiCard, wifi_card};
     use crate::patterns::notification::{NotificationCard, NotificationItem};
     use crate::{
         Button, Clickable, Disableable, IconButton, IconName, ListItem, MenuRow, Slider, TextField,
@@ -225,16 +256,18 @@ mod tests {
         assert!(cx.update(|window, cx| field.focus_handle(cx).is_focused(window)));
 
         for (key, name) in [
-            ("enter", "button"),
-            ("space", "toggle"),
-            ("enter", "expand"),
-            ("right", "55"),
-            ("enter", "row"),
-            ("space", "menu"),
+            ("enter", Some("button")),
+            // Disabled: a stop with no click.
+            ("enter", None),
+            ("space", Some("toggle")),
+            ("enter", Some("expand")),
+            ("right", Some("55")),
+            ("enter", Some("row")),
+            ("space", Some("menu")),
         ] {
             next(cx);
             press(key, cx);
-            assert_eq!(take(&log), [name]);
+            assert_eq!(take(&log), Vec::from_iter(name));
         }
 
         for name in ["row", "45"] {
@@ -255,7 +288,7 @@ mod tests {
     fn the_ring_follows_the_keyboard_only(cx: &mut TestAppContext) {
         let (_, _, cx) = open(cx);
         assert_eq!(cx.debug_bounds("focus-ring"), None);
-        for top in [px(40.), px(160.)] {
+        for top in [px(40.), px(120.)] {
             // A key press, so gpui reads the input as the keyboard.
             press("f1", cx);
             cx.update(|window, cx| {
@@ -343,6 +376,8 @@ mod tests {
         let (_, cx) = cx.add_window_view(|_, _| Rows(log.clone()));
         for (enter, delete) in [
             (Some("connect"), "forget"),
+            // The connected row, which has no click, then its button.
+            (None, "forget"),
             (Some("disconnect"), "forget"),
             // The card, which has no click, then its button.
             (None, "dismiss"),
@@ -355,6 +390,152 @@ mod tests {
             press("delete", cx);
             assert_eq!(take(&log), [delete]);
         }
+    }
+
+    /// Each control that can get busy; the tile gets busy on its click.
+    struct Busy {
+        busy: bool,
+        log: Log,
+    }
+
+    impl Render for Busy {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let click = cx.listener(|this, _, _, cx| {
+                this.busy = true;
+                this.log.borrow_mut().push("tile".into());
+                cx.notify();
+            });
+            v_flex()
+                .child(
+                    ToggleTile::new("tile", IconName::Wifi, "WiFi")
+                        .when(!self.busy, |tile| tile.on_click(click)),
+                )
+                .child(
+                    Button::new("connect", "Connect")
+                        .disabled(self.busy)
+                        .on_click(|_, _, _| {}),
+                )
+                .child(wifi_card(
+                    WifiCard {
+                        enabled: true,
+                        scanning: self.busy,
+                        on_scan: Some(Rc::new(|_, _| {})),
+                        networks: vec![NetworkRow {
+                            id: "home".into(),
+                            ssid: "home".into(),
+                            signal: IconName::Wifi,
+                            state: if self.busy {
+                                NetworkState::Connecting
+                            } else {
+                                NetworkState::Open
+                            },
+                            hovered: false,
+                            on_click: (!self.busy).then(|| Rc::new(|_: &mut _, _: &mut _| {}) as _),
+                            on_disconnect: None,
+                            on_forget: None,
+                        }],
+                    },
+                    cx,
+                ))
+        }
+    }
+
+    /// Weak: a handle that the test holds would keep a lost focus alive.
+    fn focused(cx: &mut VisualTestContext) -> Option<WeakFocusHandle> {
+        cx.run_until_parked();
+        cx.update(|window, cx| window.focused(cx).map(|focus| focus.downgrade()))
+    }
+
+    #[gpui::test]
+    fn a_control_that_gets_busy_keeps_the_focus(cx: &mut TestAppContext) {
+        cx.update(|cx| crate::Theme::set(crate::Theme::default(), cx));
+        let log = Log::default();
+        let (view, cx) = cx.add_window_view(|_, _| Busy {
+            busy: false,
+            log: log.clone(),
+        });
+        let mut seen = Vec::new();
+        for control in ["tile", "connect", "scan", "row"] {
+            cx.update(|window, cx| window.focus_next(cx));
+            let before = focused(cx);
+            assert!(before.is_some() && !seen.contains(&before), "{control}");
+            for busy in [true, false] {
+                view.update(cx, |view, cx| {
+                    view.busy = busy;
+                    cx.notify();
+                });
+                assert_eq!(focused(cx), before, "{control}, busy: {busy}");
+            }
+            seen.push(before);
+        }
+
+        // Around to the tile: its second Space comes while its command runs.
+        cx.update(|window, cx| window.focus_next(cx));
+        assert_eq!(focused(cx), seen[0]);
+        press("space", cx);
+        press("space", cx);
+        assert_eq!(take(&log), ["tile"]);
+        assert_eq!(focused(cx), seen[0]);
+        view.update(cx, |view, cx| {
+            view.busy = false;
+            cx.notify();
+        });
+        cx.run_until_parked();
+        press("space", cx);
+        assert_eq!(take(&log), ["tile"]);
+    }
+
+    /// A button above a list of eight, 40 px each, that shows two.
+    struct List(ScrollHandle);
+
+    impl Render for List {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            cx.set_global(FocusScroll(self.0.clone()));
+            let row = |ix: usize| {
+                let button = Button::new(("row", ix), "Row").on_click(|_, _, _| {});
+                div().h(px(40.)).flex_none().child(button)
+            };
+            v_flex().w(px(200.)).child(row(0)).child(
+                v_flex()
+                    .id("list")
+                    .h(px(80.))
+                    .overflow_y_scroll()
+                    .track_scroll(&self.0)
+                    .children((1..9).map(row)),
+            )
+        }
+    }
+
+    #[gpui::test]
+    fn the_wheel_scrolls_past_the_focused_control(cx: &mut TestAppContext) {
+        cx.update(|cx| crate::Theme::set(crate::Theme::default(), cx));
+        let scroll = ScrollHandle::new();
+        let (_, cx) = cx.add_window_view(|_, _| List(scroll.clone()));
+        press("f1", cx);
+        let next = |cx: &mut VisualTestContext| {
+            cx.update(|window, cx| window.focus_next(cx));
+            cx.run_until_parked();
+            assert!(cx.debug_bounds("focus-ring").is_some());
+        };
+        let wheel = |cx: &mut VisualTestContext, y: f32| {
+            cx.simulate_event(ScrollEvent {
+                position: point(px(20.), px(80.)),
+                delta: ScrollDelta::Pixels(point(px(0.), px(y))),
+                ..Default::default()
+            });
+            cx.run_until_parked();
+        };
+
+        wheel(cx, -100.);
+        assert_eq!(scroll.offset().y, px(-100.));
+        next(cx);
+        assert_eq!(scroll.offset().y, px(-100.), "the header moves no list");
+        next(cx);
+        assert_eq!(scroll.offset().y, px(0.), "the first row shows");
+        wheel(cx, -100.);
+        assert_eq!(scroll.offset().y, px(-100.), "the wheel moves past it");
+        next(cx);
+        assert!(scroll.offset().y > px(-100.), "the next row shows");
     }
 
     #[test]

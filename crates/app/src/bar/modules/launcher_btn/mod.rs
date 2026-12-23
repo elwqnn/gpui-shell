@@ -5,9 +5,9 @@ pub use config::LauncherBtnConfig;
 
 use crate::launcher;
 use gpui::{AnyElement, Context, Window, prelude::*};
-use ui::IconName;
 use ui::patterns::Chrome;
 use ui::patterns::bar::parts;
+use ui::{ButtonCommon, IconName};
 
 use super::{BarCtx, BarWidget, BarWidgetDescriptor, BarWidgetMeta, boxed, style};
 use crate::config::ActiveConfig;
@@ -45,6 +45,7 @@ impl BarWidget for LauncherBtn {
                 launcher::toggle(None, cx);
             }),
         )
+        .aria_label("Launcher")
         .child(parts::launcher_button(ctx, icon))
         .into_any_element()
     }

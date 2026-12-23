@@ -1052,7 +1052,7 @@ pub(crate) mod tests {
     };
     use crate::keybinds::Cancel;
     use gpui::{
-        AnyWindowHandle, App, Bounds, Context, DisplayId, Edges, FocusHandle, Render,
+        AnyWindowHandle, App, Bounds, Context, DisplayId, Edges, FocusHandle, Focusable, Render,
         TestAppContext, Window, div, layer_shell::KeyboardInteractivity, point, prelude::*, px,
         size,
     };
@@ -1224,6 +1224,63 @@ pub(crate) mod tests {
         cx.run_until_parked();
         cx.simulate_keystrokes(panel, "escape");
         assert_eq!(focused(cx), host);
+    }
+
+    /// A panel with a field between two buttons, as the WiFi prompt has.
+    struct Prompt(gpui::Entity<ui::TextField>);
+
+    impl Render for Prompt {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let button = |id| ui::Button::new(id, id).on_click(|_, _, _| {});
+            div()
+                .h(px(40.))
+                .child(button("cancel"))
+                .child(self.0.clone())
+                .child(button("connect"))
+        }
+    }
+
+    #[gpui::test]
+    fn the_arrows_leave_a_field_of_one_line(cx: &mut TestAppContext) {
+        init(cx);
+        cx.update(|cx| {
+            ui::init(cx);
+            let cap = || size(px(200.), px(400.));
+            let placement = Placement {
+                size: cap(),
+                ..Default::default()
+            };
+            ShellWindows::toggle_panel_on_display(
+                cx,
+                None,
+                PanelId::ControlCenter,
+                PanelSize::fit_height(cap),
+                placement,
+                KeyboardInteractivity::Exclusive,
+                |cx| Prompt(cx.new(ui::TextField::new)),
+            );
+        });
+        cx.run_until_parked();
+        let panel = open_panel(cx).expect("the panel is open");
+        cx.simulate_window_resize(panel, size(px(200.), px(40.)));
+        let in_field = |cx: &mut TestAppContext| {
+            cx.update_window(panel, |root, window, cx| {
+                let host = root.downcast::<super::PanelHost<Prompt>>().unwrap();
+                let field = host.read(cx).content.read(cx).0.clone();
+                field.focus_handle(cx).is_focused(window)
+            })
+            .unwrap()
+        };
+        for (keys, expected) in [
+            ("tab tab", true),
+            ("down", false),
+            ("up", true),
+            ("up", false),
+            ("down", true),
+        ] {
+            cx.simulate_keystrokes(panel, keys);
+            assert_eq!(in_field(cx), expected, "after {keys}");
+        }
     }
 
     #[gpui::test]

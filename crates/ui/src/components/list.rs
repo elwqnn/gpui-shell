@@ -73,6 +73,7 @@ pub struct ListItem {
     end_slot: Option<AnyElement>,
     children: SmallVec<[AnyElement; 2]>,
     cursor_style: CursorStyle,
+    keep_focus: bool,
     on_click: Option<ClickHandler>,
     on_hover: Option<HoverHandler>,
     on_secondary_mouse_down: Option<MouseDownHandler>,
@@ -103,6 +104,7 @@ impl ListItem {
             end_slot: None,
             children: SmallVec::new(),
             cursor_style: CursorStyle::PointingHand,
+            keep_focus: false,
             on_click: None,
             on_hover: None,
             on_secondary_mouse_down: None,
@@ -112,6 +114,12 @@ impl ListItem {
 
     pub fn icon(mut self, icon: IconName) -> Self {
         self.icon = Some(icon);
+        self
+    }
+
+    /// A tab stop with no click too, so a row that gets busy keeps the focus.
+    pub fn keep_focus(mut self) -> Self {
+        self.keep_focus = true;
         self
     }
 
@@ -277,7 +285,8 @@ impl RenderOnce for ListItem {
         let has_text = self.label.is_some() || self.sublabel.is_some();
         let (name, detail) = (self.label.clone(), self.sublabel.clone());
         let on_click = self.on_click.filter(|_| interactive);
-        let is_control = on_click.is_some() || self.on_secondary_mouse_down.is_some();
+        let is_control =
+            self.keep_focus || on_click.is_some() || self.on_secondary_mouse_down.is_some();
         let text = has_text.then(|| {
             v_flex()
                 .flex_1()

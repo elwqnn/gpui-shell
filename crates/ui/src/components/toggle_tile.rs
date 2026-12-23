@@ -3,7 +3,8 @@
 use std::rc::Rc;
 
 use gpui::{
-    App, ClickEvent, ElementId, IntoElement, RenderOnce, Role, SharedString, Window, prelude::*,
+    App, ClickEvent, Div, ElementId, IntoElement, RenderOnce, Role, SharedString, Stateful, Window,
+    prelude::*,
 };
 
 use crate::components::disclosure::Expands;
@@ -62,6 +63,7 @@ impl ToggleTile {
         self
     }
 
+    /// With no handler the tile is busy: it keeps the focus and takes no click.
     pub fn on_click(
         mut self,
         handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
@@ -104,19 +106,19 @@ impl RenderOnce for ToggleTile {
             .min_w_0()
             .rounded_l(radius)
             .when(self.expanded.is_none(), |this| this.rounded_r(radius));
-        let toggle = match self.on_click {
-            Some(handler) => {
-                let name = Some(self.label.clone());
-                focus::control_on(fill, toggle, Role::Switch, name, window, cx)
-                    .aria_toggled(self.on.into())
-                    .when_some(self.status.clone(), |this, status| {
-                        this.aria_description(status)
-                    })
-                    .active(move |s| s.bg(tint))
-                    .on_click(move |event, window, cx| handler(event, window, cx))
-            }
-            None => toggle,
+        let press = move |zone: Stateful<Div>, handler: Option<ClickHandler>| match handler {
+            Some(handler) => zone
+                .active(move |s| s.bg(tint))
+                .on_click(move |event, window, cx| handler(event, window, cx)),
+            None => zone.aria_disabled(true),
         };
+        let name = Some(self.label.clone());
+        let toggle = focus::control_on(fill, toggle, Role::Switch, name, window, cx)
+            .aria_toggled(self.on.into())
+            .when_some(self.status.clone(), |this, status| {
+                this.aria_description(status)
+            });
+        let toggle = press(toggle, self.on_click);
         let expand = self.expanded.map(|open| {
             let zone = h_flex()
                 .id((self.id.clone(), "expand"))
@@ -124,17 +126,10 @@ impl RenderOnce for ToggleTile {
                 .flex_none()
                 .justify_center()
                 .rounded_r(radius);
-            let zone = match self.on_expand {
-                Some(handler) => {
-                    let name = Some(format!("{} options", self.label).into());
-                    focus::control_on(fill, zone, Role::Button, name, window, cx)
-                        .aria_expanded(open)
-                        .active(move |s| s.bg(tint))
-                        .on_click(move |event, window, cx| handler(event, window, cx))
-                }
-                None => zone,
-            };
-            (zone, Expands::Below.chevron(open))
+            let name = Some(format!("{} options", self.label).into());
+            let zone =
+                focus::control_on(fill, zone, Role::Button, name, window, cx).aria_expanded(open);
+            (press(zone, self.on_expand), Expands::Below.chevron(open))
         });
         let tile = h_flex()
             .id(self.id)

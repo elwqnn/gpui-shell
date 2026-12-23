@@ -702,6 +702,11 @@ impl TextField {
     }
 
     fn on_up(&mut self, _: &Up, _: &mut Window, cx: &mut Context<Self>) {
+        if !self.multi_line {
+            // One line: the key is for the panel around the field.
+            cx.propagate();
+            return;
+        }
         self.undo_boundary();
         let cursor = self.cursor_offset();
         let line_idx = self.line_index_for_offset(cursor);
@@ -717,6 +722,11 @@ impl TextField {
     }
 
     fn on_down(&mut self, _: &Down, _: &mut Window, cx: &mut Context<Self>) {
+        if !self.multi_line {
+            // One line: the key is for the panel around the field.
+            cx.propagate();
+            return;
+        }
         self.undo_boundary();
         let cursor = self.cursor_offset();
         let line_idx = self.line_index_for_offset(cursor);

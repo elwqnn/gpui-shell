@@ -10,6 +10,7 @@ use crate::components::button::button_like::{
     BUTTON_GROUP, ButtonCommon, ButtonLike, ButtonSize, ButtonStyle, SelectableButton,
 };
 use crate::components::icon::{Icon, IconSize, IconSource};
+use crate::components::spinner::Spinner;
 use crate::traits::{Clickable, Disableable, ToggleState, Toggleable};
 
 #[derive(IntoElement)]
@@ -19,6 +20,7 @@ pub struct IconButton {
     icon: IconSource,
     icon_color: Option<Color>,
     icon_size: Option<IconSize>,
+    spinner: Option<Spinner>,
     round: bool,
 }
 
@@ -34,6 +36,7 @@ impl IconButton {
             icon: icon.into(),
             icon_color: None,
             icon_size: None,
+            spinner: None,
             round: false,
         }
     }
@@ -41,6 +44,12 @@ impl IconButton {
     pub fn round(mut self) -> Self {
         self.round = true;
         self
+    }
+
+    /// Busy: a spinner takes the place of the icon, and the button takes no click.
+    pub fn busy(mut self, spinner: Spinner) -> Self {
+        self.spinner = Some(spinner);
+        self.disabled(true)
     }
 
     /// See [`ButtonLike::on_aux_click`].
@@ -157,10 +166,12 @@ impl RenderOnce for IconButton {
             Color::Default
         };
         let icon = Icon::new(self.icon).size(icon_size).color(icon_color);
-        let icon = if ghost && !is_disabled && self.icon_color.is_none() {
-            icon.group_hover_color(BUTTON_GROUP, Color::Default)
-        } else {
-            icon
+        let icon = match self.spinner {
+            Some(spinner) => spinner.into_any_element(),
+            None if ghost && !is_disabled && self.icon_color.is_none() => icon
+                .group_hover_color(BUTTON_GROUP, Color::Default)
+                .into_any_element(),
+            None => icon.into_any_element(),
         };
 
         self.base

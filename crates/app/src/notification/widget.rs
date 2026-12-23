@@ -3,9 +3,9 @@
 
 use gpui::{AnyElement, App, Bounds, ClickEvent, Context, Pixels, Point, Window, prelude::*};
 use services::{NotificationCommand, NotificationData, NotificationSubscriber};
-use ui::IconName;
 use ui::patterns::bar::parts;
 use ui::patterns::{Chrome, IslandEnds};
+use ui::{ButtonCommon, IconName};
 
 use crate::bar::modules::{BarCtx, BarWidget, BarWidgetDescriptor, BarWidgetMeta, boxed};
 use crate::config::ActiveConfig;
@@ -105,6 +105,7 @@ impl BarWidget for NotificationWidget {
                 this.toggle_center(event.position(), window, cx)
             }),
         )
+        .aria_label("Notifications")
         .child(parts::bell(ctx, icon, self.data.unread_count, self.pops))
         .child(ui::bounds_of(&self.bounds))
         .into_any_element()

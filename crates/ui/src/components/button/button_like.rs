@@ -235,11 +235,14 @@ pub enum GroupStyle {
 
 /// The bare close X of a banner or a tab: no box at rest, a ghost tint on hover.
 pub fn close_button(id: impl Into<ElementId>) -> ButtonLike {
-    ButtonLike::new(id).style(ButtonStyle::Ghost).child(
-        Icon::new(IconName::Close)
-            .size(IconSize::XSmall)
-            .color(Color::Muted),
-    )
+    ButtonLike::new(id)
+        .style(ButtonStyle::Ghost)
+        .aria_label("Close")
+        .child(
+            Icon::new(IconName::Close)
+                .size(IconSize::XSmall)
+                .color(Color::Muted),
+        )
 }
 
 /// Button height presets.
@@ -324,6 +327,7 @@ pub struct ButtonLike {
     pub(super) selected: bool,
     pub(super) selected_style: Option<ButtonStyle>,
     pub(super) label: Option<SharedString>,
+    pub(super) no_focus: bool,
     pub(super) cursor_style: CursorStyle,
     pub(super) tooltip: Option<TooltipBuilder>,
     pub(super) on_click: Option<ClickHandler>,
@@ -348,6 +352,7 @@ impl ButtonLike {
             selected: false,
             selected_style: None,
             label: None,
+            no_focus: false,
             cursor_style: CursorStyle::PointingHand,
             tooltip: None,
             on_click: None,
@@ -365,6 +370,13 @@ impl ButtonLike {
     /// Set per-corner rounding. `None` means no rounding at all.
     pub(crate) fn rounding(mut self, rounding: impl Into<Option<ButtonLikeRounding>>) -> Self {
         self.rounding = rounding.into();
+        self
+    }
+
+    /// For a window with no keyboard. gpui shows no press on what is around a
+    /// button that can take the focus.
+    pub fn no_focus(mut self) -> Self {
+        self.no_focus = true;
         self
     }
 
@@ -501,7 +513,9 @@ impl RenderOnce for ButtonLike {
         let is_disabled = self.disabled;
         let cursor = self.cursor_style;
 
+        let is_control = self.on_click.is_some() || is_disabled;
         let on_click = self.on_click.filter(|_| !is_disabled);
+        let no_focus = self.no_focus;
         let selected = self.selected;
         let label = self.label;
         let on_aux_click = self.on_aux_click;
@@ -552,14 +566,21 @@ impl RenderOnce for ButtonLike {
                     })
             })
             .children(children);
-        let button = match on_click {
-            Some(handler) => {
-                focus::control_on(rest.background, button, Role::Button, label, window, cx)
-                    .when(selected, |this| this.aria_toggled(Toggled::True))
-                    .on_click(move |event, window, cx| handler(event, window, cx))
-            }
-            None => button,
+        let button = if !is_control {
+            button
+        } else if no_focus {
+            focus::named(button, Role::Button, label)
+        } else {
+            focus::control_on(rest.background, button, Role::Button, label, window, cx)
         };
+        let button = button
+            .when(is_control && selected, |this| {
+                this.aria_toggled(Toggled::True)
+            })
+            .when(is_disabled, |this| this.aria_disabled(true))
+            .when_some(on_click, |this, handler| {
+                this.on_click(move |event, window, cx| handler(event, window, cx))
+            });
         motion::hover(button, window, cx, move |this, t| {
             this.bg(motion::mix(rest.background, hovered.background, t))
                 .when(is_outlined, |this| {

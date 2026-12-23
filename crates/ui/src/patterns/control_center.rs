@@ -42,6 +42,7 @@ pub fn icon_button(
         active: false,
         round: false,
         icon_color: None,
+        spinning: false,
         handler,
     }
 }
@@ -55,6 +56,7 @@ pub struct IconButtonSpec {
     active: bool,
     round: bool,
     icon_color: Option<Color>,
+    spinning: bool,
     handler: Option<Handler>,
 }
 
@@ -73,16 +75,24 @@ impl IconButtonSpec {
         self.icon_color = Some(color);
         self
     }
+
+    /// Busy: the icon turns, and the button takes no click but keeps the focus.
+    fn spinning(mut self, spinning: bool) -> Self {
+        self.spinning = spinning;
+        self
+    }
 }
 
 impl RenderOnce for IconButtonSpec {
     fn render(self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
+        let spinner = Spinner::new().icon(self.icon).size(IconSize::Medium);
         let button = IconButton::new(self.id.clone(), self.icon)
             .aria_label(self.tooltip.clone())
             .size(self.size)
             .toggle_state(self.active)
             .when(self.round, IconButton::round)
             .when_some(self.icon_color, IconButton::icon_color)
+            .when(self.spinning, |button| button.busy(spinner))
             .when_some(on_click(self.handler), Clickable::on_click);
         tooltip_above(
             ElementId::Name(format!("{}-tip", self.id).into()),
@@ -360,23 +370,10 @@ fn scan_button(
     spinning: bool,
     active: bool,
     handler: Option<Handler>,
-) -> AnyElement {
-    if spinning {
-        return h_flex()
-            .flex_none()
-            .size(dimension(|s| s.control_medium))
-            .justify_center()
-            .child(
-                Spinner::new()
-                    .icon(IconName::Refresh)
-                    .size(IconSize::Medium)
-                    .color(Color::Muted),
-            )
-            .into_any_element();
-    }
+) -> IconButtonSpec {
     icon_button(id, IconName::Refresh, "Scan", ButtonSize::Default, handler)
         .active(active)
-        .into_any_element()
+        .spinning(spinning)
 }
 
 /// One status line of a list: icon, label, the busy (or failed) word under
@@ -419,6 +416,7 @@ impl RenderOnce for StatusRow {
                     .color(Color::Level(self.level)),
             )
             .label(self.label)
+            .keep_focus()
             .when_some(self.busy, ListItem::sublabel)
             .toggle_state(selected)
             .when_some(self.on_click, |item, handler| {

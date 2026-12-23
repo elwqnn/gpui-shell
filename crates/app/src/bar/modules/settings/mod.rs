@@ -6,9 +6,9 @@ use gpui::{AnyElement, Context, Pixels, Point, ScrollEvent, Window, div, prelude
 use services::{
     AudioCommand, AudioData, BatteryLevel, BluetoothData, NetworkData, PrivacyData, UPowerData,
 };
-use ui::IconName;
 use ui::patterns::Chrome;
 use ui::patterns::bar::parts;
+use ui::{ButtonCommon, IconName};
 
 mod config;
 pub use config::SettingsConfig;
@@ -142,6 +142,7 @@ impl BarWidget for Settings {
                 this.toggle_panel(event.position(), window, cx);
             }),
         )
+        .aria_label("Control center")
         .child(parts::status(ctx, &self.privacy_icons(), &icons, battery))
         .child(ui::bounds_of(&self.bounds));
 
