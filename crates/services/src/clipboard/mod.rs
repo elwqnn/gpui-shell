@@ -38,6 +38,10 @@ const TEXT_TYPES: &[&str] = &[
     "TEXT",
 ];
 const URI_LIST: &str = "text/uri-list";
+/// Runs for each selection change. It drains the offer, so the source never
+/// hits a closed pipe, then prints the line that wakes us. When nobody reads
+/// that line, the shell is gone, and it ends `wl-paste` too.
+const ON_CHANGE: &str = "cat >/dev/null; trap '' PIPE; echo 2>/dev/null || kill $PPID";
 /// Set by Firefox and Chromium on "Copy Image", which also offers the
 /// image's URL as text.
 const BROWSER_IMAGE_HINTS: &[&str] = &["text/_moz_htmlcontext", "chromium/x-source-url"];
@@ -191,11 +195,9 @@ impl ClipboardSubscriber {
             token.write(&self.data, |data| data.entries = entries.into());
         }
 
-        // The watch command drains the offer so the source never hits a
-        // closed pipe, then prints the line that wakes us.
         // Not `process::spawn`: it streams stdout for the run's lifetime.
         let mut child = Command::new("wl-paste")
-            .args(["--watch", "sh", "-c", "cat >/dev/null; echo"])
+            .args(["--watch", "sh", "-c", ON_CHANGE])
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -440,6 +442,25 @@ async fn wl_copy(mime: &str, bytes: &[u8]) -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn the_watcher_ends_at_the_next_copy_without_a_reader() {
+        // Stands in for `wl-paste --watch`: a change every 50 ms.
+        let watcher = r#"while :; do sh -c "$0" </dev/null; sleep 0.05; done"#;
+        let mut child = Command::new("sh")
+            .args(["-c", watcher, ON_CHANGE])
+            .stdout(Stdio::piped())
+            .kill_on_drop(true)
+            .spawn()
+            .unwrap();
+        let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+        for _ in 0..3 {
+            assert_eq!(lines.next_line().await.unwrap().as_deref(), Some(""));
+        }
+        drop(lines);
+        let ended = tokio::time::timeout(std::time::Duration::from_secs(10), child.wait());
+        assert!(!ended.await.expect("still runs").unwrap().success());
+    }
 
     fn entry(id: u64, text: &str) -> ClipEntry {
         ClipEntry {
