@@ -19,7 +19,7 @@ use crate::launcher::page::{LauncherPage, ModuleMeta, Page};
 /// Before a folder name, so that it never is the id of a built-in module.
 const ID: &str = "ext:";
 /// A longer text at the end of a row would leave no room for its title.
-const META_CHARS: usize = 40;
+const META_CHARS: usize = 24;
 const PROGRAM_CHARS: usize = 200;
 
 #[derive(Default)]

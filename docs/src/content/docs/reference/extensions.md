@@ -89,10 +89,10 @@ The program prints one JSON object on its standard output, and ends with the exi
 | --- | --- | --- |
 | `id` | yes | A text that no other row has. The selection follows it when the list changes |
 | `title` | yes | The name of the row |
-| `subtitle` | no | A second text, for the inspector and the filter |
+| `subtitle` | no | A second text after the title |
 | `icon` | no | The name of an icon. The default is the icon of the extension |
 | `keywords` | no | More words for the filter. The launcher does not show them |
-| `meta` | no | The `text` at the end of the row, and its `level`: `neutral`, `accent`, `success`, `warning`, `error` or `muted`. Each level but `neutral` adds a dot in its color |
+| `meta` | no | The `text` at the end of the row, which shows 24 characters at most, and its `level`: `neutral`, `accent`, `success`, `warning`, `error` or `muted`. Each level but `neutral` adds a dot in its color |
 | `actions` | no | 0 to 8 actions |
 
 `Enter` runs the first action, `Shift+Enter` the second, and `Tab` lists them all. Each action has a `title` and exactly one of these keys:
