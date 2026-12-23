@@ -1,4 +1,4 @@
-//! Volume and brightness, in one card.
+//! Volume and brightness, in one card. The volume opens the audio devices.
 
 use std::rc::Rc;
 
@@ -7,10 +7,17 @@ use services::{AudioCommand, AudioData, BrightnessCommand, BrightnessData, Perce
 use ui::IconName;
 use ui::patterns::control_center::{LevelSlider, levels_card};
 
+use super::quick_toggles::{ExpandedSection, ToggleSection};
 use crate::state::AppState;
 use crate::status::icons;
 
-pub fn levels(audio: &AudioData, brightness: &BrightnessData, cx: &App) -> Div {
+pub fn levels(
+    expanded: ExpandedSection,
+    toggle: ToggleSection,
+    audio: &AudioData,
+    brightness: &BrightnessData,
+    cx: &App,
+) -> Div {
     let sink = AppState::audio(cx).clone();
     let (mute, set, step) = (sink.clone(), sink.clone(), sink);
     let volume = LevelSlider {
@@ -30,6 +37,8 @@ pub fn levels(audio: &AudioData, brightness: &BrightnessData, cx: &App) -> Div {
         on_step: Some(Rc::new(move |delta, _, _| {
             step.dispatch(AudioCommand::AdjustSinkVolume(delta as i8))
         })),
+        expanded: Some(expanded == ExpandedSection::Audio),
+        on_expand: Some(Rc::new(move |_, cx| toggle(ExpandedSection::Audio, cx))),
     };
 
     let backlight = AppState::brightness(cx).clone();
@@ -56,6 +65,8 @@ pub fn levels(audio: &AudioData, brightness: &BrightnessData, cx: &App) -> Div {
                     BrightnessCommand::Increase(by)
                 })
             })),
+            expanded: None,
+            on_expand: None,
         }
     });
 
