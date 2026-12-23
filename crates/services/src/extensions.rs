@@ -183,6 +183,8 @@ pub fn visible(c: char) -> Option<char> {
     match c {
         '\u{61c}' | '\u{200b}' | '\u{200e}' | '\u{200f}' | '\u{feff}' => None,
         '\u{2060}'..='\u{2065}' | '\u{206a}'..='\u{206f}' => None,
+        // The soft hyphen and the Hangul fillers.
+        '\u{ad}' | '\u{115f}' | '\u{1160}' | '\u{3164}' | '\u{ffa0}' => None,
         // Tags. Without them, the flag of Scotland is a black flag.
         '\u{e0000}'..='\u{e007f}' => None,
         '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}' => Some(' '),
@@ -598,6 +600,10 @@ mod tests {
         let rows = parse_output(row(marks).as_bytes()).unwrap();
         assert_eq!(rows[0].subtitle, "\u{5e9}\u{5dc}\u{5d5}\u{5dd}!");
         assert_eq!(rows[0].keywords, "a\u{200d}b");
+
+        let blanks = r#","keywords":"a\u00ad\u115f\u1160\u3164\uffa0\u2764\ufe0f\u200db""#;
+        let rows = parse_output(row(blanks).as_bytes()).unwrap();
+        assert_eq!(rows[0].keywords, "a\u{2764}\u{fe0f}\u{200d}b");
     }
 
     #[test]
