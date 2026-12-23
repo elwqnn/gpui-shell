@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Render every story of two commits and list the ones that differ.
-set -euo pipefail
+set -Eeuo pipefail
+trap 'exit 2' ERR
 
 usage() {
   cat <<'EOF'
@@ -29,8 +30,10 @@ case ${1:-} in
 esac
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-[ -n "${LAVAPIPE_ICD:-}" ] ||
+if [ -z "${LAVAPIPE_ICD:-}" ]; then
+  nix develop "$ROOT" --command true || die "the dev shell does not build"
   exec nix develop "$ROOT" --command "$ROOT/scripts/story-diff.sh" "$@"
+fi
 [ -f "$LAVAPIPE_ICD" ] || die "no lavapipe driver at $LAVAPIPE_ICD"
 
 OUT=$ROOT/target/story-diff
@@ -40,10 +43,7 @@ export VK_ICD_FILENAMES=$LAVAPIPE_ICD VK_LOADER_LAYERS_DISABLE='~all~'
 LP_NUM_THREADS=$(($(nproc) / (2 * SHARDS)))
 export LP_NUM_THREADS
 
-# build <side> <commit>. Cargo keys artifacts by the path inside the workspace,
-# so both sides share one cache entry: a fresh clone has new mtimes and always
-# rebuilds, and the binary is copied out. The clone stays, because a debug build
-# reads its fonts and icons from it.
+# Cargo caches both sides under one path: a fresh clone rebuilds, a copy keeps the binary.
 build() {
   local src=$OUT/src-$1 commit bin
   commit=$(git -C "$ROOT" rev-parse --verify --quiet "$2^{commit}") || die "no commit $2"
@@ -54,7 +54,7 @@ build() {
     die "$2 is older than the render_stories test"
   bin=$(cd "$src" && cargo test --locked -p story --bin story --no-run \
     --config 'profile.dev.package."*".opt-level=1' 2>&1 |
-    tee /dev/stderr | sed -n 's/^ *Executable .*(\(.*\))$/\1/p')
+    tee >(cat >&2) | sed -n 's/^ *Executable .*(\(.*\))$/\1/p')
   cp "$bin" "$OUT/$1.bin"
 }
 
@@ -82,6 +82,7 @@ for job in "${jobs[@]}"; do wait "$job" || failed=1; done
 ((failed == 0)) || die "a render failed"
 
 cd "$OUT"
+names=$(find before after -name '*.png' -printf '%f\n' | sort -u)
 : >report
 while read -r name; do
   if [ ! -f "before/$name" ]; then
@@ -97,8 +98,8 @@ while read -r name; do
       \( "before/$name" "after/$name" -compose difference -composite -auto-level \) \
       +append "diff/$name"
   fi
-done < <(find before after -name '*.png' -printf '%f\n' | sort -u)
+done <<<"$names"
 
 echo "$(wc -l <report) of $(find after -name '*.png' | wc -l) stories differ"
 sort -rn report
-[ ! -s report ]
+if [ -s report ]; then exit 1; fi

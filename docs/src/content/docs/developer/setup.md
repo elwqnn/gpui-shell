@@ -37,6 +37,7 @@ cargo run                         # run the shell
 cargo run -- --input ";s"         # open the launcher on a view (here: services)
 RUST_LOG=debug cargo run          # verbose logging
 cargo run -p story                # component gallery
+scripts/story-diff.sh HEAD~1      # stories that look different after the last commit
 cargo run -- --validate           # check config.toml / theme.toml and exit
 scripts/flamegraph.sh --launch    # CPU profile
 scripts/heaptrack.sh              # heap profile
