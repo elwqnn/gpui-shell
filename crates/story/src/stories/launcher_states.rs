@@ -520,7 +520,7 @@ pub fn help(_: &mut Window, cx: &mut App) -> AnyView {
             menu: None,
             act: ActionBar::new(vec!["Home".into()])
                 .secondary(ActionHint::new("Actions", "tab"))
-                .primary(ActionHint::new("Enter Scope", "enter")),
+                .primary(ActionHint::new("Open", "enter")),
         }
     })
 }
@@ -768,7 +768,7 @@ pub fn workspaces(_: &mut Window, cx: &mut App) -> AnyView {
     build(cx, |_| State {
         scope: (IconName::GlyphPills, "Workspaces"),
         query: "",
-        placeholder: "Filter workspaces...",
+        placeholder: "Filter windows and workspaces…",
         trailing: Trailing::Count("5 workspaces"),
         index: vec![
             Line::Header("eDP-1", "3"),
