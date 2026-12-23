@@ -162,7 +162,7 @@ fn run_effect(argv: Vec<String>) -> Result<Effect, String> {
     match argv.next() {
         Some(program)
             if !program.is_empty()
-                && !program.contains(hides)
+                && program.chars().all(|c| visible(c) == Some(c))
                 && (program.starts_with('/') || !program.contains('/')) =>
         {
             Ok(Effect::Run(program, argv.collect()))
@@ -173,14 +173,22 @@ fn run_effect(argv: Vec<String>) -> Result<Effect, String> {
 
 /// `text` on one line, cut.
 fn shown(text: &str, chars: usize) -> String {
-    let shown = text.chars().take(chars);
-    shown.map(|c| if hides(c) { ' ' } else { c }).collect()
+    text.chars().take(chars).filter_map(visible).collect()
 }
 
-/// A control character, or one that turns the order of the text around. No text
-/// from outside the shell shows one.
-pub fn hides(c: char) -> bool {
-    c.is_control() || matches!(c, '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+/// What `c` becomes in a text from outside the shell: a space for a control
+/// character or one that turns the order around, nothing for one with no width.
+/// U+200C and U+200D stay: emoji and some scripts need them.
+pub fn visible(c: char) -> Option<char> {
+    match c {
+        '\u{61c}' | '\u{200b}' | '\u{200e}' | '\u{200f}' | '\u{feff}' => None,
+        '\u{2060}'..='\u{2065}' | '\u{206a}'..='\u{206f}' => None,
+        // Tags. Without them, the flag of Scotland is a black flag.
+        '\u{e0000}'..='\u{e007f}' => None,
+        '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}' => Some(' '),
+        c if c.is_control() => Some(' '),
+        c => Some(c),
+    }
 }
 
 fn line<'de, D: Deserializer<'de>>(from: D) -> Result<String, D::Error> {
@@ -562,6 +570,7 @@ mod tests {
             r#""run":["bin/ls"]"#,
             r#""run":["../ls"]"#,
             r#""run":["ls\nx"]"#,
+            r#""run":["ls\u200b"]"#,
             r#""run":["ls","a\u0000b"]"#,
             &format!(r#""open":"https://{long}""#),
             &format!(r#""copy":"{long}a""#),
@@ -584,6 +593,11 @@ mod tests {
         .unwrap();
         assert_eq!(rows[0].subtitle, "a b [31m c");
         assert_eq!(rows[0].keywords.len(), SHOWN_CHARS);
+
+        let marks = r#","subtitle":"\u200f\u05e9\u05dc\u05d5\u05dd\u200e!","keywords":"a\u200db""#;
+        let rows = parse_output(row(marks).as_bytes()).unwrap();
+        assert_eq!(rows[0].subtitle, "\u{5e9}\u{5dc}\u{5d5}\u{5dd}!");
+        assert_eq!(rows[0].keywords, "a\u{200d}b");
     }
 
     #[test]

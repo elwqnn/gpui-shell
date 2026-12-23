@@ -132,6 +132,7 @@ New launcher modules, written against the new API (propose yours):
 - [x] Emoji picker.
 - [x] Passwords from the `pass` store.
 - [x] Region screenshots and a QR code reader.
+- [x] Text from the screen and a colour picker.
 
 ## v0.5: Polish, performance & consistency
 

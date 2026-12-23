@@ -292,12 +292,14 @@ A key bind can start each capture with no launcher. The same command cancels a c
 
 The picture folder is `XDG_PICTURES_DIR` of `user-dirs.dirs`, or `~/Pictures`. The module needs `slurp`, `grim` and `wl-copy`. If a tool or the folder is missing, the launcher opens and says which one.
 
+"Pick Colour" gives the colour of one pixel. If the scale does not divide the size of the screen into whole numbers, such as 2560x1440 at 1.5, Niri and Mango round that size, and the colour at an edge can be a mix of two pixels.
+
 "Text from Screen" also needs `tesseract`, which the Nix package does not include. It reads each language that has its data installed, for example `tesseract-data-eng` and `tesseract-data-fra` on Arch Linux. A read of more than a second shows a notification until it ends. It has 60 seconds: a full 4K screen of small text can take most of that. The text goes to the clipboard history, as each copy does.
 
 After a scan, the launcher shows the full text of each code. Nothing opens or joins before you press `Enter`:
 
 - **Link**: opens an `http` or `https` link of 600 characters or less, in plain ASCII. The **Host** fact shows where it goes. Any other link is text, which you can copy. Text from the screen that is one link opens in the same way.
-- **Text**: copies the text as the page shows it. A control character that is not a new line or a tab becomes a space, because it can act when you paste it into a terminal.
+- **Text**: copies the text as the page shows it. A control character that is not a new line or a tab becomes a space, because it can act when you paste it into a terminal. A character with no width, such as a zero-width space, is left out.
 - **Wi-Fi network**: joins the network. A network that you saved before first uses its saved key. The key is masked on the page. A code with a field that the shell does not know can only be copied.
 - **One-time password key**: copies the text. The key is masked on the page.
 
