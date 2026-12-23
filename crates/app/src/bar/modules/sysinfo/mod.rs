@@ -2,6 +2,7 @@
 //!
 //! Clicking the widget opens the launcher's system info module.
 
+use futures_signals::signal::SignalExt;
 use gpui::{AnyElement, Context, Window, prelude::*};
 use services::SysInfoData;
 use ui::patterns::Chrome;
@@ -17,7 +18,7 @@ use crate::launcher;
 use crate::launcher::modules::config::schema::Field;
 use crate::launcher::modules::sysinfo::SysInfoModule;
 use crate::launcher::page::Module;
-use crate::state::{AppState, Watched};
+use crate::state::{AppState, watch};
 
 pub const fn descriptor() -> BarWidgetDescriptor {
     BarWidgetDescriptor::new(
@@ -35,7 +36,15 @@ pub const fn descriptor() -> BarWidgetDescriptor {
 
 /// SysInfo widget showing CPU and memory usage in the bar.
 pub struct SysInfo {
-    data: Watched<SysInfoData>,
+    data: Shown,
+}
+
+/// CPU, memory and temperature.
+type Shown = (u32, u32, Option<i32>);
+
+/// The part of `data` that the widget draws, so the rest does not redraw it.
+fn shown(data: &SysInfoData) -> Shown {
+    (data.cpu_usage, data.memory_usage, data.temperature)
 }
 
 struct SysInfoStat {
@@ -47,13 +56,19 @@ struct SysInfoStat {
 impl SysInfo {
     /// Create a new SysInfo widget.
     pub fn new(cx: &mut Context<Self>) -> Self {
-        SysInfo {
-            data: Watched::new(cx, AppState::sysinfo, |this| &mut this.data),
-        }
+        let sysinfo = AppState::sysinfo(cx);
+        let data = shown(&sysinfo.get());
+        let signal = sysinfo.subscribe().map(|data| shown(&data));
+        watch(cx, signal, |this: &mut Self, data, cx| {
+            this.data = data;
+            cx.notify();
+        });
+        SysInfo { data }
     }
 
     fn stats(&self, ctx: &BarCtx, config: &SysInfoConfig) -> Vec<SysInfoStat> {
         let mut stats = Vec::new();
+        let (cpu_usage, memory_usage, temperature) = self.data;
 
         let usage = |usage: u32| Level::from_ratio(usage as f32, &Thresholds::USAGE);
         // Past the error threshold the icon swaps too, not only the colour.
@@ -62,7 +77,6 @@ impl SysInfo {
         };
 
         if config.show_cpu {
-            let cpu_usage = self.data.cpu_usage;
             let level = usage(cpu_usage);
             stats.push(SysInfoStat {
                 icon: hot(level, IconName::Flame, IconName::Cpu),
@@ -72,7 +86,6 @@ impl SysInfo {
         }
 
         if config.show_memory {
-            let memory_usage = self.data.memory_usage;
             let level = usage(memory_usage);
             stats.push(SysInfoStat {
                 icon: hot(level, IconName::ArrowDownUp, IconName::MemoryStick),
@@ -82,7 +95,7 @@ impl SysInfo {
         }
 
         if config.show_temp
-            && let Some(temp) = self.data.temperature
+            && let Some(temp) = temperature
         {
             let level = Level::from_ratio(temp as f32, &Thresholds::TEMPERATURE);
             stats.push(SysInfoStat {
@@ -127,5 +140,24 @@ impl BarWidget for SysInfo {
 
     fn chrome(&self) -> Chrome {
         Chrome::STATS
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_shown_value_redraws_the_widget() {
+        let data = SysInfoData::default();
+        let mut hidden = data.clone();
+        hidden.network.download_speed = 1;
+        hidden.network.upload_speed = 1;
+        hidden.memory_used = 1;
+        assert_eq!(shown(&hidden), shown(&data));
+
+        let mut cpu = data.clone();
+        cpu.cpu_usage = 1;
+        assert_ne!(shown(&cpu), shown(&data));
     }
 }
