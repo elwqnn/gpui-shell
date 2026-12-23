@@ -19,7 +19,7 @@ use gpui::{
     px, size,
 };
 use serde::{Deserialize, Serialize};
-use services::Latest;
+use services::{Latest, extensions::hides};
 use ui::patterns::BarEdge;
 use ui::{ActiveTheme, Tooltip, dimension};
 
@@ -604,16 +604,18 @@ type TooltipText = (SharedString, Option<SharedString>);
 const TOOLTIP_CHARS: usize = 60;
 
 fn tooltip((title, meta): TooltipText) -> Tooltip {
-    // An app or a network can give a name of any length, with newlines.
-    let line = |text: SharedString| {
-        let words: Vec<_> = text.split_whitespace().collect();
-        ui::format::truncate(&words.join(" "), TOOLTIP_CHARS)
-    };
-    let tooltip = Tooltip::new(line(title)).flush();
+    let tooltip = Tooltip::new(tooltip_line(&title)).flush();
     match meta {
-        Some(meta) => tooltip.meta(line(meta)),
+        Some(meta) => tooltip.meta(tooltip_line(&meta)),
         None => tooltip,
     }
+}
+
+/// An app or a network can give a name of any length, with any character.
+fn tooltip_line(text: &str) -> String {
+    let words = text.split(|c: char| c.is_whitespace() || hides(c));
+    let words: Vec<_> = words.filter(|word| !word.is_empty()).collect();
+    ui::format::truncate(&words.join(" "), TOOLTIP_CHARS)
 }
 
 impl TooltipZone {
@@ -1280,6 +1282,7 @@ impl ShellWindows {
 pub(crate) mod tests {
     use super::{
         PanelId, PanelSize, Placement, ShellWindows, SurfaceKind, align_to_island, place_panel,
+        tooltip_line,
     };
     use crate::keybinds::Cancel;
     use gpui::{
@@ -1548,6 +1551,12 @@ pub(crate) mod tests {
             cx.update(ShellWindows::close_panel);
             cx.run_until_parked();
         }
+    }
+
+    #[test]
+    fn a_tooltip_line_shows_no_hidden_character() {
+        let line = tooltip_line("\u{202e}Fake\u{1b}[31m\n \u{2066}app\u{2069}");
+        assert_eq!(line, "Fake [31m app");
     }
 
     #[test]

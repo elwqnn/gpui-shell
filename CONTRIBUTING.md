@@ -46,10 +46,12 @@ cargo test --workspace
 `nix build` also runs in CI. If you changed dependencies or the Nix files,
 run it locally too.
 
-Config lives in `config.rs` files with a doc comment on every field. You
-don't need to update the reference docs by hand: the Claude Docs workflow
-(`.github/workflows/claude-docs.yml`) syncs `docs/src/content/docs/reference/`
-from changed `config.rs` files when `dev` merges into `main`.
+Config lives in `config.rs` files with a doc comment on every field. On a pull
+request to `main`, the Claude Docs workflow
+(`.github/workflows/claude-docs.yml`) updates `docs/src/content/docs/reference/`
+from the changed `config.rs` files. A new bar or launcher module needs its row
+in the table of `reference/bar.md` or `reference/launcher.md`: a test fails
+without it.
 
 For UI changes, include a screenshot or short recording in the PR. If you
 add or remove a service or a window, update the architecture diagram

@@ -4,9 +4,10 @@ use serde::{Deserialize, Serialize};
 
 use super::modules::{
     apps::AppsModule, calculator::CalculatorModule, capture::CaptureModule,
-    clipboard::ClipboardModule, commands::CommandsModule, config::ConfigModule, mpris::MprisModule,
-    pass::PassModule, services::ServicesModule, shell::ShellConfig, sysinfo::SysInfoModule,
-    theme::ThemeModule, wallpaper::WallpaperConfig, web::WebConfig, workspaces::WorkspacesModule,
+    clipboard::ClipboardModule, commands::CommandsModule, config::ConfigModule, emoji::EmojiModule,
+    mpris::MprisModule, pass::PassModule, services::ServicesModule, shell::ShellConfig,
+    sysinfo::SysInfoModule, theme::ThemeModule, wallpaper::WallpaperConfig, web::WebConfig,
+    workspaces::WorkspacesModule,
 };
 use super::page::Module;
 
@@ -51,6 +52,7 @@ pub struct ModulesConfig {
     pub calculator: ModuleKeys<CalculatorModule>,
     pub clipboard: ModuleKeys<ClipboardModule>,
     pub pass: ModuleKeys<PassModule>,
+    pub emoji: ModuleKeys<EmojiModule>,
     pub capture: ModuleKeys<CaptureModule>,
     pub commands: ModuleKeys<CommandsModule>,
     pub config: ModuleKeys<ConfigModule>,

@@ -98,9 +98,9 @@ Module APIs. The design discussion is open now, and the code lands here:
       per-module config tables, the monitor a module is on, and a shape a
       post-1.0 plugin system (Lua, TypeScript or Rust, to be decided) can
       target unchanged.
-- [x] Launcher module API, with the same goals, plus `&mut self` and a real
+- [x] Launcher module API: a config table per module, `&mut self` and a real
       `Context`, so stateful modules drop their interior-mutability
-      workarounds and click and Enter take the same path.
+      workarounds, and one path for click and Enter.
 - [x] Port the built-in bar modules and launcher modules to the new APIs.
 - [ ] Rewrite the "Adding a bar module" and "Adding a launcher module" guides
       against the new APIs, and move them out of `developer/unstable/`.
@@ -108,7 +108,7 @@ Module APIs. The design discussion is open now, and the code lands here:
 Launcher quality:
 
 - [x] Fuzzy matching with ranking and match highlighting (`nucleo-matcher`)
-      to replace per-module `contains` filters.
+      to replace per-module `contains` filters, except the shell history.
 - [x] Render path: a virtual list (`VariableList`) instead of measure-all, and
       parse the query once per change instead of once per row.
 - [x] Unify the launcher and panel window registries so only one surface is

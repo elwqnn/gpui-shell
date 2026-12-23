@@ -56,6 +56,11 @@ notification has no timer and stays until you dismiss it.
 The popups close while the notification center is open. Do not disturb
 hides the popups, and the center still lists the new notifications.
 
+When a command to a service, a launch, a power action or an open fails, the
+shell posts one card, such as `Launch failed`, and the next failure replaces
+it. The card never has the command, the link or the error: start the shell
+with `RUST_LOG=warn` to see the reason in its log.
+
 Notification images (image data, or a PNG, JPEG, GIF, BMP, WebP or SVG file
 of at most 16 MiB) are copied to `notifications/` under the
 [cache directory](/gpui-shell/reference/configuration/#cache); other files

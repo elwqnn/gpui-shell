@@ -3,6 +3,7 @@
 
 pub mod battery;
 pub mod connection;
+pub mod failure;
 pub mod icons;
 pub mod identity;
 pub mod media;

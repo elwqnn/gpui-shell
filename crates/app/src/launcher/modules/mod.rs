@@ -6,6 +6,7 @@ pub mod capture;
 pub mod clipboard;
 pub mod commands;
 pub mod config;
+pub mod emoji;
 pub mod extension;
 pub mod mpris;
 pub mod pass;
@@ -21,7 +22,7 @@ use super::page::{Descriptor, Module};
 
 /// Every module, in the order of the home MODULES list. A new module is a
 /// directory here, a line below and its `ModulesConfig` field.
-pub static REGISTRY: [Descriptor; 15] = [
+pub static REGISTRY: [Descriptor; 16] = [
     apps::AppsModule::DESCRIPTOR,
     shell::ShellModule::DESCRIPTOR,
     web::WebSearchModule::DESCRIPTOR,
@@ -34,6 +35,7 @@ pub static REGISTRY: [Descriptor; 15] = [
     calculator::CalculatorModule::DESCRIPTOR,
     clipboard::ClipboardModule::DESCRIPTOR,
     pass::PassModule::DESCRIPTOR,
+    emoji::EmojiModule::DESCRIPTOR,
     capture::CaptureModule::DESCRIPTOR,
     commands::CommandsModule::DESCRIPTOR,
     config::ConfigModule::DESCRIPTOR,

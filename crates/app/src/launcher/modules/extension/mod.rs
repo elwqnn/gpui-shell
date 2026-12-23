@@ -186,18 +186,17 @@ impl ExtensionPage {
     }
 
     fn action(&self, action: &RowAction, cx: &Context<Self>) -> Action {
-        let start = |program: String, args: Vec<String>| {
-            Action::listener(action.title.clone(), cx, move |page: &mut Self, _, cx| {
-                page.start(&program, &args, cx)
-            })
-        };
+        let title = action.title.clone();
         match &action.effect {
-            // Not `Action::open`, which logs its target when it fails.
-            Effect::Open(link) => {
-                start("xdg-open".into(), vec![link.clone()]).icon(IconName::ExternalLink)
+            Effect::Open(link) => Action::open(link.clone()).title(title),
+            Effect::Copy(text) => Action::copy(text.clone()).title(title),
+            Effect::Run(program, args) => {
+                let (program, args) = (program.clone(), args.clone());
+                Action::listener(title, cx, move |page: &mut Self, _, cx| {
+                    page.start(&program, &args, cx)
+                })
+                .icon(IconName::Play)
             }
-            Effect::Copy(text) => Action::copy(text.clone()).title(action.title.clone()),
-            Effect::Run(program, args) => start(program.clone(), args.clone()).icon(IconName::Play),
         }
     }
 

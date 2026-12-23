@@ -200,9 +200,8 @@ impl TraySubscriber {
 
                     let value = zbus::zvariant::Value::I32(0).try_to_owned()?;
                     let timestamp = chrono::Local::now().timestamp_subsec_millis();
-                    menu_proxy
-                        .event(menu_id, "clicked", &value, timestamp)
-                        .await?;
+                    let click = menu_proxy.event(menu_id, "clicked", &value, timestamp);
+                    clicked(click.await)?;
 
                     // Refresh menu layout after click
                     self.refresh_menu(&menu_proxy, &item_name).await;
@@ -210,21 +209,18 @@ impl TraySubscriber {
             }
             TrayCommand::Activate { item_name } => {
                 debug!("Activating tray item {}", item_name);
-                item_proxy(&conn, &item_name).await?.activate(0, 0).await?;
+                let item = item_proxy(&conn, &item_name).await?;
+                clicked(item.activate(0, 0).await)?;
             }
             TrayCommand::SecondaryActivate { item_name } => {
                 debug!("Secondary-activating tray item {}", item_name);
-                item_proxy(&conn, &item_name)
-                    .await?
-                    .secondary_activate(0, 0)
-                    .await?;
+                let item = item_proxy(&conn, &item_name).await?;
+                optional(item.secondary_activate(0, 0).await);
             }
             TrayCommand::ContextMenu { item_name } => {
                 debug!("Context menu for tray item {}", item_name);
-                item_proxy(&conn, &item_name)
-                    .await?
-                    .context_menu(0, 0)
-                    .await?;
+                let item = item_proxy(&conn, &item_name).await?;
+                optional(item.context_menu(0, 0).await);
             }
             TrayCommand::AboutToShow { item_name, menu_id } => {
                 if !self.has_menu(&item_name) {
@@ -241,6 +237,26 @@ impl TraySubscriber {
         }
 
         Ok(())
+    }
+}
+
+/// An app can quit in the click that it got, so a lost reply is no failure.
+fn clicked(call: zbus::Result<()>) -> zbus::Result<()> {
+    use zbus::fdo::Error::{NameHasNoOwner, NoReply, ServiceUnknown};
+    let Err(err) = call else { return Ok(()) };
+    match err.clone().into() {
+        NoReply(_) | ServiceUnknown(_) | NameHasNoOwner(_) => {
+            debug!("The tray item went away in the click: {err}");
+            Ok(())
+        }
+        _ => Err(err),
+    }
+}
+
+/// Many apps do not have the method, so a click that does nothing is normal.
+fn optional(call: zbus::Result<()>) {
+    if let Err(err) = call {
+        debug!("The tray item did not take the click: {err}");
     }
 }
 
@@ -621,4 +637,30 @@ async fn run_listener(data: &Mutable<TrayData>, conn: &zbus::Connection) -> anyh
     }
 
     anyhow::bail!("tray event streams ended")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_app_that_quits_in_the_click_is_no_failure() {
+        let call = zbus::message::Message::method_call("/menu", "Event").unwrap();
+        let call = call.build(&()).unwrap();
+        let click = |error: &'static str| {
+            let name = zbus::names::ErrorName::from_static_str(error).unwrap();
+            clicked(Err(zbus::Error::MethodError(
+                name.into(),
+                None,
+                call.clone(),
+            )))
+        };
+        for gone in ["NoReply", "ServiceUnknown", "NameHasNoOwner"] {
+            let error = format!("org.freedesktop.DBus.Error.{gone}").leak();
+            assert!(click(error).is_ok(), "{gone}");
+        }
+        assert!(click("org.freedesktop.DBus.Error.UnknownMethod").is_err());
+        assert!(click("org.example.Refused").is_err());
+        assert!(clicked(Ok(())).is_ok());
+    }
 }

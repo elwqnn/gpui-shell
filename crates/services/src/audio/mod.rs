@@ -529,11 +529,13 @@ fn apply(
     Ok(())
 }
 
-/// Logs a default device that the server refused.
+/// Logs and reports a default device that the server refused, after the
+/// command ended.
 fn default_set(direction: &'static str) -> impl FnMut(bool) + 'static {
     move |success| {
         if !success {
             error!("PulseAudio refused the default {direction}");
+            crate::jobs::report("Audio");
         }
     }
 }

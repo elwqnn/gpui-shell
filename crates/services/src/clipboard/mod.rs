@@ -408,6 +408,11 @@ fn fnv1a(bytes: &[u8]) -> u64 {
     })
 }
 
+/// Copy with no window of the shell in focus, where gpui cannot.
+pub async fn copy_text(text: &str) -> anyhow::Result<()> {
+    wl_copy(&["--type", "text/plain;charset=utf-8"], text.as_bytes()).await
+}
+
 async fn wl_paste(args: &[&str]) -> anyhow::Result<Vec<u8>> {
     // Not `process::output`: a source that never writes would hang it, and
     // `kill_on_drop` ends it with the run.

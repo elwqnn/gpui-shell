@@ -7,8 +7,9 @@ use std::future::Future;
 use futures_signals::signal::{Mutable, MutableSignalCloned, Signal};
 use futures_util::stream::BoxStream;
 use futures_util::{Stream, StreamExt};
+use tracing::debug;
 
-use crate::{JobQueue, Lifecycle, RunToken};
+use crate::{JobQueue, Lifecycle, RunToken, ServiceMode};
 
 #[derive(Debug, Clone)]
 pub struct ServiceCore<D, C> {
@@ -47,7 +48,13 @@ impl<D: Clone, C> ServiceCore<D, C> {
 }
 
 impl<D, C: Clone + Debug + Send + Sync + 'static> ServiceCore<D, C> {
+    /// Queue `command`. The user turned an `off` service off, so a command for
+    /// it is dropped, and is no failure.
     pub fn dispatch(&self, command: C) {
+        if self.lifecycle.mode() == ServiceMode::Off && self.lifecycle.is_stopped() {
+            debug!(?command, "the service is off, command dropped");
+            return;
+        }
         self.jobs.send(command);
     }
 
@@ -157,6 +164,24 @@ mod tests {
     use futures_util::FutureExt;
 
     use super::*;
+
+    #[test]
+    fn only_a_command_for_a_service_that_is_off_is_dropped() {
+        let mut failures = crate::jobs::failures();
+        let core = ServiceCore::<(), u8>::with_jobs(JobQueue::new("off-test"));
+        let mut reports = |mode| {
+            core.lifecycle.set_mode(mode);
+            core.dispatch(1);
+            std::iter::from_fn(|| failures.try_recv().ok())
+                .filter(|what| *what == "off-test")
+                .count()
+        };
+        assert_eq!(reports(ServiceMode::Off), 0);
+        assert_eq!(reports(ServiceMode::Eager), 1, "stopped");
+        // Started by hand, then failed.
+        core.lifecycle.begin().error("gone");
+        assert_eq!(reports(ServiceMode::Off), 1, "failed");
+    }
 
     #[test]
     fn an_equal_write_does_not_notify() {
