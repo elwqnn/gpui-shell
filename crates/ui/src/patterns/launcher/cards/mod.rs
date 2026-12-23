@@ -51,7 +51,7 @@ const PADDING_COMPACT: Pixels = px(12.);
 const PLATE_COMPACT: Pixels = px(72.);
 
 /// The narrowest card that holds each compact form.
-const NARROWEST: Pixels = px(245.);
+const NARROWEST: Pixels = px(255.);
 
 /// The form that a card takes for its width.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -304,7 +304,7 @@ mod tests {
         }
     }
 
-    const WIDTHS: [(f32, bool); 3] = [(352., false), (262., true), (245., true)];
+    const WIDTHS: [(f32, bool); 3] = [(352., false), (262., true), (255., true)];
 
     #[gpui::test]
     fn the_clock_fits_its_card(cx: &mut TestAppContext) {
@@ -546,7 +546,7 @@ mod tests {
             (352., false, "3h 10m remaining · limit 80%"),
             (262., true, "10h 10m remaining"),
             // The test font is wider than the real one.
-            (245., true, "3h 10m to full"),
+            (255., true, "3h 10m to full"),
         ] {
             // The first card has room to spare, so it cuts nothing.
             let [whole, texts] = [800., width].map(|width| {
@@ -689,7 +689,7 @@ mod tests {
 
     #[test]
     fn a_narrow_launcher_shows_fewer_cards() {
-        for (window, count) in [(1100., 4), (800., 3), (560., 2), (500., 1), (1., 1)] {
+        for (window, count) in [(1100., 4), (820., 3), (560., 2), (500., 1), (1., 1)] {
             assert_eq!(cards_that_fit(px(window)), count, "{window} px");
         }
     }

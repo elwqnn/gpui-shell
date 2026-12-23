@@ -105,7 +105,7 @@ impl RenderOnce for NowPlayingCard {
                     .child(
                         v_flex()
                             .debug_selector(|| "now-playing-text".into())
-                            // At 245 px the title needs a part of the padding.
+                            // The narrowest card is short of room for its title.
                             .when(track.is_none() && self.face.compact, |el| {
                                 el.mr(-Spacing::Medium.pixels())
                             })
