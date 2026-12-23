@@ -4,9 +4,8 @@ description: Write a bar module against the current, unstable Rust API.
 ---
 
 > **Temporary guide.** This describes the bar module API as it is today. It
-> will change: [#TBD](https://github.com/andre-brandao/gpui-shell/issues)
-> tracks stabilizing it ahead of a plugin system. Until then, modules live
-> in-tree and are written in Rust.
+> will change before a plugin system can target it. Until then, bar modules
+> live in-tree and are written in Rust.
 
 We'll build an `Uptime` module that shows how long the machine has been up,
 with a configurable prefix:
@@ -120,16 +119,12 @@ impl BarWidget for Uptime {
         Chrome::CLOCK
     }
 
-    fn render_horizontal(
-        &mut self,
-        ctx: &BarCtx,
-        _window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+    fn render(&mut self, ctx: &BarCtx, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let prefix = &cx.config().bar.modules.uptime.prefix;
         parts::value(ctx, format!("{prefix} {}", self.label()), ctx.ink.text).into_any_element()
     }
 
+    // Leave it out when both orientations look the same.
     fn render_vertical(
         &mut self,
         ctx: &BarCtx,
@@ -222,10 +217,12 @@ Config hot-reloads, so you can try both orientations by changing
 
 Before the PR:
 
-- Give every config field a doc comment. You don't need to edit
-  `reference/bar.md`: the Claude Docs workflow (`claude-docs.yml`) updates
-  the reference pages from changed `config.rs` files when `dev` merges into
-  `main`. Keep the config in a file named `config.rs` so it's picked up.
+- Add a row for the module to the table in `reference/bar.md`: the test
+  `the_bar_table_lists_every_widget` fails without it.
+- Give every config field a doc comment, and keep the config in a file named
+  `config.rs`. On a pull request to `main`, the Claude Docs workflow
+  (`claude-docs.yml`) updates the reference pages from the changed
+  `config.rs` files.
 - Add a story in `crates/story` if the module has states worth looking at
   (empty, error, long text). Draw it with the same `parts` and `Chrome` on
   `bar_states::spec(cx)`, with fixture data only; see "Stories follow the

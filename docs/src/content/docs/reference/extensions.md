@@ -142,7 +142,7 @@ ln -s "$PWD/examples/extensions/projects" ~/.config/gpuishell/extensions/
 It starts no git process, because the configuration of a repository can hold a command for git to run, and git reads some files of a repository with no limit. This has effects:
 
 - It does not show if a repository has changes.
-- The branch comes from `.git/HEAD`. The remote is the `url` of `origin` in `.git/config`. The example reads no `include` and no `insteadOf`.
+- The branch comes from `.git/HEAD`. The remote is the `url` of `origin` in `.git/config`. The example reads no `include` and no `insteadOf`. A `.git/config` that is a link or is longer than 64 KiB gives no **Open Remote**.
 - A linked worktree has no **Open Remote**, because its remote is in the folder of another repository.
 
 It removes the user and the password from the link of a remote. It skips each path with a character that is not printable, such as a newline or a no-break space, and each folder with a name of spaces only.

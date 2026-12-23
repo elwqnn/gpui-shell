@@ -63,7 +63,8 @@ def git_file(repository, name, limit):
 
 def branch(head):
     name = head.removeprefix("ref: refs/heads/")
-    return name if name != head else head[:8]
+    # The output of the program has a limit of 1 MiB for all rows.
+    return name[:200] if name != head else head[:8]
 
 
 def origin(config):
