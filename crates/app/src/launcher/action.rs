@@ -197,63 +197,75 @@ impl Action {
 /// How long an action waits for its second press.
 pub(super) const CONFIRM_FOR: Duration = Duration::from_secs(3);
 
-/// The one action that waits for its second press, known by its item and
-/// title, since a page can rebuild its actions between the two presses.
-#[derive(Default)]
-pub(super) struct Confirmation(Option<Waiting>);
-
-struct Waiting {
-    item: Option<SharedString>,
-    title: SharedString,
-    /// The key of the first press while it is still down: its repeats are not
-    /// a second press.
-    held: Option<String>,
+/// What a press of an action does.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Press {
+    Run,
+    /// The action now waits for its second press.
+    Ask,
+    /// A repeat of a held key.
+    Ignore,
 }
 
-impl Confirmation {
-    fn waits(&self, item: Option<&SharedString>, action: &Action) -> Option<&Waiting> {
-        self.0
-            .as_ref()
-            .filter(|w| action.confirm && w.item.as_ref() == item && w.title == action.title)
-    }
+/// Decides which presses run an action. A held key presses once: its repeats
+/// would act on the rows that move up, or confirm by themselves.
+#[derive(Default)]
+pub(super) struct Presses {
+    /// The last key that went down, until it goes up.
+    key: Option<String>,
+    /// That key already pressed an action.
+    spent: bool,
+    /// The item and the title of the action that waits for its second press,
+    /// since a page can rebuild its actions between the two.
+    waiting: Option<(Option<SharedString>, SharedString)>,
+}
 
-    /// Whether this press runs `action`; if not, it waits for another one.
-    /// `key` is what pressed it, `None` for a click.
-    pub fn press(
-        &mut self,
-        item: Option<&SharedString>,
-        action: &Action,
-        key: Option<&str>,
-    ) -> bool {
-        let runs = !action.confirm
-            || self
-                .waits(item, action)
-                .is_some_and(|waiting| waiting.held.is_none());
-        self.0 = (!runs).then(|| Waiting {
-            item: item.cloned(),
-            title: action.title.clone(),
-            held: key.map(str::to_string),
-        });
-        runs
-    }
-
-    pub fn release(&mut self, key: &str) {
-        if let Some(waiting) = &mut self.0
-            && waiting.held.as_deref() == Some(key)
-        {
-            waiting.held = None;
+impl Presses {
+    pub fn key_down(&mut self, key: &str) {
+        if self.key.as_deref() != Some(key) {
+            self.key = Some(key.to_string());
+            self.spent = false;
         }
     }
 
+    pub fn key_up(&mut self, key: &str) {
+        if self.key.as_deref() == Some(key) {
+            self.key = None;
+            self.spent = false;
+        }
+    }
+
+    pub fn press(&mut self, item: Option<&SharedString>, action: &Action, by_key: bool) -> Press {
+        if by_key && std::mem::replace(&mut self.spent, true) {
+            return Press::Ignore;
+        }
+        if !action.confirm || self.waits(item, action) {
+            self.waiting = None;
+            return Press::Run;
+        }
+        self.waiting = Some((item.cloned(), action.title.clone()));
+        Press::Ask
+    }
+
+    /// Drop the action that waits.
     pub fn reset(&mut self) {
-        self.0 = None;
+        self.waiting = None;
     }
 
     pub fn title(&self, item: Option<&SharedString>, action: &Action) -> SharedString {
-        match self.waits(item, action) {
-            Some(_) => "Confirm".into(),
-            None => action.title.clone(),
+        if self.waits(item, action) {
+            "Confirm".into()
+        } else {
+            action.title.clone()
         }
+    }
+
+    fn waits(&self, item: Option<&SharedString>, action: &Action) -> bool {
+        action.confirm
+            && self
+                .waiting
+                .as_ref()
+                .is_some_and(|(of, title)| of.as_ref() == item && *title == action.title)
     }
 }
 
@@ -321,36 +333,47 @@ mod tests {
 
     #[test]
     fn only_the_second_press_runs() {
-        let (mut confirmation, item) = (Confirmation::default(), Some("power".into()));
+        let (mut presses, item) = (Presses::default(), Some("power".into()));
         let item = item.as_ref();
-        assert_eq!(confirmation.title(item, &reboot()), "Reboot");
-        assert!(!confirmation.press(item, &reboot(), None));
-        assert_eq!(confirmation.title(item, &reboot()), "Confirm");
-        assert!(confirmation.press(item, &reboot(), None));
-        assert_eq!(confirmation.title(item, &reboot()), "Reboot");
+        assert_eq!(presses.title(item, &reboot()), "Reboot");
+        assert_eq!(presses.press(item, &reboot(), false), Press::Ask);
+        assert_eq!(presses.title(item, &reboot()), "Confirm");
+        assert_eq!(presses.press(item, &reboot(), false), Press::Run);
+        assert_eq!(presses.title(item, &reboot()), "Reboot");
     }
 
     #[test]
     fn a_held_key_is_one_press() {
-        let mut confirmation = Confirmation::default();
-        for _ in 0..3 {
-            assert!(!confirmation.press(None, &reboot(), Some("enter")));
-        }
-        confirmation.release("t");
-        assert!(!confirmation.press(None, &reboot(), Some("enter")));
-        confirmation.release("enter");
-        assert!(confirmation.press(None, &reboot(), Some("enter")));
+        let mut presses = Presses::default();
+        let copy = Action::new("Copy", |_, _| Outcome::Close);
+        let key = |presses: &mut Presses, action: &Action| {
+            presses.key_down("enter");
+            presses.press(None, action, true)
+        };
+        assert_eq!(key(&mut presses, &copy), Press::Run);
+        assert_eq!(key(&mut presses, &copy), Press::Ignore);
+        presses.key_up("t");
+        assert_eq!(key(&mut presses, &copy), Press::Ignore);
+        presses.key_up("enter");
+        assert_eq!(key(&mut presses, &reboot()), Press::Ask);
+        assert_eq!(key(&mut presses, &reboot()), Press::Ignore);
+        // A click and another key are presses of their own.
+        assert_eq!(presses.press(None, &copy, false), Press::Run);
+        presses.key_down("x");
+        assert_eq!(presses.press(None, &copy, true), Press::Run);
     }
 
     #[test]
     fn another_action_or_item_does_not_confirm() {
-        let mut confirmation = Confirmation::default();
+        let mut presses = Presses::default();
         let other = Some("other".into());
-        assert!(!confirmation.press(None, &reboot(), None));
-        assert!(!confirmation.press(other.as_ref(), &reboot(), None));
-        assert!(!confirmation.press(None, &reboot().title("Power Off"), None));
-        assert!(!confirmation.press(None, &reboot(), None));
-        assert!(confirmation.press(None, &Action::new("Copy", |_, _| Outcome::Close), None));
-        assert!(!confirmation.press(None, &reboot(), None));
+        let copy = Action::new("Copy", |_, _| Outcome::Close);
+        assert_eq!(presses.press(None, &reboot(), false), Press::Ask);
+        assert_eq!(presses.press(other.as_ref(), &reboot(), false), Press::Ask);
+        let off = reboot().title("Power Off");
+        assert_eq!(presses.press(None, &off, false), Press::Ask);
+        assert_eq!(presses.press(None, &reboot(), false), Press::Ask);
+        assert_eq!(presses.press(None, &copy, false), Press::Run);
+        assert_eq!(presses.press(None, &reboot(), false), Press::Ask);
     }
 }

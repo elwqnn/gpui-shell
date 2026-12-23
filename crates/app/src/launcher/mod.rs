@@ -25,7 +25,7 @@ use ui::{
     VariableListScrollHandle, motion, step_selection, text_field,
 };
 
-use self::action::{Action, ActionPanel, CONFIRM_FOR, Confirmation, Outcome};
+use self::action::{Action, ActionPanel, CONFIRM_FOR, Outcome, Press, Presses};
 use self::content::{Content, EmptyView, Inspector, Item, Lead, List, Meta, Section};
 use self::matcher::Ranker;
 use self::modules::{REGISTRY, apps};
@@ -121,19 +121,17 @@ pub struct Launcher {
     cascade: usize,
     /// When the current body's rows first drew.
     cascade_since: Option<Instant>,
-    confirmation: Confirmation,
+    presses: Presses,
     /// Drops the timer of an earlier first press.
     confirm_timer: Latest,
-    last_key: String,
-    /// The last place the pointer was seen while the shield is up.
+    /// The last place the pointer was seen.
     pointer: Option<Point<Pixels>>,
-    /// Keeps the hover off the rows under a pointer that rests where the
-    /// launcher opened, so only the selected row looks selected.
-    shield: bool,
 }
 
 impl Launcher {
-    fn new(start: Option<Start>, cx: &mut Context<Self>) -> Self {
+    fn new(start: Option<Start>, window: &Window, cx: &mut Context<Self>) -> Self {
+        // Only the selected row looks selected until the pointer moves.
+        motion::hold_hover(window, cx);
         let config = &Config::global(cx).launcher.modules;
         let metas: Vec<ModuleMeta> = REGISTRY.iter().map(|d| d.meta(config)).collect();
         let route = Route {
@@ -146,12 +144,8 @@ impl Launcher {
         let this = cx.weak_entity();
         // Ahead of the text keys, so an item's alt-left or ctrl-x still runs.
         let shortcuts = cx.intercept_keystrokes(move |event, window, cx| {
-            this.update(cx, |this, cx| {
-                this.last_key.clone_from(&event.keystroke.key);
-                // gpui itself drops the hover from a key press to the next move.
-                this.lower_shield(cx);
-            })
-            .ok();
+            this.update(cx, |this, _| this.presses.key_down(&event.keystroke.key))
+                .ok();
             let m = event.keystroke.modifiers;
             if !(m.control || m.alt || m.platform)
                 || crate::keybinds::shell_binds(
@@ -201,11 +195,9 @@ impl Launcher {
             cascade: 0,
             cascade_since: None,
             fit: Default::default(),
-            confirmation: Confirmation::default(),
+            presses: Presses::default(),
             confirm_timer: Latest::new(),
-            last_key: String::new(),
             pointer: None,
-            shield: true,
         };
         if let Some(start) = start {
             launcher.apply(start, cx);
@@ -549,19 +541,18 @@ impl Launcher {
     }
 
     fn run(&mut self, action: &Action, window: &mut Window, cx: &mut Context<Self>) {
-        let key = window
-            .last_input_was_keyboard()
-            .then(|| self.last_key.clone());
         let item = self.selected_item().map(|item| item.id.clone());
-        if !self
-            .confirmation
-            .press(item.as_ref(), action, key.as_deref())
-        {
+        let by_key = window.last_input_was_keyboard();
+        let press = self.presses.press(item.as_ref(), action, by_key);
+        if press == Press::Ignore {
+            return;
+        }
+        if press == Press::Ask {
             let this = cx.weak_entity();
             let timer = cx.background_executor().timer(CONFIRM_FOR);
             crate::task::spawn_latest(cx, &self.confirm_timer, timer, move |_, cx| {
                 this.update(cx, |this, cx| {
-                    this.confirmation.reset();
+                    this.presses.reset();
                     cx.notify();
                 })
                 .ok();
@@ -577,7 +568,7 @@ impl Launcher {
     /// What `action` of the selected item is called now.
     fn action_title(&self, action: &Action) -> SharedString {
         let item = self.selected_item().map(|item| &item.id);
-        self.confirmation.title(item, action)
+        self.presses.title(item, action)
     }
 
     fn apply_outcome(&mut self, outcome: Outcome, window: &mut Window, cx: &mut Context<Self>) {
@@ -756,7 +747,7 @@ impl Launcher {
     }
 
     fn cancel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.confirmation.reset();
+        self.presses.reset();
         if self.menu.take().is_some() {
             cx.notify();
         } else if !self.input.read(cx).value().is_empty() {
@@ -1126,6 +1117,7 @@ impl Launcher {
             };
             let entry = div()
                 .id(("launcher-entry", entry_ix))
+                .debug_selector(|| format!("launcher-entry-{entry_ix}"))
                 .on_mouse_down(
                     MouseButton::Right,
                     cx.listener(move |this, _, _, cx| {
@@ -1249,28 +1241,6 @@ impl Launcher {
         render_inspector(&inspector, menu, Some(on_related), window, cx)
     }
 
-    fn lower_shield(&mut self, cx: &mut Context<Self>) {
-        if std::mem::take(&mut self.shield) {
-            cx.notify();
-        }
-    }
-
-    fn render_shield(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        div()
-            .id("launcher-shield")
-            .absolute()
-            .inset_0()
-            .block_mouse_except_scroll()
-            // A pointer that enters reports a move at the place where it rests.
-            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {
-                let last = this.pointer.replace(event.position);
-                if last.is_some_and(|last| last != event.position) {
-                    this.lower_shield(cx);
-                }
-            }))
-            .on_any_mouse_down(cx.listener(|this, _, _, cx| this.lower_shield(cx)))
-    }
-
     fn render_act(&self, cx: &mut Context<Self>) -> ActionBar {
         let back = cx.listener(|this, _: &(), window, cx| this.cancel(window, cx));
         let bar =
@@ -1383,7 +1353,14 @@ impl Render for Launcher {
             .track_focus(&self.focus_handle)
             .key_context("Launcher")
             .capture_key_up(cx.listener(|this, event: &KeyUpEvent, _, _| {
-                this.confirmation.release(&event.keystroke.key);
+                this.presses.key_up(&event.keystroke.key);
+            }))
+            // A pointer that rests reports a move too, at the place where it is.
+            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
+                let last = this.pointer.replace(event.position);
+                if last.is_some_and(|last| last != event.position) {
+                    motion::release_hover(window, cx);
+                }
             }))
             .on_action(cx.listener(|this, _: &Cancel, window, cx| this.cancel(window, cx)))
             .on_action(cx.listener(|this, _: &Confirm, window, cx| {
@@ -1429,7 +1406,6 @@ impl Render for Launcher {
                     .inspector(inspector)
                     .act(act),
             )
-            .when(self.shield, |el| el.child(self.render_shield(cx)))
     }
 }
 
@@ -1540,80 +1516,120 @@ fn show(start: Option<Start>, cx: &mut App) {
         )),
         exclusive_zone: None,
     };
-    ShellWindows::open(cx, kind, None, placement, move |_, cx| {
-        cx.new(|cx| Launcher::new(start, cx))
+    ShellWindows::open(cx, kind, None, placement, move |window, cx| {
+        cx.new(|cx| Launcher::new(start, window, cx))
     })
     .detach();
 }
 
 #[cfg(test)]
 mod tests {
-    use std::cell::Cell;
+    use std::cell::RefCell;
 
-    use gpui::{Empty, TestAppContext, VisualTestContext};
+    use gpui::{KeyUpEvent, Keystroke, Modifiers, TestAppContext, VisualTestContext};
 
     use super::*;
     use crate::launcher::page::LauncherPage;
 
-    /// One item whose only action asks for a confirmation and counts its runs.
-    struct Asks(Rc<Cell<usize>>);
+    /// Rows whose first action asks for a confirmation, with a log of what ran.
+    struct Rows(Log);
 
-    impl LauncherPage for Asks {
+    type Log = Rc<RefCell<Vec<String>>>;
+
+    impl LauncherPage for Rows {
         fn content(&mut self, _query: &str, _cx: &mut Context<Self>) -> Content {
-            let runs = self.0.clone();
-            let action = Action::new("Reboot", move |_, _| {
-                runs.set(runs.get() + 1);
-                Outcome::Stay
-            });
-            List::new().item(Item::new("reboot", "Reboot").action(action.confirm()))
+            let action = |title: &'static str, row: &'static str| {
+                let log = self.0.clone();
+                Action::new(title, move |_, _| {
+                    log.borrow_mut().push(format!("{title} {row}"));
+                    Outcome::Stay
+                })
+            };
+            List::new().section(
+                Section::new("Rows").items(["one", "two", "three"].map(|row| {
+                    Item::new(row, row)
+                        .action(action("End", row).confirm())
+                        .action(action("Close", row))
+                })),
+            )
         }
+    }
+
+    fn open(cx: &mut TestAppContext) -> (Entity<Launcher>, Log, &mut VisualTestContext) {
+        crate::windows::tests::init(cx);
+        let log = Log::default();
+        let page = cx.new(|_| Rows(log.clone()));
+        let (launcher, cx) = cx.add_window_view(|window, cx| {
+            let mut launcher = Launcher::new(Some(Start::Input("?".into())), window, cx);
+            launcher.push(Page::new(page), None, cx);
+            launcher
+        });
+        cx.run_until_parked();
+        (launcher, log, cx)
+    }
+
+    fn title(launcher: &Entity<Launcher>, cx: &VisualTestContext) -> String {
+        launcher.read_with(cx, |this, _| {
+            let action = this.current_actions().and_then(|actions| actions.get(0));
+            this.action_title(action.unwrap()).to_string()
+        })
+    }
+
+    fn release(key: &'static str, cx: &mut VisualTestContext) {
+        let keystroke = Keystroke::parse(key).unwrap();
+        cx.simulate_event(KeyUpEvent { keystroke });
     }
 
     #[gpui::test]
     fn an_action_that_asks_runs_on_the_second_enter(cx: &mut TestAppContext) {
-        let runs = Rc::new(Cell::new(0));
-        cx.update(|cx| cx.set_global(Config::default()));
-        let page = cx.new(|_| Asks(runs.clone()));
-        let launcher = cx.new(|cx| {
-            let mut launcher = Launcher::new(Some(Start::Input("?".into())), cx);
-            launcher.push(Page::new(page), None, cx);
-            launcher
-        });
-        let (_, cx) = cx.add_window_view(|_, _| Empty);
-        let state = |cx: &mut VisualTestContext| {
-            launcher.read_with(cx, |this, _| {
-                let item = this.selected_item().unwrap();
-                (
-                    this.action_title(item.actions.get(0).unwrap()).to_string(),
-                    runs.get(),
-                )
-            })
-        };
+        let (launcher, log, cx) = open(cx);
         let enter = |cx: &mut VisualTestContext| {
-            cx.update(|window, cx| {
-                launcher.update(cx, |this, cx| this.navigate(NavKey::Enter, window, cx));
-            });
+            cx.simulate_keystrokes("enter");
+            release("enter", cx);
         };
 
         enter(cx);
-        assert_eq!(state(cx), ("Confirm".to_string(), 0));
+        assert_eq!(title(&launcher, cx), "Confirm");
+        assert!(log.borrow().is_empty());
         enter(cx);
-        assert_eq!(state(cx), ("Reboot".to_string(), 1));
+        assert_eq!(title(&launcher, cx), "End");
+        assert_eq!(*log.borrow(), ["End one"]);
 
         enter(cx);
         cx.executor().advance_clock(CONFIRM_FOR);
         cx.run_until_parked();
-        assert_eq!(state(cx), ("Reboot".to_string(), 1));
+        assert_eq!(title(&launcher, cx), "End");
         enter(cx);
-        assert_eq!(state(cx), ("Confirm".to_string(), 1));
+        assert_eq!(title(&launcher, cx), "Confirm");
+        cx.simulate_keystrokes("tab escape");
+        assert_eq!(title(&launcher, cx), "End");
+        assert_eq!(*log.borrow(), ["End one"]);
+    }
 
-        cx.update(|window, cx| {
-            launcher.update(cx, |this, cx| {
-                this.toggle_menu(cx);
-                this.cancel(window, cx);
-            });
+    #[gpui::test]
+    fn a_held_key_runs_one_action(cx: &mut TestAppContext) {
+        let (_, log, cx) = open(cx);
+        cx.simulate_keystrokes("shift-enter shift-enter shift-enter");
+        assert_eq!(*log.borrow(), ["Close one"]);
+        release("shift-enter", cx);
+        cx.simulate_keystrokes("shift-enter");
+        assert_eq!(*log.borrow(), ["Close one", "Close one"]);
+    }
+
+    #[gpui::test]
+    fn a_click_reaches_a_row_before_the_pointer_moves(cx: &mut TestAppContext) {
+        let (launcher, _, cx) = open(cx);
+        let row = cx.debug_bounds("launcher-entry-1").unwrap().center();
+        cx.simulate_click(row, Modifiers::none());
+        launcher.read_with(cx, |this, _| assert_eq!(this.selected, 1));
+        assert_eq!(title(&launcher, cx), "Confirm");
+
+        let row = cx.debug_bounds("launcher-entry-2").unwrap().center();
+        cx.simulate_mouse_down(row, MouseButton::Right, Modifiers::none());
+        launcher.read_with(cx, |this, _| {
+            assert_eq!(this.selected, 2);
+            assert!(this.menu.is_some());
         });
-        assert_eq!(state(cx), ("Reboot".to_string(), 1));
     }
 
     #[test]
