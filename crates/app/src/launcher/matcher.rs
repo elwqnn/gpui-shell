@@ -11,6 +11,9 @@ use super::content::{Item, Section};
 /// matches of about the same quality.
 pub const USED_BONUS: u32 = 8;
 
+/// What a title that is the search gains: more than any match can score.
+const EQUAL: u32 = 1 << 24;
+
 pub struct Ranked {
     pub index: usize,
     pub score: u32,
@@ -30,6 +33,8 @@ impl Ranked {
 }
 
 pub struct Ranker {
+    /// See [`List::by_name`](super::content::List::by_name).
+    pub by_name: bool,
     matcher: Matcher,
     buf: Vec<char>,
     indices: Vec<u32>,
@@ -38,6 +43,7 @@ pub struct Ranker {
 impl Default for Ranker {
     fn default() -> Self {
         Self {
+            by_name: false,
             matcher: Matcher::new(Config::DEFAULT),
             buf: Vec::new(),
             indices: Vec::new(),
@@ -67,7 +73,7 @@ impl Ranker {
                 (ix, rows)
             })
             .collect();
-        if by_score {
+        if by_score || self.by_name {
             ranked.sort_by_key(|(ix, rows)| {
                 std::cmp::Reverse(section_score(&sections[*ix], rows.first()))
             });
@@ -75,8 +81,8 @@ impl Ranker {
         ranked
     }
 
-    /// Matching items, best first; ties keep the module's order. The title
-    /// also matches by the starts of its words, the subtitle and keywords only
+    /// Matching items, best first; ties keep the module's order. A title that
+    /// is the query leads. The title also matches by the starts of its words, the subtitle and keywords only
     /// as written.
     pub fn rank(&mut self, query: &str, items: &[Item]) -> Vec<Ranked> {
         let query = query.trim();
@@ -93,12 +99,28 @@ impl Ranker {
             .filter_map(|(index, item)| {
                 let mut found = self.find(query, &fuzzy, &written, item)?;
                 found.index = index;
-                found.score += item.bonus;
+                found.score += item.bonus + self.equal(query, item);
                 Some(found)
             })
             .collect();
         ranked.sort_by_key(|found| std::cmp::Reverse(found.score));
         ranked
+    }
+
+    fn equal(&self, query: &str, item: &Item) -> u32 {
+        let ascii = query.is_ascii();
+        let is_query = |name: &str| {
+            let query = query.chars().map(|letter| fold(letter, ascii));
+            name.chars().map(|letter| fold(letter, ascii)).eq(query)
+        };
+        let keywords = item.keywords.as_deref().filter(|_| self.by_name);
+        if is_query(&item.title) {
+            EQUAL
+        } else if keywords.is_some_and(|names| names.split_whitespace().any(is_query)) {
+            EQUAL / 2
+        } else {
+            0
+        }
     }
 
     /// The best match of the title, the subtitle and the keywords. A title that
@@ -157,7 +179,7 @@ fn section_score(section: &Section, best: Option<&Ranked>) -> u32 {
     match section {
         _ if section.alone_from.is_some() => 0,
         _ if section.exact => u32::MAX,
-        _ if section.text => best / 2,
+        _ if section.text => best % EQUAL / 2,
         _ => best,
     }
 }
@@ -464,6 +486,55 @@ mod tests {
             .text()
             .item(Item::new("c", "move the files to the old disk"));
         assert_eq!(first("files", &[apps(), clips]).0, "Applications");
+    }
+
+    #[test]
+    fn a_title_that_is_the_search_leads() {
+        let apps = Section::new("Applications").items([
+            Item::new("a", "Files Backup").bonus(USED_BONUS),
+            Item::new("b", "Disks").keywords("files"),
+            Item::new("c", "Files"),
+        ]);
+        let windows = Section::new("Windows").item(Item::new("w", "files"));
+        let clips = Section::new("Clipboard")
+            .text()
+            .item(Item::new("d", "files"));
+        assert_eq!(
+            titles(&mut Ranker::default(), "FILES", &apps.items)[0],
+            "Files"
+        );
+        assert_eq!(
+            first("files", &[clips.clone(), apps.clone()]),
+            ("Applications".into(), "Files".into())
+        );
+        let unnamed = Section::new("Applications").items(apps.items[..2].to_vec());
+        assert_eq!(first("files", &[unnamed.clone(), windows]).0, "Windows");
+        assert_eq!(first("files", &[clips, unnamed]).0, "Applications");
+    }
+
+    #[test]
+    fn a_whole_keyword_counts_only_in_a_list_by_name() {
+        let sections = [
+            Section::new("Hearts").item(Item::new("a", "on fire").keywords("heart_on_fire")),
+            Section::new("Nature").items([
+                Item::new("b", "flame").keywords("hot fire"),
+                Item::new("c", "Fire"),
+            ]),
+        ];
+        let order = |by_name| -> Vec<&str> {
+            let mut ranker = Ranker {
+                by_name,
+                ..Ranker::default()
+            };
+            let ranked = ranker.rank_sections("fire", &sections, true, false);
+            let rows = ranked.iter().flat_map(|(ix, rows)| {
+                rows.iter()
+                    .map(|row| sections[*ix].items[row.index].id.as_ref())
+            });
+            rows.collect()
+        };
+        assert_eq!(order(false), ["a", "c", "b"]);
+        assert_eq!(order(true), ["c", "b", "a"]);
     }
 
     #[test]

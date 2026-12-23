@@ -471,6 +471,7 @@ impl Launcher {
         };
         let columns = if body.grid { GRID_COLUMNS } else { 1 };
 
+        self.ranker.by_name = body.by_name;
         let ranked =
             self.ranker
                 .rank_sections(&query, &body.sections, body.filtering, self.at_home());
