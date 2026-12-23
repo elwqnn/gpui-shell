@@ -8,7 +8,7 @@ use std::time::Duration;
 use gpui::{App, AppContext, ClipboardItem, Context, Keystroke, SharedString, Window};
 use ui::IconName;
 
-use super::page::{LauncherPage, Module, ModuleId, Page};
+use super::page::{LauncherPage, Module, Page};
 
 /// Where the launcher goes after an action.
 pub enum Outcome {
@@ -23,12 +23,12 @@ pub enum Outcome {
     /// Replace the whole input, prefix included. Leaves pushed pages first.
     SetQuery(String),
     /// Scope to a module with this query, whatever its prefix is now.
-    Open(ModuleId, String),
+    Open(SharedString, String),
 }
 
 impl Outcome {
     pub fn open<M: Module>(query: impl Into<String>) -> Self {
-        Outcome::Open(M::DESCRIPTOR.id, query.into())
+        Outcome::Open(M::DESCRIPTOR.id.into(), query.into())
     }
 
     pub fn push<P: LauncherPage>(page: gpui::Entity<P>) -> Self {
@@ -52,6 +52,7 @@ pub struct Action {
     pub(super) shortcut: Option<Keystroke>,
     pub(super) destructive: bool,
     pub(super) confirm: bool,
+    pub(super) repeats: bool,
     pub(super) handler: Handler,
 }
 
@@ -66,6 +67,7 @@ impl Action {
             shortcut: None,
             destructive: false,
             confirm: false,
+            repeats: false,
             handler: Rc::new(handler),
         }
     }
@@ -140,9 +142,14 @@ impl Action {
     /// Ask for a second press: the first one changes the title to "Confirm"
     /// for [`CONFIRM_FOR`]. The title tells the action from the others of its
     /// item, so no two may share one.
-    #[allow(dead_code, reason = "the session commands and Clear History use it")]
     pub fn confirm(mut self) -> Self {
         self.confirm = true;
+        self
+    }
+
+    /// Run again while its key is held, for a step such as "Volume Up".
+    pub fn repeats(mut self) -> Self {
+        self.repeats = true;
         self
     }
 
@@ -207,43 +214,52 @@ pub(super) enum Press {
     Ignore,
 }
 
-/// Decides which presses run an action. A held key presses once: its repeats
-/// would act on the rows that move up, or confirm by themselves.
+/// An action by its item and its title, since a page can rebuild its actions
+/// between two presses.
+type Pressed = (Option<SharedString>, SharedString);
+
+/// Decides which presses run an action. A held key presses once, unless its
+/// action repeats: it would act on the rows that move up, or confirm by itself.
 #[derive(Default)]
 pub(super) struct Presses {
     /// The last key that went down, until it goes up.
     key: Option<String>,
-    /// That key already pressed an action.
-    spent: bool,
-    /// The item and the title of the action that waits for its second press,
-    /// since a page can rebuild its actions between the two.
-    waiting: Option<(Option<SharedString>, SharedString)>,
+    /// The action that key already pressed.
+    spent: Option<Pressed>,
+    /// The action that waits for its second press.
+    waiting: Option<Pressed>,
 }
 
 impl Presses {
     pub fn key_down(&mut self, key: &str) {
         if self.key.as_deref() != Some(key) {
             self.key = Some(key.to_string());
-            self.spent = false;
+            self.spent = None;
         }
     }
 
     pub fn key_up(&mut self, key: &str) {
         if self.key.as_deref() == Some(key) {
             self.key = None;
-            self.spent = false;
+            self.spent = None;
         }
     }
 
     pub fn press(&mut self, item: Option<&SharedString>, action: &Action, by_key: bool) -> Press {
-        if by_key && std::mem::replace(&mut self.spent, true) {
-            return Press::Ignore;
+        let pressed = (item.cloned(), action.title.clone());
+        if by_key {
+            // Only the same one: a step can put another one under the key.
+            let repeats = |spent: &Pressed| action.repeats && *spent == pressed;
+            if self.spent.as_ref().is_some_and(|spent| !repeats(spent)) {
+                return Press::Ignore;
+            }
+            self.spent = Some(pressed.clone());
         }
         if !action.confirm || self.waits(item, action) {
             self.waiting = None;
             return Press::Run;
         }
-        self.waiting = Some((item.cloned(), action.title.clone()));
+        self.waiting = Some(pressed);
         Press::Ask
     }
 
@@ -361,6 +377,25 @@ mod tests {
         assert_eq!(presses.press(None, &copy, false), Press::Run);
         presses.key_down("x");
         assert_eq!(presses.press(None, &copy, true), Press::Run);
+    }
+
+    #[test]
+    fn a_held_key_repeats_only_an_action_that_steps() {
+        let mut presses = Presses::default();
+        let step = Action::new("Volume Up", |_, _| Outcome::Stay).repeats();
+        let open = Action::new("Open", |_, _| Outcome::Stay);
+        presses.key_down("up");
+        for _ in 0..3 {
+            assert_eq!(presses.press(None, &step, true), Press::Run);
+        }
+        assert_eq!(presses.press(None, &open, true), Press::Ignore);
+        let (back, other) = (step.clone().title("Volume Down"), Some("other".into()));
+        assert_eq!(presses.press(None, &back, true), Press::Ignore);
+        assert_eq!(presses.press(other.as_ref(), &step, true), Press::Ignore);
+        presses.key_up("up");
+        presses.key_down("enter");
+        assert_eq!(presses.press(None, &open, true), Press::Run);
+        assert_eq!(presses.press(None, &step, true), Press::Ignore);
     }
 
     #[test]

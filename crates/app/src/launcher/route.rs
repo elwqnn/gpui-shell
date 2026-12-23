@@ -41,14 +41,16 @@ mod tests {
     use super::*;
     use ui::IconName;
 
-    fn meta(id: &'static str, prefix: &'static str, aliases: &[&str]) -> ModuleMeta {
+    fn meta(id: &str, prefix: &str, aliases: &[&str]) -> ModuleMeta {
         ModuleMeta {
-            id,
-            prefix: prefix.into(),
+            id: id.to_string().into(),
+            prefix: prefix.to_string().into(),
             aliases: aliases.iter().map(|alias| alias.to_string()).collect(),
-            name: id,
+            name: id.to_string().into(),
             icon: IconName::Layers,
-            description: "",
+            description: "".into(),
+            build: |_, _| unreachable!(),
+            preview: None,
         }
     }
 
