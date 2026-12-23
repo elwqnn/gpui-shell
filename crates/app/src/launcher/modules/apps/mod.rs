@@ -81,6 +81,7 @@ fn item(app: &Application, launched: Option<SystemTime>) -> Item {
     let shown = app.clone();
     let item = Item::recent(id(app), app.name.clone(), app_lead(app, GLYPH), launched)
         .actions(actions(app))
+        .keywords(app.keywords.join(" "))
         .inspect(move |cx| inspector(&shown, cx));
     match &app.description {
         Some(description) => item.subtitle(description.clone()),
