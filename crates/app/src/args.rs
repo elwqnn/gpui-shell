@@ -6,7 +6,7 @@ pub struct Args {
     pub input: Option<String>,
     /// Parse the config files, report, and exit without starting the shell.
     pub validate: bool,
-    /// Open or close a panel or show an OSD in the running shell.
+    /// Open or close a panel, show an OSD or start a capture in the running shell.
     pub toggle: Option<crate::ipc::Toggle>,
 }
 
@@ -38,6 +38,9 @@ impl Args {
                     }
                 }
                 i += 2;
+            } else if args[i] == services::capture::QR_WORKER_ARG {
+                let done = services::capture::qr_worker();
+                std::process::exit(if done.is_ok() { 0 } else { 1 });
             } else {
                 validate |= args[i] == "--validate";
                 i += 1;

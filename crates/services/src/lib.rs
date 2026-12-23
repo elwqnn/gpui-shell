@@ -9,6 +9,7 @@ pub mod bluetooth;
 pub mod brightness;
 pub mod bus;
 pub mod cache;
+pub mod capture;
 pub mod clipboard;
 pub mod compositor;
 pub mod core;

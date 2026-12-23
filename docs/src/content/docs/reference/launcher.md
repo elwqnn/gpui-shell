@@ -20,7 +20,7 @@ A prefix that a longer prefix or alias can still become waits for the next chara
 With no scope and an empty input, the launcher shows the home:
 
 - **RECENT**: the last 5 apps that you launched from the launcher or the dock, with the time since the launch.
-- **MODULES**: the 12 modules, each with its glyph and its prefix. The inspector shows a live preview of the module: the recent apps for Applications, the player for Media, CPU and memory for System Info, the last 3 clips for Clipboard, the running services for Services.
+- **MODULES**: the 13 modules, each with its glyph and its prefix. The inspector shows a live preview of the module: the recent apps for Applications, the player for Media, CPU and memory for System Info, the last 3 clips for Clipboard, the running services for Services.
 
 `Enter` on a recent app opens it. `Enter` on a module enters its scope.
 
@@ -103,7 +103,8 @@ The `[launcher.modules.help]` section is no longer used. A config that still has
 | System Info | `;sys` | | Each metric with a meter | The value as a ring and the last 60 s as a chart |
 | Media | `;media` | `;m` | Each player with a status dot; a track with no title shows the player's name | Cover, progress and controls |
 | Calculator | `=` | | The result, the steps, the results you copied | The result in large digits |
-| Clipboard | `;clip` | `;c` | Facets All, Text, Images; Images shows a grid | The clip, its characters and lines |
+| Clipboard | `;clip` | `;c` | Facets All, Text, Images; Images shows a grid | The clip, wrapped, with its characters and lines |
+| Capture | `;cap` | | The QR codes of the last scan, then "Screenshot Region" and "Scan QR Code" | The full text of the code and what you can do with it |
 | Config | `;cfg` | | Sections, then keys, then options | A preview, the key facts, the values as rows |
 
 Sizes (clips, memory, disk) read in base 1024 with one decimal, from B to GB: `3.0 KB`, `102.4 MB`, `1.5 GB`.
@@ -152,6 +153,41 @@ View the health status of all system services (Audio, Network, Bluetooth, UPower
 [launcher.modules.services]
 prefix = ";svc"
 aliases = [";s"]
+```
+
+### Capture Module
+
+Take a screenshot of a region, or read the QR codes in a region. The launcher closes, then you drag the region with the mouse. `Escape` cancels.
+
+**Invoke with:** `;cap`
+
+| Option    | Type       | Default  | Description                                  |
+| --------- | ---------- | -------- | -------------------------------------------- |
+| `prefix`  | `string`   | `";cap"` | Command prefix to invoke the capture module. |
+| `aliases` | `[string]` | `[]`     | More prefixes that invoke the capture module. |
+
+A key bind can start each capture with no launcher. The same command cancels a capture that runs:
+
+| Command | Result |
+| --- | --- |
+| `gpuishell --toggle screenshot` | Saves the region as `Screenshot_<date>_<time>.png` in the picture folder and copies the picture |
+| `gpuishell --toggle scan-qr` | Reads the QR codes in the region and shows them in the launcher |
+
+The picture folder is `XDG_PICTURES_DIR` of `user-dirs.dirs`, or `~/Pictures`. The module needs `slurp`, `grim` and `wl-copy`. If a tool or the folder is missing, the launcher opens and says which one.
+
+After a scan, the launcher shows the full text of each code. Nothing opens or joins before you press `Enter`:
+
+- **Link**: opens an `http` or `https` link of 600 characters or less, in plain ASCII. The **Host** fact shows where it goes. Any other link is text, which you can copy.
+- **Wi-Fi network**: joins the network. A network that you saved before first uses its saved key. The key is masked on the page. A code with a field that the shell does not know can only be copied.
+- **One-time password key**: copies the text. The key is masked on the page.
+
+A copy of a Wi-Fi key or a one-time password key stays out of the clipboard history. It needs wl-clipboard 2.3 or later.
+
+#### Example
+
+```toml
+[launcher.modules.capture]
+prefix = ";cap"
 ```
 
 ### Config Module

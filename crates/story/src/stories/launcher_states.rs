@@ -325,6 +325,7 @@ fn modules() -> Vec<Line> {
         (IconName::GlyphCapsule, "Media", ";media"),
         (IconName::GlyphSoftCross, "Calculator", "="),
         (IconName::GlyphDash, "Clipboard", ";clip"),
+        (IconName::GlyphTarget, "Capture", ";cap"),
         (IconName::GlyphHash, "Config", ";cfg"),
     ]
     .into_iter()
@@ -406,7 +407,7 @@ pub fn home(_: &mut Window, cx: &mut App) -> AnyView {
         scope: HOME,
         query: "",
         placeholder: PLACEHOLDER,
-        trailing: Trailing::Count("17 items"),
+        trailing: Trailing::Count("18 items"),
         index: std::iter::once(Line::Header("Recent", "5"))
             .chain(
                 recent_apps()
@@ -418,7 +419,7 @@ pub fn home(_: &mut Window, cx: &mut App) -> AnyView {
                         if ix == 0 { selected(line) } else { line }
                     }),
             )
-            .chain([Line::Header("Modules", "12")])
+            .chain([Line::Header("Modules", "13")])
             .chain(modules())
             .collect(),
         inspector: ghostty_card(),
@@ -490,7 +491,7 @@ pub fn help(_: &mut Window, cx: &mut App) -> AnyView {
     build(cx, |_| {
         let mut rows = modules();
         let first = selected(rows.remove(0));
-        let index = [Line::Header("Modules", "12"), first]
+        let index = [Line::Header("Modules", "13"), first]
             .into_iter()
             .chain(rows)
             .collect();
@@ -498,7 +499,7 @@ pub fn help(_: &mut Window, cx: &mut App) -> AnyView {
             scope: HOME,
             query: "",
             placeholder: PLACEHOLDER,
-            trailing: Trailing::Count("12 modules"),
+            trailing: Trailing::Count("13 modules"),
             index,
             inspector: Inspector::new("Applications")
                 .hero(Hero::Strip(
@@ -519,7 +520,7 @@ pub fn help(_: &mut Window, cx: &mut App) -> AnyView {
             menu: None,
             act: ActionBar::new(vec!["Home".into()])
                 .secondary(ActionHint::new("Actions", "tab"))
-                .primary(ActionHint::new("Enter Scope", "enter")),
+                .primary(ActionHint::new("Open", "enter")),
         }
     })
 }
@@ -767,7 +768,7 @@ pub fn workspaces(_: &mut Window, cx: &mut App) -> AnyView {
     build(cx, |_| State {
         scope: (IconName::GlyphPills, "Workspaces"),
         query: "",
-        placeholder: "Filter workspaces...",
+        placeholder: "Filter windows and workspaces…",
         trailing: Trailing::Count("5 workspaces"),
         index: vec![
             Line::Header("eDP-1", "3"),
@@ -1204,10 +1205,7 @@ pub fn clipboard(_: &mut Window, cx: &mut App) -> AnyView {
             ),
         ],
         inspector: Inspector::new("Text")
-            .hero(Hero::Code {
-                command: None,
-                lines: vec!["cargo run --release -p app".into()],
-            })
+            .hero(Hero::Text("cargo run --release -p app".into()))
             .subtitle("Copied just now")
             .fact("Characters", "26")
             .fact("Lines", "1")
@@ -1222,6 +1220,50 @@ pub fn clipboard(_: &mut Window, cx: &mut App) -> AnyView {
             )),
         menu: None,
         act: act(&["Clipboard"], Some("Delete Entry"), "Copy to Clipboard"),
+    })
+}
+
+/// The longest link that the shell offers to open, with a mark at its end.
+fn long_link() -> SharedString {
+    let mut link = String::from("https://example.org/tickets/summer-festival?");
+    for ix in 0.. {
+        let next = format!("field{ix}=value-{ix}&");
+        if link.len() + next.len() > 591 {
+            break;
+        }
+        link.push_str(&next);
+    }
+    link.extend(std::iter::repeat_n('x', 591 - link.len()));
+    link.push_str("&end=here");
+    link.into()
+}
+
+pub fn qr_link(_: &mut Window, cx: &mut App) -> AnyView {
+    build(cx, |_| State {
+        scope: (IconName::GlyphTarget, "Capture"),
+        query: "",
+        placeholder: "Capture the screen…",
+        trailing: Trailing::Count("3 items"),
+        index: vec![
+            Line::Header("QR codes", "1"),
+            selected(row(IconName::Link, "example.org", "")),
+            Line::Header("Capture", "2"),
+            row(IconName::Camera, "Screenshot Region", ""),
+            row(IconName::Maximize, "Scan QR Code", ""),
+        ],
+        inspector: Inspector::new("Link")
+            .hero(Hero::Text(long_link()))
+            .fact("Host", "example.org")
+            .fact("Characters", "600")
+            .related(related(
+                "Actions",
+                vec![
+                    related_row(IconName::ExternalLink, "Open Link", "enter"),
+                    related_row(IconName::Copy, "Copy to Clipboard", "shift enter"),
+                ],
+            )),
+        menu: None,
+        act: act(&["Capture"], Some("Copy to Clipboard"), "Open Link"),
     })
 }
 

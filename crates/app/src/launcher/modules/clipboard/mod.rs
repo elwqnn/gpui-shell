@@ -23,7 +23,6 @@ const GLYPH: IconName = IconName::GlyphDash;
 const SEARCHED_CHARS: usize = 2000;
 /// The universal search ranks every clip at each keystroke: keep it short.
 const UNIVERSAL_CHARS: usize = 200;
-const PREVIEW_LINES: usize = 5;
 const TITLE_CHARS: usize = 120;
 const PREVIEW_CLIPS: usize = 3;
 
@@ -313,27 +312,16 @@ fn inspector(entry: &ClipEntry, owner: gpui::EntityId, actions: &ActionPanel) ->
     let subtitle = format!("Copied {copied}");
     let inspector = match &entry.content {
         ClipContent::Text(text) => Inspector::new("Text")
-            .hero(Hero::Code {
-                command: None,
-                lines: text
-                    .lines()
-                    .take(PREVIEW_LINES)
-                    .map(|line| SharedString::from(format::truncate(line, TITLE_CHARS)))
-                    .collect(),
-            })
+            .hero(Hero::Text(format::truncate(text, SEARCHED_CHARS).into()))
             .fact("Characters", text.chars().count().to_string())
             .fact("Lines", text.lines().count().max(1).to_string())
             .fact("Copied", copied)
             .fact("Type", "text"),
         ClipContent::Files(uris) => Inspector::new("Files")
-            .hero(Hero::Code {
-                command: None,
-                lines: uris
-                    .iter()
-                    .take(PREVIEW_LINES)
-                    .map(|uri| SharedString::from(file_path(uri)))
-                    .collect(),
-            })
+            .hero(Hero::Text({
+                let paths: Vec<_> = uris.iter().map(|uri| file_path(uri)).collect();
+                format::truncate(&paths.join("\n"), SEARCHED_CHARS).into()
+            }))
             .fact("Files", uris.len().to_string())
             .fact("Copied", copied)
             .fact("Type", "files"),

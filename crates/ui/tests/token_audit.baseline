@@ -19,6 +19,8 @@
 1 crates/app/src/launcher/action.rs
 # the wait for the compositor to unmap the launcher, not motion
 1 crates/app/src/launcher/mod.rs
+# the wait until the compositor has faded the launcher out, not motion
+1 crates/app/src/launcher/modules/capture/mod.rs
 # one day, for the "yesterday" label
 1 crates/app/src/launcher/modules/clipboard/mod.rs
 # a sample slider level
