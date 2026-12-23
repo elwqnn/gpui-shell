@@ -42,7 +42,8 @@ pub async fn choose_point() -> Result<Option<String>> {
 
 /// The region that ends at `point`, given in the layout and in its output.
 /// `grim` blends pixels unless a region starts on the edge of one. A scale is a
-/// multiple of 1/120, so each 120th step from the edge of the output does.
+/// multiple of 1/120, so each 120th step from the edge of the output does. Not
+/// when the compositor rounds the size of the output: 2560x1440 at 1.5 on Niri.
 fn up_to(point: &str) -> Option<String> {
     let numbers: Result<Vec<i32>, _> = point.split(' ').map(str::parse).collect();
     let [x, y, in_x, in_y] = numbers.ok()?[..] else {
