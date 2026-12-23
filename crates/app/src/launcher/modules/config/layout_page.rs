@@ -544,12 +544,11 @@ mod tests {
             );
 
             let choices = rows(add.update(cx, |page, cx| page.content("", cx)));
-            assert_eq!(
-                ids(&choices),
-                ["calendar", "system", "network", EXTENSIONS],
-                "a card shows one time"
-            );
-            let (_, network) = &choices[2];
+            let cards = REGISTRY.iter().map(|kind| kind.meta.id);
+            let others = cards.filter(|id| !["clock", "battery"].contains(id));
+            let others: Vec<_> = others.chain([EXTENSIONS]).collect();
+            assert_eq!(ids(&choices), others, "a card shows one time");
+            let (_, network) = choices.iter().find(|(id, _)| id == "network").unwrap();
             network.actions.iter().next().unwrap().run(window, cx);
             let full = rows_of_row(cx);
             assert_eq!(full.len(), WIDGET_CARDS, "no row to add a fifth card");

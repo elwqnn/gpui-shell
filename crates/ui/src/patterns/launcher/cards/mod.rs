@@ -4,20 +4,26 @@ mod battery;
 mod calendar;
 mod clipboard;
 mod clock;
+mod commits;
+mod focus;
 mod network;
 mod notifications;
 mod now_playing;
 mod system;
+mod weather;
 mod workspaces;
 
 pub use battery::{BatteryCard, Charge};
 pub use calendar::CalendarCard;
 pub use clipboard::{CLIPBOARD_ROWS, ClipKind, ClipLine, ClipboardCard};
 pub use clock::ClockCard;
+pub use commits::{CommitDay, CommitsCard, commit_weeks};
+pub use focus::{FOCUS_ROUNDS, FocusCard, FocusRun};
 pub use network::{NetworkCard, Rates};
 pub use notifications::{NotificationLine, NotificationsBody, NotificationsCard};
 pub use now_playing::{NowPlayingCard, NowPlayingTrack};
 pub use system::{Gauge, SystemCard};
+pub use weather::{Sky, WeatherCard, WeatherHour, weather_hours};
 pub use workspaces::{WORKSPACE_CELLS, WorkspaceCell, WorkspaceState, WorkspacesCard};
 
 use std::rc::Rc;
@@ -562,6 +568,104 @@ mod tests {
                 [charge, detail].map(|text| text.size.width)
             });
             assert_eq!(texts, whole, "a text is cut at {width} px");
+        }
+    }
+
+    #[gpui::test]
+    fn the_longest_weather_fits_its_card(cx: &mut TestAppContext) {
+        for (width, compact) in WIDTHS {
+            let face = CardFace { compact };
+            for (temperature, title, detail) in [
+                (Some("-12°"), "Partly cloudy", "Feels like -19°"),
+                (Some("--°"), "No connection", "Updated 11:40"),
+                (None, "City not found", "Set it in the settings"),
+            ] {
+                let card = move || {
+                    let hours = (0..weather_hours(face)).map(|ix| WeatherHour {
+                        sky: Sky::Rain,
+                        time: format!("{}:00", 18 + ix).into(),
+                    });
+                    let button = CardButton::new(0, "Set up", Some(1), |_, _| {});
+                    let weather = WeatherCard {
+                        face,
+                        sky: Sky::Rain,
+                        temperature: temperature.map(Into::into),
+                        title: title.into(),
+                        detail: detail.into(),
+                        hours: hours.collect(),
+                        set_up: temperature.is_none().then_some(button),
+                    };
+                    weather.into_any_element()
+                };
+                let cx = stage(width, cx, card);
+                fits(cx, ["weather-sky", "weather-facts"]);
+            }
+        }
+    }
+
+    #[gpui::test]
+    fn the_focus_fits_its_card(cx: &mut TestAppContext) {
+        for (width, compact) in WIDTHS {
+            for running in [true, false] {
+                let card = move || {
+                    let texts: &[&str] = match (running, compact) {
+                        (true, _) => &["", ""],
+                        (_, true) => &["15", "25", "50"],
+                        (_, false) => &["15 min", "25 min", "50 min"],
+                    };
+                    let buttons = texts.iter().enumerate().map(|(ix, text)| {
+                        let button = CardButton::new(ix, "Press", Some(ix + 1), |_, _| {});
+                        (SharedString::from(*text), button)
+                    });
+                    let focus = FocusCard {
+                        face: CardFace { compact },
+                        run: running.then(|| FocusRun {
+                            time: "50:00".into(),
+                            rounds: 3,
+                            minutes: 50,
+                            spent: 0.,
+                            paused: false,
+                        }),
+                        buttons: buttons.collect(),
+                    };
+                    focus.into_any_element()
+                };
+                let whole = stage(1000., cx, card).debug_bounds("focus-title");
+                let cx = stage(width, cx, card);
+                let card = cx.debug_bounds("widget-card").unwrap();
+                let part = |cx: &mut VisualTestContext, part| cx.debug_bounds(part).unwrap();
+                assert!(part(cx, "focus").is_contained_within(&card));
+                assert!(part(cx, "focus-capsules").right() < card.right());
+                let title = part(cx, "focus-title");
+                assert_eq!(title.size.width, whole.unwrap().size.width);
+                assert!(title.right() < part(cx, "focus-buttons").left());
+            }
+        }
+    }
+
+    #[gpui::test]
+    fn the_commits_fit_their_card(cx: &mut TestAppContext) {
+        for (width, compact) in WIDTHS {
+            let face = CardFace { compact };
+            for (total, title, detail) in [
+                (Some("999"), "commits", "this week"),
+                (None, "No repository", "Set it in the settings"),
+            ] {
+                let card = move || {
+                    let weeks = commit_weeks(face, total.is_none());
+                    let commits = CommitsCard {
+                        face,
+                        total: total.map(Into::into),
+                        title: title.into(),
+                        detail: detail.into(),
+                        weeks: vec![[CommitDay::Commits(9); 7]; weeks],
+                        set_up: None,
+                    };
+                    commits.into_any_element()
+                };
+                let cx = stage(width, cx, card);
+                fits(cx, ["commits-week", "commits-weeks"]);
+            }
         }
     }
 

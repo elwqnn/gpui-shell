@@ -23,6 +23,8 @@
 3 crates/app/src/ipc/service.rs
 # the time an action waits for its confirmation, not motion
 1 crates/app/src/launcher/action.rs
+# the tick of the time that is left, not motion
+1 crates/app/src/launcher/cards/focus.rs
 # the wait for the compositor to unmap the launcher, not motion
 1 crates/app/src/launcher/mod.rs
 # the wait until the compositor has faded the launcher out, not motion
@@ -120,17 +122,23 @@
 # the measures of the card design, not on the grid
 4 crates/ui/src/patterns/launcher/cards/clock.rs
 # the measures of the card design, not on the grid
+8 crates/ui/src/patterns/launcher/cards/commits.rs
+# the measures of the card design, not on the grid
+11 crates/ui/src/patterns/launcher/cards/focus.rs
+# the measures of the card design, not on the grid
 5 crates/ui/src/patterns/launcher/cards/mod.rs
+# the measures of the card design, not on the grid
+9 crates/ui/src/patterns/launcher/cards/network.rs
 # the measures of the card design, not on the grid
 6 crates/ui/src/patterns/launcher/cards/notifications.rs
 # the measures of the card design, not on the grid
 10 crates/ui/src/patterns/launcher/cards/now_playing.rs
 # the measures of the card design, not on the grid
-5 crates/ui/src/patterns/launcher/cards/workspaces.rs
-# the measures of the card design, not on the grid
-9 crates/ui/src/patterns/launcher/cards/network.rs
-# the measures of the card design, not on the grid
 3 crates/ui/src/patterns/launcher/cards/system.rs
+# the measures of the card design, not on the grid
+4 crates/ui/src/patterns/launcher/cards/weather.rs
+# the measures of the card design, not on the grid
+5 crates/ui/src/patterns/launcher/cards/workspaces.rs
 # preview miniatures drawn in grid units
 30 crates/ui/src/patterns/launcher/hero.rs
 # the 1 px minimum layer-shell length

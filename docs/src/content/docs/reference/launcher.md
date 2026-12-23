@@ -34,6 +34,7 @@ The home shows a row of cards above the list. The row hides when you type. `Ctrl
 | ------------- | --------------- | ----------------------------------------------------------------- |
 | Clock         | `clock`         | The time as a dot matrix, and the date                            |
 | Calendar      | `calendar`      | The date, the week and the days of the month                      |
+| Weather       | `weather`       | The sky, the temperature and the next hours                       |
 | Now playing   | `now-playing`   | The track of the media player, and its controls                   |
 | Notifications | `notifications` | The last notifications, or do not disturb                         |
 | Clipboard     | `clipboard`     | The last three clips, to copy one again                           |
@@ -41,6 +42,8 @@ The home shows a row of cards above the list. The row hides when you type. `Ctrl
 | System        | `system`        | The load of the CPU, the memory and the disk, and the temperature |
 | Network       | `network`       | The name of the link, and its download and upload rates           |
 | Battery       | `battery`       | The charge, the time left, and the charge of 2 Bluetooth devices  |
+| Focus         | `focus`         | A timer of 15, 25 or 50 minutes                                   |
+| Commits       | `commits`       | Your commits of this week and of the last weeks                   |
 
 `[launcher.cards]` in `config.toml` holds the settings of the cards. The page Launcher, Cards, Row of `;config` changes `show`: it adds, moves and removes the cards. A change of `show` applies the next time that the launcher opens.
 
@@ -57,6 +60,22 @@ The home shows a row of cards above the list. The row hides when you type. `Ctrl
 - `extensions`: each widget that the list does not name.
 
 The launcher skips a name that it does not know, and logs a warning. `show = []` removes the row. Without a widget in `show`, the launcher does not start Node.
+
+### Weather
+
+The weather comes from [Open-Meteo](https://open-meteo.com/), with the licence [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The shell sends the name in `weather_city`, and then the coordinates that Open-Meteo gives for it. Open-Meteo also sees your IP address, as each server does. The shell sends no key and no other data.
+
+The shell asks when the home opens, and one time in 15 minutes at most. With an empty `weather_city`, or without `weather` in `show`, it sends nothing.
+
+### Focus
+
+A focus goes on when the launcher closes. Its end is a time of the clock, so a suspend does not move it. At the end, the shell shows a notification that stays until you read it. A restart of the shell loses the focus.
+
+### Commits
+
+The card needs `git` 2.45 or later. It never fetches from a remote. It finds the repositories in `commits_folder`, 3 levels deep and 200 at most. It skips the hidden folders, and it does not look for a repository inside a repository. It counts the commits on all branches whose author has the `user.email` of the repository. A commit in two clones counts one time.
+
+The shell reads the repositories when the home opens, and one time in 5 minutes at most.
 
 ## Universal search
 

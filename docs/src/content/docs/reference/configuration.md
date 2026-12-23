@@ -47,6 +47,8 @@ reboot = "systemctl reboot"
 poweroff = "systemctl poweroff"
 ```
 
+With a `weather_city`, the weather card sends that name and its coordinates to [Open-Meteo](https://open-meteo.com/), which gives the weather with the licence [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). See [Weather](/gpui-shell/reference/launcher/#weather).
+
 ## Sizes and opacity live in `theme.toml`
 
 `config.toml` holds placement, behaviour and content: positions, edges,

@@ -188,6 +188,8 @@ pub enum LocalSlot {
     Screenshot,
     /// Something runs, see [`NotificationSubscriber::while_slow`].
     Busy,
+    /// The time of a focus is over.
+    Focus,
 }
 
 impl LocalSlot {
@@ -205,7 +207,7 @@ impl LocalSlot {
     fn urgency_and_timeout(self) -> (Urgency, i32) {
         match self {
             Self::Screenshot => (Urgency::Normal, DEFAULT_TIMEOUT_MS),
-            Self::Busy => (Urgency::Normal, 0),
+            Self::Busy | Self::Focus => (Urgency::Normal, 0),
             _ => (Urgency::Critical, 0),
         }
     }

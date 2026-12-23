@@ -4,10 +4,14 @@ mod battery;
 mod calendar;
 mod clipboard;
 mod clock;
+mod commits;
+mod focus;
+mod kept;
 mod network;
 mod notifications;
 mod now_playing;
 mod system;
+mod weather;
 mod workspaces;
 
 use std::rc::Rc;
@@ -23,9 +27,10 @@ use super::action::Action;
 pub const EXTENSIONS: &str = "extensions";
 
 /// Every builtin card. A new one is a file here and a line below.
-pub static REGISTRY: [CardKind; 9] = [
+pub static REGISTRY: [CardKind; 12] = [
     CardKind::of::<clock::ClockCard>(),
     CardKind::of::<calendar::CalendarCard>(),
+    CardKind::of::<weather::WeatherCard>(),
     CardKind::of::<now_playing::NowPlayingCard>(),
     CardKind::of::<notifications::NotificationsCard>(),
     CardKind::of::<clipboard::ClipboardCard>(),
@@ -33,6 +38,8 @@ pub static REGISTRY: [CardKind; 9] = [
     CardKind::of::<system::SystemCard>(),
     CardKind::of::<network::NetworkCard>(),
     CardKind::of::<battery::BatteryCard>(),
+    CardKind::of::<focus::FocusCard>(),
+    CardKind::of::<commits::CommitsCard>(),
 ];
 
 pub struct CardDescriptor {

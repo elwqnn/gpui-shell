@@ -2689,6 +2689,7 @@ dependencies = [
  "nucleo-matcher",
  "reqwest",
  "serde",
+ "serde_json",
  "services",
  "strum 0.27.2",
  "tokio",
