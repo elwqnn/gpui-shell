@@ -2,9 +2,13 @@
 
 use std::rc::Rc;
 
-use gpui::{App, ClickEvent, ElementId, IntoElement, RenderOnce, SharedString, Window, prelude::*};
+use gpui::{
+    App, ClickEvent, Div, ElementId, IntoElement, RenderOnce, Role, SharedString, Stateful, Window,
+    prelude::*,
+};
 
 use crate::components::disclosure::Expands;
+use crate::components::focus;
 use crate::components::icon::{Icon, IconName, IconSize};
 use crate::components::label::{Label, LabelCommon};
 use crate::components::stack::{h_flex, v_flex};
@@ -59,6 +63,7 @@ impl ToggleTile {
         self
     }
 
+    /// With no handler the tile is busy: it keeps the focus and takes no click.
     pub fn on_click(
         mut self,
         handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
@@ -90,6 +95,42 @@ impl RenderOnce for ToggleTile {
         let radius = Radius::Large.pixels();
         // The zones have no fill, so the tint lies over the tile's.
         let tint = colors.ghost_element_active;
+        let fill = if self.on {
+            colors.accent
+        } else {
+            colors.background
+        };
+        let toggle = h_flex()
+            .id((self.id.clone(), "toggle"))
+            .flex_1()
+            .min_w_0()
+            .rounded_l(radius)
+            .when(self.expanded.is_none(), |this| this.rounded_r(radius));
+        let press = move |zone: Stateful<Div>, handler: Option<ClickHandler>| match handler {
+            Some(handler) => zone
+                .active(move |s| s.bg(tint))
+                .on_click(move |event, window, cx| handler(event, window, cx)),
+            None => zone.aria_disabled(true),
+        };
+        let name = Some(self.label.clone());
+        let toggle = focus::control_on(fill, toggle, Role::Switch, name, window, cx)
+            .aria_toggled(self.on.into())
+            .when_some(self.status.clone(), |this, status| {
+                this.aria_description(status)
+            });
+        let toggle = press(toggle, self.on_click);
+        let expand = self.expanded.map(|open| {
+            let zone = h_flex()
+                .id((self.id.clone(), "expand"))
+                .w(dimension(|s| s.control_medium))
+                .flex_none()
+                .justify_center()
+                .rounded_r(radius);
+            let name = Some(format!("{} options", self.label).into());
+            let zone =
+                focus::control_on(fill, zone, Role::Button, name, window, cx).aria_expanded(open);
+            (press(zone, self.on_expand), Expands::Below.chevron(open))
+        });
         let tile = h_flex()
             .id(self.id)
             .flex_1()
@@ -108,16 +149,11 @@ impl RenderOnce for ToggleTile {
             let ink = |color| Color::Custom(motion::mix(color, colors.background, on));
             this.bg(motion::mix(rest, hover, hovered))
                 .child(
-                    h_flex()
-                        .id("toggle")
-                        .flex_1()
-                        .min_w_0()
+                    toggle
                         .gap(Spacing::Medium.pixels())
                         .pl(Spacing::Large.pixels())
                         .pr(Spacing::XSmall.pixels())
                         .py(Spacing::Medium.pixels())
-                        .rounded_l(radius)
-                        .when(self.expanded.is_none(), |this| this.rounded_r(radius))
                         .when(self.pressed, |this| this.bg(tint))
                         .cursor_pointer()
                         .child(
@@ -143,32 +179,15 @@ impl RenderOnce for ToggleTile {
                                             .truncate(),
                                     )
                                 }),
-                        )
-                        .when_some(self.on_click, |this, handler| {
-                            this.active(move |s| s.bg(tint))
-                                .on_click(move |event, window, cx| handler(event, window, cx))
-                        }),
+                        ),
                 )
-                .when_some(self.expanded, |this, open| {
-                    this.child(
-                        h_flex()
-                            .id("expand")
-                            .w(dimension(|s| s.control_medium))
-                            .flex_none()
-                            .justify_center()
-                            .rounded_r(radius)
-                            .cursor_pointer()
-                            .child(
-                                Icon::new(Expands::Below.chevron(open))
-                                    .size(IconSize::Medium)
-                                    .color(ink(colors.text)),
-                            )
-                            .when_some(self.on_expand, |this, handler| {
-                                this.active(move |s| s.bg(tint))
-                                    .on_click(move |event, window, cx| handler(event, window, cx))
-                            }),
+                .children(expand.map(|(zone, chevron)| {
+                    zone.cursor_pointer().child(
+                        Icon::new(chevron)
+                            .size(IconSize::Medium)
+                            .color(ink(colors.text)),
                     )
-                })
+                }))
         })
     }
 }

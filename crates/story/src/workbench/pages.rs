@@ -160,7 +160,7 @@ struct ShellPage {
     scroll: ScrollHandle,
 }
 
-const SHELL: [StoryCategory; 11] = [
+const SHELL: [StoryCategory; 12] = [
     StoryCategory::Patterns,
     StoryCategory::Bar,
     StoryCategory::Launcher,
@@ -169,6 +169,7 @@ const SHELL: [StoryCategory; 11] = [
     StoryCategory::Dock,
     StoryCategory::Osd,
     StoryCategory::MediaPanel,
+    StoryCategory::Calendar,
     StoryCategory::TrayMenu,
     StoryCategory::ScreenFrame,
     StoryCategory::ShellParts,

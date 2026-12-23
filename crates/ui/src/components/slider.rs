@@ -10,11 +10,12 @@ use std::rc::Rc;
 
 use crate::theme::{ActiveTheme, Color, Radius, Spacing, TextRole, dimension, motion};
 use gpui::{
-    AnimationExt as _, App, Bounds, DragMoveEvent, ElementId, EntityId, IntoElement, MouseButton,
-    MouseUpEvent, Pixels, Render, RenderOnce, SharedString, SpringPlayback, Styled, Window, div,
-    prelude::*, relative,
+    AccessibleAction, AnimationExt as _, App, Bounds, DragMoveEvent, ElementId, EntityId,
+    IntoElement, MouseButton, MouseUpEvent, Pixels, Render, RenderOnce, Role, SharedString,
+    SpringPlayback, Styled, Window, div, prelude::*, relative,
 };
 
+use crate::components::focus;
 use crate::components::label::{Label, LabelCommon};
 use crate::components::stack::h_flex;
 use crate::theme::TextSize;
@@ -50,6 +51,7 @@ pub struct Slider {
     show_value: bool,
     unit: SharedString,
     muted: bool,
+    name: Option<SharedString>,
     on_change: Option<F32Handler>,
 }
 
@@ -66,6 +68,7 @@ impl Slider {
             show_value: false,
             unit: SharedString::default(),
             muted: false,
+            name: None,
             on_change: None,
         }
     }
@@ -98,6 +101,12 @@ impl Slider {
 
     pub fn unit(mut self, unit: impl Into<SharedString>) -> Self {
         self.unit = unit.into();
+        self
+    }
+
+    /// The name a screen reader says, for a slider with no label.
+    pub fn aria_label(mut self, name: impl Into<SharedString>) -> Self {
+        self.name = Some(name.into());
         self
     }
 
@@ -170,6 +179,8 @@ impl RenderOnce for Slider {
             .id(self.id.clone())
             .w_full()
             .h(dimension(|s| s.slider_height))
+            // The corner of the focus ring.
+            .rounded(Radius::Small.pixels())
             .flex()
             .items_center()
             .child(
@@ -232,6 +243,17 @@ impl RenderOnce for Slider {
                         value_from_position(pos_x, bounds, min, max, step)
                     };
 
+                    let name = self.name.or_else(|| self.label.clone());
+                    let nudge = key_step(min, max, step);
+                    let step_by = {
+                        let handler = handler.clone();
+                        move |by: f32, window: &mut Window, cx: &mut App| {
+                            handler((displayed + by).clamp(min, max), window, cx)
+                        }
+                    };
+                    let (on_key, on_increment, on_decrement) =
+                        (step_by.clone(), step_by.clone(), step_by);
+
                     let down_bounds = track_bounds.clone();
                     let move_bounds = track_bounds;
                     let down_handler = handler.clone();
@@ -246,7 +268,27 @@ impl RenderOnce for Slider {
                         });
                     };
 
-                    this
+                    focus::control(this, Role::Slider, name, window, cx)
+                        .aria_numeric_value(displayed.into())
+                        .aria_min_numeric_value(min.into())
+                        .aria_max_numeric_value(max.into())
+                        .aria_numeric_value_step(nudge.into())
+                        .on_key_down(move |event, window, cx| {
+                            let by = match event.keystroke.key.as_str() {
+                                _ if event.keystroke.modifiers.modified() => return,
+                                "left" => -nudge,
+                                "right" => nudge,
+                                _ => return,
+                            };
+                            cx.stop_propagation();
+                            on_key(by, window, cx);
+                        })
+                        .on_a11y_action(AccessibleAction::Increment, move |_, window, cx| {
+                            on_increment(nudge, window, cx)
+                        })
+                        .on_a11y_action(AccessibleAction::Decrement, move |_, window, cx| {
+                            on_decrement(-nudge, window, cx)
+                        })
                         // Click anywhere on the track to jump there.
                         .on_mouse_down(MouseButton::Left, move |event, window, cx| {
                             let val =
@@ -343,6 +385,15 @@ fn value_from_position(
         0.0
     };
     value_from_fraction(frac, min, max, step)
+}
+
+/// What one arrow key moves: 5% of the range, or a whole `step` if it is more.
+fn key_step(min: f32, max: f32, step: Option<f32>) -> f32 {
+    let by = (max - min) * 0.05;
+    match step.filter(|step| *step > 0.) {
+        Some(step) => (by / step).round().max(1.) * step,
+        None => by,
+    }
 }
 
 /// Map a 0..=1 track fraction to a clamped, step-snapped slider value.
@@ -471,6 +522,15 @@ mod tests {
     fn zero_width_track_does_not_divide_by_zero() {
         let val = value_from_position(px(50.0), track(0.0, 0.0), 0.0, 100.0, None);
         assert!(val.is_finite());
+    }
+
+    #[test]
+    fn an_arrow_moves_whole_steps_of_a_twentieth() {
+        assert_eq!(key_step(0., 100., Some(1.)), 5.);
+        assert_eq!(key_step(0., 100., None), 5.);
+        assert_eq!(key_step(0., 100., Some(2.)), 6.);
+        assert_eq!(key_step(0., 10., Some(1.)), 1.);
+        assert_eq!(key_step(0., 1., Some(0.)), 0.05);
     }
 
     #[test]

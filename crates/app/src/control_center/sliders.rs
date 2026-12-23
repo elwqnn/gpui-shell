@@ -22,6 +22,7 @@ pub fn levels(
     let (mute, set, step) = (sink.clone(), sink.clone(), sink);
     let volume = LevelSlider {
         id: "volume".into(),
+        name: "Volume".into(),
         icon: icons::volume_icon(audio.sink_volume.round(), audio.sink_muted),
         value: audio.sink_volume.round(),
         muted: audio.sink_muted,
@@ -47,6 +48,7 @@ pub fn levels(
         let percent = brightness.percentage().round();
         LevelSlider {
             id: "brightness".into(),
+            name: "Brightness".into(),
             icon: IconName::Sun,
             value: percent,
             muted: false,

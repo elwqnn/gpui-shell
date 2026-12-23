@@ -712,7 +712,50 @@ pub fn sample_chip(pressed: bool, cx: &App) -> BarChip {
 
 #[cfg(test)]
 mod tests {
+    use gpui::{Context, Modifiers, MouseButton, Render, TestAppContext};
+
     use super::*;
+    use crate::{ButtonCommon, ButtonLike, ButtonStyle, Clickable};
+
+    /// A clickable island, as the bar builds one.
+    struct Island;
+
+    impl Render for Island {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().size(px(40.)).child(
+                BarSegment::new(false).hover(Some(gpui::red())).child(
+                    ButtonLike::new("island")
+                        .style(ButtonStyle::Transparent)
+                        .no_focus()
+                        .on_click(|_, _, _| {})
+                        .child(div().size(px(20.))),
+                ),
+            )
+        }
+    }
+
+    #[gpui::test]
+    fn a_press_on_the_button_of_an_island_tints_the_island(cx: &mut TestAppContext) {
+        cx.update(|cx| crate::Theme::set(crate::Theme::default(), cx));
+        let (_, cx) = cx.add_window_view(|_, _| Island);
+        let held = cx.update(|_, cx| motion::pressed(gpui::red(), cx.theme().colors()));
+        let shows_held = |cx: &mut gpui::VisualTestContext| {
+            cx.run_until_parked();
+            cx.update(|window, _| {
+                window
+                    .painted_quads()
+                    .iter()
+                    .any(|quad| quad.background == held.into())
+            })
+        };
+        let at = point(px(20.), px(20.));
+        cx.simulate_mouse_move(at, None, Modifiers::none());
+        assert!(!shows_held(cx));
+        cx.simulate_mouse_down(at, MouseButton::Left, Modifiers::none());
+        assert!(shows_held(cx));
+        cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
+        assert!(!shows_held(cx));
+    }
 
     /// The rhythm table in the docs, pinned: a 36px bar gives unit 2,
     /// breath 4 and a 28px chip, on the grid.

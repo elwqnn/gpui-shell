@@ -13,6 +13,7 @@ pub mod disclosure;
 pub mod divider;
 pub mod dropdown_menu;
 pub mod empty_state;
+pub(crate) mod focus;
 pub mod format;
 pub mod gradient_fade;
 pub mod hover_card;

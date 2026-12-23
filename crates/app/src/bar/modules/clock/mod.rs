@@ -1,10 +1,13 @@
-//! Clock widget that displays the current date and time.
+//! Clock widget that displays the current date and time, and opens a calendar.
 
 mod config;
 pub use config::ClockConfig;
 
+mod panel;
+use panel::CalendarPanel;
+
 use chrono::{DateTime, Local};
-use gpui::{AnyElement, Context, Window, prelude::*};
+use gpui::{AnyElement, App, ClickEvent, Context, Pixels, Point, Window, prelude::*};
 use std::fmt::Write as _;
 use std::time::Duration;
 use ui::IconName;
@@ -12,9 +15,10 @@ use ui::IconName;
 use ui::patterns::Chrome;
 use ui::patterns::bar::parts;
 
-use super::{BarCtx, BarWidget, BarWidgetDescriptor, BarWidgetMeta, boxed};
+use super::{BarCtx, BarWidget, BarWidgetDescriptor, BarWidgetMeta, boxed, style};
 use crate::config::ActiveConfig;
 use crate::launcher::modules::config::schema::Field;
+use crate::windows::{PanelAnchor, PanelId, ShellWindows};
 
 pub const fn descriptor() -> BarWidgetDescriptor {
     BarWidgetDescriptor::new(
@@ -22,7 +26,7 @@ pub const fn descriptor() -> BarWidgetDescriptor {
             name: "Clock",
             aliases: &[],
             label: "Clock",
-            description: "Current time and date.",
+            description: "Current time and date; opens a calendar.",
             icon: IconName::Clock,
         },
         |cx| boxed(cx, Clock::new),
@@ -50,7 +54,10 @@ fn format_at(now: DateTime<Local>, format: &str) -> String {
 }
 
 /// A clock widget that redraws when its text changes.
-pub struct Clock;
+pub struct Clock {
+    /// The widget, so the calendar opens centred on it.
+    bounds: ui::BoundsSlot,
+}
 
 impl Clock {
     /// Create a new clock widget that auto-updates.
@@ -71,7 +78,47 @@ impl Clock {
             }
         });
 
-        Clock
+        Clock {
+            bounds: Default::default(),
+        }
+    }
+
+    fn toggle_panel(&self, at: Point<Pixels>, window: &Window, cx: &mut App) {
+        ShellWindows::toggle_panel(
+            cx,
+            window,
+            PanelId::Calendar,
+            self.bounds
+                .get()
+                .map_or(PanelAnchor::Click(at), PanelAnchor::centre),
+            ui::patterns::calendar::panel_size,
+            CalendarPanel::new,
+        );
+    }
+
+    fn button(
+        &self,
+        ctx: &BarCtx,
+        lines: &[String],
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        ShellWindows::anchor_panel(
+            cx,
+            window,
+            PanelId::Calendar,
+            &self.bounds,
+            PanelAnchor::centre,
+        );
+        style::button(
+            "clock",
+            cx.listener(|this, event: &ClickEvent, window, cx| {
+                this.toggle_panel(event.position(), window, cx);
+            }),
+        )
+        .child(parts::clock(ctx, lines))
+        .child(ui::bounds_of(&self.bounds))
+        .into_any_element()
     }
 
     fn formatted(format: &str) -> String {
@@ -95,6 +142,16 @@ impl Clock {
     }
 }
 
+/// Toggle the calendar from outside the bar (`gpuishell --toggle`).
+pub fn toggle_panel(cx: &mut App) {
+    ShellWindows::toggle_panel_from_bar(
+        cx,
+        PanelId::Calendar,
+        ui::patterns::calendar::panel_size,
+        CalendarPanel::new,
+    );
+}
+
 impl BarWidget for Clock {
     fn chrome(&self) -> Chrome {
         Chrome::CLOCK
@@ -107,23 +164,23 @@ impl BarWidget for Clock {
     fn render_vertical(
         &mut self,
         ctx: &BarCtx,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let config = &cx.config().bar.modules.clock;
         let lines = Self::lines(&config.format_vertical, &config.format_horizontal);
-        parts::clock(ctx, &lines).id("clock").into_any_element()
+        self.button(ctx, &lines, window, cx)
     }
 
     fn render_horizontal(
         &mut self,
         ctx: &BarCtx,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let config = &cx.config().bar.modules.clock;
         let text = vec![Self::formatted(&config.format_horizontal)];
-        parts::clock(ctx, &text).id("clock").into_any_element()
+        self.button(ctx, &text, window, cx)
     }
 }
 

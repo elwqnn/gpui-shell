@@ -110,6 +110,10 @@ Each module can be configured in the `[bar.modules.<module_name>]` section.
 | --------------------- | -------- | ---------------------- | --------------------------------------------- |
 | `format_horizontal`   | `string` | `"%a %d %b  %H:%M"`   | Time format for horizontal bars (strftime). A double space splits the muted date from the time. |
 | `format_vertical`     | `string` | `"%H\n%M"`            | Time format for vertical bars (strftime), one line per `\n`. |
+| `week_starts_on_sunday` | `bool` | `false`                | First day of the week in the calendar: Monday, or Sunday when `true`. |
+
+A click on the clock opens a calendar with one month and today marked. The
+arrows show the month before and the month after.
 
 ### Battery Module
 
