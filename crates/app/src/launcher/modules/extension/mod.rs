@@ -286,7 +286,9 @@ impl LauncherPage for ExtensionPage {
             && !is_newer(since)
         {
             errors = errors.item(
-                error_item("not-started", "Could not start", error).action(copy_error(error)),
+                error_item("not-started", "Could not start", error)
+                    .action(copy_error(error))
+                    .action(Self::reload("Reload", cx)),
             );
         }
         if let Some(error) = &listing.error {
@@ -314,7 +316,7 @@ mod tests {
     use std::fs::{self, Permissions};
     use std::os::unix::fs::PermissionsExt;
 
-    use gpui::{Entity, TestAppContext, VisualTestContext};
+    use gpui::{Entity, Keystroke, TestAppContext, VisualTestContext};
 
     use super::*;
 
@@ -439,7 +441,12 @@ mod tests {
         assert_eq!(copied.as_deref(), Some("it"));
 
         // The page reloads: a run that goes on is not started again.
-        let reload = items[0].actions.get(2).unwrap().clone();
+        let error = page.update(cx, |page, cx| {
+            page.content("", cx).sections[0].items[0].clone()
+        });
+        let key = Keystroke::parse("ctrl-r").unwrap();
+        let reload = error.actions.iter().find(|action| action.matches(&key));
+        let reload = reload.unwrap().clone();
         cx.update(|window, cx| {
             let lists = &mut cx.global_mut::<Extensions>().lists;
             lists.get_mut("good").unwrap().running = true;
