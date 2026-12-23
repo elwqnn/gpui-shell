@@ -19,7 +19,6 @@ use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context as _, ensure};
@@ -31,10 +30,8 @@ use gpui::{
 };
 use image::metadata::Orientation;
 use image::{DynamicImage, Frame, ImageDecoder, ImageFormat, ImageReader, RgbaImage, imageops};
-use usvg::roxmltree::{Document, ParsingOptions};
 
 use crate::media::is_http;
-use crate::svg_budget;
 
 /// Default memory budget: about 300 wallpaper previews at 2x.
 pub const DEFAULT_THUMBNAIL_BUDGET: usize = 32 * 1024 * 1024;
@@ -49,10 +46,8 @@ pub const MAX_FETCH_BYTES: u64 = 16 * 1024 * 1024;
 
 /// Decoded size that a header may declare: a 67 megapixel photo.
 const MAX_FILE_PIXEL_BYTES: u64 = 256 * 1024 * 1024;
-/// The same for a URL and for an image inside an SVG: 4096x4096.
+/// The same for a URL: 4096x4096.
 const MAX_FETCH_PIXEL_BYTES: u64 = 64 * 1024 * 1024;
-/// All images that an SVG draws, as each use decodes one again.
-const MAX_SVG_PIXEL_BYTES: u64 = 1024 * 1024 * 1024;
 
 /// Raster formats the cache decodes; anything else is left to the caller.
 const SUPPORTED_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "gif", "bmp", "webp"];
@@ -464,9 +459,13 @@ async fn load_thumbnail(
             let fresh = match key.url() {
                 Some(url) => fetch(url, &*http)
                     .await
-                    .and_then(|bytes| decode(&bytes, key.size, MAX_FETCH_PIXEL_BYTES, None)),
-                None => read_file(&key.path)
-                    .and_then(|bytes| decode(&bytes, key.size, MAX_FILE_PIXEL_BYTES, Some(&svg))),
+                    .and_then(|bytes| decode(&bytes, key.size, MAX_FETCH_PIXEL_BYTES)),
+                // By name only: the services pass on an `.svg` of an installed
+                // icon, but no other, as its render has no limit.
+                None if has_extension(&key.path, &["svg"]) => read_file(&key.path, MAX_FETCH_BYTES)
+                    .and_then(|bytes| render_svg(&bytes, key.size, &svg)),
+                None => read_file(&key.path, MAX_FILE_BYTES)
+                    .and_then(|bytes| decode(&bytes, key.size, MAX_FILE_PIXEL_BYTES)),
             };
             let rgba = fresh
                 .inspect_err(|err| tracing::debug!("thumbnail {}: {err:#}", key.path.display()))
@@ -497,7 +496,7 @@ async fn fetch(url: &str, http: &dyn HttpClient) -> anyhow::Result<Vec<u8>> {
     Ok(bytes)
 }
 
-fn read_file(path: &Path) -> anyhow::Result<Vec<u8>> {
+fn read_file(path: &Path, max_bytes: u64) -> anyhow::Result<Vec<u8>> {
     // O_NONBLOCK: a FIFO cannot block the open.
     let file = std::fs::OpenOptions::new()
         .read(true)
@@ -505,23 +504,14 @@ fn read_file(path: &Path) -> anyhow::Result<Vec<u8>> {
         .open(path)?;
     ensure!(file.metadata()?.is_file(), "not a file");
     let mut bytes = Vec::new();
-    Read::take(file, MAX_FILE_BYTES + 1).read_to_end(&mut bytes)?;
-    ensure!(bytes.len() as u64 <= MAX_FILE_BYTES, "file too large");
+    Read::take(file, max_bytes + 1).read_to_end(&mut bytes)?;
+    ensure!(bytes.len() as u64 <= max_bytes, "file too large");
     Ok(bytes)
 }
 
-/// `max_bytes` caps the pixels that the header declares. Bytes in no raster
-/// format are an SVG if there is a renderer for it.
-fn decode(
-    bytes: &[u8],
-    max: (u32, u32),
-    max_bytes: u64,
-    svg: Option<&SvgRenderer>,
-) -> anyhow::Result<RgbaImage> {
+/// `max_bytes` caps the pixels that the header declares.
+fn decode(bytes: &[u8], max: (u32, u32), max_bytes: u64) -> anyhow::Result<RgbaImage> {
     let mut reader = ImageReader::new(Cursor::new(bytes)).with_guessed_format()?;
-    if reader.format().is_none() {
-        return render_svg(bytes, max, svg.context("unknown image format")?);
-    }
     let mut limits = image::Limits::default();
     limits.max_alloc = Some(max_bytes);
     reader.limits(limits);
@@ -573,7 +563,6 @@ fn map_colors(image: &mut RgbaImage, map: impl Fn(u32, u32) -> u32) {
 }
 
 fn render_svg(bytes: &[u8], max: (u32, u32), svg: &SvgRenderer) -> anyhow::Result<RgbaImage> {
-    check_svg(bytes)?;
     let parsed = svg.parse_svg(bytes)?;
     let size = parsed.intrinsic_size();
     let (w, h) = cover((size.width.into(), size.height.into()), max, f64::INFINITY);
@@ -584,56 +573,6 @@ fn render_svg(bytes: &[u8], max: (u32, u32), svg: &SvgRenderer) -> anyhow::Resul
         .context("empty SVG")?;
     swap_red_blue(&mut rgba);
     Ok(rgba)
-}
-
-/// gpui's renderer inflates a compressed SVG, decodes the images inside it and
-/// draws each node with no limit.
-fn check_svg(bytes: &[u8]) -> anyhow::Result<()> {
-    ensure!(bytes.len() as u64 <= MAX_FETCH_BYTES, "SVG too large");
-    ensure!(!bytes.starts_with(&[0x1f, 0x8b]), "compressed SVG");
-    let options = ParsingOptions {
-        allow_dtd: true,
-        ..Default::default()
-    };
-    let xml = Document::parse_with_options(std::str::from_utf8(bytes)?, options)?;
-    let images = svg_budget::check(&xml)?;
-    let max_bytes = MAX_FETCH_PIXEL_BYTES.min(MAX_SVG_PIXEL_BYTES / images.max(1));
-
-    let refused = AtomicBool::new(false);
-    let resolve = usvg::ImageHrefResolver::default_data_resolver();
-    let resolvers = usvg::Resolvers {
-        image_href: usvg::ImageHrefResolver {
-            resolve_data: Box::new(|mime, data, options, resolvers| {
-                // An SVG in an SVG would need the same checks again.
-                let image = image::guess_format(&data)
-                    .is_ok()
-                    .then(|| resolve(mime, data, options, resolvers))
-                    .flatten();
-                let allowed = match &image {
-                    Some(
-                        usvg::ImageKind::JPEG(data)
-                        | usvg::ImageKind::PNG(data)
-                        | usvg::ImageKind::GIF(data)
-                        | usvg::ImageKind::WEBP(data),
-                    ) => ImageReader::new(Cursor::new(data.as_slice()))
-                        .with_guessed_format()
-                        .is_ok_and(|reader| {
-                            reader
-                                .into_dimensions()
-                                .is_ok_and(|(w, h)| rgba_bytes(w, h) <= max_bytes)
-                        }),
-                    Some(usvg::ImageKind::SVG(_)) | None => false,
-                };
-                refused.fetch_or(!allowed, Ordering::Relaxed);
-                image
-            }),
-            resolve_string: Box::new(|_, _, _| None),
-        },
-        ..Default::default()
-    };
-    usvg::Tree::from_xmltree(&xml, &usvg::Options::default(), &resolvers)?;
-    ensure!(!refused.load(Ordering::Relaxed), "SVG with a refused image");
-    Ok(())
 }
 
 fn write_disk_entry(file: &Path, rgba: &RgbaImage) {
@@ -893,40 +832,24 @@ mod tests {
         assert_eq!(image.as_bytes(0).unwrap()[..4], [0x14, 0x28, 0xc8, 0xff]);
         let small = load_bytes(cx, "small.svg", svg(8).as_bytes(), 40);
         assert_eq!(side(small), Some((40, 40)));
+        let named_png = load_bytes(cx, "svg.png", svg(8).as_bytes(), 40);
+        assert_eq!(side(named_png), None);
+        let long = svg(8) + &" ".repeat(MAX_FETCH_BYTES as usize);
+        assert_eq!(side(load_bytes(cx, "long.svg", long.as_bytes(), 40)), None);
     }
 
     #[gpui::test]
     fn an_image_too_large_in_its_header_is_refused(cx: &mut gpui::TestAppContext) {
         let huge = gif_header(60_000);
         assert_eq!(side(load_bytes(cx, "huge.png", &huge, 40)), None);
-        let error = decode(&huge, (40, 40), MAX_FILE_PIXEL_BYTES, None).unwrap_err();
+        let error = decode(&huge, (40, 40), MAX_FILE_PIXEL_BYTES).unwrap_err();
         assert_eq!(error.to_string(), "60000x60000 pixels are too many");
         let mut gray = Vec::new();
         DynamicImage::new_luma_a8(10, 10)
             .write_to(&mut Cursor::new(&mut gray), ImageFormat::Png)
             .unwrap();
-        assert!(decode(&gray, (40, 40), 400, None).is_ok());
-        assert!(decode(&gray, (40, 40), 399, None).is_err());
-
-        let svg = |kind: &str, image: &[u8]| {
-            let data: String = image.iter().map(|byte| format!("%{byte:02x}")).collect();
-            format!(
-                r#"<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"><image width="9" height="9" href="data:image/{kind},{data}"/></svg>"#
-            )
-        };
-        assert!(check_svg(svg("png", &png(9, 9)).as_bytes()).is_ok());
-        let many = svg("png", &png(1000, 1000));
-        let start = many.find("<image").unwrap();
-        let uses = |n| {
-            let uses = r##"<use href="#i"/>"##.repeat(n);
-            let image = many[start..].replace("<image", r#"<image id="i""#);
-            format!("{}{uses}{image}", &many[..start])
-        };
-        assert!(check_svg(uses(200).as_bytes()).is_ok());
-        assert!(check_svg(uses(300).as_bytes()).is_err());
-        assert!(check_svg(svg("gif", &huge).as_bytes()).is_err());
-        assert!(check_svg(svg("svg+xml", svg("png", &png(9, 9)).as_bytes()).as_bytes()).is_err());
-        assert!(check_svg(&[0x1f, 0x8b, 8]).is_err());
+        assert!(decode(&gray, (40, 40), 400).is_ok());
+        assert!(decode(&gray, (40, 40), 399).is_err());
     }
 
     #[test]
@@ -944,7 +867,7 @@ mod tests {
         encoder
             .encode_image(&DynamicImage::from(photo).into_rgb8())
             .unwrap();
-        let upright = decode(&jpeg, (20, 30), MAX_FETCH_PIXEL_BYTES, None).unwrap();
+        let upright = decode(&jpeg, (20, 30), MAX_FETCH_PIXEL_BYTES).unwrap();
         assert_eq!(upright.dimensions(), (20, 40));
         assert!(upright[(10, 5)].0[0] > 200 && upright[(10, 35)].0[2] > 200);
     }
@@ -983,7 +906,8 @@ mod tests {
     #[gpui::test]
     fn a_url_is_not_kept_on_disk(cx: &mut gpui::TestAppContext) {
         use gpui::http_client::{FakeHttpClient, Response};
-        let side_now = Arc::new(std::sync::atomic::AtomicU32::new(8));
+        use std::sync::atomic::{AtomicU32, Ordering};
+        let side_now = Arc::new(AtomicU32::new(8));
         let next = side_now.clone();
         cx.update(|cx| {
             cx.set_http_client(FakeHttpClient::create(move |_| {

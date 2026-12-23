@@ -4,7 +4,6 @@
 pub mod components;
 pub mod media;
 pub mod patterns;
-mod svg_budget;
 mod theme;
 pub mod thumbnail;
 pub mod traits;
