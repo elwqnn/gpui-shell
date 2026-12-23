@@ -218,7 +218,7 @@ Take a screenshot of a region, read the QR codes or the text in a region, or pic
 | `prefix`  | `string`   | `";cap"` | Command prefix to invoke the capture module. |
 | `aliases` | `[string]` | `[]`     | More prefixes that invoke the capture module. |
 
-A key bind can start each capture with no launcher. The same command cancels a capture that runs:
+A key bind can start each capture with no launcher. The same command cancels a capture that runs, and another one replaces it:
 
 | Command | Result |
 | --- | --- |

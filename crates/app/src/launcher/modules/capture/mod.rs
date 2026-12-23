@@ -121,18 +121,32 @@ enum Report {
 
 #[derive(Default)]
 struct Captures {
-    running: Option<AbortHandle>,
+    running: Option<(Job, AbortHandle)>,
     report: Option<Report>,
 }
 
 impl Global for Captures {}
 
-/// Run `job` from a key bind. While one runs, end it instead.
+impl Captures {
+    /// End `job`. False when it does not run.
+    fn cancel(&mut self, job: Job) -> bool {
+        let running = &mut self.running;
+        let same = running.take_if(|(running, work)| *running == job && !work.is_finished());
+        same.map(|(_, work)| work.abort()).is_some()
+    }
+
+    /// `work` takes the place of the capture that runs.
+    fn replace(&mut self, job: Job, work: AbortHandle) {
+        if let Some((_, previous)) = self.running.replace((job, work)) {
+            previous.abort();
+        }
+    }
+}
+
+/// Run `job` from a key bind, or end it when it runs.
 pub fn toggle(job: Job, cx: &mut App) {
-    let running = cx.default_global::<Captures>().running.take();
-    match running.filter(|running| !running.is_finished()) {
-        Some(running) => running.abort(),
-        None => start(job, Duration::ZERO, cx),
+    if !cx.default_global::<Captures>().cancel(job) {
+        start(job, Duration::ZERO, cx);
     }
 }
 
@@ -141,11 +155,9 @@ fn start(job: Job, wait: Duration, cx: &mut App) {
     let notifications = AppState::notification(cx).clone();
     let work = tokio::spawn(run(job, ready, notifications));
     let captures = cx.default_global::<Captures>();
-    if let Some(previous) = captures.running.replace(work.abort_handle()) {
-        previous.abort();
-    }
+    captures.replace(job, work.abort_handle());
     cx.spawn(async move |cx| {
-        // An error here is the abort of `toggle`.
+        // An error here is an abort.
         let Ok(done) = work.await else { return };
         let report = match done {
             Ok(None) => return,
@@ -419,6 +431,24 @@ mod tests {
     use services::{AccessPoint, DeviceState, WifiAttempt};
 
     use super::*;
+
+    #[tokio::test]
+    async fn only_the_same_command_ends_a_capture() {
+        let mut captures = Captures::default();
+        let reading = tokio::spawn(std::future::pending::<()>());
+        captures.replace(Job::Text, reading.abort_handle());
+        assert!(!captures.cancel(Job::Colour));
+
+        let picking = tokio::spawn(std::future::pending::<()>());
+        captures.replace(Job::Colour, picking.abort_handle());
+        tokio::task::yield_now().await;
+        assert!(reading.is_finished() && !picking.is_finished());
+        assert!(!captures.cancel(Job::Text));
+        assert!(captures.cancel(Job::Colour));
+        tokio::task::yield_now().await;
+        assert!(picking.is_finished());
+        assert!(!captures.cancel(Job::Colour));
+    }
 
     #[test]
     fn a_saved_key_is_replaced_only_after_it_fails() {
