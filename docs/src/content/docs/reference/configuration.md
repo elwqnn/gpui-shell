@@ -179,11 +179,13 @@ bind = $mainMod, N, exec, gpuishell --toggle notification-center
 
 ## Cache
 
-Thumbnails (application icons and album covers included), theme previews,
+Thumbnails of image files (application icons included), theme previews,
 clipboard images and notification images go to `$XDG_CACHE_HOME/gpuishell/`,
 else `~/.cache/gpuishell/`, else `$XDG_RUNTIME_DIR/gpuishell-cache/`. With none
-of the three the shell keeps no disk cache; it never falls back to `/tmp`. Thumbnail, clipboard and
-notification files are readable by you only (folders `0700`, files `0600`).
+of the three the shell keeps no disk cache; it never falls back to `/tmp`. An
+image from an `http` or `https` address, such as an album cover, stays in memory
+only. Thumbnail, clipboard and notification files are readable by you only
+(folders `0700`, files `0600`).
 
 ## Removed keys
 

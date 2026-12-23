@@ -21,6 +21,8 @@ toml = "1.1"
 image = { workspace = true, features = ["png", "jpeg", "webp", "gif", "bmp"] }
 # The version that gpui renders with, to check an SVG first.
 usvg = { version = "0.51", default-features = false }
+# The style sheet parser of usvg.
+simplecss = "0.2"
 
 [dev-dependencies]
 # Icon resolution is tested through the AssetSource the app registers,

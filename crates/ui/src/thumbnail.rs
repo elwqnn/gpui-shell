@@ -4,8 +4,9 @@
 //! Handing a path to `img()` makes gpui decode the file at full size into an
 //! asset cache that is never evicted. [`ThumbnailCache`] decodes once on the
 //! background executor, shrinks to the slot's device-pixel size, keeps a PNG
-//! copy on disk, and holds the result in a byte-bounded LRU whose evictions go
-//! through `App::drop_image` so their sprite-atlas tiles are freed too.
+//! copy of a file on disk, and holds the result in a byte-bounded LRU whose
+//! evictions go through `App::drop_image` so their sprite-atlas tiles are freed
+//! too.
 //! [`scaled`] puts it behind an `img()`.
 //!
 //! Other programs choose many of these images, so every read is capped and the
@@ -28,9 +29,12 @@ use gpui::{
     App, DevicePixels, EntityId, Global, ImageCacheError, ImageSource, ImgResourceLoader, Pixels,
     RenderImage, Resource, Size, SvgRenderer, SvgSize, Window,
 };
-use image::{DynamicImage, Frame, ImageFormat, ImageReader, RgbaImage, imageops};
+use image::metadata::Orientation;
+use image::{DynamicImage, Frame, ImageDecoder, ImageFormat, ImageReader, RgbaImage, imageops};
+use usvg::roxmltree::{Document, ParsingOptions};
 
 use crate::media::is_http;
+use crate::svg_budget;
 
 /// Default memory budget: about 300 wallpaper previews at 2x.
 pub const DEFAULT_THUMBNAIL_BUDGET: usize = 32 * 1024 * 1024;
@@ -43,10 +47,12 @@ const MAX_FILE_BYTES: u64 = 128 * 1024 * 1024;
 /// Largest response body and largest SVG.
 pub const MAX_FETCH_BYTES: u64 = 16 * 1024 * 1024;
 
-/// Decoded size that a header may declare: an 89 megapixel photo.
+/// Decoded size that a header may declare: a 67 megapixel photo.
 const MAX_FILE_PIXEL_BYTES: u64 = 256 * 1024 * 1024;
 /// The same for a URL and for an image inside an SVG: 4096x4096.
 const MAX_FETCH_PIXEL_BYTES: u64 = 64 * 1024 * 1024;
+/// All images that an SVG draws, as each use decodes one again.
+const MAX_SVG_PIXEL_BYTES: u64 = 1024 * 1024 * 1024;
 
 /// Raster formats the cache decodes; anything else is left to the caller.
 const SUPPORTED_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "gif", "bmp", "webp"];
@@ -120,6 +126,11 @@ impl ThumbnailKey {
 
     fn url(&self) -> Option<&str> {
         self.path.to_str().filter(|path| is_http(path))
+    }
+
+    /// Whether the slot is that of an icon, up to one in a dock at 3x.
+    fn is_icon(&self) -> bool {
+        self.size.0 == self.size.1 && self.size.0 <= 128
     }
 
     /// File name under the disk cache directory.
@@ -248,20 +259,34 @@ impl State {
         Some(key)
     }
 
-    /// Least-recently-used ready entries to drop so `bytes` fits the budget.
+    /// Ready entries to drop so `bytes` fits the budget, the least recently used
+    /// first. Icons go after the previews, as an idle dock is the oldest entry,
+    /// but only while they leave half the budget for a page of previews.
     fn evict(&mut self, keep: &ThumbnailKey) -> Vec<Arc<RenderImage>> {
         let mut evicted = Vec::new();
         while self.bytes > self.budget {
+            let icons: usize = self
+                .entries
+                .iter()
+                .map(|(key, slot)| match slot {
+                    Slot::Ready { bytes, .. } if key.is_icon() => *bytes,
+                    _ => 0,
+                })
+                .sum();
+            let icons_first = icons > self.budget / 2;
             let oldest = self
                 .entries
                 .iter()
                 .filter(|(key, _)| *key != keep)
                 .filter_map(|(key, slot)| match slot {
-                    Slot::Ready { last_used, .. } => Some((*last_used, key.clone())),
+                    Slot::Ready { last_used, .. } => {
+                        Some(((key.is_icon() != icons_first, *last_used), key))
+                    }
                     _ => None,
                 })
-                .min_by_key(|(last_used, _)| *last_used);
-            let Some((_, key)) = oldest else { break };
+                .min_by_key(|(order, _)| *order)
+                .map(|(_, key)| key.clone());
+            let Some(key) = oldest else { break };
             if let Some(Slot::Ready { image, bytes, .. }) = self.entries.remove(&key) {
                 self.bytes -= bytes;
                 evicted.push(image);
@@ -417,7 +442,10 @@ async fn load_thumbnail(
     if key.mtime.is_none() {
         key.mtime = std::fs::metadata(&key.path).and_then(|m| m.modified()).ok();
     }
-    let cached = disk_dir.map(|dir| dir.join(key.file_name()));
+    // A URL has no mtime: its copy would outlive a change behind it.
+    let cached = disk_dir
+        .filter(|_| key.url().is_none())
+        .map(|dir| dir.join(key.file_name()));
 
     let from_disk = cached.as_deref().and_then(|file| {
         let image = ImageReader::open(file).ok()?.decode();
@@ -497,9 +525,28 @@ fn decode(
     let mut limits = image::Limits::default();
     limits.max_alloc = Some(max_bytes);
     reader.limits(limits);
-    let image = reader.decode()?;
-    let size = fit_within((image.width(), image.height()), max);
-    Ok(shrink(image, size))
+    let mut decoder = reader.into_decoder()?;
+    let (w, h) = decoder.dimensions();
+    let size = decoder.total_bytes().max(rgba_bytes(w, h));
+    ensure!(size <= max_bytes, "{w}x{h} pixels are too many");
+    let orientation = decoder.orientation()?;
+    let image = DynamicImage::from_decoder(decoder)?;
+
+    // Turned after the shrink, so a large photo is not in memory twice.
+    let max = match orientation {
+        Orientation::Rotate90
+        | Orientation::Rotate270
+        | Orientation::Rotate90FlipH
+        | Orientation::Rotate270FlipH => (max.1, max.0),
+        _ => max,
+    };
+    let mut image = DynamicImage::from(shrink(image, fit_within((w, h), max)));
+    image.apply_orientation(orientation);
+    Ok(image.into_rgba8())
+}
+
+fn rgba_bytes(width: u32, height: u32) -> u64 {
+    (u64::from(width) * u64::from(height)).saturating_mul(4)
 }
 
 fn shrink(image: DynamicImage, (w, h): (u32, u32)) -> RgbaImage {
@@ -539,19 +586,27 @@ fn render_svg(bytes: &[u8], max: (u32, u32), svg: &SvgRenderer) -> anyhow::Resul
     Ok(rgba)
 }
 
-/// gpui's renderer inflates a compressed SVG and decodes the images inside it
-/// with no limit.
+/// gpui's renderer inflates a compressed SVG, decodes the images inside it and
+/// draws each node with no limit.
 fn check_svg(bytes: &[u8]) -> anyhow::Result<()> {
-    let is_gzip = |bytes: &[u8]| bytes.starts_with(&[0x1f, 0x8b]);
     ensure!(bytes.len() as u64 <= MAX_FETCH_BYTES, "SVG too large");
-    ensure!(!is_gzip(bytes), "compressed SVG");
+    ensure!(!bytes.starts_with(&[0x1f, 0x8b]), "compressed SVG");
+    let options = ParsingOptions {
+        allow_dtd: true,
+        ..Default::default()
+    };
+    let xml = Document::parse_with_options(std::str::from_utf8(bytes)?, options)?;
+    let images = svg_budget::check(&xml)?;
+    let max_bytes = MAX_FETCH_PIXEL_BYTES.min(MAX_SVG_PIXEL_BYTES / images.max(1));
 
     let refused = AtomicBool::new(false);
     let resolve = usvg::ImageHrefResolver::default_data_resolver();
     let resolvers = usvg::Resolvers {
         image_href: usvg::ImageHrefResolver {
             resolve_data: Box::new(|mime, data, options, resolvers| {
-                let image = (!is_gzip(&data))
+                // An SVG in an SVG would need the same checks again.
+                let image = image::guess_format(&data)
+                    .is_ok()
                     .then(|| resolve(mime, data, options, resolvers))
                     .flatten();
                 let allowed = match &image {
@@ -563,12 +618,11 @@ fn check_svg(bytes: &[u8]) -> anyhow::Result<()> {
                     ) => ImageReader::new(Cursor::new(data.as_slice()))
                         .with_guessed_format()
                         .is_ok_and(|reader| {
-                            reader.into_dimensions().is_ok_and(|(w, h)| {
-                                u64::from(w) * u64::from(h) * 4 <= MAX_FETCH_PIXEL_BYTES
-                            })
+                            reader
+                                .into_dimensions()
+                                .is_ok_and(|(w, h)| rgba_bytes(w, h) <= max_bytes)
                         }),
-                    Some(usvg::ImageKind::SVG(_)) => true,
-                    None => false,
+                    Some(usvg::ImageKind::SVG(_)) | None => false,
                 };
                 refused.fetch_or(!allowed, Ordering::Relaxed);
                 image
@@ -577,7 +631,7 @@ fn check_svg(bytes: &[u8]) -> anyhow::Result<()> {
         },
         ..Default::default()
     };
-    usvg::Tree::from_data(bytes, &usvg::Options::default(), &resolvers)?;
+    usvg::Tree::from_xmltree(&xml, &usvg::Options::default(), &resolvers)?;
     ensure!(!refused.load(Ordering::Relaxed), "SVG with a refused image");
     Ok(())
 }
@@ -713,6 +767,34 @@ mod tests {
     }
 
     #[test]
+    fn an_idle_icon_outlives_the_previews_within_half_the_budget() {
+        let cache = ThumbnailCache::new(1000, None);
+        let mut state = cache.0.borrow_mut();
+        let mut insert = |key: &ThumbnailKey, bytes: usize, last_used: u64| {
+            let image = Arc::new(RenderImage::new(vec![Frame::new(RgbaImage::new(1, 1))]));
+            let slot = Slot::Ready {
+                image,
+                bytes,
+                last_used,
+            };
+            state.entries.insert(key.clone(), slot);
+            state.bytes += bytes;
+            state.evict(key);
+            assert!(state.bytes <= 1000);
+            let mut left: Vec<_> = state.entries.keys().map(|key| key.path.clone()).collect();
+            left.sort();
+            left
+        };
+        let icon = |name: &str| ThumbnailKey::new(name, None, (40, 40));
+        let preview = |name: &str| ThumbnailKey::new(name, None, (160, 90));
+        let paths = |names: &[&str]| names.iter().map(PathBuf::from).collect::<Vec<_>>();
+        insert(&icon("dock"), 100, 0);
+        insert(&preview("a"), 500, 1);
+        assert_eq!(insert(&preview("b"), 500, 2), paths(&["b", "dock"]));
+        assert_eq!(insert(&icon("cover"), 401, 3), paths(&["b", "cover"]));
+    }
+
+    #[test]
     fn loads_are_capped_and_go_down_the_newest_frame_first() {
         let cache = ThumbnailCache::new(0, None);
         let mut state = cache.0.borrow_mut();
@@ -761,7 +843,16 @@ mod tests {
     }
 
     fn load(cx: &mut gpui::TestAppContext, path: impl Into<PathBuf>, side: u32) -> Thumbnail {
-        let cache = ThumbnailCache::new(1 << 20, None);
+        load_with(cx, None, path, side)
+    }
+
+    fn load_with(
+        cx: &mut gpui::TestAppContext,
+        disk_dir: Option<PathBuf>,
+        path: impl Into<PathBuf>,
+        side: u32,
+    ) -> Thumbnail {
+        let cache = ThumbnailCache::new(1 << 20, disk_dir);
         let key = ThumbnailKey::new(path, None, (side, side));
         let owner = cx.new(|_| ()).entity_id();
         cx.update(|cx| cache.get(&key, owner, cx));
@@ -808,8 +899,14 @@ mod tests {
     fn an_image_too_large_in_its_header_is_refused(cx: &mut gpui::TestAppContext) {
         let huge = gif_header(60_000);
         assert_eq!(side(load_bytes(cx, "huge.png", &huge, 40)), None);
-        let limits = decode(&huge, (40, 40), MAX_FILE_PIXEL_BYTES, None).unwrap_err();
-        assert_eq!(limits.to_string(), "Memory limit exceeded");
+        let error = decode(&huge, (40, 40), MAX_FILE_PIXEL_BYTES, None).unwrap_err();
+        assert_eq!(error.to_string(), "60000x60000 pixels are too many");
+        let mut gray = Vec::new();
+        DynamicImage::new_luma_a8(10, 10)
+            .write_to(&mut Cursor::new(&mut gray), ImageFormat::Png)
+            .unwrap();
+        assert!(decode(&gray, (40, 40), 400, None).is_ok());
+        assert!(decode(&gray, (40, 40), 399, None).is_err());
 
         let svg = |kind: &str, image: &[u8]| {
             let data: String = image.iter().map(|byte| format!("%{byte:02x}")).collect();
@@ -818,9 +915,38 @@ mod tests {
             )
         };
         assert!(check_svg(svg("png", &png(9, 9)).as_bytes()).is_ok());
+        let many = svg("png", &png(1000, 1000));
+        let start = many.find("<image").unwrap();
+        let uses = |n| {
+            let uses = r##"<use href="#i"/>"##.repeat(n);
+            let image = many[start..].replace("<image", r#"<image id="i""#);
+            format!("{}{uses}{image}", &many[..start])
+        };
+        assert!(check_svg(uses(200).as_bytes()).is_ok());
+        assert!(check_svg(uses(300).as_bytes()).is_err());
         assert!(check_svg(svg("gif", &huge).as_bytes()).is_err());
-        assert!(check_svg(svg("svg+xml", svg("gif", &huge).as_bytes()).as_bytes()).is_err());
+        assert!(check_svg(svg("svg+xml", svg("png", &png(9, 9)).as_bytes()).as_bytes()).is_err());
         assert!(check_svg(&[0x1f, 0x8b, 8]).is_err());
+    }
+
+    #[test]
+    fn a_photo_is_turned_upright() {
+        use image::ImageEncoder as _;
+        let photo = RgbaImage::from_fn(80, 40, |x, _| match x < 40 {
+            true => image::Rgba([255, 0, 0, 255]),
+            false => image::Rgba([0, 0, 255, 255]),
+        });
+        // One TIFF entry: orientation (0x0112), a short, is 6.
+        let exif = b"II*\0\x08\0\0\0\x01\0\x12\x01\x03\0\x01\0\0\0\x06\0\0\0\0\0\0\0";
+        let mut jpeg = Vec::new();
+        let mut encoder = image::codecs::jpeg::JpegEncoder::new(&mut jpeg);
+        encoder.set_exif_metadata(exif.to_vec()).unwrap();
+        encoder
+            .encode_image(&DynamicImage::from(photo).into_rgb8())
+            .unwrap();
+        let upright = decode(&jpeg, (20, 30), MAX_FETCH_PIXEL_BYTES, None).unwrap();
+        assert_eq!(upright.dimensions(), (20, 40));
+        assert!(upright[(10, 5)].0[0] > 200 && upright[(10, 35)].0[2] > 200);
     }
 
     #[gpui::test]
@@ -852,6 +978,32 @@ mod tests {
         for refused in ["/huge.png", "/long", "/cover.svg", "/missing.png"] {
             assert_eq!(get(refused), None, "{refused}");
         }
+    }
+
+    #[gpui::test]
+    fn a_url_is_not_kept_on_disk(cx: &mut gpui::TestAppContext) {
+        use gpui::http_client::{FakeHttpClient, Response};
+        let side_now = Arc::new(std::sync::atomic::AtomicU32::new(8));
+        let next = side_now.clone();
+        cx.update(|cx| {
+            cx.set_http_client(FakeHttpClient::create(move |_| {
+                let side = next.fetch_add(1, Ordering::Relaxed);
+                async move { Ok(Response::new(png(side, side).into())) }
+            }))
+        });
+        let dir = std::env::temp_dir().join(format!("gpuishell-urls-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let mut get = || {
+            side(load_with(
+                cx,
+                Some(dir.clone()),
+                "http://test.example/now",
+                40,
+            ))
+        };
+        assert_eq!((get(), get()), (Some((8, 8)), Some((9, 9))));
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
+        std::fs::remove_dir(dir).unwrap();
     }
 
     #[test]
