@@ -1,9 +1,10 @@
 ---
 title: Installation
-description: How to install GPUi Shell on NixOS.
+description: How to install GPUi Shell on NixOS and on other distributions.
 ---
 
-GPUi Shell is packaged as a Nix flake.
+GPUi Shell is packaged as a Nix flake for NixOS. On another distribution, such
+as Arch Linux, [build it from source](#without-nixos).
 
 ## Try it out
 
@@ -96,6 +97,34 @@ start = ["LauncherBtn", "Workspaces"]
 center = ["Clock"]
 end = ["Systray", "Battery", "Settings"]
 ```
+
+## Without NixOS
+
+Do not use the Nix package on another distribution. The shell starts and answers
+commands, but it can show no surface: a program from Nix cannot always load the
+graphics driver of the system. `RUST_LOG=warn gpuishell` then prints
+`Failed to create surface`.
+
+Build the shell from source instead. On Arch Linux:
+
+```bash
+# To build
+sudo pacman -S --needed base-devel git rustup clang fontconfig freetype2 openssl libpipewire libpulse libxkbcommon
+# To run
+sudo pacman -S --needed vulkan-icd-loader wayland grim slurp wl-clipboard wtype matugen
+
+git clone https://github.com/andre-brandao/gpui-shell
+cd gpui-shell
+cargo build --release --locked -p gpuishell
+sudo install -Dm755 target/release/gpuishell /usr/local/bin/gpuishell
+```
+
+You also need the Vulkan driver of your graphics card: `vulkan-radeon`,
+`vulkan-intel` or `nvidia-utils`. The other optional tools are the same as on
+NixOS: `pass` for the passwords and `tesseract` for the text of the screen.
+
+Then continue with the [compositor](#3-compositor-configuration). To update, run
+`git pull` and the last two commands again, and restart the shell.
 
 ## Use as the only shell
 
