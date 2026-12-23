@@ -522,9 +522,17 @@ impl Launcher {
 
     fn select_first(&mut self) {
         self.presses.reset();
-        self.selected = 0;
+        self.selected = self.first_result().unwrap_or(0);
         self.menu = None;
         self.list.scroll_to_item(0);
+    }
+
+    /// The first row that a search found, past the notices.
+    fn first_result(&self) -> Option<usize> {
+        let sections = &self.body.as_ref()?.sections;
+        let mut entries = self.entries.iter();
+        (!self.query().trim().is_empty())
+            .then(|| entries.position(|entry| !sections[entry.section].notice))?
     }
 
     fn item(&self, entry: &Entry) -> Option<&Item> {
@@ -1748,6 +1756,46 @@ mod tests {
         assert!(log.borrow().is_empty());
         cx.simulate_click(row, Modifiers::none());
         assert_eq!(*log.borrow(), ["End two"]);
+    }
+
+    /// An error above two results.
+    struct Failed(fn(Section) -> Section, Log);
+
+    impl LauncherPage for Failed {
+        fn content(&mut self, _query: &str, _cx: &mut Context<Self>) -> Content {
+            let item = |title: &'static str| {
+                let log = self.1.clone();
+                Item::new(title, title).action(Action::new("Run", move |_, _| {
+                    log.borrow_mut().push(title.into());
+                    Outcome::Stay
+                }))
+            };
+            List::new()
+                .section((self.0)(Section::untitled()).item(item("error")))
+                .section(Section::untitled().items([item("one"), item("two")]))
+        }
+    }
+
+    #[gpui::test]
+    fn a_search_with_a_match_starts_below_a_notice(cx: &mut TestAppContext) {
+        let (launcher, _, cx) = open(cx);
+        for (section, ran) in [
+            (Section::notice as fn(Section) -> Section, "two"),
+            (Section::exact, "error"),
+        ] {
+            let log = Log::default();
+            launcher.update(cx, |this, cx| {
+                let page = cx.new(|_| Failed(section, log.clone()));
+                this.push(Page::new(page), None, cx);
+            });
+            for text in ["", "two", "none", ""] {
+                launcher.update(cx, |this, cx| this.set_text(text.into(), cx));
+                cx.run_until_parked();
+                cx.simulate_keystrokes("enter");
+                release("enter", cx);
+            }
+            assert_eq!(*log.borrow(), ["error", ran, "error", "error"]);
+        }
     }
 
     #[gpui::test]

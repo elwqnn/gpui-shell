@@ -147,8 +147,8 @@ fn store(id: &str, done: Result<Vec<Row>, String>, cx: &mut App) {
 
 struct ExtensionPage {
     id: String,
-    /// Why the last action started nothing.
-    not_started: Option<SharedString>,
+    /// When and why an action started nothing. A newer list hides it.
+    not_started: Option<(Instant, SharedString)>,
 }
 
 impl ExtensionPage {
@@ -178,7 +178,7 @@ impl ExtensionPage {
             .keywords(row.keywords.clone())
             .meta(meta)
             .actions(actions.fold(ActionPanel::new(), ActionPanel::action))
-            .action(self.reload("Reload"));
+            .action(Self::reload("Reload", cx));
         if !row.subtitle.is_empty() {
             item = item.subtitle(row.subtitle.clone());
         }
@@ -207,17 +207,19 @@ impl ExtensionPage {
             Ok(()) => Outcome::Close,
             Err(err) => {
                 let program = format::truncate(program, PROGRAM_CHARS);
-                self.not_started = Some(format!("{program}: {err}").into());
+                let error = format!("{program}: {err}").into();
+                self.not_started = Some((Instant::now(), error));
                 cx.notify();
                 Outcome::Stay
             }
         }
     }
 
-    fn reload(&self, title: &'static str) -> Action {
-        let id = self.id.clone();
-        Action::new(title, move |_, cx| {
-            run(&id, cx);
+    fn reload(title: &'static str, cx: &Context<Self>) -> Action {
+        Action::listener(title, cx, |page, _, cx| {
+            page.not_started = None;
+            run(&page.id, cx);
+            cx.notify();
             Outcome::Stay
         })
         .icon(IconName::Refresh)
@@ -278,9 +280,11 @@ impl LauncherPage for ExtensionPage {
 
         let none = Listing::default();
         let listing = extensions.lists.get(&this.id).unwrap_or(&none);
-        // Exact, so the search never hides an error.
-        let mut errors = Section::untitled().exact();
-        if let Some(error) = &this.not_started {
+        let mut errors = Section::untitled().notice();
+        let is_newer = |since: &Instant| listing.last.as_ref().is_some_and(|(at, _)| at > since);
+        if let Some((since, error)) = &this.not_started
+            && !is_newer(since)
+        {
             errors = errors.item(
                 error_item("not-started", "Could not start", error).action(copy_error(error)),
             );
@@ -288,7 +292,7 @@ impl LauncherPage for ExtensionPage {
         if let Some(error) = &listing.error {
             errors = errors.item(
                 error_item("not-updated", "Could not update", error)
-                    .action(this.reload("Retry"))
+                    .action(Self::reload("Retry", cx))
                     .action(copy_error(error)),
             );
         }
@@ -299,7 +303,7 @@ impl LauncherPage for ExtensionPage {
             .placeholder(format!("Search {}…", manifest.name))
             .unit("item")
             .loading(listing.running)
-            .actions(ActionPanel::new().action(this.reload("Reload")))
+            .actions(ActionPanel::new().action(Self::reload("Reload", cx)))
             .section(errors)
             .section(Section::untitled().items(items))
     }
@@ -434,8 +438,19 @@ mod tests {
         let copied = cx.read_from_clipboard().and_then(|item| item.text());
         assert_eq!(copied.as_deref(), Some("it"));
 
+        // The page reloads: a run that goes on is not started again.
+        let reload = items[0].actions.get(2).unwrap().clone();
+        cx.update(|window, cx| {
+            let lists = &mut cx.global_mut::<Extensions>().lists;
+            lists.get_mut("good").unwrap().running = true;
+            reload.run(window, cx)
+        });
+        assert_eq!(titles(&page, cx), ["Could not update", "A", "B"]);
+
+        cx.update(|window, cx| go.run(window, cx));
+        assert_eq!(titles(&page, cx)[0], "Could not start");
         cx.update(|_, cx| store("good", Ok(rows("items = []")), cx));
-        assert_eq!(titles(&page, cx), ["Could not start"]);
+        assert_eq!(titles(&page, cx), [""; 0]);
         cx.update(|_, cx| set_found(Vec::new(), cx));
         cx.update(|_, cx| assert!(cx.global::<Extensions>().lists.is_empty()));
     }
