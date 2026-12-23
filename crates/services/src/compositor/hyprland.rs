@@ -119,6 +119,7 @@ struct HyprLayer {
     w: i32,
     h: i32,
     pid: u32,
+    namespace: String,
 }
 
 impl HyprLayer {
@@ -287,7 +288,8 @@ fn focus_first(windows: &mut [super::types::Window], id: &str) {
 /// What a raw event says about the keyboard.
 #[derive(Debug, PartialEq)]
 enum KeyboardEvent {
-    LayerOpened,
+    /// With its namespace.
+    LayerOpened(String),
     /// The focused window, or an empty id for none. `renamed` when only its
     /// title or class is new.
     Focus {
@@ -314,7 +316,7 @@ impl KeyboardEvents {
         match event {
             "activewindow" => self.names = data.into(),
             "windowtitlev2" => self.titled = data.split(',').next().map(Into::into),
-            "openlayer" => return Some(KeyboardEvent::LayerOpened),
+            "openlayer" => return Some(KeyboardEvent::LayerOpened(data.into())),
             "activewindowv2" => return Some(self.focus(data)),
             _ => self.titled = None,
         }
@@ -345,7 +347,7 @@ impl KeyboardEvents {
 
 fn apply_keyboard_event(state: &mut CompositorState, event: &KeyboardEvent) {
     match event {
-        KeyboardEvent::LayerOpened => state.layer_over_focus = true,
+        KeyboardEvent::LayerOpened(_) => state.layer_over_focus = true,
         KeyboardEvent::Focus {
             id,
             class,
@@ -416,13 +418,28 @@ pub fn execute_command(cmd: CompositorCommand) -> Result<()> {
     Ok(())
 }
 
+fn parse<T: DeserializeOwned>(reply: Result<String>) -> Option<T> {
+    serde_json::from_str(&reply.ok()?).ok()
+}
+
+/// Whether every layer of this name is ours and never takes the keyboard.
+fn takes_no_keys(name: &str, ask: impl Fn(&str) -> Result<String>) -> bool {
+    if !super::PASSIVE_LAYERS.contains(&name) {
+        return false;
+    }
+    let monitors: HashMap<String, HyprLayers> = parse(ask("layers")).unwrap_or_default();
+    let mut named = monitors
+        .values()
+        .flat_map(|monitor| monitor.levels.values().flatten())
+        .filter(|layer| layer.namespace == name)
+        .peekable();
+    named.peek().is_some() && named.all(|layer| layer.pid == std::process::id())
+}
+
 /// The id of the focused window, `None` when `activewindow` does not show that
 /// something else has the keyboard: the session lock, or a layer of another
 /// program under the pointer, which can take it with no event.
 pub fn reachable_window(ask: impl Fn(&str) -> Result<String>) -> Option<String> {
-    fn parse<T: DeserializeOwned>(reply: Result<String>) -> Option<T> {
-        serde_json::from_str(&reply.ok()?).ok()
-    }
     let pointer: HyprPointer = parse(ask("cursorpos"))?;
     let monitors: HashMap<String, HyprLayers> = parse(ask("layers"))?;
     let covered = monitors
@@ -796,6 +813,9 @@ async fn follow_keyboard(data: &Mutable<CompositorState>, token: &RunToken) -> R
             continue;
         };
         debug!("Keyboard event: {event:?}");
+        if matches!(&event, KeyboardEvent::LayerOpened(name) if takes_no_keys(name, request)) {
+            continue;
+        }
         // Focus can land before `openwindow` brings the window in.
         let unknown = matches!(&event, KeyboardEvent::Focus { id, .. }
             if !id.is_empty() && !data.lock_ref().windows.iter().any(|w| w.id == *id));
@@ -1133,6 +1153,26 @@ mod tests {
         assert!(at((150, 19), 3, other) && at((149, 20), 3, other) && at((99, 0), 2, other));
         assert!(at((100, 0), 0, other) && at((100, 0), 1, other));
         assert!(at((100, 0), 2, own));
+    }
+
+    #[test]
+    fn only_our_own_passive_layers_take_no_keys() {
+        let layer = |name: &str, pid: u32| {
+            format!(r#"{{"x": 0, "y": 0, "w": 1, "h": 1, "namespace": "{name}", "pid": {pid}}}"#)
+        };
+        let check = |name: &str, layers: &[String]| {
+            let reply = format!(
+                r#"{{"DP-1": {{"levels": {{"2": [{}]}}}}}}"#,
+                layers.join(",")
+            );
+            takes_no_keys(name, |_| Ok(reply.clone()))
+        };
+        let own = std::process::id();
+        let (ours, theirs) = (layer("bar", own), layer("bar", own + 1));
+        assert!(check("bar", &[ours.clone(), layer("slurp", own + 1)]));
+        assert!(!check("bar", std::slice::from_ref(&theirs)) && !check("bar", &[ours, theirs]));
+        assert!(!check("bar", &[]) && !check("launcher", &[layer("launcher", own)]));
+        assert!(!takes_no_keys("bar", |_| anyhow::bail!("no answer")));
     }
 
     #[test]

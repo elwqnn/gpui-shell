@@ -543,11 +543,32 @@ mod tests {
     use std::cell::RefCell;
     use std::rc::Rc;
 
-    use gpui::{Global, TestAppContext};
+    use gpui::{Global, TestAppContext, layer_shell::KeyboardInteractivity};
+    use services::compositor::PASSIVE_LAYERS;
 
     use super::*;
     use crate::launcher::OpenedOver;
-    use crate::windows::{PanelId, tests as windows};
+    use crate::windows::{PanelId, SurfaceKind, tests as windows};
+
+    #[test]
+    fn the_passive_layers_are_the_surfaces_with_no_keyboard() {
+        let kinds = [
+            SurfaceKind::BAR,
+            SurfaceKind::DOCK,
+            SurfaceKind::FRAME,
+            SurfaceKind::FRAME_STRIP,
+            SurfaceKind::OSD,
+            SurfaceKind::POPUP,
+            SurfaceKind::LAUNCHER,
+            SurfaceKind::PANEL,
+        ];
+        let passive: Vec<_> = kinds
+            .iter()
+            .filter(|kind| kind.keyboard == KeyboardInteractivity::None)
+            .map(|kind| kind.namespace)
+            .collect();
+        assert_eq!(passive, PASSIVE_LAYERS);
+    }
 
     struct Focused(Option<Window>);
 

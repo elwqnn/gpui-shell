@@ -25,6 +25,16 @@ pub use types::{
     Workspace,
 };
 
+/// The layers of the shell that never take the keyboard, by namespace.
+pub const PASSIVE_LAYERS: [&str; 6] = [
+    "bar",
+    "dock",
+    "frame",
+    "frame-exclusion",
+    "osd",
+    "notification-popup",
+];
+
 heap_size!(WindowGeometry);
 heap_size!(Workspace { name, monitor });
 heap_size!(Monitor { name });
