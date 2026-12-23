@@ -94,6 +94,18 @@ impl CompositorSubscriber {
         self.backend
     }
 
+    /// The id of the window that gets the keys, asked now, blocking: the state
+    /// is late by an event. On Hyprland, `None` when the session lock or a
+    /// layer can get them instead.
+    pub fn focused_now(&self) -> Option<String> {
+        if self.backend == CompositorBackend::Hyprland {
+            let window = hyprland::unlocked_window(hyprland::request)?;
+            return (!self.data.lock_ref().layer_over_focus).then_some(window);
+        }
+        let state = fetch_full_state(self.backend).ok()?;
+        state.active_window().map(|window| window.id.clone())
+    }
+
     /// Refetch the full state, blocking. Hyprland and Niri send no event with
     /// the new size of a monitor.
     pub fn refresh(&self) -> Result<()> {

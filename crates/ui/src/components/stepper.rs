@@ -105,7 +105,7 @@ impl RenderOnce for Stepper {
             format!("{:.1}", self.value)
         };
 
-        let step = |suffix: &str, icon, delta: f64, enabled: bool| {
+        let step = |suffix: &str, name: &'static str, icon, delta: f64, enabled: bool| {
             let next = step_value(self.value, delta, self.min, self.max);
             let id = SharedString::from(format!("{}-{suffix}", self.id));
             let on_click = self.on_change.clone().map(|handler| {
@@ -113,12 +113,14 @@ impl RenderOnce for Stepper {
             });
             if self.inline {
                 return IconButton::new(id, icon)
+                    .aria_label(name)
                     .size(ButtonSize::Compact)
                     .disabled(!enabled)
                     .when_some(on_click, Clickable::on_click)
                     .into_any_element();
             }
             ButtonLike::new(id)
+                .aria_label(name)
                 .style(ButtonStyle::OutlinedGhost)
                 .width(btn_size)
                 .height(btn_size)
@@ -132,8 +134,20 @@ impl RenderOnce for Stepper {
                 .when_some(on_click, Clickable::on_click)
                 .into_any_element()
         };
-        let dec = step("dec", IconName::Dash, -self.step, !self.disabled && !at_min);
-        let inc = step("inc", IconName::Plus, self.step, !self.disabled && !at_max);
+        let dec = step(
+            "dec",
+            "Decrease",
+            IconName::Dash,
+            -self.step,
+            !self.disabled && !at_min,
+        );
+        let inc = step(
+            "inc",
+            "Increase",
+            IconName::Plus,
+            self.step,
+            !self.disabled && !at_max,
+        );
 
         h_flex()
             .gap(Spacing::Medium.pixels())

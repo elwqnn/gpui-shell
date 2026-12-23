@@ -37,8 +37,8 @@
 1 crates/app/src/notification/popup.rs
 # the 1920x1080 fallback when no display is known
 2 crates/app/src/state.rs
-# the 1 px minimum layer-shell size of a fitted panel; counted since the tests moved below it
-3 crates/app/src/windows.rs
+# the 1 px minimum layer-shell size of a fitted panel; the wait before a tooltip, gpui's own and not motion
+4 crates/app/src/windows.rs
 # story chrome: the example rule and scroll fade, not a shell surface
 3 crates/story/src/layout.rs
 # demo layout of the component showcase, not a shell surface

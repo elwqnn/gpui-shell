@@ -2,13 +2,14 @@ use std::time::{Duration, Instant};
 
 use gpui::{
     AnimationExt as _, AnyElement, App, Corners, Div, Edges, ImageSource, IntoElement,
-    ParentElement, Pixels, RenderOnce, ScrollHandle, SharedString, Stateful, Window, div,
+    ParentElement, Pixels, RenderOnce, Role, ScrollHandle, SharedString, Stateful, Window, div,
     prelude::*, px, size,
 };
 
 use super::launcher::{Lead, render_picture};
 use super::surface::{SurfaceChrome, artwork, card, on_click, panel_part, panel_since};
 use super::{PanelSurface, panel_scrollbar, surface_gap, surface_padding};
+use crate::components::focus::{self, FocusScroll};
 use crate::traits::Handler;
 use crate::{
     ActiveTheme, Avatar, AvatarSize, Button, ButtonCommon, ButtonSize, ButtonStyle, Clickable,
@@ -64,6 +65,7 @@ fn body(item: NotificationItem, compact: bool, window: &mut Window, cx: &mut App
         )
         .child(
             IconButton::new(("notification-dismiss", item.id), item.close_icon)
+                .aria_label("Dismiss")
                 .size(ButtonSize::Compact)
                 .when_some(on_click(item.on_dismiss), Clickable::on_click),
         );
@@ -162,7 +164,11 @@ impl RenderOnce for NotificationCard {
             .when(item.level == Level::Error, |card| card.error_tone(cx));
         let on_click = item.on_click.clone();
         let id = item.id;
+        let name = format!("{}: {}", item.app_name, item.summary).into();
+        let on_dismiss = item.on_dismiss.clone();
         let card = clickable(card, on_click).child(body(item, false, window, cx));
+        let card = focus::control(card, Role::ListItem, Some(name), window, cx);
+        let card = focus::on_delete(card, on_dismiss);
         panel_part(card, ("notification-card-enter", id), since, self.1, cx)
     }
 }
@@ -287,9 +293,11 @@ pub struct NotificationCenterPanel {
 
 impl RenderOnce for NotificationCenterPanel {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        cx.set_global(FocusScroll(self.scroll.clone()));
         let since = panel_since(window, cx);
         let empty = self.items.is_empty();
         let dnd = IconButton::new("notification-dnd", self.dnd_icon)
+            .aria_label("Do not disturb")
             .size(ButtonSize::Default)
             .toggle_state(self.dnd)
             .when_some(on_click(self.on_dnd), Clickable::on_click);

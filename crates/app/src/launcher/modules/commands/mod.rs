@@ -4,6 +4,7 @@ use gpui::{App, AppContext, Context};
 use services::{
     AudioCommand, AudioData, BluetoothCommand, BluetoothData, BluetoothState, ManagedService,
     NetworkCommand, NetworkData, NotificationCommand, NotificationData, ServiceMode,
+    SessionCommand, SessionData, SessionSwitch,
 };
 use strum::IntoEnumIterator;
 use ui::IconName;
@@ -20,7 +21,7 @@ use crate::launcher::modules::config::schema::Field;
 use crate::launcher::page::{Descriptor, LauncherPage, Module, Page, Search};
 use crate::state::{AppState, Watched};
 use crate::status::connection::{Bluetooth, Wifi};
-use crate::status::{Status, icons};
+use crate::status::{Status, icons, session_switch};
 
 impl Module for CommandsModule {
     const DESCRIPTOR: Descriptor = Descriptor {
@@ -47,6 +48,7 @@ pub struct CommandsModule {
     bluetooth: Watched<BluetoothData>,
     audio: Watched<AudioData>,
     notifications: Watched<NotificationData>,
+    session: Watched<SessionData>,
 }
 
 impl CommandsModule {
@@ -56,6 +58,7 @@ impl CommandsModule {
             bluetooth: Watched::new(cx, AppState::bluetooth, |this| &mut this.bluetooth),
             audio: Watched::new(cx, AppState::audio, |this| &mut this.audio),
             notifications: Watched::new(cx, AppState::notification, |this| &mut this.notifications),
+            session: Watched::new(cx, AppState::session, |this| &mut this.session),
         }
     }
 
@@ -66,12 +69,19 @@ impl CommandsModule {
         let bluetooth =
             (adapter && runs(AppState::bluetooth(cx))).then(|| bluetooth(&self.bluetooth));
         let audio = runs(AppState::audio(cx)).then(|| mute(&self.audio));
+        let session = runs(AppState::session(cx)).then(|| {
+            [
+                night_light(&self.session.night_light),
+                keep_awake(&self.session.keep_awake),
+            ]
+        });
         let notifications = runs(AppState::notification(cx))
             .then(|| [dnd(&self.notifications), notification_center()]);
         Section::new("Commands")
             .items(network)
             .items(bluetooth)
             .items(audio)
+            .items(session.into_iter().flatten())
             .items(notifications.into_iter().flatten())
             .items([control_center()])
             .items(power(&cx.config().control_center.power_actions))
@@ -122,6 +132,30 @@ fn mute(audio: &AudioData) -> Item {
         .meta(on_off(muted))
         .action(Action::new(verb, |_, cx| {
             AppState::audio(cx).dispatch(AudioCommand::ToggleSinkMute);
+            Outcome::Stay
+        }))
+}
+
+fn night_light(state: &SessionSwitch) -> Item {
+    let on = state.on;
+    item("night-light", "Night Light", IconName::SunDim)
+        .keywords("blue light filter warm screen")
+        .meta(Meta::text(session_switch(state)))
+        .action(Action::new(switch(on), move |_, cx| {
+            let kelvin = cx.config().control_center.night_light_temperature;
+            let wanted = (!on).then_some(kelvin);
+            AppState::session(cx).dispatch(SessionCommand::SetNightLight(wanted));
+            Outcome::Stay
+        }))
+}
+
+fn keep_awake(state: &SessionSwitch) -> Item {
+    let on = state.on;
+    item("keep-awake", "Keep Awake", IconName::Eye)
+        .keywords("caffeine idle inhibitor")
+        .meta(Meta::text(session_switch(state)))
+        .action(Action::new(switch(on), move |_, cx| {
+            AppState::session(cx).dispatch(SessionCommand::SetKeepAwake(!on));
             Outcome::Stay
         }))
 }
@@ -208,6 +242,8 @@ mod tests {
             wifi(&NetworkData::default()),
             bluetooth(&BluetoothData::default()),
             mute(&AudioData::default()),
+            night_light(&SessionSwitch::default()),
+            keep_awake(&SessionSwitch::default()),
             dnd(&NotificationData::default()),
             notification_center(),
             control_center(),
@@ -236,12 +272,35 @@ mod tests {
             ("restart", "Reboot"),
             ("mute", "Mute"),
             ("dnd", "Do Not Disturb"),
+            ("night", "Night Light"),
+            ("awake", "Keep Awake"),
         ] {
             let ranked = ranker.rank_sections(query, &sections, true, true);
             let (section, rows) = &ranked[0];
             let first = &sections[*section].items[rows[0].index];
             assert_eq!(first.title, found, "{query}");
         }
+    }
+
+    #[test]
+    fn a_session_switch_shows_its_state_and_the_next_action() {
+        let row = |on, error: Option<&str>| {
+            let state = SessionSwitch {
+                on,
+                error: error.map(Into::into),
+            };
+            [night_light(&state), keep_awake(&state)].map(|item| {
+                let verb = item.actions.get(0).unwrap().title.to_string();
+                (item.meta.text.unwrap().to_string(), verb)
+            })
+        };
+        let rows = |state: &str, verb: &str| [(); 2].map(|_| (state.to_string(), verb.to_string()));
+        assert_eq!(row(true, None), rows("On", "Turn Off"));
+        assert_eq!(row(false, None), rows("Off", "Turn On"));
+        assert_eq!(
+            row(false, Some("Needs hyprsunset")),
+            rows("Needs hyprsunset", "Turn On")
+        );
     }
 
     struct Session;

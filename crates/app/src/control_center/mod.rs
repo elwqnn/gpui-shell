@@ -15,10 +15,9 @@ pub use config::{ControlCenterConfig, PowerActionsConfig};
 
 use std::rc::Rc;
 
-use gpui::{App, Context, Entity, FocusHandle, Focusable, ScrollHandle, Window, div, prelude::*};
+use gpui::{App, Context, Entity, ScrollHandle, Window, prelude::*};
 use services::{
-    AudioData, BluetoothData, BrightnessData, ChargeLimit, NetworkData, SessionData, UPowerCommand,
-    UPowerData,
+    AudioData, BluetoothData, BrightnessData, NetworkData, SessionData, UPowerCommand, UPowerData,
 };
 use ui::Color;
 use ui::patterns::PanelFrame;
@@ -45,15 +44,12 @@ pub struct ControlCenter {
     session: Watched<SessionData>,
     upower: Watched<UPowerData>,
     expanded: ExpandedSection,
-    focus_handle: FocusHandle,
     /// Present while the WiFi section is expanded.
     wifi: Option<Entity<WifiSection>>,
     /// Present while the Power section is expanded.
     power: Option<Entity<PowerSection>>,
     wifi_switch: PowerSwitch,
     bluetooth_switch: PowerSwitch,
-    /// Take focus back on the next render, e.g. from a closed WiFi prompt.
-    refocus: bool,
     scroll: ScrollHandle,
 }
 
@@ -88,12 +84,10 @@ impl ControlCenter {
             session: Watched::new(cx, AppState::session, |this| &mut this.session),
             upower: Watched::new(cx, AppState::upower, |this| &mut this.upower),
             expanded: ExpandedSection::None,
-            focus_handle: cx.focus_handle(),
             wifi: None,
             power: None,
             wifi_switch: PowerSwitch::default(),
             bluetooth_switch: PowerSwitch::default(),
-            refocus: false,
             scroll: ScrollHandle::new(),
         }
     }
@@ -105,31 +99,15 @@ impl ControlCenter {
             section
         };
 
-        // Dropping the section drops its prompt, and any focus it held.
-        self.refocus |= self.wifi.is_some();
-        self.wifi = (self.expanded == ExpandedSection::WiFi).then(|| {
-            let parent_focus = self.focus_handle.clone();
-            cx.new(|cx| WifiSection::new(parent_focus, cx))
-        });
-
+        self.wifi = (self.expanded == ExpandedSection::WiFi).then(|| cx.new(WifiSection::new));
         self.power =
             (self.expanded == ExpandedSection::Power).then(|| cx.new(|_| PowerSection::default()));
         cx.notify();
     }
 }
 
-impl Focusable for ControlCenter {
-    fn focus_handle(&self, _cx: &App) -> FocusHandle {
-        self.focus_handle.clone()
-    }
-}
-
 impl Render for ControlCenter {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if std::mem::take(&mut self.refocus) {
-            self.focus_handle.focus(window, cx);
-        }
-
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let entity = cx.entity().downgrade();
         let toggle: ToggleSection = Rc::new(move |section, cx| {
             entity
@@ -150,69 +128,27 @@ impl Render for ControlCenter {
             ExpandedSection::Power => self.power.clone().map(|power| power.into_any_element()),
         };
 
-        div()
-            .id("control-center")
-            .track_focus(&self.focus_handle)
-            .key_context("ControlCenter")
-            .size_full()
-            .child(
-                PanelFrame::new(&self.scroll)
-                    .child(header(
-                        &self.upower,
-                        expanded == ExpandedSection::Power,
-                        Rc::new(move |_, cx| power(ExpandedSection::Power, cx)),
-                        cx,
-                    ))
-                    .child(sliders::levels(
-                        expanded,
-                        toggle.clone(),
-                        &self.audio,
-                        &self.brightness,
-                        cx,
-                    ))
-                    .child(quick_toggles::tiles(self, toggle, cx))
-                    .children(section),
-            )
+        PanelFrame::new(&self.scroll)
+            .child(header(
+                &self.upower,
+                expanded == ExpandedSection::Power,
+                Rc::new(move |_, cx| power(ExpandedSection::Power, cx)),
+                cx,
+            ))
+            .child(sliders::levels(
+                expanded,
+                toggle.clone(),
+                &self.audio,
+                &self.brightness,
+                cx,
+            ))
+            .child(quick_toggles::tiles(self, toggle, cx))
+            .children(section)
     }
 }
 
 fn header(upower: &UPowerData, power_open: bool, on_power: ui::Handler, cx: &App) -> Header {
     let battery = upower.battery.as_ref();
-    let status = battery.map_or_else(
-        || "No battery".to_string(),
-        |b| {
-            let remaining = if b.is_charging() {
-                b.time_to_full
-            } else {
-                b.time_to_empty
-            };
-            // UPower reports 0 s when it has no estimate.
-            let remaining = remaining.filter(|d| !d.is_zero()).map(ui::format::duration);
-            let status = if let Some(time) = remaining {
-                if b.is_charging() {
-                    format!("{time} to full")
-                } else {
-                    format!("{time} remaining")
-                }
-            } else if b.is_charging() {
-                "Charging".to_string()
-            } else if b.is_full() {
-                "Fully charged".to_string()
-            } else if upower.on_battery == Some(false) {
-                // Charging paused, e.g. held at the charge limit.
-                "Plugged in".to_string()
-            } else {
-                "On battery".to_string()
-            };
-            match upower.charge_limit {
-                Some(ChargeLimit {
-                    enabled: true,
-                    end_threshold: Some(end),
-                }) => format!("{status} · limit {}", ui::format::percent(end)),
-                _ => status,
-            }
-        },
-    );
     let battery_color = match battery {
         Some(b) => Color::Level(crate::status::battery(b.level())),
         None => Color::Muted,
@@ -224,7 +160,7 @@ fn header(upower: &UPowerData, power_open: bool, on_power: ui::Handler, cx: &App
         battery_icon: icons::battery_data_icon(battery),
         battery_color,
         level: battery.map_or_else(|| "AC".into(), |b| ui::format::percent(b.percentage).into()),
-        status: status.into(),
+        status: crate::status::battery_text(upower).map_or_else(|| "No battery".into(), Into::into),
         charge_limit,
         profile_icon: icons::power_profile_icon(upower.power_profile),
         power_open,

@@ -125,7 +125,8 @@ windows tile against, apps from the left, launcher first. The default is a
 floating card that fits its icons and hides when it is in the way.
 
 The dock draws a row on the edge side of each icon: a short pill for one
-window, segments for more, the focused window in the accent colour.
+window, segments for more, the focused window in the accent colour. Keep the
+pointer on an icon for half a second for the name of the app.
 
 A dock with no pinned app, no window and no launcher button draws nothing,
 takes no clicks and reserves no space. A taskbar that is a side of the
@@ -168,10 +169,10 @@ A mode set from `;svc` is saved to `state.toml` and overrides the one here.
 | ------- | ------ |
 | `gpuishell` | Open or close the launcher |
 | `gpuishell --input "text"` | Open the launcher with `text` typed in |
-| `gpuishell --toggle <name>` | Open or close a panel, show an OSD with the current level, or start or cancel a [capture](/gpui-shell/reference/launcher/#capture-module). `<name>` is `control-center`, `notification-center`, `osd-volume`, `osd-brightness`, `screenshot` or `scan-qr` |
+| `gpuishell --toggle <name>` | Open or close a panel, show an OSD with the current level, or start or cancel a [capture](/gpui-shell/reference/launcher/#capture-module). `<name>` is `calendar`, `control-center`, `notification-center`, `osd-volume`, `osd-brightness`, `screenshot` or `scan-qr` |
 | `gpuishell --validate` | Check the config files and exit |
 
-`Escape` closes the open panel, and a panel closes the launcher when it opens. A panel opened with `--toggle` takes the keyboard. It opens on the focused output, under its bar widget (`Settings` or `Notifications`) as a click would. When that bar does not show the widget, it sits in the corner at the end of the bar's edge. Bind it like the launcher:
+`Escape` closes the open panel, and a panel closes the launcher when it opens. A panel opened with `--toggle` takes the keyboard. It opens on the focused output, under its bar widget (`Clock`, `Settings` or `Notifications`) as a click would. When that bar does not show the widget, it sits in the corner at the end of the bar's edge. Bind it like the launcher:
 
 ```ini
 bind = $mainMod, N, exec, gpuishell --toggle notification-center

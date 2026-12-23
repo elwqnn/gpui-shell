@@ -2,23 +2,26 @@
 //! battery. Clicking opens the Control Center panel, the wheel changes the
 //! volume.
 
-use gpui::{AnyElement, Bounds, Context, Pixels, Point, ScrollEvent, Window, div, prelude::*};
+use gpui::{
+    AnyElement, Context, Pixels, Point, ScrollEvent, SharedString, Window, div, prelude::*,
+};
 use services::{
     AudioCommand, AudioData, BatteryLevel, BluetoothData, NetworkData, PrivacyData, UPowerData,
 };
-use ui::IconName;
 use ui::patterns::Chrome;
 use ui::patterns::bar::parts;
+use ui::{ButtonCommon, IconName, format};
 
 mod config;
 pub use config::SettingsConfig;
 
 use super::{BarCtx, BarWidget, BarWidgetDescriptor, BarWidgetMeta, boxed, style};
+use crate::config::ActiveConfig;
 use crate::control_center::ControlCenter;
 use crate::state::{AppState, Watched};
 use crate::status::connection::{self, Bluetooth};
-use crate::status::{Status, icons};
-use crate::windows::{PanelAnchor, PanelId, ShellWindows};
+use crate::status::{Status, battery_line, icons};
+use crate::windows::{PanelAnchor, PanelId, ShellWindows, tooltip_zone};
 
 /// The volume of one wheel notch, as the `-` and `+` of the panel.
 const VOLUME_STEP: i32 = 5;
@@ -64,7 +67,10 @@ impl Settings {
 
     /// Toggle the control center panel.
     fn toggle_panel(&self, at: Point<Pixels>, window: &Window, cx: &mut gpui::App) {
-        let at = self.bounds.get().map_or(PanelAnchor::Click(at), anchor);
+        let at = self
+            .bounds
+            .get()
+            .map_or(PanelAnchor::Click(at), PanelAnchor::centre);
         ShellWindows::toggle_panel(
             cx,
             window,
@@ -94,6 +100,22 @@ impl Settings {
         matches!(bluetooth, Bluetooth::Connected(_) | Bluetooth::Many(_)).then(|| bluetooth.icon())
     }
 
+    fn tooltip(&self) -> (SharedString, Option<SharedString>) {
+        let volume = if self.audio.sink_muted {
+            "Muted".into()
+        } else {
+            format!("Volume {}", format::percent(self.audio.sink_volume.round()))
+        };
+        let detail = match battery_line(&self.upower) {
+            Some(battery) => format!("{battery} · {volume}"),
+            None => volume,
+        };
+        (
+            connection::network_label(&self.network),
+            Some(detail.into()),
+        )
+    }
+
     fn scroll_volume(&mut self, event: &ScrollEvent, cx: &gpui::App) {
         let step = self.scroll.add(&event.delta) * VOLUME_STEP;
         if step != 0 {
@@ -101,11 +123,6 @@ impl Settings {
                 .dispatch(AudioCommand::AdjustSinkVolume(step.clamp(-100, 100) as i8));
         }
     }
-}
-
-/// The control center opens centred on the island.
-fn anchor(island: Bounds<Pixels>) -> PanelAnchor {
-    PanelAnchor::Click(island.center())
 }
 
 /// Toggle the control center from outside the bar (`gpuishell --toggle`).
@@ -120,7 +137,13 @@ pub fn toggle_panel(cx: &mut gpui::App) {
 
 impl BarWidget for Settings {
     fn render(&mut self, ctx: &BarCtx, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        ShellWindows::anchor_panel(cx, window, PanelId::ControlCenter, &self.bounds, anchor);
+        ShellWindows::anchor_panel(
+            cx,
+            window,
+            PanelId::ControlCenter,
+            &self.bounds,
+            PanelAnchor::centre,
+        );
         let volume_icon = icons::volume_icon(self.audio.sink_volume.round(), self.audio.sink_muted);
         let battery = style::battery(ctx, &self.upower, true, true);
         let icons: Vec<IconName> = [
@@ -138,13 +161,23 @@ impl BarWidget for Settings {
                 this.toggle_panel(event.position(), window, cx);
             }),
         )
+        .aria_label("Control center")
         .child(parts::status(ctx, &self.privacy_icons(), &icons, battery))
         .child(ui::bounds_of(&self.bounds));
 
+        let tooltip = tooltip_zone(
+            "settings-widget",
+            cx.config().bar.position,
+            self.tooltip(),
+            window,
+            cx,
+        );
         div()
             .id("settings-scroll")
+            .relative()
             .on_scroll(cx.listener(|this, event, _, cx| this.scroll_volume(event, cx)))
             .child(island)
+            .child(tooltip)
             .into_any_element()
     }
 

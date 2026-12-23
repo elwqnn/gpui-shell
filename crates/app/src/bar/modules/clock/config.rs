@@ -10,6 +10,8 @@ pub struct ClockConfig {
     pub format_horizontal: String,
     /// One line per `\n`.
     pub format_vertical: String,
+    /// In the calendar.
+    pub week_starts_on_sunday: bool,
 }
 
 impl Default for ClockConfig {
@@ -17,6 +19,7 @@ impl Default for ClockConfig {
         Self {
             format_horizontal: "%a %d %b  %H:%M".into(),
             format_vertical: "%H\n%M".into(),
+            week_starts_on_sunday: false,
         }
     }
 }

@@ -388,6 +388,12 @@ impl Editable for ClockConfig {
             Field::text("format_vertical", "Vertical format", lens!(format_vertical))
                 .hint(TextHint::Strftime)
                 .describe("strftime pattern when the bar is left or right"),
+            Field::toggle(
+                "week_starts_on_sunday",
+                "Week starts on Sunday",
+                lens!(week_starts_on_sunday),
+            )
+            .describe("In the calendar that a click on the clock opens"),
         ]
     }
 }

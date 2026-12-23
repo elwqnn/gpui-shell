@@ -3,7 +3,7 @@
 
 mod active_window;
 mod battery;
-mod clock;
+pub mod clock;
 mod keyboard_layout;
 mod launcher_btn;
 pub mod mpris;

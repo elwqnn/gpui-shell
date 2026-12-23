@@ -6,6 +6,9 @@ actions!(
     [
         Cancel,
         Confirm,
+        // Move the keyboard focus between the controls of a panel
+        FocusNext,
+        FocusPrev,
         // Runs a launcher item's second action
         SecondaryConfirm,
         // Opens the launcher actions panel
@@ -43,7 +46,13 @@ pub fn register(cx: &mut App) {
     ]);
 
     // Every panel; a deeper context, like the WiFi prompt's, takes it first.
-    cx.bind_keys([KeyBinding::new("escape", Cancel, Some("Panel"))]);
+    cx.bind_keys([
+        KeyBinding::new("escape", Cancel, Some("Panel")),
+        KeyBinding::new("tab", FocusNext, Some("Panel")),
+        KeyBinding::new("down", FocusNext, Some("Panel")),
+        KeyBinding::new("shift-tab", FocusPrev, Some("Panel")),
+        KeyBinding::new("up", FocusPrev, Some("Panel")),
+    ]);
 
     // Control Center WiFi password prompt.
     cx.bind_keys([

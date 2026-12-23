@@ -378,7 +378,8 @@ pub(crate) fn hover_state(
     cx: &mut App,
 ) -> (bool, impl Fn(&bool, &mut Window, &mut App) + 'static) {
     let state = window.use_keyed_state((id.clone(), "hovered"), cx, |_, _| false);
-    let hovered = *state.read(cx) && !hover_held(window, cx);
+    // After a leave with no last move, gpui finds the old position hovered again.
+    let hovered = *state.read(cx) && window.is_window_hovered() && !hover_held(window, cx);
     let track = move |hovered: &bool, _: &mut Window, cx: &mut App| {
         state.update(cx, |state, cx| {
             if *state != *hovered {

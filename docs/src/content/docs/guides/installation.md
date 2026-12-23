@@ -132,7 +132,7 @@ twice. In Lua:
 ```lua
 hl.layer_rule({
     name = "gpuishell-no-anim",
-    match = { namespace = "^(bar|dock|frame|frame-exclusion|osd|notification-popup|launcher|control-center|notification-center|mpris-panel|systray-menu|dock-context-menu)$" },
+    match = { namespace = "^(bar|dock|frame|frame-exclusion|osd|notification-popup|launcher|calendar|control-center|notification-center|mpris-panel|systray-menu|dock-context-menu)$" },
     no_anim = true,
 })
 ```
@@ -140,7 +140,7 @@ hl.layer_rule({
 In hyprlang (Hyprland 0.53 and 0.54):
 
 ```ini
-layerrule = no_anim on, match:namespace ^(bar|dock|frame|frame-exclusion|osd|notification-popup|launcher|control-center|notification-center|mpris-panel|systray-menu|dock-context-menu)$
+layerrule = no_anim on, match:namespace ^(bar|dock|frame|frame-exclusion|osd|notification-popup|launcher|calendar|control-center|notification-center|mpris-panel|systray-menu|dock-context-menu)$
 ```
 
 Other programs also use names such as `launcher`, `bar` and `dock`. The rule

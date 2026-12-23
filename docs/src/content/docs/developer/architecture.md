@@ -55,16 +55,17 @@ and picks its backend (Hyprland, Niri or Mango) at runtime.
 
 ## Windows
 
-Every surface is its own layer-shell window:
+Every surface is its own layer-shell window, but a tooltip is a popup on one:
 
 | Surface             | Layer   | Instances                                              |
 | ------------------- | ------- | ------------------------------------------------------ |
 | Bar, Dock           | Top     | One per display                                        |
-| Panels              | Overlay | One at a time (control center, tray, media, sysinfo)   |
+| Panels              | Overlay | One at a time (control center, calendar, tray, media, notifications) |
 | Launcher            | Overlay | Singleton                                              |
 | OSD, notifications  | Overlay | Transient; the shell is the notification daemon        |
 | Frame               | Top     | One per display: draws `bar.style = "frame"` and, while a panel is open, catches clicks outside it to close it |
 | Frame exclusion     | Overlay | Three invisible strips per display that keep windows inside the frame |
+| Tooltip             | Popup of the bar or dock | One at a time; takes no input                |
 
 Windows are matched to compositor monitors by output name
 (`state::monitor_for_display`), never by position or order.
@@ -160,12 +161,24 @@ hand-written editor or range table.
 `.bare()`, `.query()`, `.masked(char)`, `committed()`. Its keys are bound
 once by `ui::init`. Rule: no second input buffer.
 
+### Focus
+
+`focus::control` (`ui/src/components/focus.rs`) makes a control a tab stop with
+a ring, a role and a name. `ButtonLike`, `ToggleTile`, `ListItem`, `MenuRow`,
+`Slider` and the notification card call it, so a panel does nothing for its
+focus; a button with no text sets `aria_label`. `PanelHost` binds the keys and
+holds the focus when no control does. A click never moves the focus, so a text
+field keeps it. Rule: no focus handle and no ring by hand.
+
 ### Shell window
 
 `app/src/windows.rs`: a `SurfaceKind` const holds layer, namespace, displays,
 singleton and click-through; `window_options` builds it, `ShellWindows`
 opens and syncs every window, and `PanelId` with `toggle_panel` keeps one
 panel at a time. Rule: a new surface is a `SurfaceKind`, not a builder.
+`tooltip_zone` in the same file is the one tooltip outside a window: a child of
+a bar or dock item that opens an xdg popup, which the compositor places. gpui
+destroys a window before its popups, so `close_views` hides the tooltip first.
 
 ### Surface
 
