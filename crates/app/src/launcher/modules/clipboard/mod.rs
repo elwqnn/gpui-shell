@@ -1,12 +1,15 @@
+use std::io;
 use std::time::{Duration, SystemTime};
 
 use strum::IntoEnumIterator;
 
 use gpui::{App, AppContext, Context, Rgba, SharedString};
 use services::{
-    ClipContent, ClipEntry, ClipboardCommand, ClipboardData, ManagedService, ServiceMode,
-    ServiceStatus,
+    Application, ClipContent, ClipEntry, ClipboardCommand, ClipboardData, Latest, LocalSlot,
+    ManagedService, ServiceMode, ServiceStatus, Window, applications, process,
 };
+use tokio::sync::oneshot;
+use tokio::task::spawn_blocking;
 use ui::{IconName, format};
 
 use crate::launcher::action::{Action, ActionPanel, Outcome};
@@ -17,6 +20,8 @@ use crate::launcher::content::{
 use crate::launcher::modules::config::schema::Field;
 use crate::launcher::page::{Descriptor, LauncherPage, Module, ModuleMeta, Page, Search};
 use crate::state::{AppState, Watched, watch};
+use crate::task::spawn_latest;
+use crate::windows::ShellWindows;
 
 const GLYPH: IconName = IconName::GlyphDash;
 /// Characters of an entry the search sees and the preview shows.
@@ -25,6 +30,17 @@ const SEARCHED_CHARS: usize = 2000;
 const UNIVERSAL_CHARS: usize = 200;
 const TITLE_CHARS: usize = 120;
 const PREVIEW_CLIPS: usize = 3;
+
+/// How often, and how many times, a closed launcher looks for its window.
+const REFOCUS_POLL_MS: u64 = 25;
+const REFOCUS_POLLS: u32 = 20;
+const WTYPE_SECS: u64 = 5;
+const WTYPE_MAX_BYTES: usize = 4096;
+// The first `-` waits for the end of stdin, see `type_into`.
+const PASTE: &[&str] = &["-", "-M", "ctrl", "v", "-m", "ctrl"];
+const PASTE_IN_TERMINAL: &[&str] = &[
+    "-", "-M", "ctrl", "-M", "shift", "v", "-m", "shift", "-m", "ctrl",
+];
 
 impl Module for ClipboardModule {
     const DESCRIPTOR: Descriptor = Descriptor {
@@ -56,8 +72,8 @@ fn preview(meta: &ModuleMeta, cx: &App) -> Inspector {
         let row = RelatedRow::new(title(entry))
             .lead(Lead::glyph(lead))
             .meta(Meta::since(entry.copied_at));
-        match actions(entry).iter().next() {
-            Some(copy) => row.action(copy.clone()),
+        match actions(entry.id, &entry.content).iter().next() {
+            Some(paste) => row.action(paste.clone()),
             None => row,
         }
     });
@@ -197,7 +213,7 @@ impl LauncherPage for ClipboardModule {
 }
 
 fn item(entry: &ClipEntry, owner: gpui::EntityId, grid: bool, searched: usize) -> Item {
-    let actions = actions(entry);
+    let actions = actions(entry.id, &entry.content);
     let shown = entry.clone();
     let item = Item::recent(
         entry.id.to_string(),
@@ -266,9 +282,9 @@ fn title(entry: &ClipEntry) -> SharedString {
     }
 }
 
-fn actions(entry: &ClipEntry) -> ActionPanel {
-    let id = entry.id;
+fn actions(id: u64, content: &ClipContent) -> ActionPanel {
     let mut panel = ActionPanel::new()
+        .action(paste_action(id))
         .action(
             Action::new("Copy to Clipboard", move |_, cx| {
                 AppState::clipboard(cx).dispatch(ClipboardCommand::Copy(id));
@@ -282,9 +298,10 @@ fn actions(entry: &ClipEntry) -> ActionPanel {
                 Outcome::Stay
             })
             .icon(IconName::Trash)
+            .shortcut("ctrl-shift-x")
             .destructive(),
         );
-    match &entry.content {
+    match content {
         ClipContent::Image { path, .. } => {
             panel = panel
                 .action(Action::open(path.to_string_lossy().to_string()).title("Open in Viewer"));
@@ -305,6 +322,135 @@ fn clear_action() -> Action {
     .icon(IconName::Trash)
     .shortcut("ctrl-shift-d")
     .destructive()
+    .confirm()
+}
+
+/// Copy the entry, then paste it into the window under the launcher.
+fn paste_action(id: u64) -> Action {
+    Action::new("Paste", move |_, cx| {
+        let target = crate::launcher::opened_over(cx).cloned();
+        let copy = AppState::clipboard(cx).request(ClipboardCommand::Copy(id));
+        spawn_latest(cx, &Latest::new(), copy, move |copied, cx| {
+            if let Err(err) = copied {
+                let notifications = AppState::notification(cx);
+                let slot = LocalSlot::ActionFailed;
+                return notifications.post_local(
+                    slot,
+                    "Nothing was copied".into(),
+                    err.to_string(),
+                );
+            }
+            if let Some(target) = target {
+                let keys = paste_keys(AppState::applications(cx).all(), &target.app_id);
+                type_into(target, keys, Vec::new(), "Copied, but not pasted", cx);
+            }
+        });
+        Outcome::Close
+    })
+    .icon(IconName::Clipboard)
+}
+
+fn paste_keys(apps: &[Application], app_id: &str) -> &'static [&'static str] {
+    let terminal = applications::match_app_id(apps, app_id)
+        .is_some_and(|app| app.categories.iter().any(|c| c == "TerminalEmulator"));
+    if terminal { PASTE_IN_TERMINAL } else { PASTE }
+}
+
+/// Run `wtype` on `input` once the launcher is closed and `target` has the
+/// focus, else type nothing. A failure posts `summary`.
+///
+/// `args` starts with `-`: `wtype` connects at once and waits for its stdin, so
+/// the focus check comes last. A `wtype` that starts after the check takes long
+/// enough for another window to get the keys.
+pub(crate) fn type_into(
+    target: Window,
+    args: &'static [&'static str],
+    input: Vec<u8>,
+    summary: &'static str,
+    cx: &mut App,
+) {
+    let (send, receive) = oneshot::channel::<Vec<u8>>();
+    let notifications = AppState::notification(cx).clone();
+    let compositor = AppState::compositor(cx).clone();
+    let id = target.id.clone();
+    tokio::spawn(async move {
+        let input = async {
+            let input = receive.await.map_err(|_| io::ErrorKind::Interrupted)?;
+            // Last: the checked state is late by an event.
+            let focused = spawn_blocking(move || compositor.focused_now()).await?;
+            match focused == Some(id) {
+                true => Ok(input),
+                false => Err(io::ErrorKind::Interrupted.into()),
+            }
+        };
+        let time = Duration::from_secs(WTYPE_SECS);
+        let problem = match process::run_when("wtype", args, input, time, WTYPE_MAX_BYTES).await {
+            Ok(output) if output.status.success() => return,
+            Ok(output) => {
+                let stderr = String::from_utf8_lossy(&output.stderr);
+                format!("wtype failed: {}", stderr.trim())
+            }
+            Err(err) => match err.kind() {
+                io::ErrorKind::Interrupted => return,
+                io::ErrorKind::NotFound => "wtype is not installed".into(),
+                _ => format!("wtype failed: {err}"),
+            },
+        };
+        notifications.post_local(LocalSlot::ActionFailed, summary.into(), problem);
+    });
+    when_refocused(Some(target), cx, |window, _| {
+        if window.is_some() {
+            let _ = send.send(input);
+        }
+    });
+}
+
+/// Hand `then` the window that gets the keys once the launcher is closed, or
+/// `None` when that is not `target`. Read `target` from `opened_over` before
+/// any wait: the next launcher overwrites it.
+pub(crate) fn when_refocused(
+    target: Option<Window>,
+    cx: &mut App,
+    then: impl FnOnce(Option<Window>, &mut App) + 'static,
+) {
+    let focused = |cx: &App| AppState::compositor(cx).get().active_window().cloned();
+    refocused(target, focused, cx, then);
+}
+
+fn refocused(
+    target: Option<Window>,
+    focused: fn(&App) -> Option<Window>,
+    cx: &mut App,
+    then: impl FnOnce(Option<Window>, &mut App) + 'static,
+) {
+    let Some(target) = target else {
+        return then(None, cx);
+    };
+    crate::launcher::after_close(cx, move |cx| {
+        poll_focus(target, focused, REFOCUS_POLLS, cx, then);
+    });
+}
+
+/// The compositor can report the window as focused while a surface of the shell
+/// holds the keyboard.
+fn poll_focus(
+    target: Window,
+    focused: fn(&App) -> Option<Window>,
+    polls: u32,
+    cx: &mut App,
+    then: impl FnOnce(Option<Window>, &mut App) + 'static,
+) {
+    let window = focused(cx)
+        .filter(|window| window.id == target.id && !ShellWindows::holds_keyboard_focus(cx));
+    if window.is_some() || polls == 0 {
+        return then(window, cx);
+    }
+    let wait = cx
+        .background_executor()
+        .timer(Duration::from_millis(REFOCUS_POLL_MS));
+    spawn_latest(cx, &Latest::new(), wait, move |_, cx| {
+        poll_focus(target, focused, polls - 1, cx, then);
+    });
 }
 
 fn inspector(entry: &ClipEntry, owner: gpui::EntityId, actions: &ActionPanel) -> Inspector {
@@ -386,7 +532,134 @@ fn format_name(mime: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    use gpui::{Global, TestAppContext};
+
     use super::*;
+    use crate::launcher::OpenedOver;
+    use crate::windows::{PanelId, tests as windows};
+
+    struct Focused(Option<Window>);
+
+    impl Global for Focused {}
+
+    fn window(id: &str) -> Option<Window> {
+        Some(Window {
+            id: id.into(),
+            ..Window::default()
+        })
+    }
+
+    fn focus(id: &str, cx: &mut TestAppContext) {
+        cx.update(|cx| cx.set_global(Focused(window(id))));
+    }
+
+    /// The window that gets the keys, `Some(None)` once the wait gave up.
+    type Outcomes = Rc<RefCell<Option<Option<String>>>>;
+
+    fn wait_for(target: Option<Window>, cx: &mut TestAppContext) -> Outcomes {
+        let outcome = Outcomes::default();
+        let seen = outcome.clone();
+        cx.update(|cx| {
+            let focused = |cx: &App| cx.global::<Focused>().0.clone();
+            refocused(target, focused, cx, move |window, _| {
+                assert!(seen.replace(Some(window.map(|w| w.id))).is_none());
+            });
+        });
+        outcome
+    }
+
+    fn pass(ms: u64, cx: &mut TestAppContext) {
+        cx.executor().advance_clock(Duration::from_millis(ms));
+        cx.run_until_parked();
+    }
+
+    #[gpui::test]
+    fn keys_wait_for_the_window_under_the_launcher(cx: &mut TestAppContext) {
+        windows::init(cx);
+        cx.update(|cx| cx.set_global(Focused(None)));
+        let outcome = wait_for(window("a"), cx);
+        pass(200, cx);
+        assert_eq!(*outcome.borrow(), None);
+        focus("a", cx);
+        pass(REFOCUS_POLL_MS, cx);
+        assert_eq!(*outcome.borrow(), Some(Some("a".into())));
+
+        assert_eq!(*wait_for(None, cx).borrow(), Some(None));
+    }
+
+    #[gpui::test]
+    fn another_window_gets_no_keys(cx: &mut TestAppContext) {
+        windows::init(cx);
+        focus("a", cx);
+        let outcome = wait_for(window("a"), cx);
+        cx.update(|cx| cx.set_global(OpenedOver(window("b"))));
+        focus("b", cx);
+        for _ in 0..40 {
+            pass(REFOCUS_POLL_MS, cx);
+        }
+        assert_eq!(*outcome.borrow(), Some(None));
+    }
+
+    #[gpui::test]
+    fn a_panel_with_the_keyboard_gets_no_keys(cx: &mut TestAppContext) {
+        windows::init(cx);
+        focus("a", cx);
+        cx.update(|cx| windows::toggle(PanelId::ControlCenter, false, cx));
+        let outcome = wait_for(window("a"), cx);
+        pass(200, cx);
+        assert_eq!(*outcome.borrow(), None);
+        cx.update(ShellWindows::close_panel);
+        pass(REFOCUS_POLL_MS, cx);
+        assert_eq!(*outcome.borrow(), Some(Some("a".into())));
+    }
+
+    #[test]
+    fn enter_pastes_and_only_clear_asks() {
+        let panel = actions(1, &ClipContent::Text("text".into()));
+        let shown: Vec<_> = panel
+            .iter()
+            .enumerate()
+            .map(|(ix, action)| {
+                let keys = action.keys(ix).unwrap_or_default();
+                (action.title.to_string(), keys.to_string(), action.confirm)
+            })
+            .collect();
+        let row = |title: &str, keys: &str, confirm| (title.into(), keys.into(), confirm);
+        assert_eq!(
+            shown,
+            [
+                row("Paste", "enter", false),
+                row("Copy to Clipboard", "shift enter", false),
+                row("Delete Entry", "ctrl shift X", false),
+                row("Clear History", "ctrl shift D", true),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_terminal_pastes_with_shift() {
+        let app = |name: &str, categories: &[&str]| Application {
+            name: name.into(),
+            exec: name.into(),
+            icon: None,
+            icon_path: None,
+            description: None,
+            desktop_file: format!("/{name}.desktop").into(),
+            startup_wm_class: None,
+            categories: categories.iter().map(|c| c.to_string()).collect(),
+            keywords: Vec::new(),
+        };
+        let apps = [
+            app("foot", &["System", "TerminalEmulator"]),
+            app("editor", &["Utility", "TextEditor"]),
+        ];
+        assert_eq!(paste_keys(&apps, "foot"), PASTE_IN_TERMINAL);
+        assert_eq!(paste_keys(&apps, "editor"), PASTE);
+        assert_eq!(paste_keys(&apps, "unknown"), PASTE);
+    }
 
     #[test]
     fn file_uris_are_decoded() {

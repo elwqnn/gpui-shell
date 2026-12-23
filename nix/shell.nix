@@ -20,6 +20,7 @@
   wl-clipboard,
   grim,
   slurp,
+  wtype,
   cargo-flamegraph,
   perf,
   heaptrack,
@@ -50,6 +51,7 @@ mkShell rec {
     wl-clipboard
     grim
     slurp
+    wtype
 
     # Prompts in scripts/ (flamegraph.sh, heaptrack.sh, release.sh).
     gum
