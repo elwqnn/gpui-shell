@@ -112,6 +112,8 @@
 # the 1 px minimum layer-shell length
 1 crates/ui/src/patterns/launcher.rs
 # the measures of the card design, not on the grid
+11 crates/ui/src/patterns/launcher/cards/battery.rs
+# the measures of the card design, not on the grid
 4 crates/ui/src/patterns/launcher/cards/calendar.rs
 # the measures of the card design, not on the grid
 2 crates/ui/src/patterns/launcher/cards/clipboard.rs
@@ -125,6 +127,10 @@
 10 crates/ui/src/patterns/launcher/cards/now_playing.rs
 # the measures of the card design, not on the grid
 5 crates/ui/src/patterns/launcher/cards/workspaces.rs
+# the measures of the card design, not on the grid
+9 crates/ui/src/patterns/launcher/cards/network.rs
+# the measures of the card design, not on the grid
+3 crates/ui/src/patterns/launcher/cards/system.rs
 # preview miniatures drawn in grid units
 30 crates/ui/src/patterns/launcher/hero.rs
 # the 1 px minimum layer-shell length

@@ -86,13 +86,20 @@ pub fn network_icon(network: &NetworkData) -> IconName {
 }
 
 /// The name of the connection that [`network_icon`] shows.
-pub fn network_label(network: &NetworkData) -> SharedString {
+pub fn link(network: &NetworkData) -> Option<SharedString> {
     match (wired(network), Wifi::new(network)) {
-        (Some(name), _) => name.to_string().into(),
-        (None, Wifi::Off) => "WiFi off".into(),
-        (None, Wifi::On) => "WiFi not connected".into(),
-        (None, Wifi::Connected(ssid)) => ssid,
+        (Some(name), _) => Some(name.to_string().into()),
+        (None, Wifi::Connected(ssid)) => Some(ssid),
+        (None, Wifi::Off | Wifi::On) => None,
     }
+}
+
+/// The [`link`], or why there is none.
+pub fn network_label(network: &NetworkData) -> SharedString {
+    link(network).unwrap_or_else(|| match network.wifi_enabled {
+        true => "WiFi not connected".into(),
+        false => "WiFi off".into(),
+    })
 }
 
 #[derive(Debug, PartialEq)]

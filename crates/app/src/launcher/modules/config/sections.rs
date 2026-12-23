@@ -475,6 +475,8 @@ impl Editable for CardsConfig {
 
     fn fields() -> Vec<Field<Self>> {
         vec![
+            Field::custom("show", "Row", LayoutPage::open)
+                .describe("Which cards the home shows, and their order"),
             Field::text("weather_city", "Weather city", lens!(weather_city))
                 .describe("City of the Weather card"),
             Field::text("commits_folder", "Commits folder", lens!(commits_folder))

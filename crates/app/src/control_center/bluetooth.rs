@@ -2,11 +2,10 @@
 
 use gpui::{App, Div};
 use services::{BatteryLevel, BluetoothCommand, BluetoothData, BluetoothDevice};
-use ui::IconName;
 use ui::patterns::control_center::{BluetoothCard, DeviceRow, bluetooth_card};
 
 use crate::state::{AppState, Command};
-use crate::status::identity::{self, Kind};
+use crate::status::identity;
 use crate::status::{self, icons};
 
 pub fn section(bluetooth: &BluetoothData, cx: &App) -> Div {
@@ -25,11 +24,7 @@ pub fn section(bluetooth: &BluetoothData, cx: &App) -> Div {
         let path = device.path.clone();
         DeviceRow {
             id: format!("bt-{}", path.as_str()).into(),
-            icon: identity::icon(
-                &[Kind::Device],
-                &[device.icon.as_deref().unwrap_or_default(), &device.name],
-                IconName::Bluetooth,
-            ),
+            icon: identity::device_icon(&device),
             battery: device.battery.map(|charge| {
                 let level = status::battery(BatteryLevel::from_percent(charge));
                 (icons::battery_icon(charge, false), charge, level)

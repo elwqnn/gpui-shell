@@ -106,7 +106,11 @@ fn percent(
     }
 }
 
+/// 60 s at the 5 s poll.
+const SAMPLES: usize = 12;
+
 fn metrics(data: &SysInfoData, samples: &[SysInfoSample]) -> (Vec<Metric>, Vec<Metric>) {
+    let samples = &samples[samples.len().saturating_sub(SAMPLES)..];
     let temperature = data
         .temperature
         .map_or("n/a".to_string(), |t| format!("{t} °C"));
@@ -163,7 +167,7 @@ fn metrics(data: &SysInfoData, samples: &[SysInfoSample]) -> (Vec<Metric>, Vec<M
             format::rate(net.download_speed),
             format::rate(net.upload_speed)
         ),
-        history: series(samples, |s| s.network as f32),
+        history: series(samples, |s| (s.download + s.upload) as f32),
         format: format::rate::<f32>,
         facts: vec![
             ("Down", format::rate(net.download_speed)),
@@ -278,5 +282,20 @@ mod tests {
     fn peak_and_average_of_the_history() {
         assert_eq!(peak_and_average(&[]), (0., 0.));
         assert_eq!(peak_and_average(&[2., 4., 6.]), (6., 4.));
+    }
+
+    #[test]
+    fn the_network_graph_adds_both_directions_of_the_last_minute() {
+        let samples: Vec<_> = (0..21)
+            .map(|download| SysInfoSample {
+                download,
+                upload: 100,
+                ..Default::default()
+            })
+            .collect();
+        let (metrics, _) = metrics(&SysInfoData::default(), &samples);
+        let network = metrics.iter().find(|m| m.id == "network").unwrap();
+        let expected: Vec<f32> = (109..=120).map(|sum| sum as f32).collect();
+        assert_eq!(network.history, expected);
     }
 }
