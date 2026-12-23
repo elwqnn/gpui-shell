@@ -1,8 +1,9 @@
 //! Audio service for volume control via PulseAudio/PipeWire.
 //!
 //! This module provides a reactive subscriber for monitoring and controlling
-//! audio sink (output) and source (input) volumes. Both monitoring and
-//! commands go through libpulse on one mainloop thread.
+//! audio sinks (outputs) and sources (inputs): their volume, and which one is
+//! the default. Both monitoring and commands go through libpulse on one
+//! mainloop thread.
 
 use std::cell::{Cell, RefCell};
 use std::io::{Read, Write};
@@ -31,7 +32,35 @@ use crate::lifecycle::{Lifecycle, ManagedService, RunToken};
 const DEFAULT_SINK: &str = "@DEFAULT_SINK@";
 const DEFAULT_SOURCE: &str = "@DEFAULT_SOURCE@";
 
-crate::memory::heap_size!(AudioData);
+crate::memory::heap_size!(AudioDevice { name, description });
+crate::memory::heap_size!(AudioData {
+    sinks,
+    sources,
+    default_sink,
+    default_source
+});
+
+/// An output or an input that can be the default one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AudioDevice {
+    /// The PulseAudio name, which selects it.
+    pub name: String,
+    /// The name to show.
+    pub description: String,
+}
+
+impl AudioDevice {
+    /// `None` for a device with no name and for a monitor, which mirrors a
+    /// sink.
+    fn new(name: Option<&str>, description: Option<&str>, monitor: bool) -> Option<Self> {
+        let name = name.filter(|_| !monitor)?;
+        let description = description.filter(|text| !text.trim().is_empty());
+        Some(Self {
+            name: name.to_string(),
+            description: description.unwrap_or(name).to_string(),
+        })
+    }
+}
 
 /// Audio device data.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -44,6 +73,14 @@ pub struct AudioData {
     pub source_volume: Percent,
     /// Whether the source is muted.
     pub source_muted: bool,
+    /// Every sink.
+    pub sinks: Vec<AudioDevice>,
+    /// Every source that is not the monitor of a sink.
+    pub sources: Vec<AudioDevice>,
+    /// The name of the default sink.
+    pub default_sink: Option<String>,
+    /// The name of the default source. A monitor is not in `sources`.
+    pub default_source: Option<String>,
 }
 
 /// Commands for controlling audio.
@@ -59,6 +96,10 @@ pub enum AudioCommand {
     AdjustSinkVolume(i8),
     /// Adjust source volume by delta percentage (+/-).
     AdjustSourceVolume(i8),
+    /// Make the sink of this name the default one.
+    SetDefaultSink(String),
+    /// Make the source of this name the default one.
+    SetDefaultSource(String),
 }
 
 /// Event-driven audio subscriber.
@@ -233,6 +274,7 @@ fn run(
             introspector.get_sink_info_by_name(DEFAULT_SINK, move |result| match result {
                 ListResult::Item(sink) => {
                     let mut local = local.borrow_mut();
+                    local.data.default_sink = sink.name.as_deref().map(str::to_string);
                     local.data.sink_volume = volume_to_percent(sink.volume.avg());
                     local.data.sink_muted = sink.mute;
                     local.sink = Some(sink.volume);
@@ -254,9 +296,10 @@ fn run(
             let pending = pending.clone();
             introspector.get_source_info_by_name(DEFAULT_SOURCE, move |result| match result {
                 ListResult::Item(source) => {
+                    let mut local = local.borrow_mut();
+                    local.data.default_source = source.name.as_deref().map(str::to_string);
                     // Skip monitor sources (they mirror sinks)
                     if source.monitor_of_sink.is_none() {
-                        let mut local = local.borrow_mut();
                         local.data.source_volume = volume_to_percent(source.volume.avg());
                         local.data.source_muted = source.mute;
                         local.source = Some(source.volume);
@@ -265,6 +308,49 @@ fn run(
                 ListResult::End | ListResult::Error => {
                     pending.set(pending.get().saturating_sub(1));
                 }
+            });
+        }
+    };
+
+    let query_devices = {
+        let introspector = context.introspect();
+        let local = local.clone();
+        let pending = pending_queries.clone();
+        move || {
+            pending.set(pending.get() + 2);
+            let done = {
+                let pending = pending.clone();
+                move || pending.set(pending.get().saturating_sub(1))
+            };
+
+            let (sinks, finish) = (local.clone(), done.clone());
+            let mut devices = Vec::new();
+            introspector.get_sink_info_list(move |result| match result {
+                ListResult::Item(sink) => devices.extend(AudioDevice::new(
+                    sink.name.as_deref(),
+                    sink.description.as_deref(),
+                    false,
+                )),
+                ListResult::End => {
+                    sinks.borrow_mut().data.sinks = std::mem::take(&mut devices);
+                    finish();
+                }
+                ListResult::Error => finish(),
+            });
+
+            let sources = local.clone();
+            let mut devices = Vec::new();
+            introspector.get_source_info_list(move |result| match result {
+                ListResult::Item(source) => devices.extend(AudioDevice::new(
+                    source.name.as_deref(),
+                    source.description.as_deref(),
+                    source.monitor_of_sink.is_some(),
+                )),
+                ListResult::End => {
+                    sources.borrow_mut().data.sources = std::mem::take(&mut devices);
+                    done();
+                }
+                ListResult::Error => done(),
             });
         }
     };
@@ -293,9 +379,17 @@ fn run(
         if needs_refresh.replace(false) {
             query_sink();
             query_source();
+            query_devices();
         }
 
-        jobs.drain(|command| apply(command, &mut introspector, &mut local.borrow_mut()));
+        jobs.drain(|command| {
+            apply(
+                command,
+                &mut context,
+                &mut introspector,
+                &mut local.borrow_mut(),
+            )
+        });
 
         // Publish once every query in flight has answered, so a half-updated
         // snapshot never reaches the UI.
@@ -342,6 +436,7 @@ fn iterate(mainloop: &mut Mainloop, block: bool) -> anyhow::Result<()> {
 /// click) builds on this one instead of on the last snapshot.
 fn apply(
     command: AudioCommand,
+    context: &mut Context,
     introspector: &mut Introspector,
     local: &mut Local,
 ) -> anyhow::Result<()> {
@@ -354,6 +449,16 @@ fn apply(
         AudioCommand::AdjustSourceVolume(d) => (false, step(data.source_volume, d), false),
         AudioCommand::ToggleSinkMute => (true, None, true),
         AudioCommand::ToggleSourceMute => (false, None, true),
+        // The streams that follow the default move with it; the server event
+        // brings the new state.
+        AudioCommand::SetDefaultSink(name) => {
+            context.set_default_sink(&name, default_set("output"));
+            return Ok(());
+        }
+        AudioCommand::SetDefaultSource(name) => {
+            context.set_default_source(&name, default_set("input"));
+            return Ok(());
+        }
     };
 
     let (name, channels, percent, muted) = if sink {
@@ -401,9 +506,44 @@ fn apply(
     Ok(())
 }
 
+/// Logs a default device that the server refused.
+fn default_set(direction: &'static str) -> impl FnMut(bool) + 'static {
+    move |success| {
+        if !success {
+            error!("PulseAudio refused the default {direction}");
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_device_list_skips_monitors_and_names_every_device() {
+        let devices: Vec<AudioDevice> = [
+            (Some("alsa_output.pci"), Some("Built-in speakers"), false),
+            (Some("alsa_output.pci.monitor"), Some("Monitor"), true),
+            (Some("bluez_output.1"), None, false),
+            (Some("null"), Some(" "), false),
+            (None, Some("No name"), false),
+        ]
+        .into_iter()
+        .filter_map(|(name, description, monitor)| AudioDevice::new(name, description, monitor))
+        .collect();
+        let shown: Vec<_> = devices
+            .iter()
+            .map(|device| (device.name.as_str(), device.description.as_str()))
+            .collect();
+        assert_eq!(
+            shown,
+            [
+                ("alsa_output.pci", "Built-in speakers"),
+                ("bluez_output.1", "bluez_output.1"),
+                ("null", "null"),
+            ]
+        );
+    }
 
     #[test]
     fn percent_and_volume_round_trip() {

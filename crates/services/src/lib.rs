@@ -35,7 +35,7 @@ pub mod wallpaper;
 pub mod watcher;
 
 pub use applications::{Application, ApplicationsService, Target};
-pub use audio::{AudioCommand, AudioData, AudioSubscriber};
+pub use audio::{AudioCommand, AudioData, AudioDevice, AudioSubscriber};
 pub use bluetooth::{
     BluetoothCommand, BluetoothData, BluetoothDevice, BluetoothState, BluetoothSubscriber,
 };

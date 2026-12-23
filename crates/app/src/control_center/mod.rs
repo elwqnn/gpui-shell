@@ -2,6 +2,7 @@
 //! section. The look lives in `ui::patterns::control_center`; this module
 //! feeds it from the services.
 
+mod audio;
 mod bluetooth;
 pub mod config;
 mod power;
@@ -14,9 +15,7 @@ pub use config::{ControlCenterConfig, PowerActionsConfig};
 
 use std::rc::Rc;
 
-use gpui::{
-    App, Context, Entity, FocusHandle, Focusable, ScrollHandle, Task, Window, div, prelude::*,
-};
+use gpui::{App, Context, Entity, FocusHandle, Focusable, ScrollHandle, Window, div, prelude::*};
 use services::{
     AudioData, BluetoothData, BrightnessData, ChargeLimit, NetworkData, UPowerCommand, UPowerData,
 };
@@ -27,14 +26,14 @@ use ui::patterns::control_center::Header;
 use crate::launcher;
 use crate::launcher::modules::config::ConfigModule;
 use crate::launcher::page::Module;
-use crate::state::{AppState, Command, Watched, watch_task};
+use crate::state::{AppState, Command, Watched, watch};
 use crate::status::icons;
 
 use power::PowerSection;
 #[allow(unused_imports)]
 pub(crate) use power::{command as power_command, run_power_command};
 pub use quick_toggles::ExpandedSection;
-use quick_toggles::ToggleSection;
+use quick_toggles::{PowerSwitch, ToggleSection, bluetooth_wanted, wifi_wanted};
 use wifi::WifiSection;
 
 pub struct ControlCenter {
@@ -50,8 +49,8 @@ pub struct ControlCenter {
     wifi: Option<Entity<WifiSection>>,
     /// Present while the Power section is expanded.
     power: Option<Entity<PowerSection>>,
-    /// Signals only the expanded section reads; dropped when it collapses.
-    section_watch: Option<Task<()>>,
+    wifi_switch: PowerSwitch,
+    bluetooth_switch: PowerSwitch,
     /// Take focus back on the next render, e.g. from a closed WiFi prompt.
     refocus: bool,
     scroll: ScrollHandle,
@@ -59,6 +58,27 @@ pub struct ControlCenter {
 
 impl ControlCenter {
     pub fn new(cx: &mut Context<Self>) -> Self {
+        // The progress of a tile or a row comes from the queue, not from the
+        // state of the service.
+        watch(
+            cx,
+            AppState::network(cx).pending_signal(),
+            |this: &mut Self, pending, cx| {
+                let wanted = wifi_wanted(&pending);
+                PowerSwitch::follow(this, |this| &mut this.wifi_switch, wanted, cx);
+                cx.notify();
+            },
+        );
+        watch(
+            cx,
+            AppState::bluetooth(cx).pending_signal(),
+            |this: &mut Self, pending, cx| {
+                let wanted = bluetooth_wanted(&pending);
+                PowerSwitch::follow(this, |this| &mut this.bluetooth_switch, wanted, cx);
+                cx.notify();
+            },
+        );
+
         ControlCenter {
             audio: Watched::new(cx, AppState::audio, |this| &mut this.audio),
             bluetooth: Watched::new(cx, AppState::bluetooth, |this| &mut this.bluetooth),
@@ -69,7 +89,8 @@ impl ControlCenter {
             focus_handle: cx.focus_handle(),
             wifi: None,
             power: None,
-            section_watch: None,
+            wifi_switch: PowerSwitch::default(),
+            bluetooth_switch: PowerSwitch::default(),
             refocus: false,
             scroll: ScrollHandle::new(),
         }
@@ -91,21 +112,6 @@ impl ControlCenter {
 
         self.power =
             (self.expanded == ExpandedSection::Power).then(|| cx.new(|_| PowerSection::default()));
-
-        // Per-row progress comes from the queue, not the item list.
-        self.section_watch = match self.expanded {
-            ExpandedSection::Bluetooth => Some(watch_task(
-                cx,
-                AppState::bluetooth(cx).pending_signal(),
-                |_, _, cx| cx.notify(),
-            )),
-            ExpandedSection::Vpn => Some(watch_task(
-                cx,
-                AppState::network(cx).pending_signal(),
-                |_, _, cx| cx.notify(),
-            )),
-            _ => None,
-        };
         cx.notify();
     }
 }
@@ -133,6 +139,7 @@ impl Render for ControlCenter {
 
         let section = match expanded {
             ExpandedSection::None => None,
+            ExpandedSection::Audio => Some(audio::section(&self.audio, cx).into_any_element()),
             ExpandedSection::WiFi => self.wifi.clone().map(|wifi| wifi.into_any_element()),
             ExpandedSection::Bluetooth => {
                 Some(bluetooth::section(&self.bluetooth, cx).into_any_element())
@@ -154,13 +161,20 @@ impl Render for ControlCenter {
                         Rc::new(move |_, cx| power(ExpandedSection::Power, cx)),
                         cx,
                     ))
-                    .child(sliders::levels(&self.audio, &self.brightness, cx))
+                    .child(sliders::levels(
+                        expanded,
+                        toggle.clone(),
+                        &self.audio,
+                        &self.brightness,
+                        cx,
+                    ))
                     .child(quick_toggles::tiles(
                         expanded,
                         toggle,
                         &self.network,
                         &self.bluetooth,
                         &self.audio,
+                        (&self.wifi_switch, &self.bluetooth_switch),
                         cx,
                     ))
                     .children(section),
