@@ -613,7 +613,10 @@ impl ShellWindows {
                 window.set_input_region(Some(&[]));
             }
             if let Some(key) = key {
-                cx.default_global::<Self>().singles.insert(key, handle);
+                let this = cx.default_global::<Self>();
+                this.singles.insert(key, handle);
+                // From here on it can close, and its successor open.
+                this.opening.remove(&key);
             }
             build(window, cx)
         });
@@ -622,7 +625,8 @@ impl ShellWindows {
                 .await
                 .inspect_err(|err| tracing::warn!("Failed to open {} window: {err:#}", kind.name))
                 .ok();
-            if let Some(key) = key {
+            // Once one opened, the key is that of its successor.
+            if let Some(key) = key.filter(|_| opened.is_none()) {
                 cx.update(|cx| cx.default_global::<Self>().opening.remove(&key));
             }
             opened

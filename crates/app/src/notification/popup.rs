@@ -395,6 +395,13 @@ mod tests {
         })
     }
 
+    fn widen_margins(cx: &mut App) {
+        let mut config = Config::global(cx).clone();
+        config.notification.popup_margin_top += 1.;
+        config.notification.popup_margin_bottom += 1.;
+        cx.set_global(config);
+    }
+
     #[gpui::test]
     fn the_last_popup_fades_out_and_a_new_one_keeps_the_window(cx: &mut TestAppContext) {
         init(cx);
@@ -437,14 +444,28 @@ mod tests {
         sync(&subscriber, cx);
         assert_eq!(open(cx), window, "nothing moved");
 
-        cx.update(|cx| {
-            let mut config = Config::global(cx).clone();
-            config.notification.popup_margin_top += 1.;
-            config.notification.popup_margin_bottom += 1.;
-            cx.set_global(config);
-        });
+        cx.update(widen_margins);
         sync(&subscriber, cx);
         let moved = open(cx);
         assert!(moved.is_some() && moved != window);
+    }
+
+    #[gpui::test]
+    fn a_margin_that_changes_while_the_popup_opens_does_not_lose_it(cx: &mut TestAppContext) {
+        init(cx);
+        let subscriber = NotificationSubscriber::new();
+        subscriber.post_local(LocalSlot::ConfigError, "Broken".into(), String::new());
+        cx.update(|cx| sync_popup(&subscriber, cx));
+        cx.update(widen_margins);
+        cx.run_until_parked();
+
+        let popup = open(cx).expect("a popup is open");
+        assert_eq!(cx.windows(), [popup.into()]);
+        cx.update(|cx| {
+            let display_id = ShellWindows::targets(cx, SurfaceKind::POPUP.displays)[0];
+            let config = cx.config().notification.clone();
+            let placement = popup_placement(&config, display_id, cx);
+            assert!(popup.read(cx).unwrap().placement == placement);
+        });
     }
 }
