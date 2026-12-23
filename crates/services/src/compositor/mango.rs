@@ -266,6 +266,7 @@ pub fn fetch_full_state() -> Result<CompositorState> {
         windows,
         keyboard_layout,
         submap,
+        layer_over_focus: false,
     };
     apply_focus(&mut state, &send_command("get focusing-client")?);
     Ok(state)

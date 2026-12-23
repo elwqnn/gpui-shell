@@ -94,11 +94,13 @@ impl CompositorSubscriber {
         self.backend
     }
 
-    /// The id of the focused window, asked now, blocking: the state is late by
-    /// an event.
+    /// The id of the window that gets the keys, asked now, blocking: the state
+    /// is late by an event. On Hyprland, `None` when the session lock or a
+    /// layer can get them instead.
     pub fn focused_now(&self) -> Option<String> {
         if self.backend == CompositorBackend::Hyprland {
-            return hyprland::focused_id();
+            let window = hyprland::unlocked_window(hyprland::request)?;
+            return (!self.data.lock_ref().layer_over_focus).then_some(window);
         }
         let state = fetch_full_state(self.backend).ok()?;
         state.active_window().map(|window| window.id.clone())

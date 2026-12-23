@@ -430,6 +430,7 @@ fn map_state(niri: &EventStreamState) -> CompositorState {
         windows,
         keyboard_layout,
         submap: None,
+        layer_over_focus: false,
     }
 }
 
