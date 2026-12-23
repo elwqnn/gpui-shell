@@ -55,7 +55,7 @@ and picks its backend (Hyprland, Niri or Mango) at runtime.
 
 ## Windows
 
-Every surface is its own layer-shell window:
+Every surface is its own layer-shell window, but a tooltip is a popup on one:
 
 | Surface             | Layer   | Instances                                              |
 | ------------------- | ------- | ------------------------------------------------------ |
@@ -65,6 +65,7 @@ Every surface is its own layer-shell window:
 | OSD, notifications  | Overlay | Transient; the shell is the notification daemon        |
 | Frame               | Top     | One per display: draws `bar.style = "frame"` and, while a panel is open, catches clicks outside it to close it |
 | Frame exclusion     | Overlay | Three invisible strips per display that keep windows inside the frame |
+| Tooltip             | Popup of the bar or dock | One at a time; takes no input                |
 
 Windows are matched to compositor monitors by output name
 (`state::monitor_for_display`), never by position or order.
@@ -175,6 +176,9 @@ field keeps it. Rule: no focus handle and no ring by hand.
 singleton and click-through; `window_options` builds it, `ShellWindows`
 opens and syncs every window, and `PanelId` with `toggle_panel` keeps one
 panel at a time. Rule: a new surface is a `SurfaceKind`, not a builder.
+`tooltip_zone` in the same file is the one tooltip outside a window: a child of
+a bar or dock item that opens an xdg popup, which the compositor places. gpui
+destroys a window before its popups, so `close_views` hides the tooltip first.
 
 ### Surface
 

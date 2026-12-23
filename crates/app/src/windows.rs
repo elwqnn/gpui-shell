@@ -4,17 +4,24 @@
 
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
+use std::time::Duration;
 
 use futures_signals::signal::{Mutable, Signal};
 use gpui::{
-    AnyElement, AnyWindowHandle, App, AvailableSpace, Bounds, Context, DisplayId, Entity,
-    FocusHandle, Global, Pixels, PlatformDisplay, Point, Render, Role, Size, Task, Window,
-    WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowKind, WindowOptions, div,
-    layer_shell::*, point, prelude::*, px, size,
+    AnyElement, AnyWindowHandle, App, AvailableSpace, Bounds, Context, DisplayId, Div, ElementId,
+    Entity, EntityId, FocusHandle, Global, Pixels, PlatformDisplay, Point, Render, Role,
+    SharedString, Size, Stateful, Task, Window, WindowBackgroundAppearance, WindowBounds,
+    WindowHandle, WindowKind, WindowOptions, div,
+    layer_shell::*,
+    point,
+    popup::{PopupAnchor, PopupConstraintAdjustment, PopupGravity, PopupOptions},
+    prelude::*,
+    px, size,
 };
 use serde::{Deserialize, Serialize};
-use ui::ActiveTheme;
+use services::Latest;
 use ui::patterns::BarEdge;
+use ui::{ActiveTheme, Tooltip, dimension};
 
 use crate::dock::config::DockAlign;
 use crate::keybinds::{Cancel, FocusNext, FocusPrev};
@@ -574,6 +581,129 @@ pub fn track_pointer<V: 'static, E: StatefulInteractiveElement>(
 }
 
 // ============================================================================
+// Tooltips
+// ============================================================================
+
+/// What gpui waits before its own tooltips.
+const TOOLTIP_DELAY: Duration = Duration::from_millis(500);
+
+/// A bar or dock item under the pointer. gpui drops it with the item, which
+/// sends no leave event then.
+struct TooltipZone {
+    edge: BarEdge,
+    text: TooltipText,
+    window: AnyWindowHandle,
+    bounds: ui::BoundsSlot,
+    inside: bool,
+}
+
+/// A title and the line under it.
+type TooltipText = (SharedString, Option<SharedString>);
+
+/// The most characters of a tooltip line.
+const TOOLTIP_CHARS: usize = 60;
+
+fn tooltip((title, meta): TooltipText) -> Tooltip {
+    // An app or a network can give a name of any length, with newlines.
+    let line = |text: SharedString| {
+        let words: Vec<_> = text.split_whitespace().collect();
+        ui::format::truncate(&words.join(" "), TOOLTIP_CHARS)
+    };
+    let tooltip = Tooltip::new(line(title)).flush();
+    match meta {
+        Some(meta) => tooltip.meta(line(meta)),
+        None => tooltip,
+    }
+}
+
+impl TooltipZone {
+    fn set_inside(&mut self, inside: bool, cx: &mut Context<Self>) {
+        if std::mem::replace(&mut self.inside, inside) == inside {
+            return;
+        }
+        if inside {
+            ShellWindows::schedule_tooltip(cx.entity(), cx);
+        } else {
+            ShellWindows::leave_tooltip(cx.entity_id(), cx);
+        }
+    }
+}
+
+/// A child that covers its bar or dock item and shows `text` in a tooltip
+/// outside the window, on the side away from `edge`.
+pub fn tooltip_zone(
+    id: impl Into<ElementId>,
+    edge: BarEdge,
+    text: TooltipText,
+    window: &mut Window,
+    cx: &mut App,
+) -> Stateful<Div> {
+    let id = ElementId::from((id.into(), "tooltip"));
+    let zone = window.use_keyed_state(id.clone(), cx, |window, cx| {
+        let zone = cx.entity_id();
+        cx.on_release(move |_, cx| ShellWindows::leave_tooltip(zone, cx))
+            .detach();
+        TooltipZone {
+            edge,
+            text: text.clone(),
+            window: window.window_handle(),
+            bounds: Default::default(),
+            inside: false,
+        }
+    });
+    let changed = zone.update(cx, |zone, _| {
+        zone.edge = edge;
+        std::mem::replace(&mut zone.text, text.clone()) != text
+    });
+    if changed {
+        let zone = zone.entity_id();
+        cx.defer(move |cx| ShellWindows::update_tooltip(zone, text, cx));
+    }
+    let area = zone.update(cx, |zone, cx| {
+        track_pointer(div().id(id), cx, TooltipZone::set_inside).child(ui::bounds_of(&zone.bounds))
+    });
+    area.absolute()
+        .inset_0()
+        .on_any_mouse_down(|_, _, cx| ShellWindows::hide_tooltip(cx))
+}
+
+/// Where the tooltip of `item` goes: past the whole depth of its `window`,
+/// so it clears the bar, or a dock cell the hover lifts.
+fn tooltip_popup(
+    edge: BarEdge,
+    item: Bounds<Pixels>,
+    window: Size<Pixels>,
+    parent: AnyWindowHandle,
+) -> PopupOptions {
+    let mut anchor_rect = item;
+    if edge.is_vertical() {
+        anchor_rect.origin.x = px(0.);
+        anchor_rect.size.width = window.width;
+    } else {
+        anchor_rect.origin.y = px(0.);
+        anchor_rect.size.height = window.height;
+    }
+    let (anchor, gravity) = match edge {
+        BarEdge::Top => (PopupAnchor::Bottom, PopupGravity::Bottom),
+        BarEdge::Bottom => (PopupAnchor::Top, PopupGravity::Top),
+        BarEdge::Left => (PopupAnchor::Right, PopupGravity::Right),
+        BarEdge::Right => (PopupAnchor::Left, PopupGravity::Left),
+    };
+    PopupOptions {
+        parent,
+        anchor_rect,
+        anchor,
+        gravity,
+        constraint_adjustment: PopupConstraintAdjustment::SLIDE_X
+            | PopupConstraintAdjustment::SLIDE_Y
+            | PopupConstraintAdjustment::FLIP_X
+            | PopupConstraintAdjustment::FLIP_Y,
+        offset: edge.toward(-f32::from(dimension(|s| s.tooltip_anchor_gap))),
+        grab: false,
+    }
+}
+
+// ============================================================================
 // Registry
 // ============================================================================
 
@@ -590,6 +720,9 @@ pub struct ShellWindows {
     opening: HashSet<SingleKey>,
     /// Bar widgets a panel opens under, for `gpuishell --toggle`.
     anchors: Vec<IslandAnchor>,
+    /// The zone under the pointer and its tooltip, once that is open.
+    tooltip: Option<(EntityId, Option<WindowHandle<Tooltip>>)>,
+    tooltip_delay: Latest,
 }
 
 /// A bar widget's island and where its panel opens against it.
@@ -628,6 +761,9 @@ impl ShellWindows {
         options: WindowOptions,
         build: impl FnOnce(&mut Window, &mut App) -> Entity<V> + 'static,
     ) -> Task<Option<WindowHandle<V>>> {
+        if kind.keyboard != KeyboardInteractivity::None {
+            Self::hide_tooltip(cx);
+        }
         let key = kind.single_key(display_id);
         if let Some(key) = key
             && !cx.default_global::<Self>().opening.insert(key)
@@ -699,6 +835,8 @@ impl ShellWindows {
 
     /// Close every `V` window but `keep`.
     pub fn close_views<V: Render + 'static>(cx: &mut App, keep: &[AnyWindowHandle]) {
+        // gpui destroys a window before the popups on it.
+        Self::hide_tooltip(cx);
         for handle in cx.windows() {
             if handle.downcast::<V>().is_some() && !keep.contains(&handle) {
                 let _ = handle.update(cx, |_, window, _| window.remove_window());
@@ -826,6 +964,95 @@ impl ShellWindows {
             *config.dock.position.of(&mut edges) += crate::dock::reserved(display_id, cx);
         }
         edges
+    }
+
+    fn schedule_tooltip(zone: Entity<TooltipZone>, cx: &mut App) {
+        Self::hide_tooltip(cx);
+        let this = cx.default_global::<Self>();
+        this.tooltip = Some((zone.entity_id(), None));
+        let latest = this.tooltip_delay.clone();
+        let delay = cx.background_executor().timer(TOOLTIP_DELAY);
+        let zone = zone.downgrade();
+        crate::task::spawn_latest(cx, &latest, delay, move |(), cx| {
+            if let Some(zone) = zone.upgrade() {
+                Self::open_tooltip(&zone, cx);
+            }
+        });
+    }
+
+    /// An xdg popup on the window of `zone`: the compositor places it and
+    /// keeps it on the output.
+    fn open_tooltip(zone: &Entity<TooltipZone>, cx: &mut App) {
+        if Self::holds_keyboard_focus(cx) {
+            return;
+        }
+        let id = zone.entity_id();
+        let zone = zone.read(cx);
+        let (edge, parent, text) = (zone.edge, zone.window, zone.text.clone());
+        let Some(item) = zone.bounds.get() else {
+            return;
+        };
+        let tooltip = tooltip(text);
+        let Ok((size, popup)) = parent.update(cx, |_, window, _| {
+            let popup = tooltip_popup(edge, item, window.viewport_size(), parent);
+            (tooltip.chip_size(window).map(|side| side.ceil()), popup)
+        }) else {
+            return;
+        };
+        let options = WindowOptions {
+            titlebar: None,
+            window_bounds: Some(WindowBounds::Windowed(Bounds::new(Point::default(), size))),
+            window_background: WindowBackgroundAppearance::Transparent,
+            kind: WindowKind::AnchoredPopup(popup),
+            focus: false,
+            ..Default::default()
+        };
+        let open = cx.open_window(options, move |window, cx| {
+            window.set_input_region(Some(&[]));
+            window.set_rem_size(cx.theme().font_size());
+            let handle = window.window_handle().downcast();
+            let shown = &mut cx.default_global::<Self>().tooltip;
+            match shown.as_mut().filter(|(zone, _)| *zone == id) {
+                Some((_, shown)) => *shown = handle,
+                // The pointer left while it opened.
+                None => window.remove_window(),
+            }
+            cx.new(|_| tooltip)
+        });
+        cx.spawn(async move |_| {
+            if let Err(err) = open.await {
+                tracing::debug!("No tooltip: {err:#}");
+            }
+        })
+        .detach();
+    }
+
+    fn update_tooltip(zone: EntityId, text: TooltipText, cx: &mut App) {
+        if let Some((shown, Some(handle))) = cx.default_global::<Self>().tooltip
+            && shown == zone
+        {
+            let _ = handle.update(cx, |view, window, cx| {
+                *view = tooltip(text);
+                window.resize(view.chip_size(window).map(|side| side.ceil()));
+                cx.notify();
+            });
+        }
+    }
+
+    fn leave_tooltip(zone: EntityId, cx: &mut App) {
+        let shown = &cx.default_global::<Self>().tooltip;
+        if shown.as_ref().is_some_and(|(shown, _)| *shown == zone) {
+            Self::hide_tooltip(cx);
+        }
+    }
+
+    /// Close the tooltip, or stop the one that waits to open.
+    pub fn hide_tooltip(cx: &mut App) {
+        let this = cx.default_global::<Self>();
+        this.tooltip_delay.begin();
+        if let Some((_, Some(handle))) = this.tooltip.take() {
+            let _ = handle.update(cx, |_, window, _| window.remove_window());
+        }
     }
 
     /// The open panel, if any.
@@ -1224,6 +1451,155 @@ pub(crate) mod tests {
         cx.run_until_parked();
         cx.simulate_keystrokes(panel, "escape");
         assert_eq!(focused(cx), host);
+    }
+
+    #[test]
+    fn a_tooltip_opens_away_from_the_screen_edge() {
+        use gpui::popup::{PopupAnchor as At, PopupGravity as To};
+
+        let item = Bounds::new(point(px(40.), px(6.)), size(px(20.), px(30.)));
+        let window = size(px(400.), px(60.));
+        let parent = gpui::WindowId::from(1);
+        let parent = gpui::WindowHandle::<Prompt>::new(parent).into();
+        let across = Bounds::new(point(px(40.), px(0.)), size(px(20.), px(60.)));
+        let along = Bounds::new(point(px(0.), px(6.)), size(px(400.), px(30.)));
+        let gap = ui::dimension(|s| s.tooltip_anchor_gap);
+        for (edge, rect, anchor, gravity, offset) in [
+            (
+                BarEdge::Top,
+                across,
+                At::Bottom,
+                To::Bottom,
+                point(px(0.), gap),
+            ),
+            (
+                BarEdge::Bottom,
+                across,
+                At::Top,
+                To::Top,
+                point(px(0.), -gap),
+            ),
+            (
+                BarEdge::Left,
+                along,
+                At::Right,
+                To::Right,
+                point(gap, px(0.)),
+            ),
+            (
+                BarEdge::Right,
+                along,
+                At::Left,
+                To::Left,
+                point(-gap, px(0.)),
+            ),
+        ] {
+            let popup = super::tooltip_popup(edge, item, window, parent);
+            assert_eq!(popup.anchor_rect, rect, "{edge:?}");
+            assert_eq!((popup.anchor, popup.gravity), (anchor, gravity), "{edge:?}");
+            assert_eq!(popup.offset, offset, "{edge:?}");
+            assert!(!popup.grab);
+        }
+    }
+
+    /// A dock with one item, 40 px wide, that can change its name or go away.
+    struct Item(Option<&'static str>);
+
+    impl Render for Item {
+        fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let zone = self.0.map(|name| {
+                let text = (name.into(), None);
+                let zone = super::tooltip_zone("item", BarEdge::Bottom, text, window, cx);
+                div().relative().size(px(40.)).child(zone)
+            });
+            div().size_full().children(zone)
+        }
+    }
+
+    #[gpui::test]
+    fn a_tooltip_waits_and_closes_with_its_reason(cx: &mut TestAppContext) {
+        init(cx);
+        let dock = cx.add_window(|_, _| Item(Some("An\napp")));
+        let hover = |cx: &mut TestAppContext, x: f32| {
+            let mut cx = gpui::VisualTestContext::from_window(dock.into(), cx);
+            cx.simulate_mouse_move(point(px(x), px(20.)), None, gpui::Modifiers::none());
+        };
+        let shown = |cx: &mut TestAppContext| {
+            cx.run_until_parked();
+            // The test app draws after it releases, so the release needs a second flush.
+            cx.update(|_| {});
+            cx.windows()
+                .iter()
+                .filter(|window| window.downcast::<ui::Tooltip>().is_some())
+                .count()
+        };
+        let wait = |cx: &mut TestAppContext| cx.executor().advance_clock(super::TOOLTIP_DELAY);
+        let open = |cx: &mut TestAppContext| {
+            hover(cx, 100.);
+            hover(cx, 20.);
+            assert_eq!(shown(cx), 0, "it waits");
+            wait(cx);
+            assert_eq!(shown(cx), 1);
+        };
+
+        cx.update_window(dock.into(), |_, window, _| window.activate_window())
+            .unwrap();
+        open(cx);
+        hover(cx, 100.);
+        assert_eq!(shown(cx), 0, "the pointer left");
+
+        open(cx);
+        gpui::VisualTestContext::from_window(dock.into(), cx).simulate_mouse_down(
+            point(px(20.), px(20.)),
+            gpui::MouseButton::Left,
+            gpui::Modifiers::none(),
+        );
+        wait(cx);
+        assert_eq!(shown(cx), 0, "a press");
+        gpui::VisualTestContext::from_window(dock.into(), cx).simulate_mouse_up(
+            point(px(20.), px(20.)),
+            gpui::MouseButton::Left,
+            gpui::Modifiers::none(),
+        );
+
+        open(cx);
+        cx.update(|cx| toggle(PanelId::ControlCenter, false, cx));
+        assert_eq!(shown(cx), 0, "a panel opened");
+        hover(cx, 100.);
+        hover(cx, 20.);
+        wait(cx);
+        assert_eq!(shown(cx), 0, "a panel is open");
+        cx.update(|cx| toggle(PanelId::ControlCenter, false, cx));
+
+        let rename = |cx: &mut TestAppContext, name| {
+            dock.update(cx, |item, _, cx| {
+                item.0 = name;
+                cx.notify();
+            })
+            .unwrap();
+        };
+        let width = |cx: &mut TestAppContext| {
+            let windows = cx.windows();
+            let mut tooltips = windows
+                .iter()
+                .filter(|window| window.downcast::<ui::Tooltip>().is_some());
+            cx.update_window(*tooltips.next().unwrap(), |_, window, _| {
+                window.bounds().size.width
+            })
+            .unwrap()
+        };
+        open(cx);
+        let short = width(cx);
+        rename(cx, Some("An app with a long name"));
+        assert_eq!(shown(cx), 1);
+        assert!(width(cx) > short, "it follows the text");
+        rename(cx, None);
+        assert_eq!(shown(cx), 0, "its item went away");
+
+        rename(cx, Some("An app"));
+        open(cx);
+        cx.update(|cx| ShellWindows::close_views::<Item>(cx, &[]));
+        assert_eq!(shown(cx), 0, "its window closed");
     }
 
     /// A panel with a field between two buttons, as the WiFi prompt has.

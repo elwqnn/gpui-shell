@@ -10,7 +10,7 @@ pub mod media;
 use std::time::SystemTime;
 
 use gpui::SharedString;
-use services::{BatteryLevel, ServiceStatus, SessionSwitch, Urgency};
+use services::{BatteryLevel, ChargeLimit, ServiceStatus, SessionSwitch, UPowerData, Urgency};
 use ui::{IconName, Level, format};
 
 use crate::launcher::content::{Fact, Meta};
@@ -52,6 +52,41 @@ pub fn battery(level: BatteryLevel) -> Level {
         BatteryLevel::Low => Level::Warning,
         BatteryLevel::Normal => Level::Neutral,
     }
+}
+
+/// What the battery does and for how long: "1h 5m remaining".
+pub fn battery_text(upower: &UPowerData) -> Option<String> {
+    let battery = upower.battery.as_ref()?;
+    let charging = battery.is_charging();
+    let time = if charging {
+        battery.time_to_full
+    } else {
+        battery.time_to_empty
+    };
+    // UPower reports 0 s when it has no estimate.
+    let time = time.filter(|time| !time.is_zero()).map(format::duration);
+    let text = match time {
+        Some(time) if charging => format!("{time} to full"),
+        Some(time) => format!("{time} remaining"),
+        None if charging => "Charging".into(),
+        None if battery.is_full() => "Fully charged".into(),
+        // Charging paused, e.g. held at the charge limit.
+        None if upower.on_battery == Some(false) => "Plugged in".into(),
+        None => "On battery".into(),
+    };
+    Some(match upower.charge_limit {
+        Some(ChargeLimit {
+            enabled: true,
+            end_threshold: Some(end),
+        }) => format!("{text} · limit {}", format::percent(end)),
+        _ => text,
+    })
+}
+
+/// The charge and [`battery_text`], for a tooltip.
+pub fn battery_line(upower: &UPowerData) -> Option<String> {
+    let charge = format::percent(upower.battery.as_ref()?.percentage);
+    Some(format!("{charge} · {}", battery_text(upower)?))
 }
 
 pub fn urgency(urgency: Urgency) -> Level {
@@ -199,5 +234,53 @@ impl Status for Generation {
             Self::Ready(..) => Level::Success,
             Self::Failed(_) => Level::Error,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use services::{BatteryData, BatteryState};
+
+    use super::*;
+
+    #[test]
+    fn the_battery_text_gives_the_time_or_the_state() {
+        use BatteryState::{Charging, Discharging, FullyCharged};
+
+        let text = |state, minutes: u64, on_battery, limit: Option<u8>| {
+            let time = Some(Duration::from_secs(minutes * 60));
+            let upower = UPowerData {
+                battery: Some(BatteryData {
+                    percentage: 80,
+                    state,
+                    time_to_empty: time,
+                    time_to_full: time,
+                    ..Default::default()
+                }),
+                on_battery: Some(on_battery),
+                charge_limit: limit.map(|end| ChargeLimit {
+                    enabled: true,
+                    end_threshold: Some(end),
+                }),
+                ..Default::default()
+            };
+            battery_line(&upower).unwrap()
+        };
+        for (text, expected) in [
+            (text(Discharging, 65, true, None), "80% · 1h 5m remaining"),
+            (text(Discharging, 0, true, None), "80% · On battery"),
+            (text(Charging, 20, false, None), "80% · 20m to full"),
+            (text(Charging, 0, false, None), "80% · Charging"),
+            (text(FullyCharged, 0, false, None), "80% · Fully charged"),
+            (
+                text(Discharging, 0, false, Some(80)),
+                "80% · Plugged in · limit 80%",
+            ),
+        ] {
+            assert_eq!(text, expected);
+        }
+        assert_eq!(battery_line(&UPowerData::default()), None);
     }
 }

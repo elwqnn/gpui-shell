@@ -2,23 +2,26 @@
 //! battery. Clicking opens the Control Center panel, the wheel changes the
 //! volume.
 
-use gpui::{AnyElement, Context, Pixels, Point, ScrollEvent, Window, div, prelude::*};
+use gpui::{
+    AnyElement, Context, Pixels, Point, ScrollEvent, SharedString, Window, div, prelude::*,
+};
 use services::{
     AudioCommand, AudioData, BatteryLevel, BluetoothData, NetworkData, PrivacyData, UPowerData,
 };
 use ui::patterns::Chrome;
 use ui::patterns::bar::parts;
-use ui::{ButtonCommon, IconName};
+use ui::{ButtonCommon, IconName, format};
 
 mod config;
 pub use config::SettingsConfig;
 
 use super::{BarCtx, BarWidget, BarWidgetDescriptor, BarWidgetMeta, boxed, style};
+use crate::config::ActiveConfig;
 use crate::control_center::ControlCenter;
 use crate::state::{AppState, Watched};
 use crate::status::connection::{self, Bluetooth};
-use crate::status::{Status, icons};
-use crate::windows::{PanelAnchor, PanelId, ShellWindows};
+use crate::status::{Status, battery_line, icons};
+use crate::windows::{PanelAnchor, PanelId, ShellWindows, tooltip_zone};
 
 /// The volume of one wheel notch, as the `-` and `+` of the panel.
 const VOLUME_STEP: i32 = 5;
@@ -97,6 +100,22 @@ impl Settings {
         matches!(bluetooth, Bluetooth::Connected(_) | Bluetooth::Many(_)).then(|| bluetooth.icon())
     }
 
+    fn tooltip(&self) -> (SharedString, Option<SharedString>) {
+        let volume = if self.audio.sink_muted {
+            "Muted".into()
+        } else {
+            format!("Volume {}", format::percent(self.audio.sink_volume.round()))
+        };
+        let detail = match battery_line(&self.upower) {
+            Some(battery) => format!("{battery} · {volume}"),
+            None => volume,
+        };
+        (
+            connection::network_label(&self.network),
+            Some(detail.into()),
+        )
+    }
+
     fn scroll_volume(&mut self, event: &ScrollEvent, cx: &gpui::App) {
         let step = self.scroll.add(&event.delta) * VOLUME_STEP;
         if step != 0 {
@@ -146,10 +165,19 @@ impl BarWidget for Settings {
         .child(parts::status(ctx, &self.privacy_icons(), &icons, battery))
         .child(ui::bounds_of(&self.bounds));
 
+        let tooltip = tooltip_zone(
+            "settings-widget",
+            cx.config().bar.position,
+            self.tooltip(),
+            window,
+            cx,
+        );
         div()
             .id("settings-scroll")
+            .relative()
             .on_scroll(cx.listener(|this, event, _, cx| this.scroll_volume(event, cx)))
             .child(island)
+            .child(tooltip)
             .into_any_element()
     }
 

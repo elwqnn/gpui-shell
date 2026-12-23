@@ -12,6 +12,7 @@ use super::{BarCtx, BarWidget, BarWidgetDescriptor, BarWidgetMeta, boxed, style}
 use crate::config::ActiveConfig;
 use crate::launcher::modules::config::schema::Field;
 use crate::state::{AppState, Watched};
+use crate::windows::tooltip_zone;
 
 pub const fn descriptor() -> BarWidgetDescriptor {
     BarWidgetDescriptor::new(
@@ -42,10 +43,22 @@ impl Battery {
 }
 
 impl BarWidget for Battery {
-    fn render(&mut self, ctx: &BarCtx, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    fn render(&mut self, ctx: &BarCtx, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let config = &cx.config().bar.modules.battery;
         match style::battery(ctx, &self.data, config.show_icon, config.show_percentage) {
-            Some(block) => block.id("battery-widget").into_any_element(),
+            Some(block) => block
+                .id("battery-widget")
+                .relative()
+                .children(crate::status::battery_line(&self.data).map(|text| {
+                    tooltip_zone(
+                        "battery-widget",
+                        cx.config().bar.position,
+                        (text.into(), None),
+                        window,
+                        cx,
+                    )
+                }))
+                .into_any_element(),
             None => div().into_any_element(),
         }
     }
