@@ -74,8 +74,8 @@ impl Ranker {
     }
 
     /// Matching items, best first; ties keep the module's order. The title
-    /// matches with gaps, the subtitle and keywords only as written, since
-    /// scattered letters are found in any long text.
+    /// also matches by the starts of its words, the subtitle and keywords only
+    /// as written.
     pub fn rank(&mut self, query: &str, items: &[Item]) -> Vec<Ranked> {
         let query = query.trim();
         if query.is_empty() {
@@ -99,36 +99,41 @@ impl Ranker {
         ranked
     }
 
-    /// A title that holds the query as written counts double.
+    /// The best match of the title, the subtitle and the keywords. A title that
+    /// holds the query as written counts double, so nothing beats it.
     fn find(&mut self, fuzzy: &Pattern, written: &Pattern, item: &Item) -> Option<Ranked> {
-        let title = &item.title;
-        let in_title = match self.indices(written, title) {
-            Some((score, at)) => Some((score * 2, at)),
-            None => self.indices(fuzzy, title),
+        let in_title = |score, highlights| Ranked {
+            score,
+            highlights,
+            ..Ranked::plain(0)
         };
-        if let Some((score, highlights)) = in_title {
-            return Some(Ranked {
-                score,
-                highlights,
-                ..Ranked::plain(0)
-            });
+        if let Some((score, at)) = self.indices(written, &item.title) {
+            return Some(in_title(score * 2, at));
         }
-        if let Some(subtitle) = &item.subtitle
-            && let Some((score, detail_highlights)) = self.indices(written, subtitle)
-        {
-            return Some(Ranked {
+        let title = self
+            .indices(fuzzy, &item.title)
+            .filter(|(_, at)| starts_words(&item.title, at))
+            .map(|(score, at)| in_title(score, at));
+        let subtitle = item.subtitle.as_deref().unwrap_or_default();
+        let detail = self
+            .indices(written, subtitle)
+            .map(|(score, detail_highlights)| Ranked {
                 score,
                 detail_highlights,
                 ..Ranked::plain(0)
             });
-        }
-        let keywords = item.keywords.as_deref()?;
-        let rest = [item.subtitle.as_deref().unwrap_or_default(), keywords].join(" ");
-        let (score, _) = self.indices(written, &rest)?;
-        Some(Ranked {
-            score,
-            ..Ranked::plain(0)
-        })
+        let hidden = item.keywords.as_deref().and_then(|keywords| {
+            let (score, _) = self.indices(written, &[subtitle, keywords].join(" "))?;
+            Some(Ranked {
+                score,
+                ..Ranked::plain(0)
+            })
+        });
+        // `max_by_key` takes the last of equal scores.
+        [hidden, detail, title]
+            .into_iter()
+            .flatten()
+            .max_by_key(|found| found.score)
     }
 
     fn indices(&mut self, pattern: &Pattern, text: &str) -> Option<(u32, Vec<usize>)> {
@@ -150,6 +155,19 @@ fn section_score(section: &Section, best: Option<&Ranked>) -> u32 {
     }
 }
 
+/// Whether each run of the letters `at` starts a word or a capital in one, as
+/// in "LibreOffice": letters from the middle of words are in any long text.
+fn starts_words(text: &str, at: &[usize]) -> bool {
+    let mut run_end = 0;
+    at.iter().all(|&ix| {
+        let letter = text[ix..].chars().next().unwrap_or_default();
+        let before = text[..ix].chars().next_back().unwrap_or_default();
+        let goes_on = run_end == ix;
+        run_end = ix + letter.len_utf8();
+        goes_on || !before.is_alphanumeric() || (before.is_lowercase() && letter.is_uppercase())
+    })
+}
+
 fn char_to_byte_offsets(text: &str, chars: &mut [u32]) -> Vec<usize> {
     chars.sort_unstable();
     let mut wanted = chars.iter().copied().peekable();
@@ -157,7 +175,8 @@ fn char_to_byte_offsets(text: &str, chars: &mut [u32]) -> Vec<usize> {
     for (ix, (byte, _)) in text.char_indices().enumerate() {
         if wanted.peek() == Some(&(ix as u32)) {
             offsets.push(byte);
-            wanted.next();
+            // Two words of a query can match the same letter.
+            while wanted.next_if_eq(&(ix as u32)).is_some() {}
         }
     }
     offsets
@@ -184,11 +203,33 @@ mod tests {
     }
 
     #[test]
-    fn fuzzy_query_finds_scattered_letters() {
-        assert_eq!(
-            titles(&mut Ranker::default(), "fxbr", &items()),
-            ["Firefox Browser"]
-        );
+    fn scattered_letters_match_only_the_starts_of_words() {
+        let mut ranker = Ranker::default();
+        let items = [
+            Item::new("vsc", "Visual Studio Code"),
+            Item::new("close", "Close on click outside"),
+            Item::new("impress", "LibreOffice Impress"),
+        ];
+        for (query, found) in [
+            ("vsc", vec!["Visual Studio Code"]),
+            ("vistco", vec!["Visual Studio Code"]),
+            ("studio s", vec!["Visual Studio Code"]),
+            ("code", vec!["Visual Studio Code"]),
+            ("loim", vec!["LibreOffice Impress"]),
+            ("fire", vec![]),
+        ] {
+            assert_eq!(titles(&mut ranker, query, &items), found, "{query}");
+        }
+        let ranked = ranker.rank("studio s", &items);
+        assert_eq!(ranked[0].highlights, [7, 8, 9, 10, 11, 12]);
+    }
+
+    #[test]
+    fn a_written_subtitle_beats_scattered_letters_in_its_own_title() {
+        let item = Item::new("a", "Fast Image List Editor Set").subtitle("Sort your files");
+        let ranked = Ranker::default().rank("files", &[item]);
+        assert!(ranked[0].highlights.is_empty());
+        assert_eq!(ranked[0].detail_highlights, [10, 11, 12, 13, 14]);
     }
 
     #[test]
