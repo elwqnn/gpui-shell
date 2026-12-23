@@ -32,7 +32,7 @@ pub fn dock_preview(path: &ConfigPath<DockConfig>, cx: &App) -> AnyElement {
     let thickness = icon + dock_padding() * (SCALE * 2.) + gap;
 
     let mut screen = screen(cx);
-    if dock.reserve_space {
+    if dock.enabled && dock.reserve_space {
         // Windows stop short of a reserved dock.
         screen = screen.child(window_near_edge(position, thickness + unit(), cx));
     } else if dock.visibility == DockVisibility::DodgeWindows {
@@ -79,7 +79,7 @@ pub fn dock_preview(path: &ConfigPath<DockConfig>, cx: &App) -> AnyElement {
             |layer| layer.opacity(HIDDEN_OPACITY.value()),
         )
         .child(strip);
-    screen = screen.child(dock_layer);
+    screen = screen.when(dock.enabled, |screen| screen.child(dock_layer));
 
     let setter = path.clone();
     screen = hit_zones(
@@ -103,7 +103,9 @@ pub fn dock_preview(path: &ConfigPath<DockConfig>, cx: &App) -> AnyElement {
         (style, false) => style.to_string(),
         (style, true) => format!("{style}, stretched"),
     };
-    let behaviour = if dock.reserve_space {
+    let behaviour = if !dock.enabled {
+        "Off"
+    } else if dock.reserve_space {
         "Reserves its space"
     } else {
         dock.visibility.into()

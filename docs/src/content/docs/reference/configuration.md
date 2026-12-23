@@ -8,7 +8,7 @@ GPUi Shell loads configuration from:
 - `$XDG_CONFIG_HOME/gpuishell/config.toml`
 - or `~/.config/gpuishell/config.toml` (fallback)
 
-If the file does not exist, it is created with defaults on startup. Changes are hot-reloaded automatically. Most settings can also be edited from the launcher with `;cfg`, which rewrites only the keys you change (see the [Config Module](/reference/launcher/#config-module)).
+If the file does not exist, the shell writes a short commented one on startup. It sets no key, so each setting keeps the default of the version you run. Changes are hot-reloaded automatically. Most settings can also be edited from the launcher with `;cfg`, which rewrites only the keys you change (see the [Config Module](/reference/launcher/#config-module)).
 
 ## `config.toml` example
 
@@ -36,6 +36,7 @@ hover_effect = "lift"
 pinned = ["firefox.desktop"]
 
 [control_center.power_actions]
+lock = "loginctl lock-session"
 sleep = "systemctl suspend"
 reboot = "systemctl reboot"
 poweroff = "systemctl poweroff"
@@ -101,6 +102,7 @@ The `[dock]` section configures the pinned and running application dock.
 
 ```toml
 [dock]
+enabled = true            # false removes the dock
 position = "bottom"       # "top", "bottom", "left", or "right"
 style = "floating"        # "floating" (12 px from the edge, rounded) or "attached" (flush to the edge)
 stretch = false           # true spans the whole edge
@@ -124,6 +126,10 @@ floating card that fits its icons and hides when it is in the way.
 
 The dock draws a row on the edge side of each icon: a short pill for one
 window, segments for more, the focused window in the accent colour.
+
+A dock with no pinned app, no window and no launcher button draws nothing,
+takes no clicks and reserves no space. A taskbar that is a side of the
+[frame](#frame) stays, since the frame leaves that edge to it.
 
 Right-click an icon for its menu: the app name with "Not running" or "1
 window", "Open" (or "New window" when the app runs), the open windows to jump
@@ -165,7 +171,7 @@ A mode set from `;svc` is saved to `state.toml` and overrides the one here.
 | `gpuishell --toggle <name>` | Open or close a panel, or show an OSD with the current level. `<name>` is `control-center`, `notification-center`, `osd-volume` or `osd-brightness` |
 | `gpuishell --validate` | Check the config files and exit |
 
-A panel opened with `--toggle` opens on the focused output, under its bar widget (`Settings` or `Notifications`) as a click would. When that bar does not show the widget, it sits in the corner at the end of the bar's edge. Bind it like the launcher:
+`Escape` closes the open panel, and a panel closes the launcher when it opens. A panel opened with `--toggle` takes the keyboard. It opens on the focused output, under its bar widget (`Settings` or `Notifications`) as a click would. When that bar does not show the widget, it sits in the corner at the end of the bar's edge. Bind it like the launcher:
 
 ```ini
 bind = $mainMod, N, exec, gpuishell --toggle notification-center

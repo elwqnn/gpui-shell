@@ -4,7 +4,6 @@ use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, anyhow};
-use serde::Serialize;
 use serde::de::DeserializeOwned;
 use services::FileWatcher;
 
@@ -29,16 +28,38 @@ pub fn config_path() -> anyhow::Result<PathBuf> {
     Ok(config_dir()?.join("config.toml"))
 }
 
-/// Load `config.toml`, writing the defaults when there is none yet. Startup
+/// The first `config.toml`. It sets no key, so the defaults of a later version
+/// still arrive. `;cfg` adds tables after the last live one and before the
+/// comments under it: `[bar]` holds the header up, each example has its table.
+const FIRST_RUN: &str = r#"# GPUi Shell configuration.
+#
+# A key that is not set here keeps its default, also when an update changes
+# that default. The shell reloads this file on each save. The launcher edits
+# it with `;cfg`. All keys are in the reference:
+# https://andre-brandao.github.io/gpui-shell/reference/configuration/
+#
+# Sizes, colors and fonts are in theme.toml.
+
+[bar]
+
+# Examples:
+
+# [dock]
+# enabled = false
+
+# [control_center.power_actions]
+# lock = "hyprlock"
+"#;
+
+/// Load `config.toml`, writing [`FIRST_RUN`] when there is none yet. Startup
 /// only: on a reload an absent file is a save in flight, see [`load`].
 pub fn load_or_create() -> anyhow::Result<Config> {
     let path = config_path()?;
     match parse_toml_with(&path, Config::parse)? {
         Some(config) => Ok(config),
         None => {
-            let config = Config::default();
-            write_toml(&path, &config)?;
-            Ok(config)
+            write_atomic(&path, FIRST_RUN)?;
+            Ok(Config::default())
         }
     }
 }
@@ -74,15 +95,10 @@ pub(super) fn parse_toml_with<T>(
     Ok(Some(parsed))
 }
 
-/// Serialize `value` into `path`, creating the config directory if needed.
-pub(super) fn write_toml<T: Serialize>(path: &Path, value: &T) -> anyhow::Result<()> {
-    let encoded = toml::to_string_pretty(value).context("Failed to encode TOML")?;
-    write_atomic(path, &encoded)
-}
-
 /// Write `text` to `path` through a sibling temp file and a rename, so the
 /// file is never absent: [`load`] treats a missing file as an error and the
-/// watcher's reload would otherwise race the write.
+/// watcher's reload would otherwise race the write. Creates the config
+/// directory if needed.
 pub(super) fn write_atomic(path: &Path, text: &str) -> anyhow::Result<()> {
     // Write through a symlink (stow, home-manager), not over it. A file that
     // does not exist yet does not resolve and is written where it is.
@@ -141,6 +157,41 @@ mod tests {
             .collect();
         names.sort();
         names
+    }
+
+    /// The keys `table` sets, tables aside.
+    fn keys(table: &toml::Table) -> Vec<&str> {
+        table
+            .iter()
+            .flat_map(|(key, value)| match value {
+                toml::Value::Table(table) => keys(table),
+                _ => vec![key.as_str()],
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_first_config_holds_no_default() {
+        let table: toml::Table = toml::from_str(FIRST_RUN).unwrap();
+        assert_eq!(keys(&table), [""; 0]);
+        let encode = |config: &Config| toml::to_string(config).unwrap();
+        let config = Config::parse(FIRST_RUN).unwrap();
+        assert_eq!(encode(&config), encode(&Config::default()));
+    }
+
+    /// Each example is a real key once its lines lose the `# `.
+    #[test]
+    fn the_examples_of_the_first_config_work() {
+        let text: String = FIRST_RUN
+            .lines()
+            .map(|line| match line.strip_prefix("# ") {
+                Some(example) if example.contains(['[', '=']) => format!("{example}\n"),
+                _ => format!("{line}\n"),
+            })
+            .collect();
+        let config = Config::parse(&text).unwrap();
+        assert!(!config.dock.enabled);
+        assert_eq!(config.control_center.power_actions.lock, "hyprlock");
     }
 
     #[test]

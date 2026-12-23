@@ -616,6 +616,11 @@ pub static STORIES: &[StoryEntry] = &[
         build: stories::control_center_states::tooltip,
     },
     StoryEntry {
+        name: "Control center · 12 Power confirm",
+        category: StoryCategory::ControlCenter,
+        build: stories::control_center_states::power_confirm,
+    },
+    StoryEntry {
         name: "Notification center · 01 List",
         category: StoryCategory::Notifications,
         build: stories::notification_states::list,
