@@ -52,6 +52,8 @@ pub enum Hero {
         command: Option<SharedString>,
         lines: Vec<SharedString>,
     },
+    /// Wrapped text. It grows into the room that the facts and rows leave, then scrolls.
+    Text(SharedString),
     Media {
         cover: Lead,
         title: SharedString,
@@ -209,6 +211,19 @@ impl Hero {
                         .overflow_hidden()
                         .child(line.clone())
                 }))
+                .into_any_element(),
+            Hero::Text(text) => well
+                .h_auto()
+                .flex_initial()
+                .min_h(hero_height())
+                // A new text starts at its top.
+                .id(text.clone())
+                .overflow_y_scroll()
+                .px(Spacing::XXLarge.pixels())
+                .py(Spacing::XLarge.pixels())
+                .text_role(TextRole::Log)
+                .text_color(colors.text)
+                .child(text.clone())
                 .into_any_element(),
             Hero::Media {
                 cover,
