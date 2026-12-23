@@ -1,13 +1,15 @@
-//! Capture a screen region: save it as a picture, or read its QR codes. The
-//! launcher closes first, and opens again on this module to show QR codes or an
-//! error.
+//! Capture a screen region: save it as a picture, or read its QR codes, its
+//! text or a colour. The launcher closes first, and opens again on this module
+//! to show what was read or an error.
 
 mod qr;
 
 use std::time::Duration;
 
-use gpui::{App, AppContext, Context, Global, SharedString};
-use services::{ManagedService, NetworkCommand, NetworkData, ServiceMode, WifiAttemptStatus};
+use anyhow::{Context as _, ensure};
+use gpui::{App, AppContext, Context, Global, Rgba, SharedString};
+use services::{LocalSlot, ManagedService, NetworkCommand, NetworkData};
+use services::{NotificationSubscriber, ServiceMode, WifiAttemptStatus};
 use services::{capture, clipboard};
 use tokio::task::AbortHandle;
 use tokio::time::{Instant, sleep_until};
@@ -31,7 +33,7 @@ impl Module for CaptureModule {
         id: "capture",
         name: "Capture",
         icon: GLYPH,
-        description: "Take a screenshot of a region or scan a QR code",
+        description: "Take a screenshot, scan a QR code, read text or pick a colour",
         prefix: ";cap",
         aliases: &[],
         fallback: false,
@@ -47,13 +49,19 @@ impl Module for CaptureModule {
 pub enum Job {
     Screenshot,
     ScanQr,
+    Text,
+    Colour,
 }
 
 impl Job {
+    const ALL: [Self; 4] = [Self::Screenshot, Self::ScanQr, Self::Text, Self::Colour];
+
     fn title(self) -> &'static str {
         match self {
             Self::Screenshot => "Screenshot Region",
             Self::ScanQr => "Scan QR Code",
+            Self::Text => "Text from Screen",
+            Self::Colour => "Pick Colour",
         }
     }
 
@@ -61,6 +69,8 @@ impl Job {
         match self {
             Self::Screenshot => IconName::Camera,
             Self::ScanQr => IconName::Maximize,
+            Self::Text => IconName::FileText,
+            Self::Colour => IconName::Palette,
         }
     }
 
@@ -80,6 +90,11 @@ impl Job {
                 "--toggle screenshot",
             ),
             Self::ScanQr => ("Read the QR codes in a region", "--toggle scan-qr"),
+            Self::Text => (
+                "Read the text in a region and copy it",
+                "--toggle read-text",
+            ),
+            Self::Colour => ("Copy the colour of a pixel", "--toggle pick-color"),
         };
         let actions = ActionPanel::new().action(self.action());
         Item::new(self.title(), self.title())
@@ -98,40 +113,55 @@ impl Job {
 /// What the last capture has to say, until the launcher shows it.
 enum Report {
     Codes(Vec<Code>),
+    Text(Code),
+    /// As `#RRGGBB`.
+    Colour(String),
     Failed(SharedString),
 }
 
 #[derive(Default)]
 struct Captures {
-    running: Option<AbortHandle>,
+    running: Option<(Job, AbortHandle)>,
     report: Option<Report>,
 }
 
 impl Global for Captures {}
 
-/// Run `job` from a key bind. While one runs, end it instead.
+impl Captures {
+    /// End `job`. False when it does not run.
+    fn cancel(&mut self, job: Job) -> bool {
+        let running = &mut self.running;
+        let same = running.take_if(|(running, work)| *running == job && !work.is_finished());
+        same.map(|(_, work)| work.abort()).is_some()
+    }
+
+    /// `work` takes the place of the capture that runs.
+    fn replace(&mut self, job: Job, work: AbortHandle) {
+        if let Some((_, previous)) = self.running.replace((job, work)) {
+            previous.abort();
+        }
+    }
+}
+
+/// Run `job` from a key bind, or end it when it runs.
 pub fn toggle(job: Job, cx: &mut App) {
-    let running = cx.default_global::<Captures>().running.take();
-    match running.filter(|running| !running.is_finished()) {
-        Some(running) => running.abort(),
-        None => start(job, Duration::ZERO, cx),
+    if !cx.default_global::<Captures>().cancel(job) {
+        start(job, Duration::ZERO, cx);
     }
 }
 
 fn start(job: Job, wait: Duration, cx: &mut App) {
     let ready = Instant::now() + wait;
-    let work = tokio::spawn(run(job, ready));
+    let notifications = AppState::notification(cx).clone();
+    let work = tokio::spawn(run(job, ready, notifications));
     let captures = cx.default_global::<Captures>();
-    if let Some(previous) = captures.running.replace(work.abort_handle()) {
-        previous.abort();
-    }
+    captures.replace(job, work.abort_handle());
     cx.spawn(async move |cx| {
-        // An error here is the abort of `toggle`.
+        // An error here is an abort.
         let Ok(done) = work.await else { return };
         let report = match done {
             Ok(None) => return,
-            Ok(Some(codes)) if codes.is_empty() => Report::Failed("No QR code found".into()),
-            Ok(Some(codes)) => Report::Codes(codes.into_iter().map(Code::new).collect()),
+            Ok(Some(report)) => report,
             Err(err) => Report::Failed(format!("{err:#}").into()),
         };
         cx.update(|cx| show(report, cx));
@@ -139,20 +169,59 @@ fn start(job: Job, wait: Duration, cx: &mut App) {
     .detach();
 }
 
-/// The QR codes of a scan. `None` after a screenshot, or when the user cancels.
-async fn run(job: Job, ready: Instant) -> anyhow::Result<Option<Vec<String>>> {
-    let dir = match job {
-        Job::Screenshot => Some(capture::picture_dir()?),
-        Job::ScanQr => None,
+/// What the launcher shows. `None` after a screenshot, or when the user
+/// cancels. What can be missing is asked for before the user drags.
+async fn run(
+    job: Job,
+    ready: Instant,
+    notifications: NotificationSubscriber,
+) -> anyhow::Result<Option<Report>> {
+    let grab = async |region: Option<String>| {
+        let Some(region) = region else {
+            return Ok(None);
+        };
+        sleep_until(ready).await;
+        capture::grab(&region).await.map(Some)
     };
-    let Some(region) = capture::choose_region().await? else {
-        return Ok(None);
-    };
-    sleep_until(ready).await;
-    let png = capture::grab(&region).await?;
-    match dir {
-        Some(dir) => capture::save_screenshot(png, dir).await.map(|_| None),
-        None => capture::read_qr(&png).await.map(Some),
+    match job {
+        Job::Screenshot => {
+            let dir = capture::picture_dir()?;
+            if let Some(png) = grab(capture::choose_region().await?).await? {
+                let path = capture::save_screenshot(png, dir).await?;
+                let name = path.file_name().unwrap_or_default().to_string_lossy();
+                let summary = "Screenshot saved".into();
+                notifications.post_local(LocalSlot::Screenshot, summary, name.into());
+            }
+            Ok(None)
+        }
+        Job::ScanQr => {
+            let Some(png) = grab(capture::choose_region().await?).await? else {
+                return Ok(None);
+            };
+            let codes = capture::read_qr(&png).await?;
+            ensure!(!codes.is_empty(), "No QR code found");
+            let codes = codes.into_iter().map(Code::new).collect();
+            Ok(Some(Report::Codes(codes)))
+        }
+        Job::Text => {
+            let languages = capture::text_languages().await?;
+            let Some(png) = grab(capture::choose_region().await?).await? else {
+                return Ok(None);
+            };
+            let read = capture::read_text(&png, &languages);
+            let text = notifications.while_slow("Reading the text…", read).await?;
+            let code = Code::plain(text.context("No text found")?);
+            clipboard::copy_text(&code.text).await?;
+            Ok(Some(Report::Text(code)))
+        }
+        Job::Colour => {
+            let Some(png) = grab(capture::choose_point().await?).await? else {
+                return Ok(None);
+            };
+            let colour = capture::read_colour(&png)?;
+            clipboard::copy_text(&colour).await?;
+            Ok(Some(Report::Colour(colour)))
+        }
     }
 }
 
@@ -228,8 +297,14 @@ impl LauncherPage for CaptureModule {
                     Section::new("QR codes").items(items.map(|(ix, code)| code_item(ix, code, cx))),
                 )
             }
+            Some(Report::Text(text)) => {
+                list.section(Section::new("Copied text").items([code_item(0, text, cx)]))
+            }
+            Some(Report::Colour(colour)) => {
+                list.section(Section::new("Copied colour").items([colour_item(colour)]))
+            }
         };
-        list.section(Section::new("Capture").items([Job::Screenshot, Job::ScanQr].map(Job::item)))
+        list.section(Section::new("Capture").items(Job::ALL.map(Job::item)))
     }
 }
 
@@ -237,6 +312,19 @@ fn failed_item(message: &SharedString) -> Item {
     Item::new("failed", message.clone())
         .icon(IconName::CircleAlert)
         .inspector(Inspector::new("Capture").hero(Hero::Text(message.clone())))
+}
+
+fn colour_item(colour: &str) -> Item {
+    let swatch = Lead::Swatch(Rgba::try_from(colour).unwrap_or_default().into());
+    let actions = ActionPanel::new().action(Action::copy(colour.to_string()));
+    Item::new("colour", colour.to_string())
+        .icon(swatch.clone())
+        .inspector(
+            Inspector::new(colour.to_string())
+                .hero(Hero::App(swatch))
+                .related(action_rows(&actions)),
+        )
+        .actions(actions)
 }
 
 fn code_item(ix: usize, code: &Code, cx: &App) -> Item {
@@ -251,7 +339,11 @@ fn code_item(ix: usize, code: &Code, cx: &App) -> Item {
     .hero(Hero::Text(code.shown.clone()));
     let (title, icon) = match &code.kind {
         Kind::Text => {
-            let line = text.lines().map(str::trim).find(|line| !line.is_empty());
+            let line = code
+                .shown
+                .lines()
+                .map(str::trim)
+                .find(|line| !line.is_empty());
             let title = format::truncate(line.unwrap_or_default(), TITLE_CHARS);
             (title.into(), IconName::FileText)
         }
@@ -341,6 +433,24 @@ mod tests {
     use services::{AccessPoint, DeviceState, WifiAttempt};
 
     use super::*;
+
+    #[tokio::test]
+    async fn only_the_same_command_ends_a_capture() {
+        let mut captures = Captures::default();
+        let reading = tokio::spawn(std::future::pending::<()>());
+        captures.replace(Job::Text, reading.abort_handle());
+        assert!(!captures.cancel(Job::Colour));
+
+        let picking = tokio::spawn(std::future::pending::<()>());
+        captures.replace(Job::Colour, picking.abort_handle());
+        tokio::task::yield_now().await;
+        assert!(reading.is_finished() && !picking.is_finished());
+        assert!(!captures.cancel(Job::Text));
+        assert!(captures.cancel(Job::Colour));
+        tokio::task::yield_now().await;
+        assert!(picking.is_finished());
+        assert!(!captures.cancel(Job::Colour));
+    }
 
     #[test]
     fn a_saved_key_is_replaced_only_after_it_fails() {

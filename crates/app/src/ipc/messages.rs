@@ -23,6 +23,8 @@ pub enum Toggle {
     OsdBrightness,
     Screenshot,
     ScanQr,
+    ReadText,
+    PickColor,
 }
 
 impl Toggle {
@@ -46,6 +48,8 @@ impl Toggle {
             Self::OsdBrightness => osd::show_brightness(cx),
             Self::Screenshot => capture::toggle(Job::Screenshot, cx),
             Self::ScanQr => capture::toggle(Job::ScanQr, cx),
+            Self::ReadText => capture::toggle(Job::Text, cx),
+            Self::PickColor => capture::toggle(Job::Colour, cx),
         }
     }
 }

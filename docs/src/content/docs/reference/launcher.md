@@ -128,7 +128,7 @@ The `[launcher.modules.help]` section is no longer used. A config that still has
 | Clipboard | `;clip` | `;c` | Facets All, Text, Images; Images shows a grid | The clip, wrapped, with its characters and lines |
 | Passwords | `;pass` | | The names of the entries, then "Generate" for a new name | The name and the actions |
 | Emoji | `;emoji` | | The emoji that you used last, then all emoji by group | The emoji, its group and its shortcodes |
-| Capture | `;cap` | | The QR codes of the last scan, then "Screenshot Region" and "Scan QR Code" | The full text of the code and what you can do with it |
+| Capture | `;cap` | | The QR codes, the text or the colour of the last capture, then "Screenshot Region", "Scan QR Code", "Text from Screen" and "Pick Colour" | The full text and what you can do with it |
 | Commands | `;cmd` | | The system controls with their state, the panels, then the power actions | The actions |
 | Config | `;cfg` | | Sections, then keys, then options | A preview, the key facts, the values as rows |
 
@@ -272,7 +272,7 @@ prefix = ";emoji"
 
 ### Capture Module
 
-Take a screenshot of a region, or read the QR codes in a region. The launcher closes, then you drag the region with the mouse. `Escape` cancels.
+Take a screenshot of a region, read the QR codes or the text in a region, or pick the colour of a pixel. The launcher closes, then you drag the region with the mouse, or click the pixel. `Escape` cancels.
 
 **Invoke with:** `;cap`
 
@@ -281,18 +281,23 @@ Take a screenshot of a region, or read the QR codes in a region. The launcher cl
 | `prefix`  | `string`   | `";cap"` | Command prefix to invoke the capture module. |
 | `aliases` | `[string]` | `[]`     | More prefixes that invoke the capture module. |
 
-A key bind can start each capture with no launcher. The same command cancels a capture that runs:
+A key bind can start each capture with no launcher. The same command cancels a capture that runs, and another one replaces it:
 
 | Command | Result |
 | --- | --- |
-| `gpuishell --toggle screenshot` | Saves the region as `Screenshot_<date>_<time>.png` in the picture folder and copies the picture |
+| `gpuishell --toggle screenshot` | Saves the region as `Screenshot_<date>_<time>.png` in the picture folder and copies the picture. A notification gives the file name for 5 seconds |
 | `gpuishell --toggle scan-qr` | Reads the QR codes in the region and shows them in the launcher |
+| `gpuishell --toggle read-text` | Copies the text in the region and shows it in the launcher |
+| `gpuishell --toggle pick-color` | Copies the colour of the pixel, such as `#1E1E2E`, and shows it in the launcher |
 
 The picture folder is `XDG_PICTURES_DIR` of `user-dirs.dirs`, or `~/Pictures`. The module needs `slurp`, `grim` and `wl-copy`. If a tool or the folder is missing, the launcher opens and says which one.
 
+"Text from Screen" also needs `tesseract`, which the Nix package does not include. It reads each language that has its data installed, for example `tesseract-data-eng` and `tesseract-data-fra` on Arch Linux. A read of more than a second shows a notification until it ends. It has 60 seconds: a full 4K screen of small text can take most of that. The text goes to the clipboard history, as each copy does.
+
 After a scan, the launcher shows the full text of each code. Nothing opens or joins before you press `Enter`:
 
-- **Link**: opens an `http` or `https` link of 600 characters or less, in plain ASCII. The **Host** fact shows where it goes. Any other link is text, which you can copy.
+- **Link**: opens an `http` or `https` link of 600 characters or less, in plain ASCII. The **Host** fact shows where it goes. Any other link is text, which you can copy. Text from the screen that is one link opens in the same way.
+- **Text**: copies the text as the page shows it. A control character that is not a new line or a tab becomes a space, because it can act when you paste it into a terminal.
 - **Wi-Fi network**: joins the network. A network that you saved before first uses its saved key. The key is masked on the page. A code with a field that the shell does not know can only be copied.
 - **One-time password key**: copies the text. The key is masked on the page.
 
