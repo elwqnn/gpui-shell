@@ -56,7 +56,7 @@ pub fn battery(level: BatteryLevel) -> Level {
 }
 
 /// What the battery does and for how long: "1h 5m remaining".
-pub fn battery_text(upower: &UPowerData) -> Option<String> {
+pub fn battery_state(upower: &UPowerData) -> Option<String> {
     let battery = upower.battery.as_ref()?;
     let charging = battery.is_charging();
     let time = if charging {
@@ -69,7 +69,7 @@ pub fn battery_text(upower: &UPowerData) -> Option<String> {
     };
     // UPower reports 0 s when it has no estimate.
     let time = time.filter(|time| !time.is_zero()).map(format::duration);
-    let text = match time {
+    Some(match time {
         Some(time) if charging => format!("{time} to full"),
         Some(time) => format!("{time} remaining"),
         None if charging => "Charging".into(),
@@ -77,7 +77,12 @@ pub fn battery_text(upower: &UPowerData) -> Option<String> {
         // Charging paused, e.g. held at the charge limit.
         None if upower.on_battery == Some(false) => "Plugged in".into(),
         None => "On battery".into(),
-    };
+    })
+}
+
+/// The [`battery_state`], and the charge limit when it is on.
+pub fn battery_text(upower: &UPowerData) -> Option<String> {
+    let text = battery_state(upower)?;
     Some(match upower.charge_limit {
         Some(ChargeLimit {
             enabled: true,

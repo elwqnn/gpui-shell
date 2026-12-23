@@ -4,6 +4,7 @@
 use IconName as I;
 use Kind::{App, Applet, Device};
 use Match::{Contains, Exact};
+use services::BluetoothDevice;
 use ui::IconName;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -144,6 +145,12 @@ const NAMES: &[(Kind, Match, &str, IconName)] = &[
     (Device, Contains, "controller", I::Gamepad),
     (Device, Contains, "gamepad", I::Gamepad),
 ];
+
+/// The icon that BlueZ names for `device`, else one for its name.
+pub fn device_icon(device: &BluetoothDevice) -> IconName {
+    let icon_name = device.icon.as_deref().unwrap_or_default();
+    icon(&[Device], &[icon_name, &device.name], I::Bluetooth)
+}
 
 /// The icon for the first of `keys` that a row of `kinds` names: exact rows
 /// over every key first, then substring rows.

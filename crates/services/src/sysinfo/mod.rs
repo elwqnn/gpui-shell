@@ -48,7 +48,9 @@ pub struct Sample {
     pub memory_usage: u32,
     pub swap_usage: u32,
     pub temperature: Option<i32>,
-    pub network: u32,
+    /// In KB/s, as `upload`.
+    pub download: u32,
+    pub upload: u32,
 }
 
 impl Sample {
@@ -58,7 +60,8 @@ impl Sample {
             memory_usage: data.memory_usage,
             swap_usage: data.swap_usage,
             temperature: data.temperature,
-            network: data.network.download_speed + data.network.upload_speed,
+            download: data.network.download_speed,
+            upload: data.network.upload_speed,
         }
     }
 }
@@ -147,8 +150,8 @@ impl ManagedService for SysInfoSubscriber {
 /// Bar readings don't need to be fresher than this, and each poll walks /proc.
 const POLL_INTERVAL: Duration = Duration::from_secs(5);
 
-/// 60 s at the 5 s poll.
-const HISTORY_LEN: usize = 12;
+/// One sample for each bar of the network card.
+const HISTORY_LEN: usize = 21;
 
 fn oldest_first(history: &History) -> Vec<Sample> {
     history.iter().rev().copied().collect()
@@ -165,9 +168,7 @@ fn poll(
     let mut disks = Disks::new_with_refreshed_list();
     let mut networks = Networks::new_with_refreshed_list();
     let mut last_check: Option<Instant> = None;
-    let mut last_received: u64 = 0;
-    let mut last_transmitted: u64 = 0;
-    // A restart draws a fresh minute, as before.
+    // A restart draws a fresh graph.
     token.write(history, |history| *history = History::default());
     token.active();
 
@@ -178,8 +179,6 @@ fn poll(
             &mut disks,
             &mut networks,
             &mut last_check,
-            &mut last_received,
-            &mut last_transmitted,
         );
         token.write(history, |history| {
             history.push(Sample::of(&new_data));
@@ -217,8 +216,6 @@ fn fetch_system_info(
     disks: &mut Disks,
     networks: &mut Networks,
     last_check: &mut Option<Instant>,
-    last_received: &mut u64,
-    last_transmitted: &mut u64,
 ) -> SysInfoData {
     system.refresh_memory();
     system.refresh_cpu_specifics(sysinfo::CpuRefreshKind::everything());
@@ -264,8 +261,9 @@ fn fetch_system_info(
     // Calculate network speeds
     let elapsed_secs = last_check.map(|t| t.elapsed().as_secs()).unwrap_or(0);
 
-    let mut total_received: u64 = 0;
-    let mut total_transmitted: u64 = 0;
+    // Both since the last refresh.
+    let mut received: u64 = 0;
+    let mut transmitted: u64 = 0;
     let mut ip: Option<String> = None;
 
     for (name, net_data) in networks.iter() {
@@ -274,8 +272,8 @@ fn fetch_system_info(
             || name.contains("wl")
             || name.contains("wlan")
         {
-            total_received += net_data.received();
-            total_transmitted += net_data.transmitted();
+            received += net_data.received();
+            transmitted += net_data.transmitted();
             if ip.is_none() {
                 ip = net_data
                     .ip_networks()
@@ -286,20 +284,10 @@ fn fetch_system_info(
         }
     }
 
-    let (download_speed, upload_speed) = if elapsed_secs > 0 && *last_received > 0 {
-        let recv_diff = total_received.saturating_sub(*last_received);
-        let trans_diff = total_transmitted.saturating_sub(*last_transmitted);
-        (
-            (recv_diff / 1000 / elapsed_secs) as u32,
-            (trans_diff / 1000 / elapsed_secs) as u32,
-        )
-    } else {
-        (0, 0)
-    };
+    let rate = |bytes: u64| (bytes / 1000).checked_div(elapsed_secs).unwrap_or(0) as u32;
+    let (download_speed, upload_speed) = (rate(received), rate(transmitted));
 
     *last_check = Some(Instant::now());
-    *last_received = total_received;
-    *last_transmitted = total_transmitted;
 
     SysInfoData {
         cpu_usage,
@@ -322,7 +310,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_history_keeps_the_last_minute() {
+    fn the_history_keeps_the_last_samples() {
         let mut history = History::default();
         for cpu_usage in 0..100 {
             history.push(Sample {
@@ -331,8 +319,7 @@ mod tests {
             });
         }
         let oldest_first = oldest_first(&history);
-        assert_eq!(oldest_first.len(), HISTORY_LEN);
         assert_eq!(oldest_first.last().map(|s| s.cpu_usage), Some(99));
-        assert_eq!(HISTORY_LEN, 12);
+        assert_eq!(oldest_first.len(), 21);
     }
 }

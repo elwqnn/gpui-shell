@@ -1,7 +1,10 @@
 //! The builtin cards of the home. The looks are in [`ui::patterns::cards`].
 
+mod battery;
 mod calendar;
 mod clock;
+mod network;
+mod system;
 
 use std::rc::Rc;
 
@@ -16,9 +19,12 @@ use super::action::Action;
 pub const EXTENSIONS: &str = "extensions";
 
 /// Every builtin card. A new one is a file here and a line below.
-pub static REGISTRY: [CardKind; 2] = [
+pub static REGISTRY: [CardKind; 5] = [
     CardKind::of::<clock::ClockCard>(),
     CardKind::of::<calendar::CalendarCard>(),
+    CardKind::of::<system::SystemCard>(),
+    CardKind::of::<network::NetworkCard>(),
+    CardKind::of::<battery::BatteryCard>(),
 ];
 
 pub struct CardDescriptor {

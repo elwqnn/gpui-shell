@@ -30,12 +30,15 @@ Type `?` to show the home with only the modules. The Help module is removed.
 
 The home shows a row of cards above the list. The row hides when you type. `Ctrl+1` to `Ctrl+9` press the buttons of the cards, from left to right. Hold `Ctrl` to see the digits.
 
-| Card     | Id         | Shows                                       |
-| -------- | ---------- | ------------------------------------------- |
-| Clock    | `clock`    | The time as a dot matrix, and the date      |
-| Calendar | `calendar` | The date, the week and the days of the month |
+| Card     | Id         | Shows                                                             |
+| -------- | ---------- | ----------------------------------------------------------------- |
+| Clock    | `clock`    | The time as a dot matrix, and the date                            |
+| Calendar | `calendar` | The date, the week and the days of the month                      |
+| System   | `system`   | The load of the CPU, the memory and the disk, and the temperature |
+| Network  | `network`  | The name of the link, and its download and upload rates           |
+| Battery  | `battery`  | The charge, the time left, and the charge of 2 Bluetooth devices  |
 
-`[launcher.cards]` in `config.toml` holds the settings of the cards. A change of `show` applies the next time that the launcher opens.
+`[launcher.cards]` in `config.toml` holds the settings of the cards. The page Launcher, Cards, Row of `;config` changes `show`: it adds, moves and removes the cards. A change of `show` applies the next time that the launcher opens.
 
 | Option           | Type       | Default                                                   | Description                                                 |
 | ---------------- | ---------- | --------------------------------------------------------- | ----------------------------------------------------------- |

@@ -1,10 +1,16 @@
 //! The looks of the builtin cards, and the parts that they share.
 
+mod battery;
 mod calendar;
 mod clock;
+mod network;
+mod system;
 
+pub use battery::{BatteryCard, Charge};
 pub use calendar::CalendarCard;
 pub use clock::ClockCard;
+pub use network::{NetworkCard, Rates};
+pub use system::{Gauge, SystemCard};
 
 use std::rc::Rc;
 
@@ -224,6 +230,7 @@ mod tests {
     use gpui::{AnyElement, Bounds, Context, Modifiers, Render, TestAppContext, VisualTestContext};
 
     use super::*;
+    use crate::Level;
     use crate::patterns::WidgetCard;
     use crate::patterns::calendar::{CalendarDay, WEEK, WEEKS};
 
@@ -253,12 +260,20 @@ mod tests {
     }
 
     /// The parts are inside the card, from left to right with no overlap.
-    fn fits(cx: &mut VisualTestContext, parts: [&'static str; 2]) {
+    fn apart(cx: &mut VisualTestContext, parts: [&'static str; 2]) -> [Bounds<Pixels>; 2] {
         let card = cx.debug_bounds("widget-card").unwrap();
-        let [left, right] = parts.map(|part| -> Bounds<Pixels> { cx.debug_bounds(part).unwrap() });
+        let [left, right] = parts.map(|part| cx.debug_bounds(part).unwrap());
         assert!(left.right() < right.left(), "{left:?} {right:?}");
         for part in [left, right] {
             assert!(part.is_contained_within(&card), "{part:?} {card:?}");
+        }
+        [left, right]
+    }
+
+    /// [`apart`], and each part is in the centre of the height.
+    fn fits(cx: &mut VisualTestContext, parts: [&'static str; 2]) {
+        let card = cx.debug_bounds("widget-card").unwrap();
+        for part in apart(cx, parts) {
             let off = part.center().y - card.center().y;
             assert!(off.abs() <= px(1.), "{part:?} is not in the centre");
         }
@@ -306,6 +321,80 @@ mod tests {
                 calendar.into_any_element()
             });
             fits(cx, ["calendar-date", "calendar-month"]);
+        }
+    }
+
+    #[gpui::test]
+    fn the_gauges_fit_the_system_card(cx: &mut TestAppContext) {
+        for (width, compact) in WIDTHS {
+            let cx = stage(width, cx, move || {
+                let gauges = ["CPU", "MEM", "TEMP", "DISK"].map(|name| Gauge {
+                    name: name.into(),
+                    value: Some(100),
+                    reading: "100%".into(),
+                });
+                let system = SystemCard {
+                    face: CardFace { compact },
+                    gauges: gauges.into(),
+                };
+                system.into_any_element()
+            });
+            fits(cx, ["system-gauge-0", "system-gauge-1"]);
+            fits(cx, ["system-gauge-1", "system-gauge-2"]);
+            match compact {
+                false => fits(cx, ["system-gauge-2", "system-gauge-3"]),
+                true => assert!(cx.debug_bounds("system-gauge-3").is_none()),
+            }
+        }
+    }
+
+    #[gpui::test]
+    fn a_long_name_leaves_the_bars_in_the_network_card(cx: &mut TestAppContext) {
+        for (width, compact) in WIDTHS {
+            let cx = stage(width, cx, move || {
+                let rates = Rates { down: 999, up: 1 };
+                let network = NetworkCard {
+                    face: CardFace { compact },
+                    link: Some("A network with a very long name of 32".into()),
+                    now: rates,
+                    samples: vec![rates; 21],
+                };
+                network.into_any_element()
+            });
+            fits(cx, ["network-link", "network-bars"]);
+            let bars = cx.debug_bounds("network-bars").unwrap().size;
+            assert_eq!(bars.width, px(if compact { 93. } else { 165. }));
+        }
+    }
+
+    #[gpui::test]
+    fn the_battery_and_two_devices_fit_the_card(cx: &mut TestAppContext) {
+        for (width, compact, detail) in [
+            (352., false, "3h 10m remaining · limit 80%"),
+            (262., true, "10h 10m remaining"),
+            // The test font is wider than the real one.
+            (245., true, "3h 10m to full"),
+        ] {
+            // The first card has room to spare, so it cuts nothing.
+            let [whole, texts] = [800., width].map(|width| {
+                let cx = stage(width, cx, move || {
+                    let charge = |percent| Charge {
+                        percent,
+                        level: Level::Neutral,
+                    };
+                    let battery = BatteryCard {
+                        face: CardFace { compact },
+                        charge: Some(charge(100)),
+                        detail: detail.into(),
+                        devices: vec![(IconName::Mouse, charge(64)); 2],
+                    };
+                    battery.into_any_element()
+                });
+                let [charge, _] = apart(cx, ["battery-charge", "battery-capsules"]);
+                let [detail, _] = apart(cx, ["battery-detail", "battery-devices"]);
+                [charge, detail].map(|text| text.size.width)
+            });
+            assert_eq!(texts, whole, "a text is cut at {width} px");
         }
     }
 
