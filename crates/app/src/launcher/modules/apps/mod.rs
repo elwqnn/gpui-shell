@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::time::SystemTime;
 
 use gpui::{App, AppContext, Context};
-use services::{Application, Target, Window as CompositorWindow};
+use services::{Application, CompositorCommand, Target, Window as CompositorWindow};
 use ui::{IconName, format};
 
 use crate::config::State;
@@ -220,6 +220,18 @@ pub(crate) fn focus_window(window: &CompositorWindow) -> Action {
     .icon(IconName::Maximize)
 }
 
+/// The actions of a window's row: focus it, or close it and stay.
+pub(crate) fn window_actions(window: &CompositorWindow) -> ActionPanel {
+    let id = window.id.clone();
+    ActionPanel::new().action(focus_window(window)).action(
+        Action::new("Close Window", move |_, cx| {
+            AppState::compositor(cx).dispatch(CompositorCommand::CloseWindow(id.clone()));
+            Outcome::Stay
+        })
+        .icon(IconName::Close),
+    )
+}
+
 fn similar_row(app: &Application, cx: &App) -> RelatedRow {
     RelatedRow::new(app.name.clone())
         .lead(app_lead(app, GLYPH))
@@ -346,7 +358,7 @@ impl LauncherPage for AppPage {
             Item::new(format!("window:{}", window.id), window.title.clone())
                 .icon(app_lead(app, GLYPH))
                 .meta(Meta::text(format!("ws {}", window.workspace_id)))
-                .action(focus_window(window))
+                .actions(window_actions(window))
                 .inspector(inspector.clone())
         });
         List::new()

@@ -21,13 +21,13 @@ impl Module for WorkspacesModule {
         id: "workspaces",
         name: "Workspaces",
         icon: GLYPH,
-        description: "Switch between workspaces",
+        description: "Switch between windows and workspaces",
         prefix: ";win",
         aliases: &[";ws"],
         fallback: false,
         search: Some(Search {
             position: 3,
-            rows: 3,
+            rows: 5,
         }),
         build: |_, cx| Page::new(cx.new(WorkspacesModule::new)),
         preview: None,
@@ -45,6 +45,12 @@ impl WorkspacesModule {
         Self {
             compositor: Watched::new(cx, AppState::compositor, |this| &mut this.compositor),
         }
+    }
+
+    fn windows(&self, cx: &App) -> Vec<Item> {
+        let apps = AppState::applications(cx).all();
+        let windows = self.compositor.windows.iter();
+        windows.map(|window| window_item(window, apps)).collect()
     }
 }
 
@@ -118,30 +124,35 @@ fn item(ws: &Workspace, urgent: bool) -> Item {
         )
 }
 
+fn window_item(window: &CompositorWindow, apps: &[Application]) -> Item {
+    let (lead, app) = window_lead(window, apps);
+    let id = format!("window:{}", window.id);
+    let item = if window.title.is_empty() {
+        Item::new(id, app)
+    } else {
+        Item::new(id, window.title.clone()).subtitle(app)
+    };
+    item.icon(lead)
+        .meta(Meta::text(format!("ws {}", window.workspace_id)))
+        .actions(apps::window_actions(window))
+}
+
 impl LauncherPage for WorkspacesModule {
-    fn search(&mut self, _query: &str, _cx: &mut Context<Self>) -> Option<Section> {
+    fn search(&mut self, _query: &str, cx: &mut Context<Self>) -> Option<Section> {
         let compositor = &self.compositor;
-        let items = compositor
+        let workspaces = compositor
             .workspaces
             .iter()
             .filter(|ws| !ws.is_special)
-            .map(|ws| {
-                let titles: Vec<&str> = compositor
-                    .windows_on(ws.id)
-                    .map(|window| window.title.as_str())
-                    .collect();
-                let item =
-                    item(ws, compositor.has_urgent(ws.id)).meta(Meta::text(ws.monitor.clone()));
-                if titles.is_empty() {
-                    item
-                } else {
-                    item.subtitle(titles.join(" · "))
-                }
-            });
-        Some(Section::new("Workspaces").items(items.collect::<Vec<_>>()))
+            .map(|ws| item(ws, compositor.has_urgent(ws.id)).meta(Meta::text(ws.monitor.clone())));
+        Some(
+            Section::new("Windows and workspaces")
+                .items(self.windows(cx))
+                .items(workspaces),
+        )
     }
 
-    fn content(&mut self, _query: &str, _cx: &mut Context<Self>) -> Content {
+    fn content(&mut self, _query: &str, cx: &mut Context<Self>) -> Content {
         let compositor = &self.compositor;
         let mut monitors: Vec<String> = Vec::new();
         for ws in compositor.workspaces.iter().filter(|ws| !ws.is_special) {
@@ -160,9 +171,40 @@ impl LauncherPage for WorkspacesModule {
         });
         sections.fold(
             List::new()
-                .placeholder("Filter workspaces…")
-                .unit("workspace"),
+                .placeholder("Filter windows and workspaces…")
+                .unit("item")
+                .section(Section::new("Windows").items(self.windows(cx))),
             List::section,
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_window_row_focuses_then_closes() {
+        let window = CompositorWindow {
+            id: "0x1".into(),
+            app_id: "ghostty".into(),
+            title: "invoice draft".into(),
+            workspace_id: 2,
+            ..Default::default()
+        };
+        let item = window_item(&window, &[]);
+        assert_eq!(item.title.as_ref(), "invoice draft");
+        assert_eq!(item.subtitle.as_deref(), Some("ghostty"));
+        let titles: Vec<_> = item.actions.iter().map(|a| a.title.to_string()).collect();
+        assert_eq!(titles, ["Focus Window", "Close Window"]);
+
+        let untitled = window_item(
+            &CompositorWindow {
+                title: String::new(),
+                ..window
+            },
+            &[],
+        );
+        assert_eq!(untitled.title.as_ref(), "ghostty");
     }
 }

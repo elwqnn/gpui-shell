@@ -12,7 +12,7 @@ use std::time::Instant;
 
 use gpui::{
     AnimationExt as _, AnyElement, App, ClickEvent, Context, ElementId, Entity, EntityId,
-    FocusHandle, Focusable, MouseButton, SharedString, Size, Subscription, Window, div,
+    FocusHandle, Focusable, Global, MouseButton, SharedString, Size, Subscription, Window, div,
     layer_shell::Anchor, point, prelude::*, px,
 };
 use ui::patterns::{
@@ -33,6 +33,7 @@ use crate::config::Config;
 use crate::keybinds::{
     Cancel, Confirm, CursorDown, CursorUp, PageDown, PageUp, SecondaryConfirm, ToggleActions,
 };
+use crate::state::AppState;
 use crate::windows::{Placement, ShellWindows, SurfaceKind};
 
 /// Rows to jump on Page Up/Down.
@@ -1423,6 +1424,19 @@ fn launcher_size(cfg: &config::LauncherConfig, cx: &App) -> Size<gpui::Pixels> {
     ))
 }
 
+/// The window that had the focus when the launcher last opened.
+struct OpenedOver(Option<services::Window>);
+
+impl Global for OpenedOver {}
+
+/// The window the launcher opened over: with the launcher open, the
+/// compositor reports no focused window. It stays set after a close, so an
+/// action can still reach the window.
+#[allow(dead_code, reason = "the clipboard paste and the pass module read it")]
+pub fn opened_over(cx: &App) -> Option<&services::Window> {
+    cx.try_global::<OpenedOver>()?.0.as_ref()
+}
+
 /// What a freshly opened launcher shows.
 enum Start {
     Input(String),
@@ -1457,6 +1471,9 @@ fn show(start: Option<Start>, cx: &mut App) {
         let _ = handle.update(cx, |_, window, _| window.remove_window());
         return;
     }
+
+    let focused = AppState::compositor(cx).get().active_window().cloned();
+    cx.set_global(OpenedOver(focused));
 
     let cfg = &Config::global(cx).launcher;
     let placement = Placement {
