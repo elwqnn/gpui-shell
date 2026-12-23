@@ -8,7 +8,7 @@ use std::time::Duration;
 use gpui::{App, AppContext, ClipboardItem, Context, Keystroke, SharedString, Window};
 use ui::IconName;
 
-use super::page::{LauncherPage, Module, ModuleId, Page};
+use super::page::{LauncherPage, Module, Page};
 
 /// Where the launcher goes after an action.
 pub enum Outcome {
@@ -23,12 +23,12 @@ pub enum Outcome {
     /// Replace the whole input, prefix included. Leaves pushed pages first.
     SetQuery(String),
     /// Scope to a module with this query, whatever its prefix is now.
-    Open(ModuleId, String),
+    Open(SharedString, String),
 }
 
 impl Outcome {
     pub fn open<M: Module>(query: impl Into<String>) -> Self {
-        Outcome::Open(M::DESCRIPTOR.id, query.into())
+        Outcome::Open(M::DESCRIPTOR.id.into(), query.into())
     }
 
     pub fn push<P: LauncherPage>(page: gpui::Entity<P>) -> Self {

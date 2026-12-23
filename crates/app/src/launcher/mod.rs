@@ -171,8 +171,8 @@ impl Launcher {
             input,
             focus_handle: cx.focus_handle(),
             list: VariableListScrollHandle::new(0),
-            modules: vec![None; REGISTRY.len()],
-            searched: vec![None; REGISTRY.len()],
+            modules: vec![None; metas.len()],
+            searched: vec![None; metas.len()],
             home_groups: Vec::new(),
             unmatched: false,
             metas,
@@ -220,7 +220,7 @@ impl Launcher {
     }
 
     /// Scope to a module by id, so a deep link survives a prefix change.
-    pub fn open(&mut self, id: ModuleId, query: String, cx: &mut Context<Self>) {
+    pub fn open(&mut self, id: &str, query: String, cx: &mut Context<Self>) {
         let module = self.metas.iter().position(|meta| meta.id == id);
         self.enter(module, query, cx);
     }
@@ -258,7 +258,7 @@ impl Launcher {
 
     fn ensure_module(&mut self, ix: usize, cx: &mut Context<Self>) -> Option<Page> {
         if self.modules.get(ix).is_some_and(Option::is_none) {
-            let page = (REGISTRY[ix].build)(&self.metas[ix], cx);
+            let page = (self.metas[ix].build)(&self.metas[ix], cx);
             self.subscriptions.push(page.observe(cx));
             self.modules[ix] = Some(page);
         }
@@ -580,7 +580,7 @@ impl Launcher {
             Outcome::Pop => self.pop(cx),
             Outcome::PopToRoot => self.pop_to_root(cx),
             Outcome::SetQuery(text) => self.set_input(text, cx),
-            Outcome::Open(id, query) => self.open(id, query, cx),
+            Outcome::Open(id, query) => self.open(&id, query, cx),
         }
     }
 
@@ -913,18 +913,17 @@ impl Launcher {
             .exact()
             .items(modules.into_iter().map(|ix| {
                 let meta = self.metas[ix].clone();
-                let preview = REGISTRY[ix].preview;
-                let id = meta.id;
-                Item::new(format!("module:{}", meta.id), meta.name)
+                let id = meta.id.clone();
+                Item::new(format!("module:{id}"), meta.name.clone())
                     .icon(Lead::glyph(meta.icon))
-                    .keywords(meta.description)
+                    .keywords(meta.description.clone())
                     .bonus(1)
                     .meta(Meta::text(meta.prefix.clone()))
                     .action(
-                        Action::new("Open", move |_, _| Outcome::Open(id, String::new()))
+                        Action::new("Open", move |_, _| Outcome::Open(id.clone(), String::new()))
                             .icon(IconName::ArrowRight),
                     )
-                    .inspect(move |cx| match preview {
+                    .inspect(move |cx| match meta.preview {
                         Some(preview) => preview(&meta, cx),
                         None => meta.inspector(),
                     })
@@ -1015,7 +1014,7 @@ impl Launcher {
 
     fn scope_chip(&self) -> ScopeChip {
         match self.scope.and_then(|ix| self.metas.get(ix)) {
-            Some(meta) => ScopeChip::module(meta.icon, meta.name),
+            Some(meta) => ScopeChip::module(meta.icon, meta.name.clone()),
             None => ScopeChip::none(),
         }
     }
@@ -1024,8 +1023,8 @@ impl Launcher {
         let root = self
             .scope
             .and_then(|ix| self.metas.get(ix))
-            .map_or("Home", |meta| meta.name);
-        std::iter::once(SharedString::from(root))
+            .map_or("Home".into(), |meta| meta.name.clone());
+        std::iter::once(root)
             .chain(self.stack.iter().map(|pushed| pushed.crumb.clone()))
             .chain(self.menu.is_some().then(|| "Actions".into()))
             .collect()
@@ -1638,6 +1637,56 @@ mod tests {
             let ranked = Ranker::default().rank(query, &modules.items);
             assert_eq!(modules.items[ranked[0].index].title, found, "{query}");
         }
+    }
+
+    /// A module that no descriptor names, as an extension is.
+    struct Found(SharedString);
+
+    impl LauncherPage for Found {
+        fn content(&mut self, _query: &str, _cx: &mut Context<Self>) -> Content {
+            List::new().item(Item::new("row", format!("built {}", self.0)))
+        }
+    }
+
+    #[gpui::test]
+    fn a_module_found_at_run_time_opens(cx: &mut TestAppContext) {
+        let (launcher, _, cx) = open(cx);
+        launcher.update(cx, |this, _| {
+            for name in ["Notes", "Projects"] {
+                let id = name.to_lowercase();
+                this.metas.push(ModuleMeta {
+                    prefix: format!(";{id}").into(),
+                    id: id.into(),
+                    aliases: Vec::new(),
+                    name: name.to_string().into(),
+                    icon: IconName::Layers,
+                    description: "Found at run time".into(),
+                    build: |meta, cx| Page::new(cx.new(|_| Found(meta.id.clone()))),
+                    preview: None,
+                });
+                this.modules.push(None);
+                this.searched.push(None);
+            }
+        });
+        let shown = |cx: &mut VisualTestContext| {
+            cx.run_until_parked();
+            launcher.read_with(cx, |this, _| {
+                let title = this.selected_item().map(|item| item.title.to_string());
+                (this.breadcrumb(), title.unwrap_or_default())
+            })
+        };
+
+        launcher.update(cx, |this, cx| this.set_input(";projects".into(), cx));
+        assert_eq!(
+            shown(cx),
+            (vec!["Projects".into()], "built projects".into())
+        );
+        launcher.update(cx, |this, cx| this.open("notes", String::new(), cx));
+        assert_eq!(shown(cx), (vec!["Notes".into()], "built notes".into()));
+
+        let modules = launcher.read_with(cx, |this, _| this.named_modules());
+        let ranked = Ranker::default().rank("projects", &modules.items);
+        assert_eq!(modules.items[ranked[0].index].title, "Projects");
     }
 
     #[gpui::test]
