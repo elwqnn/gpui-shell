@@ -23,7 +23,7 @@ use crate::state::{AppState, watch};
 const GLYPH: IconName = IconName::GlyphTarget;
 /// The compositor fades the closed launcher out, for 800 ms by default on
 /// Hyprland; grim must not catch it.
-const LAUNCHER_FADE: Duration = Duration::from_millis(1000);
+const LAUNCHER_FADE: Duration = Duration::from_secs(1);
 const TITLE_CHARS: usize = 120;
 
 impl Module for CaptureModule {
