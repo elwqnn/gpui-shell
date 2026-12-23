@@ -7,10 +7,11 @@ use std::sync::Arc;
 use futures_signals::signal::SignalExt;
 use futures_util::StreamExt;
 use gpui::{
-    AnyElement, App, Bounds, Context, DisplayId, Pixels, Render, Size, Window, div,
+    AnyElement, App, Bounds, Context, DisplayId, Global, Pixels, Render, Size, Window, div,
     layer_shell::Anchor, point, prelude::*, px, size,
 };
-use services::{Notification, NotificationCommand, NotificationSubscriber};
+use services::{Latest, Notification, NotificationCommand, NotificationSubscriber};
+use ui::motion::Transition;
 use ui::patterns::notification::{
     NotificationPopup, PEEK_COUNT, popup_leave, popup_rest_height, popup_stack, popup_window_width,
 };
@@ -33,6 +34,8 @@ struct NotificationPopupStack {
     notifications: Vec<Arc<Notification>>,
     /// Popups that just went away, with their old index, until they faded out.
     leaving: Vec<(usize, Arc<Notification>)>,
+    /// Where the window opened.
+    placement: Placement,
     hovered: bool,
     fit: WindowFit,
     input_region: InputRegion,
@@ -42,6 +45,7 @@ impl NotificationPopupStack {
     fn new(
         subscriber: NotificationSubscriber,
         notifications: Vec<Arc<Notification>>,
+        placement: Placement,
         cx: &mut Context<Self>,
     ) -> Self {
         // A window closed under the pointer, by us or with its output, never sees it leave.
@@ -57,6 +61,7 @@ impl NotificationPopupStack {
             subscriber,
             notifications,
             leaving: Vec::new(),
+            placement,
             hovered: false,
             fit: WindowFit::default(),
             input_region: InputRegion::default(),
@@ -84,7 +89,7 @@ impl NotificationPopupStack {
             .map(|(ix, n)| (ix, n.clone()))
             .collect();
         self.notifications = next;
-        if !gone.is_empty() && ui::motion::Transition::Fade.runs(cx) {
+        if !gone.is_empty() && Transition::Fade.runs(cx) {
             let ids: Vec<u32> = gone.iter().map(|(_, n)| n.id).collect();
             self.leaving.extend(gone);
             crate::task::after(cx, popup_leave(), move |this, cx| {
@@ -114,7 +119,9 @@ impl NotificationPopupStack {
             .iter()
             .map(|notification| (notification, false))
             .collect();
-        // Fanned, a leaving card keeps its place; at rest only the top one shows, over its successor.
+        // Fanned, or the last one, a leaving card keeps its place; at rest only the top one
+        // shows, over its successor.
+        let over = !fanned && !self.notifications.is_empty();
         for (ix, notification) in &self.leaving {
             if fanned {
                 cards.insert((*ix).min(cards.len()), (notification, true));
@@ -128,6 +135,7 @@ impl NotificationPopupStack {
                 item: notification_item(notification, false, &self.subscriber, owner, cx),
                 compact: !fanned,
                 leaving,
+                over,
             })
             .collect();
 
@@ -257,6 +265,28 @@ fn shown_popups(
     if center_open { Vec::new() } else { popups() }
 }
 
+/// The newest sync owns the close of the faded popups. Not a static, which
+/// parallel tests would share.
+#[derive(Default)]
+struct Leave(Latest);
+
+impl Global for Leave {}
+
+/// Fade the last popup out, then close its windows.
+fn leave(cx: &mut App) {
+    let kind = SurfaceKind::POPUP;
+    for display_id in ShellWindows::targets(cx, kind.displays) {
+        if let Some(popup) = ShellWindows::single::<NotificationPopupStack>(cx, kind, display_id) {
+            let _ = popup.update(cx, |popup, _, cx| popup.set_notifications(Vec::new(), cx));
+        }
+    }
+    let latest = cx.default_global::<Leave>().0.clone();
+    let faded = cx.background_executor().timer(popup_leave());
+    crate::task::spawn_latest(cx, &latest, faded, move |(), cx| {
+        ShellWindows::close_singles(cx, kind, &[]);
+    });
+}
+
 fn sync_popup(subscriber: &NotificationSubscriber, cx: &mut App) {
     let config = cx.config().notification.clone();
     let center_open = ShellWindows::active_panel(cx) == Some(PanelId::NotificationCenter);
@@ -265,25 +295,44 @@ fn sync_popup(subscriber: &NotificationSubscriber, cx: &mut App) {
     });
     let kind = SurfaceKind::POPUP;
     if notifications.is_empty() {
-        ShellWindows::close_singles(cx, kind, &[]);
+        if center_open || !Transition::Fade.runs(cx) {
+            ShellWindows::close_singles(cx, kind, &[]);
+        } else {
+            leave(cx);
+        }
         return;
     }
+    cx.default_global::<Leave>().0.begin();
 
-    let targets = ShellWindows::targets(cx, kind.displays);
-    ShellWindows::close_singles(cx, kind, &targets);
-    for display_id in targets {
+    let targets: Vec<_> = ShellWindows::targets(cx, kind.displays)
+        .into_iter()
+        .map(|display_id| (display_id, popup_placement(&config, display_id, cx)))
+        .collect();
+    // gpui cannot move an open layer surface, so a popup placed elsewhere now opens again.
+    let keep: Vec<_> = targets
+        .iter()
+        .filter(|(display_id, placement)| {
+            ShellWindows::single::<NotificationPopupStack>(cx, kind, *display_id)
+                .and_then(|popup| popup.read(cx).ok())
+                .is_some_and(|popup| popup.placement == *placement)
+        })
+        .map(|(display_id, _)| *display_id)
+        .collect();
+    ShellWindows::close_singles(cx, kind, &keep);
+    for (display_id, placement) in targets {
         let sub = subscriber.clone();
         let shown = notifications.clone();
         ShellWindows::update_or_open(
             cx,
             kind,
             display_id,
-            |cx| popup_placement(&config, display_id, cx),
+            |_| placement,
             |popup: &mut NotificationPopupStack, cx| {
                 popup.set_notifications(notifications.clone(), cx);
             },
             move |_, cx| {
-                let view = cx.new(|cx| NotificationPopupStack::new(sub.clone(), shown, cx));
+                let view =
+                    cx.new(|cx| NotificationPopupStack::new(sub.clone(), shown, placement, cx));
                 // Catch up with what changed while it opened, once it exists.
                 cx.defer(move |cx| sync_popup(&sub, cx));
                 view
@@ -292,7 +341,7 @@ fn sync_popup(subscriber: &NotificationSubscriber, cx: &mut App) {
     }
 }
 
-/// Show the popups on the outputs of now.
+/// Show the popups on the outputs and at the margins of now.
 pub fn reopen(cx: &mut App) {
     let subscriber = AppState::notification(cx).clone();
     sync_popup(&subscriber, cx);
@@ -322,11 +371,80 @@ pub fn init(cx: &mut App) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::Config;
+    use crate::windows::tests::init;
+    use gpui::{TestAppContext, WindowHandle};
+    use services::LocalSlot;
 
     #[test]
     fn popups_hide_while_the_center_is_open() {
         let popups = || vec![Arc::new(Notification::default())];
         assert!(shown_popups(true, popups).is_empty());
         assert_eq!(shown_popups(false, popups).len(), 1);
+    }
+
+    fn sync(subscriber: &NotificationSubscriber, cx: &mut TestAppContext) {
+        cx.update(|cx| sync_popup(subscriber, cx));
+        cx.run_until_parked();
+    }
+
+    fn open(cx: &mut TestAppContext) -> Option<WindowHandle<NotificationPopupStack>> {
+        cx.update(|cx| {
+            let targets = ShellWindows::targets(cx, SurfaceKind::POPUP.displays);
+            ShellWindows::single(cx, SurfaceKind::POPUP, targets[0])
+        })
+    }
+
+    #[gpui::test]
+    fn the_last_popup_fades_out_and_a_new_one_keeps_the_window(cx: &mut TestAppContext) {
+        init(cx);
+        let subscriber = NotificationSubscriber::new();
+        let post = || subscriber.post_local(LocalSlot::ConfigError, "Broken".into(), String::new());
+        let clear = || subscriber.clear_local(LocalSlot::ConfigError);
+        let wait = |cx: &mut TestAppContext| {
+            cx.executor().advance_clock(popup_leave());
+            cx.run_until_parked();
+        };
+
+        post();
+        sync(&subscriber, cx);
+        let window = open(cx);
+        assert!(window.is_some());
+
+        clear();
+        sync(&subscriber, cx);
+        assert_eq!(open(cx), window, "it stays for the fade");
+        post();
+        sync(&subscriber, cx);
+        wait(cx);
+        assert_eq!(open(cx), window, "a new popup keeps it");
+
+        clear();
+        sync(&subscriber, cx);
+        wait(cx);
+        assert_eq!(open(cx), None);
+    }
+
+    #[gpui::test]
+    fn an_open_popup_follows_its_margin(cx: &mut TestAppContext) {
+        init(cx);
+        let subscriber = NotificationSubscriber::new();
+        subscriber.post_local(LocalSlot::ConfigError, "Broken".into(), String::new());
+        sync(&subscriber, cx);
+        let window = open(cx);
+        assert!(window.is_some());
+
+        sync(&subscriber, cx);
+        assert_eq!(open(cx), window, "nothing moved");
+
+        cx.update(|cx| {
+            let mut config = Config::global(cx).clone();
+            config.notification.popup_margin_top += 1.;
+            config.notification.popup_margin_bottom += 1.;
+            cx.set_global(config);
+        });
+        sync(&subscriber, cx);
+        let moved = open(cx);
+        assert!(moved.is_some() && moved != window);
     }
 }
