@@ -8,7 +8,7 @@ mod route;
 
 use std::ops::Range;
 use std::rc::Rc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use gpui::{
     AnyElement, App, ClickEvent, Context, Entity, EntityId, FocusHandle, Focusable, Global,
@@ -1405,7 +1405,7 @@ fn prepare_thumbs_dir(dir: &std::path::Path) {
     if let Err(err) = made {
         tracing::warn!("thumbnail cache {}: {err}", dir.display());
     }
-    services::cache::prune(dir, std::time::Duration::from_hours(30 * 24), |_| false);
+    services::cache::prune(dir, Duration::from_hours(30 * 24), |_| false);
 }
 
 fn launcher_size(cfg: &config::LauncherConfig, cx: &App) -> Size<gpui::Pixels> {
@@ -1427,6 +1427,17 @@ impl Global for OpenedOver {}
 #[allow(dead_code, reason = "the clipboard paste and the pass module read it")]
 pub fn opened_over(cx: &App) -> Option<&services::Window> {
     cx.try_global::<OpenedOver>()?.0.as_ref()
+}
+
+/// How long the compositor gets to take a closed launcher away.
+const CLOSE_SETTLE: Duration = Duration::from_millis(50);
+
+/// Run `then` once the launcher is gone, for an action that returns
+/// [`Outcome::Close`] and acts on a window: until then the launcher holds the
+/// keyboard, and Hyprland drops a focus request.
+pub fn after_close(cx: &mut App, then: impl FnOnce(&mut App) + 'static) {
+    let settled = cx.background_executor().timer(CLOSE_SETTLE);
+    crate::task::spawn_latest(cx, &services::Latest::new(), settled, |_, cx| then(cx));
 }
 
 /// What a freshly opened launcher shows.

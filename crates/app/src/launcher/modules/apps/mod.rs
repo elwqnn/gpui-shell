@@ -213,7 +213,10 @@ fn window_row(app: &Application, window: &CompositorWindow) -> RelatedRow {
 pub(crate) fn focus_window(window: &CompositorWindow) -> Action {
     let window = window.clone();
     Action::new("Focus Window", move |_, cx| {
-        crate::state::focus_or_launch(Some(&window), None, cx);
+        let window = window.clone();
+        crate::launcher::after_close(cx, move |cx| {
+            crate::state::focus_or_launch(Some(&window), None, cx);
+        });
         Outcome::Close
     })
     .icon(IconName::Maximize)
