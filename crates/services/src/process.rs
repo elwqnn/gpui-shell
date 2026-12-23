@@ -1,6 +1,7 @@
 //! Every child the shell starts, apart from clipboard's tokio `wl-paste`/`wl-copy` pipes.
 
 use std::io;
+use std::path::Path;
 use std::process::{Command, Output, Stdio};
 use std::thread;
 use std::time::Duration;
@@ -55,8 +56,31 @@ pub async fn run(
     time: Duration,
     max_bytes: usize,
 ) -> io::Result<Output> {
-    let mut child = tokio::process::Command::new(program)
-        .args(args)
+    let mut command = tokio::process::Command::new(program);
+    command.args(args);
+    limited(program, command, input, time, max_bytes).await
+}
+
+/// [`run`] for the file `program` in the folder `dir`, with an empty input.
+pub async fn run_in(
+    dir: &Path,
+    program: &Path,
+    time: Duration,
+    max_bytes: usize,
+) -> io::Result<Output> {
+    let mut command = tokio::process::Command::new(program);
+    command.current_dir(dir);
+    limited("the program", command, b"", time, max_bytes).await
+}
+
+async fn limited(
+    program: &str,
+    mut command: tokio::process::Command,
+    input: &[u8],
+    time: Duration,
+    max_bytes: usize,
+) -> io::Result<Output> {
+    let mut child = command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
