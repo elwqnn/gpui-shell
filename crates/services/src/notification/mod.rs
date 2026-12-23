@@ -31,6 +31,8 @@ const NAME: WellKnownName =
     WellKnownName::from_static_str_unchecked("org.freedesktop.Notifications");
 const OBJECT_PATH: &str = "/org/freedesktop/Notifications";
 const DEFAULT_TIMEOUT_MS: i32 = 5000;
+/// Work that takes longer than this needs a sign that it runs.
+const SLOW: Duration = Duration::from_secs(1);
 const DEFAULT_ACTION_KEY: &str = "default";
 const MAX_NOTIFICATION_HISTORY: usize = 200;
 
@@ -184,6 +186,8 @@ pub enum LocalSlot {
     ActionFailed,
     /// A screenshot was saved.
     Screenshot,
+    /// Something runs, see [`NotificationSubscriber::while_slow`].
+    Busy,
 }
 
 impl LocalSlot {
@@ -201,6 +205,7 @@ impl LocalSlot {
     fn urgency_and_timeout(self) -> (Urgency, i32) {
         match self {
             Self::Screenshot => (Urgency::Normal, DEFAULT_TIMEOUT_MS),
+            Self::Busy => (Urgency::Normal, 0),
             _ => (Urgency::Critical, 0),
         }
     }
@@ -282,6 +287,24 @@ impl NotificationSubscriber {
                 deactivate_notification(&data, id);
             });
         }
+    }
+
+    /// Run `work`, and show `summary` once it takes longer than a second. The card goes
+    /// with the future, so also after a cancel, and leaves no history.
+    pub async fn while_slow<T>(&self, summary: &str, work: impl Future<Output = T>) -> T {
+        struct Card<'a>(&'a NotificationSubscriber);
+        impl Drop for Card<'_> {
+            fn drop(&mut self) {
+                self.0.clear_local(LocalSlot::Busy);
+            }
+        }
+        let mut work = std::pin::pin!(work);
+        if let Ok(done) = tokio::time::timeout(SLOW, &mut work).await {
+            return done;
+        }
+        self.post_local(LocalSlot::Busy, summary.into(), String::new());
+        let _card = Card(self);
+        work.await
     }
 
     /// Drop a slot's notification, once whatever it complained about is fixed.
@@ -1093,6 +1116,43 @@ mod tests {
 
         notifications.clear_local(LocalSlot::ConfigError);
         assert!(notifications.get().notifications.is_empty());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn slow_work_has_a_card_until_it_ends() {
+        let notifications = NotificationSubscriber::new();
+        let cards = || {
+            let data = notifications.get();
+            (data.notifications.len(), data.popup_ids.len())
+        };
+        let work = |seconds, result: Result<(), ()>| {
+            let notifications = notifications.clone();
+            tokio::spawn(async move {
+                let work = async {
+                    tokio::time::sleep(Duration::from_secs(seconds)).await;
+                    result
+                };
+                notifications.while_slow("Reading", work).await
+            })
+        };
+        let after = |millis| tokio::time::sleep(Duration::from_millis(millis));
+
+        for result in [Ok(()), Err(())] {
+            let slow = work(10, result);
+            after(900).await;
+            assert_eq!(cards(), (0, 0), "too early");
+            after(200).await;
+            assert_eq!(cards(), (1, 1));
+            assert_eq!(slow.await.unwrap(), result);
+            assert_eq!(cards(), (0, 0), "after {result:?}");
+        }
+
+        let cancelled = work(10, Ok(()));
+        after(1100).await;
+        assert_eq!(cards(), (1, 1));
+        cancelled.abort();
+        assert!(cancelled.await.unwrap_err().is_cancelled());
+        assert_eq!(cards(), (0, 0), "after a cancel");
     }
 
     /// A saved screenshot is a short message. A second one starts it again.

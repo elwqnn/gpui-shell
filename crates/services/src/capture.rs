@@ -14,6 +14,8 @@ use crate::{clipboard, process};
 /// The user can take their time to drag a region.
 const CHOOSE: Duration = Duration::from_secs(300);
 const WORK: Duration = Duration::from_secs(20);
+/// A full screen of small text takes `tesseract` most of this.
+const READ: Duration = Duration::from_secs(60);
 const MAX_PNG: usize = 128 << 20;
 /// A QR code holds 7089 characters at most, a full screen of text about 50 000.
 const MAX_TEXTS: usize = 256 << 10;
@@ -110,7 +112,7 @@ fn languages(list: &str) -> Option<String> {
 /// The text in `png`, copied. `None` when there is none.
 pub async fn read_text(png: &[u8], languages: &str) -> Result<Option<String>> {
     let args = ["stdin", "stdout", "-l", languages];
-    let output = tool("tesseract", &args, png, WORK, MAX_TEXTS).await?;
+    let output = tool("tesseract", &args, png, READ, MAX_TEXTS).await?;
     let text = String::from_utf8(succeeded("tesseract", output)?)?;
     let text = text.trim();
     if text.is_empty() {

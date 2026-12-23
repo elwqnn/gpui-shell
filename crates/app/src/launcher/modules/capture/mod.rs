@@ -196,7 +196,8 @@ async fn run(
             let Some(png) = grab(capture::choose_region().await?).await? else {
                 return Ok(None);
             };
-            let text = capture::read_text(&png, &languages).await?;
+            let read = capture::read_text(&png, &languages);
+            let text = notifications.while_slow("Reading the text…", read).await?;
             let text = text.context("No text found")?;
             Ok(Some(Report::Text(Code::plain(text))))
         }

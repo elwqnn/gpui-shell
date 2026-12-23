@@ -229,7 +229,7 @@ A key bind can start each capture with no launcher. The same command cancels a c
 
 The picture folder is `XDG_PICTURES_DIR` of `user-dirs.dirs`, or `~/Pictures`. The module needs `slurp`, `grim` and `wl-copy`. If a tool or the folder is missing, the launcher opens and says which one.
 
-"Text from Screen" also needs `tesseract`, which the Nix package does not include. It reads each language that has its data installed, for example `tesseract-data-eng` and `tesseract-data-fra` on Arch Linux. It has 20 seconds: a full 4K screen of small text can take longer. The text goes to the clipboard history, as each copy does.
+"Text from Screen" also needs `tesseract`, which the Nix package does not include. It reads each language that has its data installed, for example `tesseract-data-eng` and `tesseract-data-fra` on Arch Linux. A read of more than a second shows a notification until it ends. It has 60 seconds: a full 4K screen of small text can take most of that. The text goes to the clipboard history, as each copy does.
 
 After a scan, the launcher shows the full text of each code. Nothing opens or joins before you press `Enter`:
 
