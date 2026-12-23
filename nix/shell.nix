@@ -21,6 +21,8 @@
   grim,
   slurp,
   wtype,
+  pass,
+  gnupg,
   cargo-flamegraph,
   perf,
   heaptrack,
@@ -52,6 +54,8 @@ mkShell rec {
     grim
     slurp
     wtype
+    pass
+    gnupg
 
     # Prompts in scripts/ (flamegraph.sh, heaptrack.sh, release.sh).
     gum

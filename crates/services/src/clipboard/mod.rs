@@ -7,21 +7,23 @@
 
 mod store;
 
+use std::io::PipeReader;
 use std::path::PathBuf;
 use std::process::Stdio;
 use std::sync::Arc;
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, bail};
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::Command;
-use tracing::debug;
+use tracing::{debug, warn};
 
 use self::store::Store;
 use crate::core::MutableExt;
 use crate::jobs::JobQueue;
 use crate::lifecycle::{Lifecycle, ManagedService, RunToken};
+use crate::process;
 
 /// Entries kept; the oldest go first.
 const MAX_ENTRIES: usize = 200;
@@ -38,6 +40,11 @@ const TEXT_TYPES: &[&str] = &[
     "TEXT",
 ];
 const URI_LIST: &str = "text/uri-list";
+/// How long a password stays on the clipboard: the default of `pass`.
+const SECRET_TIME: Duration = Duration::from_secs(45);
+const LIST_TYPES: &[&str] = &["--list-types"];
+const SHOW_POLL: Duration = Duration::from_millis(20);
+const SHOW_TIME: Duration = Duration::from_secs(1);
 /// Runs for each selection change. It drains the offer, so the source never
 /// hits a closed pipe, then prints the line that wakes us. When nobody reads
 /// that line, the shell is gone, and it ends `wl-paste` too.
@@ -221,43 +228,8 @@ impl ClipboardSubscriber {
 
     /// Read the current selection and record it.
     async fn capture(&self, token: &RunToken) -> anyhow::Result<()> {
-        let listed = wl_paste(&["--list-types"]).await?;
-        let types: Vec<&str> = std::str::from_utf8(&listed)?
-            .lines()
-            .map(str::trim)
-            .collect();
-        let captured = match choose(&types) {
-            None => return Ok(()),
-            Some(Kind::Text(mime)) => {
-                let text = read_text(mime).await?;
-                if text.trim().is_empty() {
-                    return Ok(());
-                }
-                Captured::Text(text.into())
-            }
-            Some(Kind::Files) => {
-                let uris: Vec<String> = read_text(URI_LIST)
-                    .await?
-                    .lines()
-                    .map(str::trim)
-                    .filter(|line| !line.is_empty() && !line.starts_with('#'))
-                    .map(String::from)
-                    .collect();
-                if uris.is_empty() {
-                    return Ok(());
-                }
-                Captured::Files(uris)
-            }
-            Some(Kind::Image(mime)) => {
-                let bytes = wl_paste(&["--type", mime]).await?;
-                if bytes.len() > MAX_IMAGE_BYTES {
-                    bail!("image of {} bytes is over the limit", bytes.len());
-                }
-                Captured::Image {
-                    mime: mime.to_string(),
-                    bytes,
-                }
-            }
+        let Some(captured) = read_selection(wl_paste).await? else {
+            return Ok(());
         };
 
         let hash = captured.hash();
@@ -332,6 +304,56 @@ impl Captured {
             Captured::Image { bytes, .. } => fnv1a(bytes),
         }
     }
+}
+
+/// What the history keeps of the current selection, read with `paste`.
+async fn read_selection(
+    paste: impl AsyncFn(&[&str]) -> anyhow::Result<Vec<u8>>,
+) -> anyhow::Result<Option<Captured>> {
+    let listed = paste(LIST_TYPES).await?;
+    let captured = match choose(&types(&listed)?) {
+        None => return Ok(None),
+        Some(Kind::Text(mime)) => {
+            let text = text(&paste(&["--no-newline", "--type", mime]).await?)?;
+            if text.trim().is_empty() {
+                return Ok(None);
+            }
+            Captured::Text(text.into())
+        }
+        Some(Kind::Files) => {
+            let listed = paste(&["--no-newline", "--type", URI_LIST]).await?;
+            let uris: Vec<String> = text(&listed)?
+                .lines()
+                .map(str::trim)
+                .filter(|line| !line.is_empty() && !line.starts_with('#'))
+                .map(String::from)
+                .collect();
+            if uris.is_empty() {
+                return Ok(None);
+            }
+            Captured::Files(uris)
+        }
+        Some(Kind::Image(mime)) => {
+            let bytes = paste(&["--type", mime]).await?;
+            if bytes.len() > MAX_IMAGE_BYTES {
+                bail!("image of {} bytes is over the limit", bytes.len());
+            }
+            Captured::Image {
+                mime: mime.to_string(),
+                bytes,
+            }
+        }
+    };
+    // A secret can replace the selection between the list and the read.
+    let secret = types(&paste(LIST_TYPES).await?)?.contains(&SECRET_HINT);
+    Ok((!secret).then_some(captured))
+}
+
+fn types(listed: &[u8]) -> anyhow::Result<Vec<&str>> {
+    Ok(std::str::from_utf8(listed)?
+        .lines()
+        .map(str::trim)
+        .collect())
 }
 
 /// Which offered type to record.
@@ -411,12 +433,61 @@ async fn wl_paste(args: &[&str]) -> anyhow::Result<Vec<u8>> {
     Ok(output.stdout)
 }
 
-async fn read_text(mime: &str) -> anyhow::Result<String> {
-    let bytes = wl_paste(&["--no-newline", "--type", mime]).await?;
+fn text(bytes: &[u8]) -> anyhow::Result<String> {
     if bytes.len() > MAX_TEXT_BYTES {
         bail!("text of {} bytes is over the limit", bytes.len());
     }
-    Ok(String::from_utf8_lossy(&bytes).into_owned())
+    Ok(String::from_utf8_lossy(bytes).into_owned())
+}
+
+/// Copy the first line of `secret` for [`SECRET_TIME`], with no read of it.
+/// Returns its mark for [`shows`], or `None` when the clipboard does not show
+/// this copy within [`SHOW_TIME`].
+pub async fn copy_secret_line(secret: PipeReader) -> anyhow::Result<Option<String>> {
+    // The hint alone can be of the secret before this one.
+    let now = SystemTime::now().duration_since(UNIX_EPOCH)?;
+    let mark = format!("text/x-gpuishell-{}", now.as_nanos());
+    let args = ["--sensitive", "--foreground", "--type", &mark];
+    let mut command = process::first_line_to(secret, "wl-copy", &args);
+    if let Some(dir) = std::env::var_os("XDG_RUNTIME_DIR") {
+        // The buffer file of `wl-copy` stays in memory.
+        command.env("TMPDIR", dir);
+    }
+    let mut child = Command::from(command).spawn()?;
+    let appears = async {
+        loop {
+            match child.try_wait()?.map(|status| (status.code(), status)) {
+                Some((Some(0), _)) => return Ok(false),
+                Some((Some(127), _)) => bail!("wl-copy is not installed"),
+                Some((Some(process::EMPTY_LINE), _)) => bail!("The first line is empty"),
+                Some((_, status)) => bail!("wl-copy failed: {status}"),
+                None => {}
+            }
+            if shows(&mark).await {
+                return Ok(true);
+            }
+            tokio::time::sleep(SHOW_POLL).await;
+        }
+    };
+    let shown = tokio::time::timeout(SHOW_TIME, appears).await;
+    let shown = shown.unwrap_or(Ok(false))?;
+    tokio::spawn(async move {
+        // It ends at the next copy, which is not ours to clear.
+        if tokio::time::timeout(SECRET_TIME, child.wait())
+            .await
+            .is_err()
+            && let Err(err) = wl_copy(&["--clear"], b"").await
+        {
+            warn!("Could not clear a password from the clipboard: {err:#}");
+        }
+    });
+    Ok(shown.then_some(mark))
+}
+
+/// Whether the clipboard still holds the copy with this mark.
+pub async fn shows(mark: &str) -> bool {
+    let listed = wl_paste(LIST_TYPES).await.unwrap_or_default();
+    types(&listed).is_ok_and(|types| types.contains(&mark))
 }
 
 /// Copy a secret, so that this history and others skip it. A `wl-copy` older
@@ -482,6 +553,29 @@ mod tests {
             copied_at: SystemTime::UNIX_EPOCH,
             hash: fnv1a(text.as_bytes()),
         }
+    }
+
+    /// The capture of a selection that offers `first`, then `then`.
+    async fn captured(first: &str, then: &str) -> Option<Captured> {
+        let lists = std::cell::Cell::new(0);
+        read_selection(async |args: &[&str]| {
+            if args != LIST_TYPES {
+                return Ok(b"text".to_vec());
+            }
+            lists.set(lists.get() + 1);
+            let list = if lists.get() == 1 { first } else { then };
+            Ok(list.as_bytes().to_vec())
+        })
+        .await
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_secret_that_comes_during_the_read_is_not_kept() {
+        let secret = format!("text/plain\n{SECRET_HINT}\n");
+        assert!(captured("text/plain\n", "text/plain\n").await.is_some());
+        assert!(captured("text/plain\n", &secret).await.is_none());
+        assert!(captured(&secret, "text/plain\n").await.is_none());
     }
 
     #[test]

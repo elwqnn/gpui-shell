@@ -15,12 +15,14 @@ use hyprland::{
 use itertools::Itertools;
 use serde::{Deserialize, de::DeserializeOwned};
 use std::{
+    collections::HashMap,
     hash::{BuildHasher, BuildHasherDefault, DefaultHasher},
     io::{Read, Write},
     os::unix::net::UnixStream,
     path::PathBuf,
     time::{Duration, Instant},
 };
+use tokio::io::{AsyncBufReadExt, BufReader};
 use tracing::{debug, info};
 
 use super::types::{CompositorCommand, CompositorState, Monitor, Workspace};
@@ -98,17 +100,46 @@ struct HyprLock {
     locked: bool,
 }
 
+#[derive(Deserialize)]
+struct HyprPointer {
+    x: i32,
+    y: i32,
+}
+
+/// The layers of one monitor, by level from "0", the background, to "3".
+#[derive(Deserialize)]
+struct HyprLayers {
+    levels: HashMap<String, Vec<HyprLayer>>,
+}
+
+#[derive(Deserialize)]
+struct HyprLayer {
+    x: i32,
+    y: i32,
+    w: i32,
+    h: i32,
+    pid: u32,
+    namespace: String,
+}
+
+impl HyprLayer {
+    fn holds(&self, pointer: &HyprPointer) -> bool {
+        (self.x..self.x + self.w).contains(&pointer.x)
+            && (self.y..self.y + self.h).contains(&pointer.y)
+    }
+}
+
+fn socket_path(name: &str) -> Result<PathBuf> {
+    let var = |name| std::env::var_os(name).with_context(|| format!("{name} not set"));
+    Ok(PathBuf::from(var("XDG_RUNTIME_DIR")?)
+        .join("hypr")
+        .join(var("HYPRLAND_INSTANCE_SIGNATURE")?)
+        .join(name))
+}
+
 /// Send one request as `hyprctl -j` does and return the reply.
 pub fn request(command: &str) -> Result<String> {
-    let path =
-        PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR").context("XDG_RUNTIME_DIR not set")?)
-            .join("hypr")
-            .join(
-                std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE")
-                    .context("HYPRLAND_INSTANCE_SIGNATURE not set")?,
-            )
-            .join(".socket.sock");
-    let mut stream = UnixStream::connect(path)?;
+    let mut stream = UnixStream::connect(socket_path(".socket.sock")?)?;
     stream.write_all(format!("j/{command}").as_bytes())?;
     let mut reply = String::new();
     stream.read_to_string(&mut reply)?;
@@ -254,14 +285,85 @@ fn focus_first(windows: &mut [super::types::Window], id: &str) {
     }
 }
 
-/// Apply an `activewindow` event: the id, then the class and the title. It
-/// also comes for a new title, which says nothing about the keyboard.
+/// What a raw event says about the keyboard.
+#[derive(Debug, PartialEq)]
+enum KeyboardEvent {
+    /// With its namespace.
+    LayerOpened(String),
+    /// The focused window, or an empty id for none. `renamed` when only its
+    /// title or class is new.
+    Focus {
+        id: String,
+        class: String,
+        title: String,
+        renamed: bool,
+    },
+}
+
+/// Reads the raw events: the crate drops a window with no title or no class.
+#[derive(Default)]
+struct KeyboardEvents {
+    /// The class and the title, which come before the id.
+    names: String,
+    /// The window whose title changed just before. Its `activewindow` follows.
+    titled: Option<String>,
+    last: Option<(String, String)>,
+}
+
+impl KeyboardEvents {
+    fn read(&mut self, line: &str) -> Option<KeyboardEvent> {
+        let (event, data) = line.split_once(">>")?;
+        match event {
+            "activewindow" => self.names = data.into(),
+            "windowtitlev2" => self.titled = data.split(',').next().map(Into::into),
+            "openlayer" => return Some(KeyboardEvent::LayerOpened(data.into())),
+            "activewindowv2" => return Some(self.focus(data)),
+            _ => self.titled = None,
+        }
+        None
+    }
+
+    /// A focus repeats the names of the last event of its window, a new title
+    /// or class does not.
+    fn focus(&mut self, id: &str) -> KeyboardEvent {
+        let titled = self.titled.take().is_some_and(|titled| titled == id);
+        let renamed = match &self.last {
+            Some((last, names)) => last == id && (titled || *names != self.names),
+            None => titled,
+        };
+        self.last = Some((id.into(), self.names.clone()));
+        let (class, title) = self.names.split_once(',').unwrap_or_default();
+        KeyboardEvent::Focus {
+            id: match id {
+                "" => String::new(),
+                id => format!("0x{id}"),
+            },
+            class: class.into(),
+            title: title.into(),
+            renamed,
+        }
+    }
+}
+
+fn apply_keyboard_event(state: &mut CompositorState, event: &KeyboardEvent) {
+    match event {
+        KeyboardEvent::LayerOpened(_) => state.layer_over_focus = true,
+        KeyboardEvent::Focus {
+            id,
+            class,
+            title,
+            renamed,
+        } => {
+            state.layer_over_focus &= renamed;
+            let window =
+                (!id.is_empty()).then_some((id.as_str(), (class.as_str(), title.as_str())));
+            focus_window(state, window);
+        }
+    }
+}
+
+/// Focus a window: the id, then the class and the title.
 fn focus_window(state: &mut CompositorState, window: Option<(&str, (&str, &str))>) {
-    let renamed = window.is_some_and(|(id, (class, title))| {
-        let mut windows = state.windows.iter();
-        windows.any(|w| w.is_focused && w.id == id && (w.title != title || w.app_id != class))
-    });
-    state.layer_over_focus &= renamed;
     if let Some((id, _)) = window {
         focus_first(&mut state.windows, id);
     }
@@ -316,12 +418,39 @@ pub fn execute_command(cmd: CompositorCommand) -> Result<()> {
     Ok(())
 }
 
-/// The id of the focused window, `None` while the session is locked: the lock
-/// has the keyboard, and `activewindow` does not show it.
-pub fn unlocked_window(ask: impl Fn(&str) -> Result<String>) -> Option<String> {
-    let lock: HyprLock = serde_json::from_str(&ask("locked").ok()?).ok()?;
-    let window: HyprClient = serde_json::from_str(&ask("activewindow").ok()?).ok()?;
-    (!lock.locked && !window.address.is_empty()).then_some(window.address)
+fn parse<T: DeserializeOwned>(reply: Result<String>) -> Option<T> {
+    serde_json::from_str(&reply.ok()?).ok()
+}
+
+/// Whether every layer of this name is ours and never takes the keyboard.
+fn takes_no_keys(name: &str, ask: impl Fn(&str) -> Result<String>) -> bool {
+    if !super::PASSIVE_LAYERS.contains(&name) {
+        return false;
+    }
+    let monitors: HashMap<String, HyprLayers> = parse(ask("layers")).unwrap_or_default();
+    let mut named = monitors
+        .values()
+        .flat_map(|monitor| monitor.levels.values().flatten())
+        .filter(|layer| layer.namespace == name)
+        .peekable();
+    named.peek().is_some() && named.all(|layer| layer.pid == std::process::id())
+}
+
+/// The id of the focused window, `None` when `activewindow` does not show that
+/// something else has the keyboard: the session lock, or a layer of another
+/// program under the pointer, which can take it with no event.
+pub fn reachable_window(ask: impl Fn(&str) -> Result<String>) -> Option<String> {
+    let pointer: HyprPointer = parse(ask("cursorpos"))?;
+    let monitors: HashMap<String, HyprLayers> = parse(ask("layers"))?;
+    let covered = monitors
+        .values()
+        .flat_map(|monitor| &monitor.levels)
+        .filter(|(level, _)| matches!(level.as_str(), "2" | "3"))
+        .flat_map(|(_, layers)| layers)
+        .any(|layer| layer.pid != std::process::id() && layer.holds(&pointer));
+    let lock: HyprLock = parse(ask("locked"))?;
+    let window: HyprClient = parse(ask("activewindow"))?;
+    (!covered && !lock.locked && !window.address.is_empty()).then_some(window.address)
 }
 
 /// Fetch the complete compositor state from Hyprland.
@@ -402,7 +531,7 @@ pub fn start_listener(data: Mutable<CompositorState>, token: RunToken) {
             }
             token.active();
             let started = Instant::now();
-            let result = run_listener(&data, token);
+            let result = while_listening(&data, token, || run_listener(&data, token));
             if !token.alive() {
                 return Ok(());
             }
@@ -424,6 +553,17 @@ pub fn start_listener(data: Mutable<CompositorState>, token: RunToken) {
             }
         }
     });
+}
+
+/// After `listen`, no event tells who has the keyboard.
+fn while_listening(
+    data: &Mutable<CompositorState>,
+    token: &RunToken,
+    listen: impl FnOnce() -> Result<()>,
+) -> Result<()> {
+    let result = listen();
+    token.write(data, |state| state.layer_over_focus = true);
+    result
 }
 
 /// Least time between two resyncs after unparsed events.
@@ -533,37 +673,6 @@ fn run_listener(data: &Mutable<CompositorState>, token: &RunToken) -> Result<()>
                     ws.monitor = evt.monitor;
                 }
             });
-        });
-    }
-
-    // Also fires when the focused window's title changes.
-    {
-        let (data, token) = (data.clone(), token.clone());
-        listener.add_active_window_changed_handler(move |evt| {
-            debug!("Active window changed: {:?}", evt);
-            let address = evt.as_ref().map(|w| w.address.to_string());
-            // Focus can land before `openwindow` brings the window in.
-            let unknown = address
-                .as_ref()
-                .is_some_and(|a| !data.lock_ref().windows.iter().any(|w| &w.id == a));
-            let clients = unknown
-                .then(|| query::<Vec<HyprClient>>("clients").ok())
-                .flatten();
-            token.write(&data, |state| {
-                if let Some(clients) = clients {
-                    replace_windows(state, clients);
-                }
-                let named = evt.as_ref().map(|w| (w.class.as_str(), w.title.as_str()));
-                focus_window(state, address.as_deref().zip(named));
-            });
-        });
-    }
-
-    {
-        let (data, token) = (data.clone(), token.clone());
-        listener.add_layer_opened_handler(move |namespace| {
-            debug!("Layer opened: {namespace}");
-            token.write(&data, |state| state.layer_over_focus = true);
         });
     }
 
@@ -681,11 +790,46 @@ fn run_listener(data: &Mutable<CompositorState>, token: &RunToken) -> Result<()>
         });
     }
 
-    let events = listener.start_listener_async();
+    let events = async {
+        tokio::select! {
+            result = listener.start_listener_async() => Ok(result?),
+            result = follow_keyboard(data, token) => result,
+        }
+    };
     match tokio::runtime::Handle::current().block_on(token.run_until_cancelled(events)) {
-        Some(result) => Ok(result?),
+        Some(result) => result,
         None => Ok(()),
     }
+}
+
+/// Apply the focus and layer events until the socket closes.
+async fn follow_keyboard(data: &Mutable<CompositorState>, token: &RunToken) -> Result<()> {
+    let socket = tokio::net::UnixStream::connect(socket_path(".socket2.sock")?).await?;
+    // Not `lines`: Hyprland can cut a title inside a character.
+    let mut lines = BufReader::new(socket).split(b'\n');
+    let mut events = KeyboardEvents::default();
+    while let Some(line) = lines.next_segment().await? {
+        let Some(event) = events.read(&String::from_utf8_lossy(&line)) else {
+            continue;
+        };
+        debug!("Keyboard event: {event:?}");
+        if matches!(&event, KeyboardEvent::LayerOpened(name) if takes_no_keys(name, request)) {
+            continue;
+        }
+        // Focus can land before `openwindow` brings the window in.
+        let unknown = matches!(&event, KeyboardEvent::Focus { id, .. }
+            if !id.is_empty() && !data.lock_ref().windows.iter().any(|w| w.id == *id));
+        let clients = unknown
+            .then(|| query::<Vec<HyprClient>>("clients").ok())
+            .flatten();
+        token.write(data, |state| {
+            if let Some(clients) = clients {
+                replace_windows(state, clients);
+            }
+            apply_keyboard_event(state, &event);
+        });
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -880,53 +1024,155 @@ mod tests {
         assert!(main_keyboard(&[]).is_none());
     }
 
-    #[test]
-    fn a_layer_has_the_keyboard_until_a_window_gets_the_focus() {
-        let mut state = CompositorState {
-            windows: ["a", "b"]
+    /// The window with the keyboard after each step of raw events.
+    fn keyboard_after(state: &mut CompositorState, steps: &[&str]) -> Vec<Option<String>> {
+        let mut events = KeyboardEvents::default();
+        let mut after = |step: &&str| {
+            for event in step.split('|').filter_map(|line| events.read(line)) {
+                apply_keyboard_event(state, &event);
+            }
+            state.keyboard_window().map(|w| w.id.clone())
+        };
+        steps.iter().map(&mut after).collect()
+    }
+
+    fn windows_a_and_b() -> CompositorState {
+        CompositorState {
+            windows: ["0xa", "0xb"]
                 .map(|id| super::super::types::Window {
                     id: id.into(),
-                    title: "old".into(),
                     ..Default::default()
                 })
                 .into(),
+            layer_over_focus: true,
             ..Default::default()
-        };
-        let keyboard = |state: &CompositorState| state.keyboard_window().map(|w| w.id.clone());
-        focus_window(&mut state, Some(("a", ("", "old"))));
-        assert_eq!(keyboard(&state).as_deref(), Some("a"));
-
-        state.layer_over_focus = true;
-        assert_eq!(keyboard(&state), None);
-        assert!(state.active_window().is_some());
-
-        focus_window(&mut state, Some(("a", ("", "new"))));
-        assert_eq!(keyboard(&state), None, "a new title is no focus");
-        assert_eq!(state.windows[0].title, "new");
-
-        focus_window(&mut state, Some(("a", ("", "new"))));
-        assert_eq!(keyboard(&state).as_deref(), Some("a"));
-        state.layer_over_focus = true;
-        focus_window(&mut state, Some(("b", ("", "new"))));
-        assert_eq!(keyboard(&state).as_deref(), Some("b"));
-        focus_window(&mut state, None);
-        assert_eq!(keyboard(&state), None);
+        }
     }
 
     #[test]
+    fn a_layer_has_the_keyboard_until_a_window_gets_the_focus() {
+        let (a, b) = (Some("0xa".to_string()), Some("0xb".to_string()));
+        let mut state = windows_a_and_b();
+        let steps = [
+            ("activewindow>>app,one|activewindowv2>>a", &a),
+            ("openlayer>>launcher", &None),
+            // New names of the focused window are no focus.
+            (
+                "windowtitle>>a|windowtitlev2>>a,x|activewindow>>app,x|activewindowv2>>a",
+                &None,
+            ),
+            (
+                "windowtitle>>a|windowtitlev2>>a, x|activewindow>>app,x|activewindowv2>>a",
+                &None,
+            ),
+            ("activewindow>>new,x|activewindowv2>>a", &None),
+            ("closelayer>>launcher", &None),
+            ("activewindow>>new,x|activewindowv2>>a", &a),
+            ("openlayer>>launcher", &None),
+            ("windowtitle>>b|windowtitlev2>>b,y", &None),
+            ("activewindow>>app,y|activewindowv2>>b", &b),
+            ("activewindow>>,|activewindowv2>>", &None),
+            ("activewindow>>new,x|activewindowv2>>a", &a),
+        ];
+        let after = keyboard_after(&mut state, &steps.map(|(step, _)| step));
+        assert_eq!(after, steps.map(|(_, keyboard)| keyboard.clone()));
+        assert_eq!(state.windows[0].title, "x");
+
+        // The first event after a start can be a new title too.
+        let first = "windowtitle>>a|windowtitlev2>>a,x|activewindow>>app,x|activewindowv2>>a";
+        assert_eq!(keyboard_after(&mut windows_a_and_b(), &[first]), [None]);
+    }
+
+    #[test]
+    fn a_window_with_no_title_or_class_gets_the_keyboard() {
+        for names in ["app,", ",title", ","] {
+            let mut state = windows_a_and_b();
+            let focus = format!("activewindow>>{names}|activewindowv2>>a");
+            let steps = [&focus, "openlayer>>launcher", &focus];
+            let a = Some("0xa".to_string());
+            assert_eq!(keyboard_after(&mut state, &steps), [a.clone(), None, a]);
+        }
+    }
+
+    #[test]
+    fn no_window_has_the_keyboard_once_no_listener_runs() {
+        let token = crate::lifecycle::Lifecycle::new(crate::ServiceMode::Eager).begin();
+        for failed in [false, true] {
+            let data = Mutable::new(windows_a_and_b());
+            let result = while_listening(&data, &token, || {
+                let focus = "activewindow>>app,one|activewindowv2>>a";
+                assert!(keyboard_after(&mut data.lock_mut(), &[focus])[0].is_some());
+                anyhow::ensure!(!failed, "an unparsed event");
+                Ok(())
+            });
+            assert_eq!(result.is_err(), failed);
+            assert!(data.lock_ref().keyboard_window().is_none());
+        }
+    }
+
+    /// [`reachable_window`] with these answers, and the window `0x1` focused.
+    fn reachable(locked: &str, pointer: (i32, i32), layers: &str) -> Option<String> {
+        reachable_window(|command| match command {
+            "locked" => Ok(locked.into()),
+            "cursorpos" => Ok(format!(r#"{{"x": {}, "y": {}}}"#, pointer.0, pointer.1)),
+            "layers" => Ok(layers.into()),
+            "activewindow" => Ok(r#"{"address": "0x1", "class": "a"}"#.into()),
+            _ => anyhow::bail!("unexpected request {command}"),
+        })
+    }
+
+    const UNLOCKED: &str = r#"{"locked": false}"#;
+
+    #[test]
     fn the_session_lock_takes_the_keyboard() {
-        let answer = |locked: &'static str, window: &'static str| {
-            unlocked_window(|command| match command {
-                "locked" => Ok(locked.into()),
-                "activewindow" => Ok(window.into()),
-                _ => anyhow::bail!("unexpected request {command}"),
-            })
+        assert_eq!(reachable(UNLOCKED, (0, 0), "{}").as_deref(), Some("0x1"));
+        assert_eq!(reachable(r#"{"locked": true}"#, (0, 0), "{}"), None);
+        assert_eq!(reachable("unknown request", (0, 0), "{}"), None);
+        assert_eq!(reachable(UNLOCKED, (0, 0), "unknown request"), None);
+        let no_window = |command: &str| match command {
+            "cursorpos" => Ok(r#"{"x": 0, "y": 0}"#.into()),
+            "locked" => Ok(UNLOCKED.into()),
+            _ => Ok("{}".into()),
         };
-        let window = r#"{"address": "0x1", "class": "a"}"#;
-        assert_eq!(answer(r#"{"locked": false}"#, window), Some("0x1".into()));
-        assert_eq!(answer(r#"{"locked": true}"#, window), None);
-        assert_eq!(answer(r#"{"locked": false}"#, "{}"), None);
-        assert_eq!(answer("unknown request", window), None);
+        assert_eq!(reachable_window(no_window), None);
+    }
+
+    #[test]
+    fn a_layer_under_the_pointer_can_take_the_keyboard() {
+        let at = |pointer, level: u8, pid: u32| {
+            let layers = format!(
+                r#"{{"DP-1": {{"levels": {{"0": [], "{level}": [
+                    {{"x": 100, "y": 0, "w": 50, "h": 20, "namespace": "a", "pid": {pid}}}
+                ]}}}}, "DP-2": {{"levels": {{}}}}}}"#
+            );
+            reachable(UNLOCKED, pointer, &layers).is_some()
+        };
+        let own = std::process::id();
+        let other = own + 1;
+        assert!(!at((100, 0), 2, other) && !at((149, 19), 3, other));
+        assert!(at((150, 19), 3, other) && at((149, 20), 3, other) && at((99, 0), 2, other));
+        assert!(at((100, 0), 0, other) && at((100, 0), 1, other));
+        assert!(at((100, 0), 2, own));
+    }
+
+    #[test]
+    fn only_our_own_passive_layers_take_no_keys() {
+        let layer = |name: &str, pid: u32| {
+            format!(r#"{{"x": 0, "y": 0, "w": 1, "h": 1, "namespace": "{name}", "pid": {pid}}}"#)
+        };
+        let check = |name: &str, layers: &[String]| {
+            let reply = format!(
+                r#"{{"DP-1": {{"levels": {{"2": [{}]}}}}}}"#,
+                layers.join(",")
+            );
+            takes_no_keys(name, |_| Ok(reply.clone()))
+        };
+        let own = std::process::id();
+        let (ours, theirs) = (layer("bar", own), layer("bar", own + 1));
+        assert!(check("bar", &[ours.clone(), layer("slurp", own + 1)]));
+        assert!(!check("bar", std::slice::from_ref(&theirs)) && !check("bar", &[ours, theirs]));
+        assert!(!check("bar", &[]) && !check("launcher", &[layer("launcher", own)]));
+        assert!(!takes_no_keys("bar", |_| anyhow::bail!("no answer")));
     }
 
     #[test]

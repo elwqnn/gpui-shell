@@ -1,6 +1,7 @@
 //! Every child the shell starts, apart from clipboard's tokio `wl-paste`/`wl-copy` pipes.
 
 use std::io;
+use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
 use std::thread;
@@ -12,6 +13,13 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 /// Bytes of stderr that [`run`] keeps, from its end.
 const STDERR_TAIL: usize = 4096;
+/// The exit code of [`first_line_to`] for an empty line.
+pub const EMPTY_LINE: i32 = 65;
+/// A CR acts as Enter in a paste, so it goes with the newline. The line is in
+/// no argument, as `printf` is a builtin, and in no environment.
+const FIRST_LINE: &str = r#"unset line; line=$(head -n1 | tr -d '\r\n')
+[ -n "$line" ] || exit 65
+builtin printf %s "$line" | "$0" "$@""#;
 
 /// Start `program` and reap it on a thread so it never lingers as a zombie.
 pub fn spawn(program: &str, args: &[&str]) -> io::Result<()> {
@@ -170,6 +178,53 @@ async fn limited(
             format!("{program} did not end in {time:?}"),
         ))
     })
+}
+
+/// Run `command` to its end, for `time` at most, and drop all that it prints.
+/// An exit code other than 0 is an error.
+pub async fn succeed(mut command: Command, time: Duration) -> io::Result<()> {
+    command.stdout(Stdio::null());
+    finish(command, time).await
+}
+
+/// [`succeed`], and the unread output of `command`: a secret goes from one
+/// program to the next in this pipe, and never into the memory of the shell.
+pub async fn produce(mut command: Command, time: Duration) -> io::Result<io::PipeReader> {
+    let (reader, writer) = io::pipe()?;
+    command.stdout(writer);
+    finish(command, time).await?;
+    Ok(reader)
+}
+
+async fn finish(mut command: Command, time: Duration) -> io::Result<()> {
+    command
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .process_group(0);
+    let mut child = tokio::process::Command::from(command).spawn()?;
+    let mut group = Group(child.id().and_then(|id| Pid::from_raw(id as i32)));
+    let status = tokio::time::timeout(time, child.wait())
+        .await
+        .map_err(|_| io::ErrorKind::TimedOut)??;
+    group.0 = None;
+    match status.success() {
+        true => Ok(()),
+        false => Err(io::Error::other(status.to_string())),
+    }
+}
+
+/// The command that gives the first line of `from`, without its end, to the
+/// stdin of `program`. It exits with 127 when `program` is missing, and with
+/// [`EMPTY_LINE`] before it starts `program` when there is nothing to give.
+pub fn first_line_to(from: io::PipeReader, program: &str, args: &[&str]) -> Command {
+    let mut command = Command::new("bash");
+    command
+        .args(["-c", FIRST_LINE, program])
+        .args(args)
+        .stdin(from)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    command
 }
 
 struct Group(Option<Pid>);
@@ -350,6 +405,87 @@ mod tests {
         assert_eq!(error.unwrap_err().kind(), io::ErrorKind::FileTooLarge);
         assert!(ends(pid_in(&file).await).await);
         assert_eq!(sh("printf 12345", LONG, 5).await.unwrap().stdout, b"12345");
+        let _ = std::fs::remove_file(file);
+    }
+
+    fn script(script: &str) -> Command {
+        let mut command = Command::new("sh");
+        command.args(["-c", script]);
+        command
+    }
+
+    #[tokio::test]
+    async fn the_first_line_goes_from_program_to_program() {
+        for (printed, line) in [
+            ("s3cret\\r\\nuser: me\\n", "s3cret"),
+            ("  a b\\\\$x \\n", "  a b\\$x "),
+            ("no end", "no end"),
+        ] {
+            let command = script(&format!("printf '{printed}'"));
+            let from = produce(command, LONG).await.expect("exits with 0");
+            let output = first_line_to(from, "cat", &[])
+                .stdout(Stdio::piped())
+                .output()
+                .expect("runs");
+            assert_eq!(output.stdout, line.as_bytes());
+        }
+        let from = produce(script("echo x"), LONG).await.expect("exits with 0");
+        let missing = first_line_to(from, "gpuishell-no-such-program", &[]).status();
+        assert_eq!(missing.expect("bash runs").code(), Some(127));
+    }
+
+    #[tokio::test]
+    async fn an_empty_first_line_starts_no_program() {
+        for printed in ["", "\\n", "\\nsecond\\n", "\\r\\nsecond\\n"] {
+            let from = produce(script(&format!("printf '{printed}'")), LONG)
+                .await
+                .expect("exits with 0");
+            let output = first_line_to(from, "echo", &["started"])
+                .stdout(Stdio::piped())
+                .output()
+                .expect("runs");
+            assert_eq!(output.status.code(), Some(EMPTY_LINE), "{printed:?}");
+            assert_eq!(output.stdout, b"");
+        }
+    }
+
+    #[tokio::test]
+    async fn the_line_is_in_no_argument_and_no_environment() {
+        let from = produce(script("echo s3cret"), LONG)
+            .await
+            .expect("exits with 0");
+        let look = "cat /proc/$$/environ /proc/$$/cmdline /proc/$PPID/cmdline; cat >&2";
+        let output = first_line_to(from, "sh", &["-c", look])
+            .env("line", "exported")
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .output()
+            .expect("runs");
+        assert_eq!(output.stderr, b"s3cret");
+        assert!(!String::from_utf8_lossy(&output.stdout).contains("s3cret"));
+    }
+
+    #[tokio::test]
+    async fn no_output_goes_to_the_streams_of_the_shell() {
+        let null = |fd| script(&format!("test /proc/self/fd/{fd} -ef /dev/null"));
+        for fd in [0, 1, 2] {
+            succeed(null(fd), LONG).await.expect("is /dev/null");
+        }
+        produce(null(2), LONG).await.expect("is /dev/null");
+    }
+
+    #[tokio::test]
+    async fn a_failed_producer_gives_no_output() {
+        let failed = produce(script("echo half; exit 2"), LONG).await;
+        assert_eq!(failed.unwrap_err().to_string(), "exit status: 2");
+        let missing = produce(Command::new("gpuishell-no-such-program"), LONG).await;
+        assert_eq!(missing.unwrap_err().kind(), io::ErrorKind::NotFound);
+
+        let file = pid_file("produce");
+        let waits = script(&format!("sleep 60 & echo $! > '{}'; wait", file.display()));
+        let late = produce(waits, Duration::from_millis(500)).await;
+        assert_eq!(late.unwrap_err().kind(), io::ErrorKind::TimedOut);
+        assert!(ends(pid_in(&file).await).await);
         let _ = std::fs::remove_file(file);
     }
 

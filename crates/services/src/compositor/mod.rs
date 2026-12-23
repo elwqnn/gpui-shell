@@ -25,6 +25,16 @@ pub use types::{
     Workspace,
 };
 
+/// The layers of the shell that never take the keyboard, by namespace.
+pub const PASSIVE_LAYERS: [&str; 6] = [
+    "bar",
+    "dock",
+    "frame",
+    "frame-exclusion",
+    "osd",
+    "notification-popup",
+];
+
 heap_size!(WindowGeometry);
 heap_size!(Workspace { name, monitor });
 heap_size!(Monitor { name });
@@ -99,7 +109,7 @@ impl CompositorSubscriber {
     /// layer can get them instead.
     pub fn focused_now(&self) -> Option<String> {
         if self.backend == CompositorBackend::Hyprland {
-            let window = hyprland::unlocked_window(hyprland::request)?;
+            let window = hyprland::reachable_window(hyprland::request)?;
             return (!self.data.lock_ref().layer_over_focus).then_some(window);
         }
         let state = fetch_full_state(self.backend).ok()?;
