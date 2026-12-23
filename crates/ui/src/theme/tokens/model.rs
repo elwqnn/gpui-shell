@@ -505,6 +505,8 @@ families! {
         launcher_height: f32 = 180.0, [1.0, 500.0];
         launcher_query_height: f32 = 14.0, [0.0, 500.0];
         launcher_act_height: f32 = 11.0, [0.0, 500.0];
+        /// The row of widget cards, its padding and hairline included.
+        launcher_widgets_height: f32 = 34.0, [0.0, 500.0];
         launcher_index_width: f32 = 80.0, [0.0, 500.0];
         launcher_cell_width: f32 = 37.0, [0.0, 500.0];
         launcher_cell_height: f32 = 26.0, [0.0, 500.0];

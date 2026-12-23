@@ -5,8 +5,10 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use gpui::{App, AppContext, Context, Global, SharedString};
-use services::extensions::{self, Effect, Extension, Row, RowAction};
+use services::extensions::{self, Effect, Extension, Manifest, Row, RowAction};
 use services::process;
+use services::widgets::Widget;
+use ui::patterns::WIDGET_CARDS;
 use ui::{IconName, Level, format};
 
 use crate::config::{Config, extensions_dir};
@@ -63,11 +65,30 @@ fn set_found(found: Vec<Extension>, cx: &mut App) {
     extensions.found = found;
 }
 
-/// The modules that the last [`refresh`] found.
-pub fn metas(cx: &App) -> Vec<ModuleMeta> {
+/// What the last [`refresh`] found.
+fn found(cx: &App) -> &[Extension] {
     let extensions = cx.try_global::<Extensions>();
-    let found = extensions.map_or(&[][..], |extensions| &extensions.found);
-    found.iter().map(meta).collect()
+    extensions.map_or(&[], |extensions| &extensions.found)
+}
+
+/// The modules of the launcher.
+pub fn metas(cx: &App) -> Vec<ModuleMeta> {
+    let has_page = |e: &&Extension| e.manifest.as_ref().map_or(true, Manifest::has_list);
+    found(cx).iter().filter(has_page).map(meta).collect()
+}
+
+/// The cards of the launcher, each with its name.
+pub fn widgets(cx: &App) -> Vec<(Widget, SharedString)> {
+    let widget = |extension: &Extension| {
+        let manifest = extension.manifest.as_ref().ok()?;
+        let widget = Widget {
+            id: extension.id.clone(),
+            file: manifest.widget()?.to_path_buf(),
+        };
+        Some((widget, manifest.name.clone().into()))
+    };
+    let widgets = found(cx).iter().filter_map(widget);
+    widgets.take(WIDGET_CARDS).collect()
 }
 
 fn meta(extension: &Extension) -> ModuleMeta {
@@ -319,7 +340,7 @@ mod tests {
 
     use super::*;
 
-    /// A good extension that never starts here, and a refused one.
+    /// A good extension that never starts here, a refused one, and a widget.
     fn found(test: &str) -> Vec<Extension> {
         let root = std::env::temp_dir().join(format!("gpuishell-{test}-{}", std::process::id()));
         for (id, schema) in [("good", 1), ("newer", 2)] {
@@ -334,9 +355,32 @@ mod tests {
             fs::write(dir.join("run"), "").unwrap();
             fs::set_permissions(dir.join("run"), Permissions::from_mode(0o755)).unwrap();
         }
+        let widget = root.join("widget");
+        fs::create_dir_all(&widget).unwrap();
+        let keys = "schema = 1\nname = 'Card'\nwidget = 'W.svelte'";
+        fs::write(widget.join("extension.toml"), keys).unwrap();
+        fs::write(widget.join("W.svelte"), "").unwrap();
         let found = extensions::scan(&root, &[]);
+        assert!(found[2].manifest.is_ok());
         fs::remove_dir_all(root).unwrap();
         found
+    }
+
+    #[gpui::test]
+    fn only_a_good_extension_with_a_widget_has_a_card(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            assert!(widgets(cx).is_empty());
+            let found = found("widgets");
+            let card = found[2].clone();
+            set_found(found, cx);
+            let cards = widgets(cx);
+            assert_eq!(cards.len(), 1);
+            assert_eq!((&*cards[0].0.id, &*cards[0].1), ("widget", "Card"));
+            assert!(cards[0].0.file.ends_with("widget/W.svelte"));
+
+            set_found(vec![card; WIDGET_CARDS + 1], cx);
+            assert_eq!(widgets(cx).len(), WIDGET_CARDS);
+        });
     }
 
     fn rows(items: &str) -> Vec<Row> {

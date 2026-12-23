@@ -1,5 +1,6 @@
 //! Every child the shell starts, apart from clipboard's tokio `wl-paste`/`wl-copy` pipes.
 
+use std::fs::File;
 use std::io;
 use std::os::unix::process::CommandExt;
 use std::path::Path;
@@ -10,6 +11,7 @@ use std::time::Duration;
 use crate::jobs::report;
 use rustix::process::{Pid, Signal, kill_process_group};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+use tokio::process::{ChildStdin, ChildStdout};
 
 /// Bytes of stderr that [`run`] keeps, from its end.
 const STDERR_TAIL: usize = 4096;
@@ -228,6 +230,35 @@ pub fn first_line_to(from: io::PipeReader, program: &str, args: &[&str]) -> Comm
     command
 }
 
+/// A child that runs until this drops. Then its whole process group ends.
+pub(crate) struct Host {
+    // Before `_child`: its pid is not reaped yet when the group ends.
+    _group: Group,
+    _child: tokio::process::Child,
+    pub stdin: ChildStdin,
+    pub stdout: ChildStdout,
+}
+
+/// Start `command` with its stderr in `log`.
+pub(crate) fn host(mut command: tokio::process::Command, log: File) -> io::Result<Host> {
+    let mut child = command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(log)
+        .process_group(0)
+        .spawn()?;
+    let group = Group(child.id().and_then(|id| Pid::from_raw(id as i32)));
+    let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
+        return Err(io::Error::other("the program has no pipes"));
+    };
+    Ok(Host {
+        _group: group,
+        _child: child,
+        stdin,
+        stdout,
+    })
+}
+
 struct Group(Option<Pid>);
 
 impl Drop for Group {
@@ -278,7 +309,7 @@ async fn read_tail(mut from: impl AsyncRead + Unpin, keep: usize) -> io::Result<
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::future::pending;
 
     use super::*;
@@ -290,7 +321,7 @@ mod tests {
     }
 
     /// The pid that a script wrote, once it did.
-    async fn pid_in(path: &std::path::Path) -> i32 {
+    pub(crate) async fn pid_in(path: &std::path::Path) -> i32 {
         loop {
             if let Some(pid) = std::fs::read_to_string(path)
                 .ok()
@@ -302,7 +333,7 @@ mod tests {
         }
     }
 
-    async fn ends(pid: i32) -> bool {
+    pub(crate) async fn ends(pid: i32) -> bool {
         for _ in 0..200 {
             let stat = std::fs::read_to_string(format!("/proc/{pid}/stat"));
             if stat.is_err() || stat.is_ok_and(|stat| stat.contains(") Z ")) {
@@ -313,10 +344,30 @@ mod tests {
         false
     }
 
-    fn pid_file(name: &str) -> std::path::PathBuf {
+    pub(crate) fn pid_file(name: &str) -> std::path::PathBuf {
         let path = std::env::temp_dir().join(format!("gpuishell-{}-{name}", std::process::id()));
         let _ = std::fs::remove_file(&path);
         path
+    }
+
+    #[tokio::test]
+    async fn a_host_ends_with_its_group_when_it_drops() {
+        let (pids, log) = (pid_file("host"), pid_file("host-log"));
+        let mut command = tokio::process::Command::new("sh");
+        let script = r#"echo log >&2; sleep 60 & echo $! >"$0"; read -r line; echo "$line"; wait"#;
+        command.args(["-c", script]).arg(&pids);
+        let mut host = host(command, File::create(&log).unwrap()).unwrap();
+        let sleep = pid_in(&pids).await;
+        host.stdin.write_all(b"in\n").await.unwrap();
+        let mut line = [0; 3];
+        host.stdout.read_exact(&mut line).await.unwrap();
+        assert_eq!(&line, b"in\n");
+        assert_eq!(std::fs::read_to_string(&log).unwrap(), "log\n");
+        drop(host);
+        assert!(ends(sleep).await);
+        for file in [pids, log] {
+            std::fs::remove_file(file).unwrap();
+        }
     }
 
     #[tokio::test]

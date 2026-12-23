@@ -1,8 +1,9 @@
 use gpui::{AnyElement, Hsla, div, rgb};
 use ui::patterns::{
     ActionBar, ActionHint, BarSpec, Facets, Fact, Hero, IndexRow, Inspector, LauncherFrame, Lead,
-    MediaControls, MenuEntry, MenuView, Meta, Related, RelatedRow, ScopeChip, ThumbCell, cell_gap,
-    cell_height, render_inspector, scope_count, theme_thumbnail,
+    MediaControls, MenuEntry, MenuView, Meta, Related, RelatedRow, ScopeChip, ThumbCell,
+    WidgetCard, WidgetKey, cell_gap, cell_height, render_inspector, scope_count, theme_thumbnail,
+    widget_row,
 };
 
 use crate::prelude::*;
@@ -50,6 +51,7 @@ type Build = fn(&App) -> State;
 
 pub struct LauncherState {
     build: Build,
+    widgets: bool,
     query: Entity<TextField>,
     filter: Entity<TextField>,
 }
@@ -81,7 +83,8 @@ impl Render for LauncherState {
             selected: 0,
             on_click: None,
         });
-        let inspector = render_inspector(&state.inspector, menu, None, window, cx);
+        let inspector = state.inspector.under_widgets(self.widgets);
+        let inspector = render_inspector(&inspector, menu, None, window, cx);
         // The room the shell would give it: the pane it is drawn in, as a screen.
         let size =
             ui::patterns::launcher::window_size(gpui::size(gpui::Pixels::MAX, gpui::Pixels::MAX));
@@ -95,7 +98,10 @@ impl Render for LauncherState {
                     .trailing(trailing)
                     .index(index)
                     .inspector(inspector)
-                    .act(state.act),
+                    .act(state.act)
+                    .when(self.widgets, |frame| {
+                        frame.widgets(widget_row(widget_cards()))
+                    }),
             )
     }
 }
@@ -135,7 +141,41 @@ fn render_line(ix: usize, line: Line) -> AnyElement {
     }
 }
 
+fn widget_cards() -> [WidgetCard; 3] {
+    let button = |ix: usize, label: &'static str| {
+        div()
+            .relative()
+            .child(Button::new(label, label).style(ButtonStyle::Filled))
+            .child(WidgetKey::new(ix))
+    };
+    let timer = v_flex()
+        .size_full()
+        .justify_between()
+        .p(Spacing::Large.pixels())
+        .child(Label::new("Timer").size(TextRole::Action))
+        .child(
+            h_flex()
+                .gap(Spacing::Medium.pixels())
+                .child(button(1, "5 min"))
+                .child(button(2, "15 min"))
+                .child(button(3, "25 min")),
+        );
+    [
+        WidgetCard::ready(timer),
+        WidgetCard::waiting("Now Playing"),
+        WidgetCard::failed(
+            "System",
+            "Widget.svelte:12:7 Expected a closing tag for <div>. The next save of the file \
+             that compiles draws the card again, and the full text is in the log of the host.",
+        ),
+    ]
+}
+
 fn build(cx: &mut App, build: Build) -> AnyView {
+    build_with(cx, build, false)
+}
+
+fn build_with(cx: &mut App, build: Build, widgets: bool) -> AnyView {
     let state = build(cx);
     let query = cx.new(|cx| {
         TextField::with_value(cx, state.query)
@@ -145,6 +185,7 @@ fn build(cx: &mut App, build: Build) -> AnyView {
     let filter = cx.new(|cx| TextField::new(cx).bare().placeholder("Search actions…"));
     cx.new(|_| LauncherState {
         build,
+        widgets,
         query,
         filter,
     })
@@ -405,8 +446,8 @@ fn term_index() -> Vec<Line> {
     ]
 }
 
-pub fn home(_: &mut Window, cx: &mut App) -> AnyView {
-    build(cx, |_| State {
+fn home_state(_: &App) -> State {
+    State {
         scope: HOME,
         query: "",
         placeholder: PLACEHOLDER,
@@ -428,7 +469,15 @@ pub fn home(_: &mut Window, cx: &mut App) -> AnyView {
         inspector: ghostty_card(),
         menu: None,
         act: act(&["Home"], Some("Details"), "Open"),
-    })
+    }
+}
+
+pub fn home(_: &mut Window, cx: &mut App) -> AnyView {
+    build(cx, home_state)
+}
+
+pub fn widgets(_: &mut Window, cx: &mut App) -> AnyView {
+    build_with(cx, home_state, true)
 }
 
 pub fn applications(_: &mut Window, cx: &mut App) -> AnyView {

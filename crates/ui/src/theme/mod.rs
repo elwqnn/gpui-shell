@@ -19,6 +19,7 @@ mod tokens;
 mod typography;
 
 pub use base16::{Base16Palette, WallpaperPalettes};
+pub use color_string::parse as parse_color;
 pub use colors::{Color, StatusColors, ThemeColors};
 pub use contrast::{
     CONTRAST_PAIRS, composite, contrast_ratio, contrast_violations, state_backgrounds,

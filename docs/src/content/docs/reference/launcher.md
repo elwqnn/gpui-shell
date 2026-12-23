@@ -167,7 +167,7 @@ directory = "~/Pictures/Wallpapers"
 
 ### Services Module
 
-View the health status of all system services (Audio, Network, Bluetooth, UPower, MPRIS, Notifications, Tray, System Info, Privacy, Wallpaper, Brightness, Clipboard, Session, and Compositor). The section header shows how many run. `Enter` opens the service page: restart, stop or start, and the start mode.
+View the health status of all system services (Audio, Network, Bluetooth, UPower, MPRIS, Notifications, Tray, System Info, Privacy, Wallpaper, Brightness, Clipboard, Session, Widgets, and Compositor). The section header shows how many run. `Enter` opens the service page: restart, stop or start, and the start mode.
 
 **Invoke with:** `;svc` (alias `;s`)
 
@@ -378,6 +378,7 @@ The launcher supports vim-style navigation via Ctrl key combinations alongside s
 | `Shift+Enter`    |                        | Second action (e.g. run a shell command in the background) |
 | `Tab`            |                        | Open or close the action menu in the inspector; type to filter it. After the item's actions it lists the inspector's related rows (e.g. `;theme` Appearance) |
 | `Left` / `Right` |                        | Change the facet while the query is empty (`;theme`, `;clip`) |
+| `Ctrl+1` to `Ctrl+9` |                    | Click an element of the [cards](/gpui-shell/reference/widgets/); hold `Ctrl` to see the numbers. AZERTY needs no `Shift` |
 | `Escape`         |                        | Up one level: close the menu, clear the query, close the page, remove the scope, leave the `?` home, then close |
 
 ### Editing

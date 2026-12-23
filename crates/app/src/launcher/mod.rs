@@ -5,6 +5,7 @@ mod matcher;
 pub mod modules;
 pub mod page;
 mod route;
+mod widgets;
 
 use std::ops::Range;
 use std::rc::Rc;
@@ -30,6 +31,7 @@ use self::content::{Content, EmptyView, Inspector, Item, Lead, List, Meta, Secti
 use self::matcher::Ranker;
 use self::modules::{REGISTRY, apps, extension};
 use self::page::{Module, ModuleId, ModuleMeta, Page};
+use self::widgets::Widgets;
 use crate::config::{Config, ConfigSignals};
 use crate::keybinds::{
     Cancel, Confirm, CursorDown, CursorUp, PageDown, PageUp, SecondaryConfirm, ToggleActions,
@@ -126,6 +128,8 @@ pub struct Launcher {
     confirm_timer: Latest,
     /// The last place the pointer was seen.
     pointer: Option<Point<Pixels>>,
+    /// `None` when no extension has a widget.
+    widgets: Option<Widgets>,
     _settings: Task<()>,
 }
 
@@ -210,6 +214,7 @@ impl Launcher {
             presses: Presses::default(),
             confirm_timer: Latest::new(),
             pointer: None,
+            widgets: Widgets::open(cx),
             _settings: settings,
         };
         if let Some(start) = start {
@@ -293,6 +298,16 @@ impl Launcher {
 
     fn at_home(&self) -> bool {
         self.stack.is_empty() && self.route.module.is_none()
+    }
+
+    /// The home with no query, where the cards are.
+    fn at_cards(&self) -> bool {
+        self.at_home() && !self.modules_first && self.query().is_empty()
+    }
+
+    fn shown_widgets(&self) -> Option<&Widgets> {
+        let widgets = self.widgets.as_ref().filter(|_| self.at_cards())?;
+        (!widgets.is_empty()).then_some(widgets)
     }
 
     /// The search the current page sees: the input without the module
@@ -897,7 +912,15 @@ impl Launcher {
         let action = self
             .current_actions()
             .and_then(|actions| actions.iter().find(|a| a.matches(keystroke)))
-            .cloned();
+            .cloned()
+            .or_else(|| {
+                let layout = cx.keyboard_layout().name();
+                let click = self.shown_widgets()?.shortcut(keystroke, layout)?;
+                Some(Action::new("Click", move |_, _| {
+                    click();
+                    Outcome::Stay
+                }))
+            });
         match action {
             Some(action) => {
                 self.run(&action, window, cx);
@@ -916,7 +939,7 @@ impl Launcher {
 
     fn home_content(&mut self, query: &str, cx: &mut Context<Self>) -> Content {
         self.home_groups.clear();
-        let list = List::new().placeholder(PLACEHOLDER);
+        let mut list = List::new().placeholder(PLACEHOLDER);
         let all = 0..self.metas.len();
         if query.is_empty() && self.modules_first {
             return list.unit("module").section(self.module_section(all));
@@ -927,14 +950,10 @@ impl Launcher {
             if let Some(ix) = self.metas.iter().position(|meta| meta.id == apps) {
                 self.ensure_module(ix, cx);
                 self.home_groups.push(ix);
+                let recent = apps::recent_items(apps::RECENT, cx);
+                list = list.section(Section::new("Recent").exact().items(recent));
             }
-            let recent = Section::new("Recent")
-                .exact()
-                .items(apps::recent_items(apps::RECENT, cx));
-            return list
-                .unit("item")
-                .section(recent)
-                .section(self.module_section(all));
+            return list.unit("item").section(self.module_section(all));
         }
         let waiting = route::waiting(query, &self.metas);
         if !waiting.is_empty() {
@@ -1228,7 +1247,9 @@ impl Launcher {
     }
 
     fn render_inspector(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let mut inspector = self.inspector(cx);
+        let mut inspector = self
+            .inspector(cx)
+            .under_widgets(self.shown_widgets().is_some());
         let this = cx.entity().downgrade();
         let menu = self.menu.as_ref().map(|menu| {
             let actions = self.menu_actions(cx);
@@ -1386,10 +1407,18 @@ impl Render for Launcher {
             self.cascade_since = Some(Instant::now());
         }
 
+        if self.at_cards()
+            && let Some(widgets) = &mut self.widgets
+        {
+            widgets.start(cx);
+        }
+
         let trailing = self.render_trailing(cx);
         let index = self.render_index(cx);
         let inspector = self.render_inspector(window, cx);
         let act = self.render_act(cx);
+        let keys = window.modifiers().control;
+        let widgets = self.shown_widgets().map(|widgets| widgets.row(keys, cx));
 
         div()
             .id("launcher")
@@ -1398,6 +1427,9 @@ impl Render for Launcher {
             .capture_key_up(cx.listener(|this, event: &KeyUpEvent, _, _| {
                 this.presses.key_up(&event.keystroke.key);
             }))
+            .when(widgets.is_some(), |el| {
+                el.on_modifiers_changed(cx.listener(|_, _, _, cx| cx.notify()))
+            })
             // A pointer that rests reports a move too, at the place where it is.
             .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
                 let last = this.pointer.replace(event.position);
@@ -1447,7 +1479,8 @@ impl Render for Launcher {
                     .trailing(trailing)
                     .index(index)
                     .inspector(inspector)
-                    .act(act),
+                    .act(act)
+                    .when_some(widgets, LauncherFrame::widgets),
             )
     }
 }

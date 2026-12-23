@@ -23,8 +23,8 @@ pub use theme::{
     TextTokens, Theme, ThemeColors, ThemeColorsRefinement, ThemeScheme, Thresholds, Token, Tokens,
     TokensPartial, TransitionTokens, WallpaperPalettes, Weight, WeightTokens, border_width,
     builtin_schemes, composite, contrast_ratio, contrast_violations, dimension, dimension_opt,
-    edge_alpha, edge_shadow, glow_shadow, grid, inset_radius, nested_radius, popover_shadow,
-    profiles, radius_px, radius_scale, state_backgrounds, tokens,
+    edge_alpha, edge_shadow, glow_shadow, grid, inset_radius, nested_radius, parse_color,
+    popover_shadow, profiles, radius_px, radius_scale, state_backgrounds, tokens,
 };
 pub use thumbnail::{Thumbnail, ThumbnailCache, ThumbnailKey};
 pub use traits::*;

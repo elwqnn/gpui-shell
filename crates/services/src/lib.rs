@@ -35,6 +35,7 @@ pub mod tray;
 pub mod upower;
 pub mod wallpaper;
 pub mod watcher;
+pub mod widgets;
 
 pub use applications::{Application, ApplicationsService, Target};
 pub use audio::{AudioCommand, AudioData, AudioDevice, AudioSubscriber};
@@ -81,3 +82,4 @@ pub use upower::{
 };
 pub use wallpaper::{WallpaperCommand, WallpaperData, WallpaperEngine, WallpaperSubscriber};
 pub use watcher::FileWatcher;
+pub use widgets::{WidgetsCommand, WidgetsState, WidgetsSubscriber};

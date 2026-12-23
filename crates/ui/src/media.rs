@@ -13,7 +13,7 @@ pub fn image_source(source: &str) -> ImageSource {
     expand_home(source).into()
 }
 
-pub(crate) fn is_http(source: &str) -> bool {
+pub fn is_http(source: &str) -> bool {
     source.starts_with("http://") || source.starts_with("https://")
 }
 

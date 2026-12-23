@@ -116,6 +116,7 @@ pub struct Inspector<A = ()> {
     pub subtitle: Option<SharedString>,
     pub facts: Vec<Fact>,
     pub related: Vec<Related<A>>,
+    widgets: bool,
 }
 
 impl<A> Inspector<A> {
@@ -127,6 +128,7 @@ impl<A> Inspector<A> {
             subtitle: None,
             facts: Vec::new(),
             related: Vec::new(),
+            widgets: false,
         }
     }
 
@@ -160,6 +162,12 @@ impl<A> Inspector<A> {
         self
     }
 
+    /// Whether the widget row takes a part of its height.
+    pub fn under_widgets(mut self, widgets: bool) -> Self {
+        self.widgets = widgets;
+        self
+    }
+
     fn below_title(&self) -> f32 {
         let hero = if self.hero.is_some() {
             (dimension(|s| s.launcher_hero_height) + gap()).as_f32()
@@ -176,7 +184,12 @@ impl<A> Inspector<A> {
             - dimension(|s| s.launcher_query_height)
             - dimension(|s| s.launcher_act_height)
             - border_width() * 4.
-            - Spacing::XLarge.pixels() * 2.;
+            - Spacing::XLarge.pixels() * 2.
+            - if self.widgets {
+                dimension(|s| s.launcher_widgets_height)
+            } else {
+                Pixels::ZERO
+            };
         ((room - title).as_f32() - hero).max(0.)
     }
 
@@ -499,5 +512,18 @@ mod tests {
             .facts((0..5).map(|ix| Fact::new(format!("Fact {ix}"), "value")))
             .related(Related::new("Profiles").rows((0..6).map(|_| row())));
         assert_eq!(inspector.related_shown(), vec![6]);
+    }
+
+    #[test]
+    fn the_widget_row_leaves_room_for_fewer_related_rows() {
+        let inspector = Inspector::<()>::new("Ghostty")
+            .hero(Hero::custom(|_, _| div().into_any_element()))
+            .related(Related::new("Windows").rows((0..20).map(|_| RelatedRow::new("Window"))));
+        let above = inspector.clone().below_title();
+        let under = inspector.under_widgets(true);
+        assert_eq!(
+            gpui::px(above - under.below_title()),
+            dimension(|s| s.launcher_widgets_height)
+        );
     }
 }

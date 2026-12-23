@@ -1,5 +1,6 @@
 //! Launcher extensions, schema 1: a folder with a manifest and a program that
-//! prints rows as JSON. Both are untrusted, so one bad value refuses it all.
+//! prints rows as JSON, a widget, or both. The manifest and the rows are
+//! untrusted, so one bad value refuses it all.
 
 use std::collections::HashSet;
 use std::fs::{self, File};
@@ -41,8 +42,12 @@ pub struct Extension {
 #[serde(deny_unknown_fields)]
 pub struct Manifest {
     pub name: String,
+    #[serde(default)]
     exec: String,
+    /// Empty without a [list](Self::has_list).
+    #[serde(default)]
     pub prefix: String,
+    widget: Option<String>,
     #[serde(default)]
     pub icon: String,
     /// Seconds that a list stays fresh.
@@ -53,6 +58,20 @@ pub struct Manifest {
     dir: PathBuf,
     #[serde(skip)]
     program: PathBuf,
+    #[serde(skip)]
+    widget_file: Option<PathBuf>,
+}
+
+impl Manifest {
+    /// False for an extension that is only a widget.
+    pub fn has_list(&self) -> bool {
+        !self.exec.is_empty()
+    }
+
+    /// The `.svelte` file, with its links resolved.
+    pub fn widget(&self) -> Option<&Path> {
+        self.widget_file.as_deref()
+    }
 }
 
 #[derive(Deserialize)]
@@ -172,7 +191,7 @@ fn run_effect(argv: Vec<String>) -> Result<Effect, String> {
 }
 
 /// `text` on one line, cut.
-fn shown(text: &str, chars: usize) -> String {
+pub(crate) fn shown(text: &str, chars: usize) -> String {
     text.chars().take(chars).filter_map(visible).collect()
 }
 
@@ -231,6 +250,9 @@ pub fn scan(root: &Path, native: &[&str]) -> Vec<Extension> {
     let mut taken: Vec<String> = Vec::new();
     let extensions = folders.into_iter().map(|(name, path)| {
         let manifest = load(&name, &path).and_then(|manifest| {
+            if !manifest.has_list() {
+                return Ok(manifest);
+            }
             let taken_now: Vec<&str> = taken.iter().map(String::as_str).collect();
             match prefix_clash(&manifest.prefix, native, &taken_now) {
                 Some(clash) => Err(clash),
@@ -266,21 +288,31 @@ fn load(name: &str, folder: &Path) -> Result<Manifest, String> {
     let text = read().map_err(|err: std::io::Error| format!("{MANIFEST}: {err}"))?;
     let mut manifest = parse_manifest(&text).map_err(|err| format!("{MANIFEST}: {err}"))?;
 
-    let exec = &manifest.exec;
     let resolve = |path: &Path| {
         path.canonicalize()
             .map_err(|err| format!("{}: {err}", path.display()))
     };
     let dir = resolve(folder)?;
-    let program = resolve(&dir.join(exec))?;
-    if !program.starts_with(&dir) {
-        return Err(format!("{exec} is a link out of the folder"));
+    let file = |name: &str, bits: u32, what: &str| {
+        let path = resolve(&dir.join(name))?;
+        if !path.starts_with(&dir) {
+            return Err(format!("{name} is a link out of the folder"));
+        }
+        let fits = |meta: fs::Metadata| {
+            meta.is_file() && (bits == 0 || meta.permissions().mode() & bits != 0)
+        };
+        if !fs::metadata(&path).is_ok_and(fits) {
+            return Err(format!("{name} is not {what}"));
+        }
+        Ok(path)
+    };
+    if manifest.has_list() {
+        manifest.program = file(&manifest.exec, 0o111, "an executable file")?;
     }
-    let runs = |meta: fs::Metadata| meta.is_file() && meta.permissions().mode() & 0o111 != 0;
-    if !fs::metadata(&program).is_ok_and(runs) {
-        return Err(format!("{exec} is not an executable file"));
+    if let Some(widget) = &manifest.widget {
+        manifest.widget_file = Some(file(widget, 0, "a file")?);
     }
-    (manifest.dir, manifest.program) = (dir, program);
+    manifest.dir = dir;
     Ok(manifest)
 }
 
@@ -304,6 +336,9 @@ fn parse_manifest(text: &str) -> Result<Manifest, String> {
         Some(_) => return Err(format!("The only `schema` is {SCHEMA}")),
         None => return Err(format!("`schema = {SCHEMA}` is missing")),
     }
+    // Without `widget`, a missing key fails its own rule below.
+    let has = |key| table.contains_key(key);
+    let only_widget = has("widget") && !has("exec") && !has("prefix");
     let mut manifest: Manifest = table
         .try_into()
         .map_err(|err: toml::de::Error| err.message().to_string())?;
@@ -312,8 +347,15 @@ fn parse_manifest(text: &str) -> Result<Manifest, String> {
     if !(1..=MAX_NAME).contains(&manifest.name.chars().count()) {
         return Err(format!("`name` takes 1 to {MAX_NAME} characters"));
     }
-    let mut parts = Path::new(&manifest.exec).components().peekable();
-    if parts.peek().is_none() || !parts.all(|part| matches!(part, Component::Normal(_))) {
+    if let Some(widget) = &manifest.widget
+        && (!is_inside(widget) || Path::new(widget).extension() != Some("svelte".as_ref()))
+    {
+        return Err("`widget` takes the path of a .svelte file inside the folder".into());
+    }
+    if only_widget {
+        return Ok(manifest);
+    }
+    if !is_inside(&manifest.exec) {
         return Err("`exec` takes a path inside the folder".into());
     }
     let prefix = manifest.prefix.strip_prefix(';').unwrap_or_default();
@@ -321,6 +363,11 @@ fn parse_manifest(text: &str) -> Result<Manifest, String> {
         return Err("`prefix` takes a ; then 1 to 16 of a-z, 0-9 and -".into());
     }
     Ok(manifest)
+}
+
+fn is_inside(path: &str) -> bool {
+    let mut parts = Path::new(path).components().peekable();
+    parts.peek().is_some() && parts.all(|part| matches!(part, Component::Normal(_)))
 }
 
 /// Why an extension cannot have `prefix`: it is taken, or a native prefix that
@@ -465,6 +512,14 @@ mod tests {
             ("schema = 1", "schema = 1\nalias = ';t'"),
             ("schema = 1", "schema = 1\nrefresh = -1"),
             ("name = 'Test'", ""),
+            ("exec = 'run'", ""),
+            ("prefix = ';test'", ""),
+            ("exec = 'run'", "widget = 'W.svelte'"),
+            ("prefix = ';test'", "widget = 'W.svelte'"),
+            ("schema = 1", "schema = 1\nwidget = ''"),
+            ("schema = 1", "schema = 1\nwidget = 'W.js'"),
+            ("schema = 1", "schema = 1\nwidget = '../W.svelte'"),
+            ("schema = 1", "schema = 1\nwidget = '/W.svelte'"),
             ("'Test'", "' '"),
             ("'Test'", &format!("'{long}'")),
             ("'run'", "''"),
@@ -653,6 +708,46 @@ mod tests {
             assert!(text.starts_with(start), "{id}: {text}");
         }
         assert!(scan(&root.join("none"), &[]).is_empty());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_widget_needs_no_list_but_a_file_of_its_folder() {
+        let root = scratch("widget");
+        let only_widget = "schema = 1\nname = 'Test'\nwidget = 'W.svelte'";
+        let both = format!("{GOOD}\nwidget = 'W.svelte'");
+        let extension = |id: &str, manifest: &str| {
+            let dir = extension(&root, id, manifest, "");
+            fs::write(dir.join("W.svelte"), "").unwrap();
+            dir
+        };
+        let a = extension("a", only_widget);
+        extension("b", only_widget);
+        extension("both", &both);
+        let gone = extension("gone", only_widget);
+        fs::remove_file(gone.join("W.svelte")).unwrap();
+        let out = extension("out", only_widget);
+        fs::remove_file(out.join("W.svelte")).unwrap();
+        symlink(a.join("W.svelte"), out.join("W.svelte")).unwrap();
+        let folder = extension("folder", only_widget);
+        fs::remove_file(folder.join("W.svelte")).unwrap();
+        fs::create_dir(folder.join("W.svelte")).unwrap();
+
+        let found = scan(&root, &[]);
+        let manifests: Vec<_> = found.iter().map(|e| e.manifest.as_ref()).collect();
+        let [a_only, b_only, with_list, folder, gone, out] = manifests[..] else {
+            panic!("{found:?}");
+        };
+        for only in [a_only, b_only] {
+            assert!(!only.unwrap().has_list());
+        }
+        assert!(with_list.unwrap().has_list());
+        let file = a.canonicalize().unwrap().join("W.svelte");
+        assert_eq!(a_only.unwrap().widget(), Some(&*file));
+        assert!(with_list.unwrap().widget().is_some());
+        assert_eq!(folder.unwrap_err(), "W.svelte is not a file");
+        assert!(gone.unwrap_err().contains("No such file"));
+        assert_eq!(out.unwrap_err(), "W.svelte is a link out of the folder");
         fs::remove_dir_all(root).unwrap();
     }
 

@@ -534,6 +534,11 @@ pub static STORIES: &[StoryEntry] = &[
         category: StoryCategory::Launcher,
         build: stories::launcher_states::qr_link,
     },
+    StoryEntry {
+        name: "Launcher · 23 Widgets",
+        category: StoryCategory::Launcher,
+        build: stories::launcher_states::widgets,
+    },
     // Bar
     StoryEntry {
         name: "Bar · Top · default",

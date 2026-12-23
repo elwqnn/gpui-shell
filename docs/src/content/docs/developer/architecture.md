@@ -52,7 +52,8 @@ Every service works the same way (the strip at the bottom of the diagram):
   `off` (`[services]` in config), and the `;svc` launcher module controls them
   at runtime. What a service holds for its state lives in a task of the run,
   so a stop releases it: `session` holds the night light child and the logind
-  inhibitor this way (`hold` in `services/src/session/mod.rs`).
+  inhibitor this way (`hold` in `services/src/session/mod.rs`), and `widgets`
+  its node child (`process::host`).
 
 The compositor is the exception: it connects at startup, can't be stopped,
 and picks its backend (Hyprland, Niri or Mango) at runtime.
@@ -150,6 +151,15 @@ each open: `services::extensions` (`services/src/extensions.rs`) reads the
 folders and checks what their programs print, `launcher/modules/extension`
 shows it. Rule: a manifest and an output are untrusted; one bad value refuses
 the whole list, and nothing from it goes to the log.
+
+An extension can also have a widget, a Svelte card. `services::widgets`
+(`services/src/widgets/`) runs one node process for all cards, from the
+first home of an open launcher to 5 seconds after it closes. `host.mjs` mounts
+the cards and prints batches of element operations. The service builds a tree of
+plain `Element`s from them, and the app draws it. Rule: the output is untrusted,
+so a bad operation is skipped and the lines, the elements and the depth have
+limits.
+The stderr of the process goes to `host.log` in the cache folder.
 
 ### Setting
 

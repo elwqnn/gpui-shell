@@ -44,10 +44,11 @@ refresh = 60
 | --- | --- | --- |
 | `schema` | yes | `1` |
 | `name` | yes | 1 to 40 characters |
-| `exec` | yes | The path of an executable file inside the folder, with no `..`. It cannot be a link to a file outside the folder |
-| `prefix` | yes | `;` and then 1 to 16 of `a-z`, `0-9` and `-` |
+| `exec` | yes, without `widget` | The path of an executable file inside the folder, with no `..`. It cannot be a link to a file outside the folder |
+| `prefix` | yes, without `widget` | `;` and then 1 to 16 of `a-z`, `0-9` and `-` |
 | `icon` | no | The name of an [icon of the shell](https://github.com/andre-brandao/gpui-shell/tree/main/crates/assets/icons), without `.svg`. The default is `layers` |
 | `refresh` | no | The seconds that a list stays fresh. The default is `0`: the program runs each time you open the launcher and enter the module |
+| `widget` | no | The path of a `.svelte` file inside the folder, with the same rules as `exec`. It adds a [card](/gpui-shell/reference/widgets/) to the home of the launcher, and does not need to be executable. With it, you can leave out `exec` and `prefix`, but not only one of them |
 
 The shell refuses a prefix in two cases:
 

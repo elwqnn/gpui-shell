@@ -19,7 +19,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use super::contrast::linear;
 
 /// Parse a CSS color string into an [`Hsla`].
-pub(crate) fn parse(input: &str) -> Result<Hsla, String> {
+pub fn parse(input: &str) -> Result<Hsla, String> {
     let s = input.trim();
     if let Some(rest) = s.strip_prefix('#') {
         return parse_hex(rest);

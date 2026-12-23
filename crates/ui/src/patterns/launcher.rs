@@ -1,5 +1,6 @@
 mod hero;
 mod inspector;
+mod widgets;
 
 use crate::patterns::surface::well;
 use crate::theme::{IconFill, border_width, dimension, inset_radius};
@@ -14,6 +15,7 @@ use gpui::{
 
 pub use hero::{Hero, MediaControls, theme_thumbnail};
 pub use inspector::{Fact, Inspector, MenuEntry, MenuView, Related, RelatedRow, render_inspector};
+pub use widgets::{WIDGET_CARDS, WidgetCard, WidgetKey, widget_row};
 
 use super::PanelSurface;
 use crate::traits::{Handler, UsizeHandler};
@@ -851,6 +853,7 @@ pub struct LauncherFrame {
     scope: ScopeChip,
     query: AnyElement,
     trailing: Option<AnyElement>,
+    widgets: Option<AnyElement>,
     index: Option<AnyElement>,
     inspector: Option<AnyElement>,
     act: Option<ActionBar>,
@@ -862,6 +865,7 @@ impl LauncherFrame {
             scope,
             query: query.into_any_element(),
             trailing: None,
+            widgets: None,
             index: None,
             inspector: None,
             act: None,
@@ -870,6 +874,13 @@ impl LauncherFrame {
 
     pub fn trailing(mut self, trailing: impl IntoElement) -> Self {
         self.trailing = Some(trailing.into_any_element());
+        self
+    }
+
+    /// A row between the query and the body, see [`widget_row`]. It takes room from
+    /// the inspector: set [`Inspector::under_widgets`] too.
+    pub fn widgets(mut self, widgets: impl IntoElement) -> Self {
+        self.widgets = Some(widgets.into_any_element());
         self
     }
 
@@ -893,6 +904,14 @@ impl RenderOnce for LauncherFrame {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let colors = cx.theme().colors();
         let border = colors.border;
+        let row = |height: Pixels| {
+            query_rule(div(), cx)
+                .w_full()
+                .h(height)
+                .flex_none()
+                .pl(Spacing::Large.pixels())
+                .pr(Spacing::XLarge.pixels())
+        };
 
         div()
             .size_full()
@@ -902,16 +921,10 @@ impl RenderOnce for LauncherFrame {
             .panel_surface_for(Surface::Launcher, cx)
             .text_color(colors.text)
             .child(
-                div()
-                    .w_full()
-                    .h(dimension(|s| s.launcher_query_height))
-                    .flex_none()
+                row(dimension(|s| s.launcher_query_height))
                     .flex()
                     .items_center()
                     .gap(Spacing::Large.pixels())
-                    .pl(Spacing::Large.pixels())
-                    .pr(Spacing::XLarge.pixels())
-                    .map(|row| query_rule(row, cx))
                     .child(self.scope)
                     .child(
                         div()
@@ -924,6 +937,12 @@ impl RenderOnce for LauncherFrame {
                     )
                     .children(self.trailing),
             )
+            .children(self.widgets.map(|widgets| {
+                row(dimension(|s| s.launcher_widgets_height))
+                    .debug_selector(|| "launcher-widgets".into())
+                    .p(Spacing::Large.pixels())
+                    .child(widgets)
+            }))
             .child(
                 div()
                     .w_full()

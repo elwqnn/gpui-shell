@@ -1,0 +1,4 @@
+schema = 1
+name = "Timer"
+icon = "timer"
+widget = "Widget.svelte"

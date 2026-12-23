@@ -1,0 +1,4 @@
+schema = 1
+name = "Now Playing"
+icon = "music"
+widget = "Widget.svelte"

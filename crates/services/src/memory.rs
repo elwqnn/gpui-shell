@@ -70,6 +70,12 @@ impl<A: HeapSize, B: HeapSize> HeapSize for (A, B) {
     }
 }
 
+impl<T: HeapSize> HeapSize for Box<T> {
+    fn heap_size(&self) -> usize {
+        size_of::<T>() + T::heap_size(self)
+    }
+}
+
 /// Counted in full: the service is what keeps it alive.
 impl<T: HeapSize> HeapSize for Arc<T> {
     fn heap_size(&self) -> usize {
