@@ -664,15 +664,15 @@ mod tests {
         fs::remove_dir_all(root).unwrap();
     }
 
-    /// Runs the shipped example on a fake home, where `python3` and `git` are.
+    /// Runs the shipped example on a fake home, where `python3` is.
     #[tokio::test]
     async fn the_example_lists_the_repositories_of_a_tree() {
-        let has = |program| Command::new(program).arg("--version").output().is_ok();
-        if !has("python3") || !has("git") {
+        let python = Command::new("python3").arg("--version").output();
+        if python.is_err() {
             return;
         }
         let root = scratch("example");
-        // The limit is for a HEAD with no end.
+        // The limit is for a file with no end.
         let run = format!(r#"HOME="$PWD/home" exec '{EXAMPLE}/projects.py'"#);
         let script = format!("ulimit -v 4000000\n{run}");
         let code = extension(&root, "test", GOOD, &script).join("home/code");
@@ -710,11 +710,20 @@ mod tests {
             repository(name, main, "https://git.example/o/endless");
             fs::remove_file(code.join(name).join(".git/HEAD")).unwrap();
         }
-        let pipe = Command::new("mkfifo")
-            .arg(code.join("pipe/.git/HEAD"))
-            .status();
-        assert!(pipe.unwrap().success());
+        for name in ["main", "common", "config", "long"] {
+            repository(&format!("git/{name}"), main, "https://git.example/o/git");
+        }
+        fs::create_dir(code.join("git/main/.git/refs/heads")).unwrap();
+        for link in ["main/.git/refs/heads/main", "common/.git/commondir"] {
+            symlink("/dev/zero", code.join("git").join(link)).unwrap();
+        }
         symlink("/dev/zero", code.join("zero/.git/HEAD")).unwrap();
+        fs::remove_file(code.join("git/config/.git/config")).unwrap();
+        for path in ["pipe/.git/HEAD", "git/config/.git/config"] {
+            let pipe = Command::new("mkfifo").arg(code.join(path)).status();
+            assert!(pipe.unwrap().success());
+        }
+        repository("git/long", main, &format!("{}:o", "a.".repeat(30_000)));
         let locked = code.join("locked");
         fs::create_dir(&locked).unwrap();
         let lock = |mode| fs::set_permissions(&locked, fs::Permissions::from_mode(mode)).unwrap();
@@ -730,6 +739,10 @@ mod tests {
         let expected = [
             ("a/b/two", "two", "01234567"),
             ("a/one", "one", "main"),
+            ("git/common", "common", "main"),
+            ("git/config", "config", "main"),
+            ("git/long", "long", "main"),
+            ("git/main", "main", "main"),
             ("pipe", "pipe", ""),
             ("three", "three", "fix/it"),
             ("web", "web", "main"),
@@ -741,10 +754,14 @@ mod tests {
         let links = [
             None,
             open("https://git.example/owner/one"),
+            open("https://git.example/o/git"),
             None,
+            None,
+            open("https://git.example/o/git"),
+            open("https://git.example/o/endless"),
             open("https://git.example/o/three"),
             open("http://git.example:3000/o/web"),
-            None,
+            open("https://git.example/o/endless"),
         ];
         assert_eq!(rows.iter().map(link).collect::<Vec<_>>(), links);
         for path in ["a/one", "three"] {
