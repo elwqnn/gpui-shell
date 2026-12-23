@@ -1,5 +1,15 @@
 //! Command-line argument parsing for GPUi Shell.
 
+const USAGE: &str = "\
+Usage: gpuishell [OPTIONS]
+
+With no option, start the shell.
+
+  -i, --input <TEXT>    Open the launcher with this text
+      --toggle <NAME>   Open or close a panel of the running shell
+      --validate        Check the config files, then exit
+  -h, --help            Show this text";
+
 /// Command-line arguments.
 pub struct Args {
     /// Optional input to prefill in the launcher.
@@ -41,9 +51,15 @@ impl Args {
             } else if args[i] == services::capture::QR_WORKER_ARG {
                 let done = services::capture::qr_worker();
                 std::process::exit(if done.is_ok() { 0 } else { 1 });
-            } else {
-                validate |= args[i] == "--validate";
+            } else if args[i] == "--validate" {
+                validate = true;
                 i += 1;
+            } else if args[i] == "--help" || args[i] == "-h" {
+                println!("{USAGE}");
+                std::process::exit(0);
+            } else {
+                eprintln!("Error: unknown option {:?}\n\n{USAGE}", args[i]);
+                std::process::exit(1);
             }
         }
 
