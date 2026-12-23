@@ -1483,7 +1483,6 @@ impl Global for OpenedOver {}
 /// The window the launcher opened over, also under a panel: with either open,
 /// the compositor reports no focused window. It stays set after a close, so an
 /// action can still reach the window.
-#[allow(dead_code, reason = "the clipboard paste and the pass module read it")]
 pub fn opened_over(cx: &App) -> Option<&services::Window> {
     cx.try_global::<OpenedOver>()?.0.as_ref()
 }
