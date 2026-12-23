@@ -34,6 +34,7 @@ const PREVIEW_CLIPS: usize = 3;
 /// How often, and how many times, a closed launcher looks for its window.
 const REFOCUS_POLL_MS: u64 = 25;
 const REFOCUS_POLLS: u32 = 20;
+pub(crate) const NOT_PASTED: &str = "Copied, but not pasted";
 const WTYPE_SECS: u64 = 5;
 const WTYPE_MAX_BYTES: usize = 4096;
 // The first `-` waits for the end of stdin, see `type_into`.
@@ -341,13 +342,12 @@ fn paste_action(id: u64) -> Action {
                 );
             }
             if let Some(target) = target {
-                let keys = paste_keys(AppState::applications(cx).all(), &target.app_id);
-                let typing = type_into(target, keys, Vec::new(), cx);
-                spawn_latest(cx, &Latest::new(), typing, |typed, cx| {
+                let pasting = paste_into(target, cx);
+                spawn_latest(cx, &Latest::new(), pasting, |typed, cx| {
                     if let Typed::Failed(reason) = typed {
                         AppState::notification(cx).post_local(
                             LocalSlot::ActionFailed,
-                            "Copied, but not pasted".into(),
+                            NOT_PASTED.into(),
                             reason,
                         );
                     }
@@ -357,6 +357,12 @@ fn paste_action(id: u64) -> Action {
         Outcome::Close
     })
     .icon(IconName::Clipboard)
+}
+
+/// [`type_into`] with the keys that paste the clipboard in `target`.
+pub(crate) fn paste_into(target: Window, cx: &mut App) -> impl Future<Output = Typed> + use<> {
+    let keys = paste_keys(AppState::applications(cx).all(), &target.app_id);
+    type_into(target, keys, Vec::new(), cx)
 }
 
 fn paste_keys(apps: &[Application], app_id: &str) -> &'static [&'static str] {

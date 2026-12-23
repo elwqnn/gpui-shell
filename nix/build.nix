@@ -8,6 +8,7 @@
   grim,
   makeWrapper,
   matugen,
+  pass,
   slurp,
   util-linux,
   wl-clipboard,
@@ -156,11 +157,12 @@ craneLib.buildPackage (
     # Wallpaper theming shells out to matugen, clipboard history to
     # wl-clipboard and wtype, screen capture to grim and slurp and the night
     # light to setpriv of util-linux; the installed shell runs outside the dev
-    # shell, so put them on PATH. Not in commonArgs: the deps-only build has no
+    # shell, so put them on PATH. The pass of the user wins over ours. Not in commonArgs: the deps-only build has no
     # binary to wrap.
     postInstall = ''
       wrapProgram $out/bin/${pname} \
-        --prefix PATH : ${lib.makeBinPath [ grim matugen slurp util-linux wl-clipboard wtype ]}
+        --prefix PATH : ${lib.makeBinPath [ grim matugen slurp util-linux wl-clipboard wtype ]} \
+        --suffix PATH : ${lib.makeBinPath [ pass ]}
     '';
 
     meta = {
