@@ -15,6 +15,10 @@
 1 crates/app/src/frame.rs
 # socket timeouts and poll interval, not design
 3 crates/app/src/ipc/service.rs
+# the time an action waits for its confirmation, not motion
+1 crates/app/src/launcher/action.rs
+# the wait for the compositor to unmap the launcher, not motion
+1 crates/app/src/launcher/mod.rs
 # the wait until the compositor has faded the launcher out, not motion
 1 crates/app/src/launcher/modules/capture/mod.rs
 # one day, for the "yesterday" label

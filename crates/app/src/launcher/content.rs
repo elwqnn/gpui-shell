@@ -182,6 +182,9 @@ pub struct Section {
     pub(super) limit: Option<usize>,
     /// Shown as given, never ranked or filtered.
     pub(super) exact: bool,
+    /// Its titles are copied text, where any word can be, so it ranks as low
+    /// as a description.
+    pub(super) text: bool,
     /// Rows from this index on show only when no section above has a row.
     pub(super) alone_from: Option<usize>,
 }
@@ -201,12 +204,18 @@ impl Section {
             items: Rc::default(),
             limit: None,
             exact: false,
+            text: false,
             alone_from: None,
         }
     }
 
     pub fn exact(mut self) -> Self {
         self.exact = true;
+        self
+    }
+
+    pub fn text(mut self) -> Self {
+        self.text = true;
         self
     }
 
@@ -245,6 +254,8 @@ pub struct Item {
     pub icon: Lead,
     /// Searched by the matcher but never shown.
     pub keywords: Option<SharedString>,
+    /// Added to the score of a match.
+    pub(super) bonus: u32,
     pub meta: Meta,
     pub actions: ActionPanel,
     inspect: Option<Inspect>,
@@ -258,6 +269,7 @@ impl Item {
             subtitle: None,
             icon: Lead::None,
             keywords: None,
+            bonus: 0,
             meta: Meta::default(),
             actions: ActionPanel::default(),
             inspect: None,
@@ -293,6 +305,11 @@ impl Item {
 
     pub fn keywords(mut self, keywords: impl Into<SharedString>) -> Self {
         self.keywords = Some(keywords.into());
+        self
+    }
+
+    pub fn bonus(mut self, bonus: u32) -> Self {
+        self.bonus = bonus;
         self
     }
 

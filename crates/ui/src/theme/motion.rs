@@ -6,10 +6,10 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use gpui::{
-    Animation, AnimationElement, AnimationExt, App, Div, Element, ElementId, Hsla, Interpolate,
-    IntoElement, Pixels, Point, Rgba, SpringAnimation, SpringAnimationElement, SpringConfig,
-    SpringPlayback, SpringState, SpringTarget, Stateful, StatefulInteractiveElement, Styled,
-    Window, ease_out_quint,
+    Animation, AnimationElement, AnimationExt, App, Div, Element, ElementId, Global, Hsla,
+    Interpolate, IntoElement, Pixels, Point, Rgba, SpringAnimation, SpringAnimationElement,
+    SpringConfig, SpringPlayback, SpringState, SpringTarget, Stateful, StatefulInteractiveElement,
+    Styled, Window, WindowId, ease_out_quint,
 };
 
 use super::tokens::{self, SpringTokens, Tokens, dimension};
@@ -339,6 +339,29 @@ pub(crate) fn hover_with(
     )
 }
 
+/// The window whose hover looks are held off.
+struct HoverHeld(WindowId);
+
+impl Global for HoverHeld {}
+
+/// Keep the hover looks of `window` off until [`release_hover`], for a window
+/// that opens under a resting pointer. Clicks still work.
+pub fn hold_hover(window: &Window, cx: &mut App) {
+    cx.set_global(HoverHeld(window.window_handle().window_id()));
+}
+
+pub fn release_hover(window: &mut Window, cx: &mut App) {
+    if hover_held(window, cx) {
+        cx.remove_global::<HoverHeld>();
+        window.refresh();
+    }
+}
+
+fn hover_held(window: &Window, cx: &App) -> bool {
+    cx.try_global::<HoverHeld>()
+        .is_some_and(|held| held.0 == window.window_handle().window_id())
+}
+
 /// Whether the pointer is over `id`, kept across frames, and the hover
 /// listener that keeps it: for a hover that animates a child, not its target.
 pub(crate) fn hover_state(
@@ -347,7 +370,7 @@ pub(crate) fn hover_state(
     cx: &mut App,
 ) -> (bool, impl Fn(&bool, &mut Window, &mut App) + 'static) {
     let state = window.use_keyed_state((id.clone(), "hovered"), cx, |_, _| false);
-    let hovered = *state.read(cx);
+    let hovered = *state.read(cx) && !hover_held(window, cx);
     let track = move |hovered: &bool, _: &mut Window, cx: &mut App| {
         state.update(cx, |state, cx| {
             if *state != *hovered {

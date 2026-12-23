@@ -440,6 +440,7 @@ impl RenderOnce for MenuRow {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let look = RowLook {
             selected: self.selected,
+            instant: true,
             fill: cx.theme().colors().element_hover,
             interactive: !self.disabled,
             on_hover: None,
