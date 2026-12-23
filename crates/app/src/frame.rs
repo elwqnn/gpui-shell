@@ -69,7 +69,8 @@ impl Config {
     /// edge the bar does not already hold.
     pub fn dock_is_frame_side(&self) -> bool {
         let dock = &self.dock;
-        dock.style == DockStyle::Attached
+        dock.enabled
+            && dock.style == DockStyle::Attached
             && dock.stretch
             && dock.reserve_space
             && !(self.bar_is_frame_side() && dock.position == self.bar.position)
@@ -84,7 +85,7 @@ pub(crate) fn sides(config: &Config, half: impl Fn(bool) -> f32) -> FrameSides {
         .bar_is_frame_side()
         .then(|| (bar.position, px(bar.fit(half(bar.is_vertical())).1)));
     let dock_side = config.dock_is_frame_side().then(|| {
-        let depth = crate::dock::thickness(dock).min(half(dock.position.is_vertical()));
+        let depth = crate::dock::thickness(dock, 1).min(half(dock.position.is_vertical()));
         (dock.position, px(depth))
     });
     FrameSides::new(px(thickness(&half)), bar_side, dock_side)
@@ -317,7 +318,7 @@ mod tests {
         assert_eq!(sides.depths.top, px(36.));
         assert_eq!(
             sides.depths.bottom,
-            px(crate::dock::thickness(&config.dock))
+            px(crate::dock::thickness(&config.dock, 1))
         );
         assert_eq!((sides.depths.left, sides.depths.right), (px(6.), px(6.)));
         assert!(sides.outlined(config.bar.show_border));
@@ -327,7 +328,7 @@ mod tests {
             cutouts[0],
             Bounds::new(point(px(6.), px(0.)), Size::new(px(988.), px(36.)))
         );
-        let dock = px(crate::dock::thickness(&config.dock));
+        let dock = px(crate::dock::thickness(&config.dock, 1));
         assert_eq!(cutouts[1].origin, point(px(6.), px(600.) - dock));
         assert_eq!(cutouts[1].size, Size::new(px(988.), dock));
 
@@ -340,6 +341,19 @@ mod tests {
         // On a display too small for them, each side is as deep as its window.
         let small = super::sides(&config, |_| 4.);
         assert_eq!(small.depths, Edges::all(px(4.)));
+    }
+
+    /// Off, the dock leaves its edge to a band.
+    #[test]
+    fn a_disabled_dock_is_no_side_of_the_frame() {
+        let dock = DockConfig {
+            enabled: false,
+            ..taskbar()
+        };
+        let config = shell(BarConfig::default(), dock, frame());
+        assert_eq!(sides(&config, uncapped).dock, None);
+        let strips = Layout::new(&config).strips;
+        assert!(strips.contains(&(BarEdge::Bottom, 6.)), "{strips:?}");
     }
 
     /// A floating bar and a floating dock sit inside a frame with four bands.
