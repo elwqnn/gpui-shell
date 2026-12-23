@@ -11,8 +11,8 @@ use std::rc::Rc;
 use std::time::Instant;
 
 use gpui::{
-    AnimationExt as _, AnyElement, App, ClickEvent, Context, ElementId, Entity, EntityId,
-    FocusHandle, Focusable, Global, MouseButton, SharedString, Size, Subscription, Window, div,
+    AnyElement, App, ClickEvent, Context, Entity, EntityId, FocusHandle, Focusable, Global,
+    MouseButton, MouseMoveEvent, Pixels, Point, SharedString, Size, Subscription, Window, div,
     layer_shell::Anchor, point, prelude::*, px,
 };
 use ui::patterns::{
@@ -120,10 +120,11 @@ pub struct Launcher {
     cascade: usize,
     /// When the current body's rows first drew.
     cascade_since: Option<Instant>,
-    /// The inspected item and when the selection reached it.
-    inspected: (SharedString, Instant),
-    /// Off under key repeat, so a held arrow key does not keep it dim.
-    inspector_fade: bool,
+    /// The last place the pointer was seen while the shield is up.
+    pointer: Option<Point<Pixels>>,
+    /// Keeps the hover off the rows under a pointer that rests where the
+    /// launcher opened, so only the selected row looks selected.
+    shield: bool,
 }
 
 impl Launcher {
@@ -189,14 +190,8 @@ impl Launcher {
             cascade: 0,
             cascade_since: None,
             fit: Default::default(),
-            // Backdated, so the first item fades in.
-            inspected: (
-                SharedString::default(),
-                Instant::now()
-                    .checked_sub(motion::fast())
-                    .unwrap_or_else(Instant::now),
-            ),
-            inspector_fade: true,
+            pointer: None,
+            shield: true,
         };
         if let Some(start) = start {
             launcher.apply(start, cx);
@@ -1203,27 +1198,29 @@ impl Launcher {
                     .ok();
             }
         });
-        let panel = div().size_full().child(render_inspector(
-            &inspector,
-            menu,
-            Some(on_related),
-            window,
-            cx,
-        ));
-        if !self.inspector_fade {
-            return panel.into_any_element();
+        render_inspector(&inspector, menu, Some(on_related), window, cx)
+    }
+
+    fn lower_shield(&mut self, cx: &mut Context<Self>) {
+        if std::mem::take(&mut self.shield) {
+            cx.notify();
         }
-        // Keyed by the item, so a new selection fades in.
-        panel
-            .with_animation(
-                (
-                    ElementId::from("launcher-inspector"),
-                    self.inspected.0.clone(),
-                ),
-                motion::animation(motion::Transition::Fade, motion::fast(), motion::ease_out()),
-                |el, t| el.opacity(t),
-            )
-            .into_any_element()
+    }
+
+    fn render_shield(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        div()
+            .id("launcher-shield")
+            .absolute()
+            .inset_0()
+            .block_mouse_except_scroll()
+            // A pointer that enters reports a move at the place where it rests.
+            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {
+                let last = this.pointer.replace(event.position);
+                if last.is_some_and(|last| last != event.position) {
+                    this.lower_shield(cx);
+                }
+            }))
+            .on_any_mouse_down(cx.listener(|this, _, _, cx| this.lower_shield(cx)))
     }
 
     fn render_act(&self, cx: &mut Context<Self>) -> ActionBar {
@@ -1330,15 +1327,6 @@ impl Render for Launcher {
 
         let trailing = self.render_trailing(cx);
         let index = self.render_index(cx);
-        let key = self
-            .selected_item()
-            .map_or(SharedString::default(), |item| item.id.clone());
-        if key != self.inspected.0 {
-            let now = Instant::now();
-            // A change while the last fade still runs skips the next one.
-            self.inspector_fade = now - self.inspected.1 > motion::fast();
-            self.inspected = (key, now);
-        }
         let inspector = self.render_inspector(window, cx);
         let act = self.render_act(cx);
 
@@ -1346,6 +1334,8 @@ impl Render for Launcher {
             .id("launcher")
             .track_focus(&self.focus_handle)
             .key_context("Launcher")
+            // gpui itself drops the hover from a key press to the next move.
+            .capture_key_down(cx.listener(|this, _, _, cx| this.lower_shield(cx)))
             .on_action(cx.listener(|this, _: &Cancel, window, cx| this.cancel(window, cx)))
             .on_action(cx.listener(|this, _: &Confirm, window, cx| {
                 this.navigate(NavKey::Enter, window, cx);
@@ -1381,6 +1371,7 @@ impl Render for Launcher {
                     cx.stop_propagation();
                 }
             }))
+            .relative()
             .size_full()
             .child(
                 LauncherFrame::new(self.scope_chip(), self.input.clone())
@@ -1389,6 +1380,7 @@ impl Render for Launcher {
                     .inspector(inspector)
                     .act(act),
             )
+            .when(self.shield, |el| el.child(self.render_shield(cx)))
     }
 }
 

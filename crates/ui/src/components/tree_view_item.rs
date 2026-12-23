@@ -110,6 +110,7 @@ impl RenderOnce for TreeViewItem {
         let colors = cx.theme().colors();
         let look = RowLook {
             selected: self.selected,
+            instant: false,
             fill: colors.element_active.fade(Opacity::Muted),
             interactive: true,
             on_hover: None,
