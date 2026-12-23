@@ -2,6 +2,9 @@
 //!
 //! This module provides a configurable shell bar for any screen edge.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::Rc;
 use std::time::Duration;
 
 use futures::StreamExt;
@@ -17,7 +20,7 @@ use ui::patterns::bar::parts;
 use super::config::{BarItem, BarStyle};
 use super::modules::{self, BarCtx, Widget};
 use crate::config::{ActiveConfig, ConfigSignals};
-use crate::state::{AppState, watch};
+use crate::state::{AppState, display_id_for_window, monitor_for_display, watch};
 use crate::windows::{Placement, ShellWindows, SurfaceKind, edge_anchor};
 use ui::patterns::BarEdge;
 
@@ -189,16 +192,12 @@ const DISPLAY_SETTLE: Duration = Duration::from_millis(300);
 fn output_changes(cx: &mut App) -> Mutable<u32> {
     let outputs = Mutable::new(0);
     let counter = outputs.clone();
-    let mut settling = None;
-    cx.observe_displays(move |event, cx| {
-        if matches!(event, DisplayEvent::Changed { changes, .. } if !changes.contains(DisplayChanges::BOUNDS))
-        {
-            return;
-        }
+    let settling = RefCell::new(None);
+    let changed = Rc::new(move |cx: &mut App| {
         let compositor = AppState::compositor(cx).clone();
         let counter = counter.clone();
         // Dropping the last task cancels it.
-        drop(settling.replace(cx.spawn(async move |cx| {
+        settling.replace(Some(cx.spawn(async move |cx| {
             cx.background_executor().timer(DISPLAY_SETTLE).await;
             let refreshed = cx.background_spawn(async move { compositor.refresh() });
             if let Err(err) = refreshed.await {
@@ -206,9 +205,57 @@ fn output_changes(cx: &mut App) -> Mutable<u32> {
             }
             counter.replace_with(|count| *count + 1);
         })));
+    });
+
+    let display_changed = changed.clone();
+    cx.observe_displays(move |event, cx| {
+        if matches!(event, DisplayEvent::Changed { changes, .. } if !changes.contains(DisplayChanges::BOUNDS))
+        {
+            return;
+        }
+        display_changed(cx);
+    })
+    .detach();
+
+    // A display has an integer scale, so 1.25 to 1.5 is no display event: only the windows see it.
+    let asked = Rc::new(RefCell::new(HashMap::new()));
+    cx.observe_new::<Bar>(move |_, window, cx| {
+        let Some(window) = window else { return };
+        let Some(display_id) = display_id_for_window(window, cx) else {
+            return;
+        };
+        let state = AppState::compositor(cx).get();
+        let placed = monitor_for_display(Some(display_id), &state, cx).map_or(0., |m| m.scale);
+        let mut scale = window.scale_factor();
+        let (asked, changed) = (asked.clone(), changed.clone());
+        cx.observe_window_bounds(window, move |_, window, cx| {
+            let next = window.scale_factor();
+            if std::mem::replace(&mut scale, next) == next {
+                return;
+            }
+            let stale = stale_scale(
+                next,
+                placed,
+                asked.borrow_mut().entry(display_id).or_default(),
+            );
+            if stale {
+                changed(cx);
+            }
+        })
+        .detach();
     })
     .detach();
     outputs
+}
+
+/// Whether a bar placed at the scale `placed` (0: unknown) must reopen now
+/// that its window has the scale `window`. `asked` is the scale of the last
+/// yes: two scales that never agree cost one reload, not a loop.
+fn stale_scale(window: f32, placed: f32, asked: &mut Option<f32>) -> bool {
+    // Hyprland rounds to two decimals: 1.67 against 200/120.
+    let stale = placed > 0. && (window - placed).abs() > 0.01;
+    let last = std::mem::replace(asked, stale.then_some(window));
+    stale && last != Some(window)
 }
 
 /// Open the frame, bar and dock, and reopen them when their layout or the
@@ -289,4 +336,21 @@ fn open_frame_and_bar(cx: &mut App) -> Task<bool> {
     crate::frame::reopen(cx);
     let kind = SurfaceKind::BAR;
     ShellWindows::sync(cx, kind, kind.displays, placement, |_, cx| Bar::new(cx))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_new_scale_reopens_the_bar_once() {
+        let mut asked = None;
+        assert!(!stale_scale(1.25, 1.25, &mut asked), "startup");
+        assert!(stale_scale(1.5, 1.25, &mut asked));
+        assert!(!stale_scale(1.5, 1.25, &mut asked), "they never agree");
+        assert!(!stale_scale(1.25, 1.25, &mut asked), "back in time");
+        assert!(stale_scale(1.5, 1.25, &mut asked), "and away again");
+        assert!(!stale_scale(200. / 120., 1.67, &mut None));
+        assert!(!stale_scale(1.5, 0., &mut None), "unknown monitor");
+    }
 }
