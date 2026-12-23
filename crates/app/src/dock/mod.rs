@@ -544,6 +544,13 @@ impl Dock {
         .relative()
         .cursor_pointer()
         .child(ui::bounds_of(&bounds))
+        .child(crate::windows::tooltip_zone(
+            item.key.clone(),
+            cx.config().dock.position,
+            (item.name.clone().into(), None),
+            window,
+            cx,
+        ))
         .on_mouse_down(
             gpui::MouseButton::Left,
             cx.listener(move |this, _event, _window, cx| {

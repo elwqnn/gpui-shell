@@ -125,7 +125,8 @@ windows tile against, apps from the left, launcher first. The default is a
 floating card that fits its icons and hides when it is in the way.
 
 The dock draws a row on the edge side of each icon: a short pill for one
-window, segments for more, the focused window in the accent colour.
+window, segments for more, the focused window in the accent colour. Keep the
+pointer on an icon for half a second for the name of the app.
 
 A dock with no pinned app, no window and no launcher button draws nothing,
 takes no clicks and reserves no space. A taskbar that is a side of the

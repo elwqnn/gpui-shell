@@ -1,6 +1,7 @@
 //! System tray widget displaying StatusNotifierItem icons.
 
-use crate::windows::{PanelAnchor, PanelId, ShellWindows};
+use crate::config::ActiveConfig;
+use crate::windows::{PanelAnchor, PanelId, ShellWindows, tooltip_zone};
 use gpui::{
     AnyElement, App, ClickEvent, Context, ElementId, Hsla, Pixels, Point, Render, RenderImage,
     ScrollHandle, SharedString, Window, div, img, prelude::*, px,
@@ -185,9 +186,14 @@ impl Tray {
         icon_size: f32,
         item_size: f32,
         color: Hsla,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let aux_item = item.clone();
+        let id = ElementId::Name(format!("tray-item-{}", item.name).into());
+        let name = name(&item);
+        let edge = cx.config().bar.position;
+        let tooltip = tooltip_zone(id.clone(), edge, (name.clone(), None), window, cx);
 
         let pixmap = match &item.icon {
             Some(TrayIcon::Pixmap {
@@ -213,39 +219,37 @@ impl Tray {
         // the difference becomes the button's own padding.
         let padding_y = px(((item_size - icon_size) / 2.0).max(0.0));
 
-        ButtonLike::new(ElementId::Name(SharedString::from(format!(
-            "tray-item-{}",
-            item.name
-        ))))
-        .style(ButtonStyle::Ghost)
-        .no_focus()
-        .aria_label(name(&item))
-        .width(px(item_size))
-        .padding(px(0.0), padding_y)
-        .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
-            let fallback = TrayCommand::Activate {
-                item_name: item.name.clone(),
-            };
-            this.on_item_click(&item, event.position(), fallback, window, cx);
-        }))
-        .on_aux_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
-            let item_name = aux_item.name.clone();
-            if event.is_middle_click() {
-                this.dispatch_command(TrayCommand::SecondaryActivate { item_name });
-            } else if event.is_right_click() {
-                // The app's own ContextMenu opens as a toplevel on Wayland; only
-                // use it when there is no DBusMenu to draw ourselves.
-                let fallback = TrayCommand::ContextMenu { item_name };
-                this.on_item_click(&aux_item, event.position(), fallback, window, cx);
-            }
-        }))
-        .child(icon_element)
-        .into_any_element()
+        ButtonLike::new(id)
+            .style(ButtonStyle::Ghost)
+            .no_focus()
+            .aria_label(name)
+            .width(px(item_size))
+            .padding(px(0.0), padding_y)
+            .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                let fallback = TrayCommand::Activate {
+                    item_name: item.name.clone(),
+                };
+                this.on_item_click(&item, event.position(), fallback, window, cx);
+            }))
+            .on_aux_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                let item_name = aux_item.name.clone();
+                if event.is_middle_click() {
+                    this.dispatch_command(TrayCommand::SecondaryActivate { item_name });
+                } else if event.is_right_click() {
+                    // The app's own ContextMenu opens as a toplevel on Wayland; only
+                    // use it when there is no DBusMenu to draw ourselves.
+                    let fallback = TrayCommand::ContextMenu { item_name };
+                    this.on_item_click(&aux_item, event.position(), fallback, window, cx);
+                }
+            }))
+            .child(icon_element)
+            .child(tooltip)
+            .into_any_element()
     }
 }
 
 impl BarWidget for Tray {
-    fn render(&mut self, ctx: &BarCtx, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    fn render(&mut self, ctx: &BarCtx, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let items: Vec<_> = self.data.items.clone();
         let icon_size = f32::from(ui::grid(ui::tokens().icon.tray));
         // The hit target pads each icon; the gap shrinks so the icons stay `item_gap` apart.
@@ -255,11 +259,9 @@ impl BarWidget for Tray {
         parts::icon_row(ctx)
             .id("systray")
             .gap((ctx.metrics.item_gap - px(pad * 2.)).max(px(0.)))
-            .children(
-                items.into_iter().map(|item| {
-                    self.render_tray_item(item, icon_size, item_size, ctx.ink.muted, cx)
-                }),
-            )
+            .children(items.into_iter().map(|item| {
+                self.render_tray_item(item, icon_size, item_size, ctx.ink.muted, window, cx)
+            }))
             .into_any_element()
     }
 
