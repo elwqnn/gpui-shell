@@ -1,4 +1,5 @@
-//! The reference docs list what the registries hold; these keep them in step.
+//! The reference docs and the launcher story list what the registries hold;
+//! these keep them in step.
 
 use crate::bar::modules::widgets;
 use crate::launcher::modules::REGISTRY;
@@ -41,6 +42,33 @@ fn the_launcher_table_lists_every_module() {
         })
         .collect();
     assert_eq!(documented, registered);
+}
+
+#[test]
+fn the_launcher_story_lists_every_module() {
+    let story = include_str!("../../story/src/stories/launcher_states.rs");
+    let shown: Vec<&str> = story
+        .lines()
+        .skip_while(|line| *line != "fn modules() -> Vec<Line> {")
+        .skip(2)
+        .take_while(|line| *line != "    ]")
+        .map(str::trim)
+        .collect();
+    let registered: Vec<String> = REGISTRY
+        .iter()
+        .map(|d| format!("(IconName::{:?}, {:?}, {:?}),", d.icon, d.name, d.prefix))
+        .collect();
+    assert_eq!(shown, registered);
+
+    let count = REGISTRY.len();
+    for (text, times) in [
+        (format!("Line::Header(\"Modules\", \"{count}\")"), 2),
+        (format!("\"{count} modules\""), 1),
+        // The home shows five recent apps too.
+        (format!("\"{} items\"", count + 5), 1),
+    ] {
+        assert_eq!(story.matches(&text).count(), times, "{text}");
+    }
 }
 
 #[test]
