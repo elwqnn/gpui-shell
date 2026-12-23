@@ -27,8 +27,8 @@ opacity of every panel is `[tokens.surface] panel`, unset following
   backlight. The icon mutes the volume and turns grey while
   muted; `−` and `+` step by 5 %. The chevron of the volume opens the Audio
   section.
-- **Toggles**: WiFi and Bluetooth, then Mic and VPN. VPN shows only with a
-  saved VPN profile. The chevron of a tile opens its section. A WiFi or
+- **Toggles**: WiFi and Bluetooth, Mic and VPN, then Night light and Keep
+  awake. VPN shows only with a saved VPN profile. The chevron of a tile opens its section. A WiFi or
   Bluetooth switch that takes more than 100 ms shows "Turning on..." or
   "Turning off..." and takes no click until it ends. The Bluetooth tile shows
   the name of the connected device, or the count when there are more.
@@ -45,6 +45,27 @@ opacity of every panel is `[tokens.surface] panel`, unset following
   - Power: Lock, Sleep, Log out, Reboot and Power off. Log out, Reboot and
     Power off end the session, so they need a second press: the first press
     changes the row to "Confirm" for 3 seconds.
+
+## Night light and Keep awake
+
+| Option                    | Type      | Default | Description                                     |
+| ------------------------- | --------- | ------- | ----------------------------------------------- |
+| `night_light_temperature` | `integer` | `4500`  | Colour temperature in kelvin. Lower is warmer.  |
+
+**Night light** makes the screen warmer with a program of the compositor:
+`hyprsunset` on Hyprland, `wlsunset` on Niri and Mango. The shell does not
+install it. When the program is missing, the tile shows "Needs hyprsunset"
+after a press. When another night light already runs, the program can stop at
+once and the tile shows "hyprsunset failed". A new temperature applies the
+next time you turn the tile on.
+
+**Keep awake** holds an idle inhibitor of logind, so hypridle does not lock
+the screen or suspend while the tile is on. Check it with
+`systemd-inhibit --list`. An idle daemon that does not read the inhibitors of
+logind, such as swayidle in some setups, ignores the tile. The inhibitor does
+not stop a suspend that you ask for.
+
+Both are off after a restart of the shell, and both end with it.
 
 ## Power actions
 
@@ -68,6 +89,9 @@ locker itself, for example `hyprlock`.
 ## Example
 
 ```toml
+[control_center]
+night_light_temperature = 4000
+
 [control_center.power_actions]
 lock = "hyprlock"
 sleep = "systemctl suspend"

@@ -163,7 +163,7 @@ fn execute(backend: CompositorBackend, command: CompositorCommand) -> Result<()>
 }
 
 /// Detect which compositor backend is available.
-fn detect_backend() -> Option<CompositorBackend> {
+pub(crate) fn detect_backend() -> Option<CompositorBackend> {
     if hyprland::is_available() {
         Some(CompositorBackend::Hyprland)
     } else if niri::is_available() {

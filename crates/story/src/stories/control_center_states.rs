@@ -144,6 +144,16 @@ fn tiles(fixture: Fixture) -> Div {
         ),
         vpn: (!fixture.charging)
             .then(|| tile(if vpn_on { "wg-home" } else { "Off" }, vpn_on, Some(vpn_on))),
+        night_light: if fixture.charging {
+            tile("Needs hyprsunset", false, None)
+        } else {
+            tile("On", true, None)
+        },
+        keep_awake: tile(
+            if fixture.charging { "On" } else { "Off" },
+            fixture.charging,
+            None,
+        ),
     })
 }
 

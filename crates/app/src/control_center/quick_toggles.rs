@@ -1,15 +1,17 @@
-//! Quick toggles: WiFi, Bluetooth / Mic, VPN.
+//! Quick toggles: WiFi, Bluetooth / Mic, VPN / Night light, Keep awake.
 
 use std::rc::Rc;
 use std::time::Duration;
 
 use gpui::{App, Context, Div, SharedString};
 use services::{
-    AudioCommand, AudioData, BluetoothCommand, BluetoothData, Latest, NetworkCommand, NetworkData,
+    AudioCommand, BluetoothCommand, Latest, NetworkCommand, SessionCommand, SessionSwitch,
 };
 use ui::Handler;
 use ui::patterns::control_center::{Tile, Toggles, toggles};
 
+use super::ControlCenter;
+use crate::config::ActiveConfig;
 use crate::state::{AppState, Command};
 use crate::status::Status;
 use crate::status::connection::{Bluetooth, Vpn, Wifi};
@@ -94,15 +96,31 @@ pub fn bluetooth_wanted(pending: &[BluetoothCommand]) -> Option<bool> {
     })
 }
 
-pub fn tiles(
-    expanded: ExpandedSection,
-    toggle: ToggleSection,
-    network: &NetworkData,
-    bluetooth: &BluetoothData,
-    audio: &AudioData,
-    (wifi_switch, bluetooth_switch): (&PowerSwitch, &PowerSwitch),
-    cx: &App,
-) -> Div {
+fn session_tile(switch: &SessionSwitch, on_click: Handler) -> Tile {
+    let status = match &switch.error {
+        Some(error) => error.clone().into(),
+        None => if switch.on { "On" } else { "Off" }.into(),
+    };
+    Tile {
+        status,
+        on: switch.on,
+        expanded: None,
+        on_click: Some(on_click),
+        on_expand: None,
+    }
+}
+
+pub fn tiles(panel: &ControlCenter, toggle: ToggleSection, cx: &App) -> Div {
+    let ControlCenter {
+        expanded,
+        network,
+        audio,
+        session,
+        wifi_switch,
+        bluetooth_switch,
+        ..
+    } = panel;
+    let expanded = *expanded;
     let open = |section: ExpandedSection| -> Option<Handler> {
         let toggle = toggle.clone();
         Some(Rc::new(move |_, cx| toggle(section, cx)))
@@ -118,7 +136,7 @@ pub fn tiles(
         on_expand: open(ExpandedSection::WiFi),
     };
 
-    let bt_status = Bluetooth::new(bluetooth);
+    let bt_status = Bluetooth::new(&panel.bluetooth);
     let bt_on = !matches!(bt_status, Bluetooth::Off);
     let bt = Tile {
         on: bt_on,
@@ -164,11 +182,18 @@ pub fn tiles(
         }
     });
 
+    let service = AppState::session(cx);
+    let kelvin = cx.config().control_center.night_light_temperature;
+    let night_light = SessionCommand::SetNightLight((!session.night_light.on).then_some(kelvin));
+    let keep_awake = SessionCommand::SetKeepAwake(!session.keep_awake.on);
+
     toggles(Toggles {
         wifi,
         bluetooth: bt,
         mic,
         vpn,
+        night_light: session_tile(&session.night_light, service.command(night_light)),
+        keep_awake: session_tile(&session.keep_awake, service.command(keep_awake)),
     })
 }
 
