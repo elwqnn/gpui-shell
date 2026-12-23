@@ -45,12 +45,28 @@ pub fn index_width() -> Pixels {
     dimension(|s| s.launcher_index_width)
 }
 
+fn index_padding() -> Pixels {
+    Spacing::Medium.pixels()
+}
+
+/// The room for the list in the index pane: the border of the window, the
+/// hairline and the padding take the rest.
+fn list_width() -> Pixels {
+    index_width() - (border_width() + index_padding()) * 2.
+}
+
 pub fn row_height() -> Pixels {
     dimension(|s| s.control_xlarge)
 }
 
-pub fn cell_width() -> Pixels {
-    dimension(|s| s.launcher_cell_width)
+/// The cells in a row of the grid.
+pub const GRID_COLUMNS: usize = 2;
+
+/// The token is the largest width: a row of cells always fits the list.
+fn cell_width() -> Pixels {
+    let gaps = cell_gap() * (GRID_COLUMNS - 1) as f32;
+    let room = ((list_width() - gaps) / GRID_COLUMNS as f32).floor();
+    dimension(|s| s.launcher_cell_width).min(room).max(px(0.))
 }
 
 pub fn cell_height() -> Pixels {
@@ -919,7 +935,7 @@ impl RenderOnce for LauncherFrame {
                             .w(index_width() - border_width())
                             .h_full()
                             .flex_none()
-                            .p(Spacing::Medium.pixels())
+                            .p(index_padding())
                             .border_r(border_width())
                             .border_color(border)
                             .overflow_hidden()
