@@ -199,6 +199,7 @@ pub fn window_options(
 /// The panels; only one is open at a time.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PanelId {
+    Calendar,
     ControlCenter,
     Mpris,
     NotificationCenter,
@@ -211,6 +212,7 @@ pub enum PanelId {
 impl PanelId {
     fn kind(&self) -> SurfaceKind {
         let namespace = match self {
+            Self::Calendar => "calendar",
             Self::ControlCenter => "control-center",
             Self::Mpris => "mpris-panel",
             Self::NotificationCenter => "notification-center",
@@ -226,6 +228,7 @@ impl PanelId {
     /// The app id panels had before [`SurfaceKind`], which compositor rules match.
     fn app_id(&self) -> String {
         let id = match self {
+            Self::Calendar => "calendar".into(),
             Self::ControlCenter => "control-center".into(),
             Self::Mpris => "mpris".into(),
             Self::NotificationCenter => "notification-center".into(),
@@ -1080,6 +1083,7 @@ pub(crate) mod tests {
     fn escape_closes_each_panel(cx: &mut TestAppContext) {
         init(cx);
         for id in [
+            PanelId::Calendar,
             PanelId::ControlCenter,
             PanelId::Mpris,
             PanelId::NotificationCenter,

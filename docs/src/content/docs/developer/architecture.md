@@ -60,7 +60,7 @@ Every surface is its own layer-shell window:
 | Surface             | Layer   | Instances                                              |
 | ------------------- | ------- | ------------------------------------------------------ |
 | Bar, Dock           | Top     | One per display                                        |
-| Panels              | Overlay | One at a time (control center, tray, media, sysinfo)   |
+| Panels              | Overlay | One at a time (control center, calendar, tray, media, notifications) |
 | Launcher            | Overlay | Singleton                                              |
 | OSD, notifications  | Overlay | Transient; the shell is the notification daemon        |
 | Frame               | Top     | One per display: draws `bar.style = "frame"` and, while a panel is open, catches clicks outside it to close it |
