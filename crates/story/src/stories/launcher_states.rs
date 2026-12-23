@@ -325,7 +325,9 @@ fn modules() -> Vec<Line> {
         (IconName::GlyphCapsule, "Media", ";media"),
         (IconName::GlyphSoftCross, "Calculator", "="),
         (IconName::GlyphDash, "Clipboard", ";clip"),
+        (IconName::GlyphArch, "Emoji", ";emoji"),
         (IconName::GlyphTarget, "Capture", ";cap"),
+        (IconName::GlyphSquircle, "Commands", ";cmd"),
         (IconName::GlyphHash, "Config", ";cfg"),
     ]
     .into_iter()
@@ -407,7 +409,7 @@ pub fn home(_: &mut Window, cx: &mut App) -> AnyView {
         scope: HOME,
         query: "",
         placeholder: PLACEHOLDER,
-        trailing: Trailing::Count("18 items"),
+        trailing: Trailing::Count("20 items"),
         index: std::iter::once(Line::Header("Recent", "5"))
             .chain(
                 recent_apps()
@@ -419,7 +421,7 @@ pub fn home(_: &mut Window, cx: &mut App) -> AnyView {
                         if ix == 0 { selected(line) } else { line }
                     }),
             )
-            .chain([Line::Header("Modules", "13")])
+            .chain([Line::Header("Modules", "15")])
             .chain(modules())
             .collect(),
         inspector: ghostty_card(),
@@ -491,7 +493,7 @@ pub fn help(_: &mut Window, cx: &mut App) -> AnyView {
     build(cx, |_| {
         let mut rows = modules();
         let first = selected(rows.remove(0));
-        let index = [Line::Header("Modules", "13"), first]
+        let index = [Line::Header("Modules", "15"), first]
             .into_iter()
             .chain(rows)
             .collect();
@@ -499,7 +501,7 @@ pub fn help(_: &mut Window, cx: &mut App) -> AnyView {
             scope: HOME,
             query: "",
             placeholder: PLACEHOLDER,
-            trailing: Trailing::Count("13 modules"),
+            trailing: Trailing::Count("15 modules"),
             index,
             inspector: Inspector::new("Applications")
                 .hero(Hero::Strip(
