@@ -711,9 +711,21 @@ impl Editable for ControlCenterConfig {
     fn fields() -> Vec<Field<Self>> {
         vec![
             Field::text(
+                "power_actions.lock",
+                "Lock command",
+                lens!(power_actions.lock),
+            )
+            .hint(TextHint::Command),
+            Field::text(
                 "power_actions.sleep",
                 "Sleep command",
                 lens!(power_actions.sleep),
+            )
+            .hint(TextHint::Command),
+            Field::text(
+                "power_actions.logout",
+                "Log out command",
+                lens!(power_actions.logout),
             )
             .hint(TextHint::Command),
             Field::text(

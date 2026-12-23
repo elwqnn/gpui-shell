@@ -35,25 +35,34 @@ opacity of every panel is `[tokens.surface] panel`, unset following
   - Bluetooth: the devices under PAIRED and NEARBY. A paired device shows a
     remove button on hover; a nearby device shows a pair button.
   - VPN: the saved profiles. Click a profile to connect it.
-  - Power: Sleep, Reboot and Power off.
+  - Power: Lock, Sleep, Log out, Reboot and Power off. Log out, Reboot and
+    Power off end the session, so they need a second press: the first press
+    changes the row to "Confirm" for 3 seconds.
 
 ## Power actions
 
 The `[control_center.power_actions]` table sets the commands for power operations.
 
-| Option     | Type     | Default                | Description                      |
-| ---------- | -------- | ---------------------- | -------------------------------- |
-| `sleep`    | `string` | `"systemctl suspend"`  | Command to run for sleep/suspend. |
-| `reboot`   | `string` | `"systemctl reboot"`   | Command to run for reboot.       |
-| `poweroff` | `string` | `"systemctl poweroff"` | Command to run for power off.    |
+| Option     | Type     | Default                                            | Description                       |
+| ---------- | -------- | -------------------------------------------------- | --------------------------------- |
+| `lock`     | `string` | `'loginctl lock-session'`                          | Command to run for lock.          |
+| `sleep`    | `string` | `'systemctl suspend'`                              | Command to run for sleep/suspend. |
+| `logout`   | `string` | `'loginctl terminate-session "$XDG_SESSION_ID"'`   | Command to run for log out.       |
+| `reboot`   | `string` | `'systemctl reboot'`                               | Command to run for reboot.        |
+| `poweroff` | `string` | `'systemctl poweroff'`                             | Command to run for power off.     |
 
 Commands run via `sh -c`. Set a command to an empty string to disable it: its
 row in the Power section shows as disabled.
+
+`loginctl lock-session` asks the session to lock. A locker must listen for
+that, such as hypridle with a `lock_cmd`; without one, set `lock` to the
+locker itself, for example `hyprlock`.
 
 ## Example
 
 ```toml
 [control_center.power_actions]
+lock = "hyprlock"
 sleep = "systemctl suspend"
 reboot = "systemctl reboot"
 poweroff = "systemctl poweroff"

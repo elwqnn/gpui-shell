@@ -6,6 +6,8 @@ use gpui::{
     div, prelude::*,
 };
 
+use strum::IntoEnumIterator;
+
 use super::surface::{card, on_click};
 use crate::traits::Handler;
 use crate::{
@@ -794,33 +796,50 @@ pub fn vpn_card(profiles: Vec<VpnRow>, cx: &App) -> Div {
     })
 }
 
-/// No handler shows that action disabled.
-pub struct PowerActions {
-    pub sleep: Option<Handler>,
-    pub reboot: Option<Handler>,
-    pub poweroff: Option<Handler>,
+/// What the Power section can do, in its order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, strum::EnumIter)]
+pub enum PowerAction {
+    Lock,
+    Sleep,
+    LogOut,
+    Reboot,
+    PowerOff,
 }
 
-pub fn power_card(actions: PowerActions, cx: &App) -> Div {
-    card(cx).child(PanelHeader::new("Power")).child(
-        v_flex()
-            .child(power_row(
-                "power-sleep",
-                IconName::Moon,
-                "Sleep",
-                actions.sleep,
-            ))
-            .child(power_row(
-                "power-reboot",
-                IconName::Refresh,
-                "Reboot",
-                actions.reboot,
-            ))
-            .child(power_row(
-                "power-poweroff",
-                IconName::Power,
-                "Power off",
-                actions.poweroff,
-            )),
-    )
+impl PowerAction {
+    /// It ends the session, so the first press only asks.
+    pub fn confirms(self) -> bool {
+        matches!(self, Self::LogOut | Self::Reboot | Self::PowerOff)
+    }
+
+    fn row(self) -> (&'static str, IconName, &'static str) {
+        match self {
+            Self::Lock => ("power-lock", IconName::Lock, "Lock"),
+            Self::Sleep => ("power-sleep", IconName::Moon, "Sleep"),
+            Self::LogOut => ("power-logout", IconName::LogOut, "Log out"),
+            Self::Reboot => ("power-reboot", IconName::Refresh, "Reboot"),
+            Self::PowerOff => ("power-poweroff", IconName::Power, "Power off"),
+        }
+    }
+}
+
+/// `confirm` is the action that waits for its second press. No handler shows
+/// an action disabled.
+pub fn power_card(
+    confirm: Option<PowerAction>,
+    handler: impl Fn(PowerAction) -> Option<Handler>,
+    cx: &App,
+) -> Div {
+    let rows = PowerAction::iter().map(|action| {
+        let (id, icon, label) = action.row();
+        let label = if confirm == Some(action) {
+            "Confirm"
+        } else {
+            label
+        };
+        power_row(id, icon, label, handler(action))
+    });
+    card(cx)
+        .child(PanelHeader::new("Power"))
+        .child(v_flex().children(rows))
 }

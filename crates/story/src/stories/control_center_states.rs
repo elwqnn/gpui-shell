@@ -7,7 +7,7 @@ use ui::Handler;
 use ui::patterns::PanelFrame;
 use ui::patterns::control_center::{
     BluetoothCard, DeviceRow, Header, LevelSlider, NetworkRow, NetworkState, PasswordPrompt,
-    PowerActions, Tile, Toggles, VpnRow, WifiCard, bluetooth_card, levels_card, password_card,
+    PowerAction, Tile, Toggles, VpnRow, WifiCard, bluetooth_card, levels_card, password_card,
     power_card, toggles, vpn_card, wifi_card,
 };
 
@@ -21,7 +21,7 @@ enum Section {
     Password { error: bool },
     Bluetooth { empty: bool },
     Vpn,
-    Power,
+    Power { confirm: bool },
     Tooltip,
 }
 
@@ -72,7 +72,7 @@ fn header(fixture: Fixture) -> Header {
         status: status.into(),
         charge_limit: Some(fixture.charging),
         profile_icon: profile,
-        power_open: fixture.section == Section::Power,
+        power_open: matches!(fixture.section, Section::Power { .. }),
         on_charge_limit: None,
         on_profile: noop(),
         on_config: None,
@@ -290,15 +290,8 @@ fn vpn(cx: &App) -> Div {
     vpn_card(vec![row("wg-home", true), row("Office", false)], cx)
 }
 
-fn power(cx: &App) -> Div {
-    power_card(
-        PowerActions {
-            sleep: noop(),
-            reboot: noop(),
-            poweroff: noop(),
-        },
-        cx,
-    )
+fn power(confirm: bool, cx: &App) -> Div {
+    power_card(confirm.then_some(PowerAction::Reboot), |_| noop(), cx)
 }
 
 /// One Figma state, drawn at 1:1 from the top left.
@@ -327,7 +320,7 @@ impl Render for ControlCenterState {
             }
             Section::Bluetooth { empty } => Some(bluetooth(empty, cx).into_any_element()),
             Section::Vpn => Some(vpn(cx).into_any_element()),
-            Section::Power => Some(power(cx).into_any_element()),
+            Section::Power { confirm } => Some(power(confirm, cx).into_any_element()),
         };
         // gpui draws a tooltip at the pointer + 1.
         let tooltip = self.tooltip.clone().map(|tooltip| {
@@ -438,7 +431,11 @@ pub fn vpn_list(_: &mut Window, cx: &mut App) -> AnyView {
 }
 
 pub fn power_open(_: &mut Window, cx: &mut App) -> AnyView {
-    view(state(Section::Power), cx)
+    view(state(Section::Power { confirm: false }), cx)
+}
+
+pub fn power_confirm(_: &mut Window, cx: &mut App) -> AnyView {
+    view(state(Section::Power { confirm: true }), cx)
 }
 
 pub fn tooltip(_: &mut Window, cx: &mut App) -> AnyView {
