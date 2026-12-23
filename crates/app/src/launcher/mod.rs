@@ -26,7 +26,7 @@ use ui::{
 
 use self::action::{Action, ActionPanel, Outcome};
 use self::content::{Content, EmptyView, Inspector, Item, Lead, List, Meta, Section};
-use self::matcher::{Ranked, Ranker};
+use self::matcher::Ranker;
 use self::modules::{REGISTRY, apps};
 use self::page::{Module, ModuleId, ModuleMeta, Page};
 use crate::config::Config;
@@ -455,18 +455,12 @@ impl Launcher {
         };
         let columns = if body.grid { GRID_COLUMNS } else { 1 };
 
-        for (section_ix, section) in body.sections.iter().enumerate() {
-            let mut ranked = if body.filtering && !section.exact {
-                self.ranker.rank(&query, &section.items)
-            } else {
-                (0..section.items.len())
-                    .map(|index| Ranked {
-                        index,
-                        highlights: Vec::new(),
-                        detail_highlights: Vec::new(),
-                    })
-                    .collect()
-            };
+        let ranked =
+            self.ranker
+                .rank_sections(&query, &body.sections, body.filtering, self.at_home());
+
+        for (section_ix, mut ranked) in ranked {
+            let section = &body.sections[section_ix];
             if let Some(from) = section.alone_from {
                 self.unmatched = self.entries.is_empty();
                 if !self.unmatched {

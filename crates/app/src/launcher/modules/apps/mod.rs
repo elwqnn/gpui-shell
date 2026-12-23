@@ -12,6 +12,7 @@ use crate::launcher::action::{Action, ActionPanel, Outcome};
 use crate::launcher::content::{
     Content, Hero, Inspector, Item, Lead, List, Meta, Related, RelatedRow, Section,
 };
+use crate::launcher::matcher::USED_BONUS;
 use crate::launcher::modules::config::schema::Field;
 use crate::launcher::page::{Descriptor, LauncherPage, Module, ModuleMeta, Page, Search};
 use crate::state::{AppState, watch};
@@ -70,10 +71,10 @@ impl LauncherPage for AppsModule {
 fn all(cx: &App) -> Section {
     let launched = launch_times(cx);
     let apps = AppState::applications(cx).all();
-    Section::new("Applications").items(
-        apps.iter()
-            .map(|app| item(app, launched.get(app.desktop_id().as_str()).copied())),
-    )
+    Section::new("Applications").items(apps.iter().map(|app| {
+        let (at, bonus) = launched.get(app.desktop_id().as_str()).copied().unzip();
+        item(app, at).bonus(bonus.unwrap_or_default())
+    }))
 }
 
 fn item(app: &Application, launched: Option<SystemTime>) -> Item {
@@ -93,7 +94,8 @@ pub fn recent_items(count: usize, cx: &App) -> Vec<Item> {
     recent(count, cx)
         .iter()
         .map(|app| {
-            let mut item = item(app, launched.get(app.desktop_id().as_str()).copied());
+            let at = launched.get(app.desktop_id().as_str()).map(|(at, _)| *at);
+            let mut item = item(app, at);
             item.subtitle = None;
             item
         })
@@ -110,11 +112,15 @@ fn recent(count: usize, cx: &App) -> Vec<Application> {
         .collect()
 }
 
-/// The most recent launch of each desktop file id.
-fn launch_times(cx: &App) -> HashMap<&str, SystemTime> {
+/// The most recent launch of each desktop file id, and its rank bonus: the
+/// last app gets all of it, any other used app at least 1.
+fn launch_times(cx: &App) -> HashMap<&str, (SystemTime, u32)> {
     let mut times = HashMap::new();
-    for launch in State::launches(cx) {
-        times.entry(launch.id()).or_insert_with(|| launch.time());
+    for (launch, place) in State::launches(cx).iter().zip(0..) {
+        let bonus = USED_BONUS.saturating_sub(place).max(1);
+        times
+            .entry(launch.id())
+            .or_insert_with(|| (launch.time(), bonus));
     }
     times
 }

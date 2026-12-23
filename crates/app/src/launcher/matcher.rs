@@ -1,19 +1,36 @@
-//! Fuzzy ranking shared by every module that leaves matching to the launcher.
+//! Ranking shared by every module that leaves matching to the launcher.
 
-use nucleo_matcher::pattern::{CaseMatching, Normalization, Pattern};
+use nucleo_matcher::pattern::{AtomKind, CaseMatching, Normalization, Pattern};
 use nucleo_matcher::{Config, Matcher, Utf32Str};
 
-use super::content::Item;
+use super::content::{Item, Section};
+
+/// The most a used item gains: half a matched letter, so it only settles
+/// matches of about the same quality.
+pub const USED_BONUS: u32 = 8;
 
 pub struct Ranked {
     pub index: usize,
+    pub score: u32,
     pub highlights: Vec<usize>,
     pub detail_highlights: Vec<usize>,
+}
+
+impl Ranked {
+    fn plain(index: usize) -> Self {
+        Self {
+            index,
+            score: 0,
+            highlights: Vec::new(),
+            detail_highlights: Vec::new(),
+        }
+    }
 }
 
 pub struct Ranker {
     matcher: Matcher,
     buf: Vec<char>,
+    indices: Vec<u32>,
 }
 
 impl Default for Ranker {
@@ -21,82 +38,115 @@ impl Default for Ranker {
         Self {
             matcher: Matcher::new(Config::DEFAULT),
             buf: Vec::new(),
+            indices: Vec::new(),
         }
     }
 }
 
 impl Ranker {
-    /// Matching items, best first. A title match outranks one found only in
-    /// the subtitle or keywords; ties keep the module's order.
+    /// The matching rows of each section, as `(section, rows)`. `by_score`
+    /// puts the section with the best row first; ties keep the given order.
+    pub fn rank_sections(
+        &mut self,
+        query: &str,
+        sections: &[Section],
+        filtering: bool,
+        by_score: bool,
+    ) -> Vec<(usize, Vec<Ranked>)> {
+        let mut ranked: Vec<_> = sections
+            .iter()
+            .enumerate()
+            .map(|(ix, section)| {
+                let rows = if filtering && !section.exact {
+                    self.rank(query, &section.items)
+                } else {
+                    (0..section.items.len()).map(Ranked::plain).collect()
+                };
+                (ix, rows)
+            })
+            .collect();
+        if by_score {
+            ranked.sort_by_key(|(ix, rows)| {
+                std::cmp::Reverse(section_score(&sections[*ix], rows.first()))
+            });
+        }
+        ranked
+    }
+
+    /// Matching items, best first; ties keep the module's order. The title
+    /// matches with gaps, the subtitle and keywords only as written, since
+    /// scattered letters are found in any long text.
     pub fn rank(&mut self, query: &str, items: &[Item]) -> Vec<Ranked> {
         let query = query.trim();
         if query.is_empty() {
-            return (0..items.len())
-                .map(|index| Ranked {
-                    index,
-                    highlights: Vec::new(),
-                    detail_highlights: Vec::new(),
-                })
-                .collect();
+            return (0..items.len()).map(Ranked::plain).collect();
         }
 
-        let pattern = Pattern::parse(query, CaseMatching::Ignore, Normalization::Smart);
-        let mut indices = Vec::new();
-        let mut scored: Vec<(u32, Ranked)> = Vec::new();
+        let (case, normalize) = (CaseMatching::Ignore, Normalization::Smart);
+        let fuzzy = Pattern::parse(query, case, normalize);
+        let written = Pattern::new(query, case, normalize, AtomKind::Substring);
+        let mut ranked: Vec<Ranked> = items
+            .iter()
+            .enumerate()
+            .filter_map(|(index, item)| {
+                let mut found = self.find(&fuzzy, &written, item)?;
+                found.index = index;
+                found.score += item.bonus;
+                Some(found)
+            })
+            .collect();
+        ranked.sort_by_key(|found| std::cmp::Reverse(found.score));
+        ranked
+    }
 
-        for (index, item) in items.iter().enumerate() {
-            indices.clear();
-            let title = Utf32Str::new(&item.title, &mut self.buf);
-            if let Some(score) = pattern.indices(title, &mut self.matcher, &mut indices) {
-                let highlights = char_to_byte_offsets(&item.title, &mut indices);
-                scored.push((
-                    score.saturating_mul(2),
-                    Ranked {
-                        index,
-                        highlights,
-                        detail_highlights: Vec::new(),
-                    },
-                ));
-                continue;
-            }
-
-            if let Some(subtitle) = item.subtitle.as_deref() {
-                indices.clear();
-                let haystack = Utf32Str::new(subtitle, &mut self.buf);
-                if let Some(score) = pattern.indices(haystack, &mut self.matcher, &mut indices) {
-                    let detail_highlights = char_to_byte_offsets(subtitle, &mut indices);
-                    scored.push((
-                        score,
-                        Ranked {
-                            index,
-                            highlights: Vec::new(),
-                            detail_highlights,
-                        },
-                    ));
-                    continue;
-                }
-            }
-
-            let rest = [item.subtitle.as_deref(), item.keywords.as_deref()];
-            let haystack = rest.iter().flatten().copied().collect::<Vec<_>>().join(" ");
-            if haystack.is_empty() {
-                continue;
-            }
-            let haystack = Utf32Str::new(&haystack, &mut self.buf);
-            if let Some(score) = pattern.score(haystack, &mut self.matcher) {
-                scored.push((
-                    score,
-                    Ranked {
-                        index,
-                        highlights: Vec::new(),
-                        detail_highlights: Vec::new(),
-                    },
-                ));
-            }
+    /// A title that holds the query as written counts double.
+    fn find(&mut self, fuzzy: &Pattern, written: &Pattern, item: &Item) -> Option<Ranked> {
+        let title = &item.title;
+        let in_title = match self.indices(written, title) {
+            Some((score, at)) => Some((score * 2, at)),
+            None => self.indices(fuzzy, title),
+        };
+        if let Some((score, highlights)) = in_title {
+            return Some(Ranked {
+                score,
+                highlights,
+                ..Ranked::plain(0)
+            });
         }
+        if let Some(subtitle) = &item.subtitle
+            && let Some((score, detail_highlights)) = self.indices(written, subtitle)
+        {
+            return Some(Ranked {
+                score,
+                detail_highlights,
+                ..Ranked::plain(0)
+            });
+        }
+        let keywords = item.keywords.as_deref()?;
+        let rest = [item.subtitle.as_deref().unwrap_or_default(), keywords].join(" ");
+        let (score, _) = self.indices(written, &rest)?;
+        Some(Ranked {
+            score,
+            ..Ranked::plain(0)
+        })
+    }
 
-        scored.sort_by_key(|(score, _)| std::cmp::Reverse(*score));
-        scored.into_iter().map(|(_, ranked)| ranked).collect()
+    fn indices(&mut self, pattern: &Pattern, text: &str) -> Option<(u32, Vec<usize>)> {
+        self.indices.clear();
+        let haystack = Utf32Str::new(text, &mut self.buf);
+        let score = pattern.indices(haystack, &mut self.matcher, &mut self.indices)?;
+        Some((score, char_to_byte_offsets(text, &mut self.indices)))
+    }
+}
+
+/// An exact section is an answer, so it leads; the fallbacks close the list.
+fn section_score(section: &Section, best: Option<&Ranked>) -> u32 {
+    let best = best.map_or(0, |found| found.score);
+    match section {
+        _ if section.alone_from.is_some() => 0,
+        _ if section.exact => u32::MAX,
+        _ if section.text => best / 2,
+        _ => best,
     }
 }
 
@@ -170,6 +220,110 @@ mod tests {
             titles(&mut Ranker::default(), "browser", &items),
             ["Browser", "Files"]
         );
+    }
+
+    /// The first row of the search, as `(section, title)`.
+    fn first(query: &str, sections: &[Section]) -> (String, String) {
+        let ranked = Ranker::default().rank_sections(query, sections, true, true);
+        let (ix, rows) = ranked.iter().find(|(_, rows)| !rows.is_empty()).unwrap();
+        let section = &sections[*ix];
+        (
+            section.title.clone().unwrap().to_string(),
+            section.items[rows[0].index].title.to_string(),
+        )
+    }
+
+    fn apps() -> Section {
+        Section::new("Applications").items([
+            Item::new("dolphin", "Dolphin")
+                .subtitle("Manage your files")
+                .keywords("files file management file browsing samba network shares Explorer"),
+            Item::new("figma", "Figma Linux").subtitle(
+                "Unofficial desktop application for the Figma design tool on Linux systems",
+            ),
+            Item::new("pavu", "PulseAudio Volume Control")
+                .subtitle("Adjust the volume level of each device"),
+            Item::new("qv4l2", "Qt V4L2 test Utility")
+                .subtitle("Allow testing Video4Linux devices, inputs and options once"),
+            Item::new("zed", "Zed").subtitle("A high-performance, multiplayer code editor."),
+        ])
+    }
+
+    #[test]
+    fn a_window_title_beats_scattered_letters_in_a_description() {
+        let windows = Section::new("Windows").item(Item::new("w", "invoice draft"));
+        assert_eq!(
+            first("invoice", &[apps(), windows]),
+            ("Windows".into(), "invoice draft".into())
+        );
+    }
+
+    #[test]
+    fn a_written_word_beats_scattered_letters() {
+        for (query, app) in [("files", "Dolphin"), ("code", "Zed")] {
+            assert_eq!(
+                first(query, &[apps()]),
+                ("Applications".into(), app.into()),
+                "query {query:?}"
+            );
+        }
+        let titles = titles(&mut Ranker::default(), "files", &apps().items);
+        assert_eq!(titles, ["Dolphin"]);
+    }
+
+    #[test]
+    fn a_keyword_beats_scattered_letters_in_a_title() {
+        let items = [
+            Item::new("a", "Font Inspector Large Editor Set"),
+            Item::new("b", "Dolphin").keywords("files"),
+        ];
+        assert_eq!(
+            titles(&mut Ranker::default(), "files", &items),
+            ["Dolphin", "Font Inspector Large Editor Set"]
+        );
+    }
+
+    #[test]
+    fn a_used_app_wins_a_tie_but_not_a_better_match() {
+        let mut ranker = Ranker::default();
+        let tie = [
+            Item::new("a", "Files"),
+            Item::new("b", "Firefox").bonus(USED_BONUS),
+        ];
+        assert_eq!(titles(&mut ranker, "fi", &tie), ["Firefox", "Files"]);
+        let better = [
+            Item::new("a", "LibreOffice Draw").bonus(USED_BONUS),
+            Item::new("b", "Files"),
+        ];
+        assert_eq!(
+            titles(&mut ranker, "fi", &better),
+            ["Files", "LibreOffice Draw"]
+        );
+    }
+
+    #[test]
+    fn copied_text_does_not_lead_an_app_with_the_same_word() {
+        let clips = Section::new("Clipboard")
+            .text()
+            .item(Item::new("c", "move the files to the old disk"));
+        assert_eq!(first("files", &[apps(), clips]).0, "Applications");
+    }
+
+    #[test]
+    fn an_answer_leads_and_the_fallbacks_stay_last() {
+        let sections = [
+            Section::new("Fallbacks")
+                .exact()
+                .alone(Item::new("all", "Show all modules")),
+            Section::new("Settings").item(Item::new("s", "2 columns")),
+            Section::new("Calculator").exact().item(Item::new("c", "4")),
+        ];
+        let order: Vec<usize> = Ranker::default()
+            .rank_sections("2", &sections, true, true)
+            .into_iter()
+            .map(|(ix, _)| ix)
+            .collect();
+        assert_eq!(order, [2, 1, 0]);
     }
 
     #[test]
