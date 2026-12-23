@@ -163,13 +163,19 @@ struct State {
     bytes: usize,
     tick: u64,
     disk_dir: Option<PathBuf>,
-    /// Waiting for one of the [`MAX_LOADS`] places.
+    /// Requested by the frame that draws now, in its order.
+    frame: Vec<ThumbnailKey>,
+    /// Waiting for one of the [`MAX_LOADS`] places, the last one goes first.
     queue: Vec<ThumbnailKey>,
     loads: usize,
 }
 
 impl State {
-    /// The newest request, which is most likely still on screen.
+    /// The newest frame goes first, as it is still on screen, from its top.
+    fn queue_frame(&mut self) {
+        self.queue.extend(self.frame.drain(..).rev());
+    }
+
     fn next_load(&mut self) -> Option<ThumbnailKey> {
         if self.loads == MAX_LOADS {
             return None;
@@ -216,6 +222,7 @@ impl ThumbnailCache {
             bytes: 0,
             tick: 0,
             disk_dir,
+            frame: Vec::new(),
             queue: Vec::new(),
             loads: 0,
         })))
@@ -236,7 +243,7 @@ impl ThumbnailCache {
     /// The thumbnail for `key`, starting a background load on a miss.
     /// `owner` is notified when the load finishes.
     pub fn get(&self, key: &ThumbnailKey, owner: EntityId, cx: &App) -> Thumbnail {
-        {
+        let first_of_frame = {
             let mut state = self.0.borrow_mut();
             state.tick += 1;
             let tick = state.tick;
@@ -259,9 +266,17 @@ impl ThumbnailCache {
             state
                 .entries
                 .insert(key.clone(), Slot::Loading(vec![owner]));
-            state.queue.push(key.clone());
+            state.frame.push(key.clone());
+            state.frame.len() == 1
+        };
+        if first_of_frame {
+            let this = self.clone();
+            cx.spawn(async move |cx| {
+                this.0.borrow_mut().queue_frame();
+                cx.update(|cx| this.start_loads(cx));
+            })
+            .detach();
         }
-        self.start_loads(cx);
         Thumbnail::Loading
     }
 
@@ -513,13 +528,17 @@ mod tests {
     }
 
     #[test]
-    fn loads_are_capped_and_the_newest_request_goes_first() {
+    fn loads_are_capped_and_go_down_the_newest_frame_first() {
         let cache = ThumbnailCache::new(0, None);
         let mut state = cache.0.borrow_mut();
-        state.queue = (0..MAX_LOADS as u64 + 2).map(|n| key(n, (1, 1))).collect();
-        let newest = state.queue.last().cloned();
-        assert_eq!(state.next_load(), newest);
-        while state.next_load().is_some() {}
+        let requests: Vec<_> = (0..MAX_LOADS as u64 + 2).map(|n| key(n, (1, 1))).collect();
+        let (old, new) = requests.split_at(MAX_LOADS);
+        for frame in [old, new] {
+            state.frame = frame.to_vec();
+            state.queue_frame();
+        }
+        let loads: Vec<_> = std::iter::from_fn(|| state.next_load()).collect();
+        assert_eq!(loads, [new, &old[..2]].concat());
         assert_eq!((state.loads, state.queue.len()), (MAX_LOADS, 2));
         state.loads -= 1;
         assert!(state.next_load().is_some());
