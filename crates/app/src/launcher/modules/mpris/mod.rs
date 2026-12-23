@@ -146,14 +146,16 @@ impl MprisModule {
                             "Volume Up",
                             IconName::Volume,
                         )
-                        .shortcut("alt-up"),
+                        .shortcut("alt-up")
+                        .repeats(),
                         self.control(
                             player,
                             PlayerCommand::Volume(down),
                             "Volume Down",
                             IconName::VolumeLow,
                         )
-                        .shortcut("alt-down"),
+                        .shortcut("alt-down")
+                        .repeats(),
                     ],
                 );
             }

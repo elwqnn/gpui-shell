@@ -174,7 +174,8 @@ impl LayoutPage {
                     Outcome::Stay
                 })
                 .icon(IconName::ArrowUp)
-                .shortcut("alt-up"),
+                .shortcut("alt-up")
+                .repeats(),
             );
         }
         if ix + 1 < len {
@@ -190,7 +191,8 @@ impl LayoutPage {
                     Outcome::Stay
                 })
                 .icon(IconName::ArrowDown)
-                .shortcut("alt-down"),
+                .shortcut("alt-down")
+                .repeats(),
             );
         }
         let moves = Slot::ALL.into_iter().filter(|s| *s != slot).map(|target| {
