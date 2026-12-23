@@ -132,6 +132,7 @@ const NAMES: &[(Kind, Match, &str, IconName)] = &[
     (Device, Exact, "phone", I::Phone),
     (Device, Contains, "airpod", I::Headphones),
     (Device, Contains, "headphone", I::Headphones),
+    (Device, Contains, "headset", I::Headphones),
     (Device, Contains, "buds", I::Headphones),
     (Device, Contains, "mouse", I::Mouse),
     (Device, Contains, "keyboard", I::Keyboard),
@@ -177,6 +178,7 @@ mod tests {
         assert_eq!(device("audio-headset", "WH-1000XM4"), IconName::Headphones);
         assert_eq!(device("input-keyboard", "Studio Mouse"), IconName::Keyboard);
         assert_eq!(device("", "MX Master Mouse"), IconName::Mouse);
+        assert_eq!(device("", "Studio Headset"), IconName::Headphones);
         assert_eq!(device("computer", "Desk"), IconName::Bluetooth);
     }
 

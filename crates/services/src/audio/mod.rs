@@ -210,6 +210,37 @@ struct Local {
     /// Per-channel volumes, kept so a volume change preserves balance.
     sink: Option<ChannelVolumes>,
     source: Option<ChannelVolumes>,
+    /// Counts the volume and mute commands, to find the answer of a query
+    /// that is older than one of them.
+    edits: u64,
+}
+
+impl Local {
+    fn device(&mut self, sink: bool) -> (&mut Option<ChannelVolumes>, &mut Percent, &mut bool) {
+        let data = &mut self.data;
+        if sink {
+            (&mut self.sink, &mut data.sink_volume, &mut data.sink_muted)
+        } else {
+            (
+                &mut self.source,
+                &mut data.source_volume,
+                &mut data.source_muted,
+            )
+        }
+    }
+
+    /// Take the answer of a query sent at `edits`. `false` when a command came
+    /// after it: the old volume must not undo that command.
+    fn answer(&mut self, sink: bool, edits: u64, volume: ChannelVolumes, mute: bool) -> bool {
+        if edits != self.edits {
+            return false;
+        }
+        let (channels, percent, muted) = self.device(sink);
+        *percent = volume_to_percent(volume.avg());
+        *muted = mute;
+        *channels = Some(volume);
+        true
+    }
 }
 
 /// One run of the PulseAudio thread: connect, snapshot, then follow events
@@ -262,22 +293,26 @@ fn run(
 
     let pending_queries = Rc::new(Cell::new(0u32));
     let local = Rc::new(RefCell::new(Local::default()));
+    let needs_refresh = Rc::new(Cell::new(true));
 
     let query_sink = {
         let introspector = context.introspect();
         let local = local.clone();
         let pending = pending_queries.clone();
+        let needs_refresh = needs_refresh.clone();
         move || {
             pending.set(pending.get() + 1);
             let local = local.clone();
             let pending = pending.clone();
+            let needs_refresh = needs_refresh.clone();
+            let edits = local.borrow().edits;
             introspector.get_sink_info_by_name(DEFAULT_SINK, move |result| match result {
                 ListResult::Item(sink) => {
                     let mut local = local.borrow_mut();
                     local.data.default_sink = sink.name.as_deref().map(str::to_string);
-                    local.data.sink_volume = volume_to_percent(sink.volume.avg());
-                    local.data.sink_muted = sink.mute;
-                    local.sink = Some(sink.volume);
+                    if !local.answer(true, edits, sink.volume, sink.mute) {
+                        needs_refresh.set(true);
+                    }
                 }
                 ListResult::End | ListResult::Error => {
                     pending.set(pending.get().saturating_sub(1));
@@ -290,19 +325,22 @@ fn run(
         let introspector = context.introspect();
         let local = local.clone();
         let pending = pending_queries.clone();
+        let needs_refresh = needs_refresh.clone();
         move || {
             pending.set(pending.get() + 1);
             let local = local.clone();
             let pending = pending.clone();
+            let needs_refresh = needs_refresh.clone();
+            let edits = local.borrow().edits;
             introspector.get_source_info_by_name(DEFAULT_SOURCE, move |result| match result {
                 ListResult::Item(source) => {
                     let mut local = local.borrow_mut();
                     local.data.default_source = source.name.as_deref().map(str::to_string);
                     // Skip monitor sources (they mirror sinks)
-                    if source.monitor_of_sink.is_none() {
-                        local.data.source_volume = volume_to_percent(source.volume.avg());
-                        local.data.source_muted = source.mute;
-                        local.source = Some(source.volume);
+                    if source.monitor_of_sink.is_none()
+                        && !local.answer(false, edits, source.volume, source.mute)
+                    {
+                        needs_refresh.set(true);
                     }
                 }
                 ListResult::End | ListResult::Error => {
@@ -356,7 +394,6 @@ fn run(
     };
 
     // Re-query on every sink, source or server change.
-    let needs_refresh = Rc::new(Cell::new(true));
     context.subscribe(
         InterestMaskSet::SINK
             .union(InterestMaskSet::SOURCE)
@@ -461,23 +498,8 @@ fn apply(
         }
     };
 
-    let (name, channels, percent, muted) = if sink {
-        let data = &mut local.data;
-        (
-            DEFAULT_SINK,
-            &mut local.sink,
-            &mut data.sink_volume,
-            &mut data.sink_muted,
-        )
-    } else {
-        let data = &mut local.data;
-        (
-            DEFAULT_SOURCE,
-            &mut local.source,
-            &mut data.source_volume,
-            &mut data.source_muted,
-        )
-    };
+    let name = if sink { DEFAULT_SINK } else { DEFAULT_SOURCE };
+    let (channels, percent, muted) = local.device(sink);
 
     if let Some(target) = volume {
         let channels = channels
@@ -502,6 +524,7 @@ fn apply(
             introspector.set_source_mute_by_name(name, *muted, None);
         }
     }
+    local.edits += 1;
 
     Ok(())
 }
@@ -543,6 +566,29 @@ mod tests {
                 ("null", "null"),
             ]
         );
+    }
+
+    #[test]
+    fn an_answer_older_than_a_command_keeps_the_volume_of_the_command() {
+        let volume = |percent| {
+            let mut channels = ChannelVolumes::default();
+            channels.set(2, percent_to_volume(Percent::new(percent)));
+            channels
+        };
+        let mut local = Local::default();
+        assert!(local.answer(true, local.edits, volume(40.), false));
+        assert_eq!(local.data.sink_volume, Percent::new(40.));
+
+        let asked = local.edits;
+        // What `apply` does for a step of +5.
+        *local.device(true).1 = Percent::new(45.);
+        local.edits += 1;
+        assert!(!local.answer(true, asked, volume(40.), true));
+        assert_eq!(local.data.sink_volume, Percent::new(45.));
+        assert!(!local.data.sink_muted);
+
+        assert!(local.answer(true, local.edits, volume(45.), true));
+        assert!(local.data.sink_muted);
     }
 
     #[test]

@@ -150,7 +150,7 @@ like one started from the launcher.
 the shell, `"lazy"` on first use, `"off"` never. Keys are the service names in
 lowercase (`sysinfo` for System Info): `audio`, `network`, `bluetooth`,
 `upower`, `mpris`, `notifications`, `tray`, `sysinfo`, `privacy`, `wallpaper`,
-`brightness`, `clipboard`. The compositor always runs.
+`brightness`, `clipboard`, `session`. The compositor always runs.
 
 ```toml
 [services]

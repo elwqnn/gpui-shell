@@ -114,7 +114,7 @@ impl Editable for Config {
                         |c: &mut Self| &mut c.control_center,
                     )
                     .icon(IconName::Settings)
-                    .describe("Power action commands"),
+                    .describe("Night light and power action commands"),
                     Field::nested(
                         "osd",
                         "On-screen display",
@@ -710,6 +710,14 @@ impl Editable for ControlCenterConfig {
 
     fn fields() -> Vec<Field<Self>> {
         vec![
+            Field::integer(
+                "night_light_temperature",
+                "Night light temperature",
+                lens!(night_light_temperature as f64),
+            )
+            .range(1000.0, 6500.0)
+            .unit("K")
+            .describe("Lower is warmer; used the next time the night light turns on"),
             Field::text(
                 "power_actions.lock",
                 "Lock command",

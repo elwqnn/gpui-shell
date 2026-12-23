@@ -69,7 +69,14 @@ binds {
 
 ### Hyprland
 
-In your Hyprland config:
+In your Hyprland config, in Lua (Hyprland 0.55 and later):
+
+```lua
+hl.on("hyprland.start", function () hl.exec_cmd("gpuishell") end)
+hl.bind("SUPER + Return", hl.dsp.exec_cmd("gpuishell"))
+```
+
+Or in hyprlang, which Hyprland 0.57 no longer reads:
 
 ```ini
 exec-once = gpuishell
@@ -89,3 +96,73 @@ start = ["LauncherBtn", "Workspaces"]
 center = ["Clock"]
 end = ["Systray", "Battery", "Settings"]
 ```
+
+## Use as the only shell
+
+GPUi Shell draws the bar, the dock, the launcher, the panels, the on-screen
+display and the notifications. To use it in place of another shell:
+
+1. Stop the other shell and remove it from the autostart of the compositor.
+   Stop its notification daemon too (for example dunst, mako or swaync): only
+   one program can receive the notifications.
+2. On Hyprland, add the layer rule below.
+3. Start a polkit agent, such as `hyprpolkitagent`. The shell has none, and
+   without one a program cannot ask for your password.
+4. Run hypridle with a lock command. **Lock** in the control center asks the
+   session to lock, and hypridle starts the locker. See
+   [Power actions](/gpui-shell/reference/control-center/#power-actions).
+
+   ```ini
+   # ~/.config/hypr/hypridle.conf
+   general {
+       lock_cmd = pidof hyprlock || hyprlock
+   }
+   ```
+
+5. Install `awww` to set wallpapers from the launcher. The shell starts its
+   daemon.
+6. Bind the keys.
+
+### Layer rule
+
+The shell animates its own surfaces. Hyprland also animates each layer that
+opens, closes or changes its size, so without this rule each surface moves
+twice. In Lua:
+
+```lua
+hl.layer_rule({
+    name = "gpuishell-no-anim",
+    match = { namespace = "^(bar|dock|frame|frame-exclusion|osd|notification-popup|launcher|control-center|notification-center|mpris-panel|systray-menu|dock-context-menu)$" },
+    no_anim = true,
+})
+```
+
+In hyprlang (Hyprland 0.53 and 0.54):
+
+```ini
+layerrule = no_anim on, match:namespace ^(bar|dock|frame|frame-exclusion|osd|notification-popup|launcher|control-center|notification-center|mpris-panel|systray-menu|dock-context-menu)$
+```
+
+Other programs also use names such as `launcher`, `bar` and `dock`. The rule
+stops their layer animations too, and a rule that you wrote for another shell
+can match a surface of this one.
+
+Niri does not animate layers, so it needs no rule.
+
+### Key binds
+
+Each command talks to the running shell. The
+[command line reference](/gpui-shell/reference/configuration/#command-line)
+lists every `--toggle` name. These add to the launcher bind of the
+[Hyprland](#hyprland) section. In Lua:
+
+```lua
+hl.bind("SUPER + V", hl.dsp.exec_cmd("gpuishell --input ';clip '"))
+hl.bind("SUPER + A", hl.dsp.exec_cmd("gpuishell --toggle control-center"))
+hl.bind("SUPER + N", hl.dsp.exec_cmd("gpuishell --toggle notification-center"))
+hl.bind("Print", hl.dsp.exec_cmd("gpuishell --toggle screenshot"))
+hl.bind("SUPER + Print", hl.dsp.exec_cmd("gpuishell --toggle scan-qr"))
+```
+
+The on-screen display follows each change of the volume and the brightness, so
+the volume and brightness keys need no command of the shell.

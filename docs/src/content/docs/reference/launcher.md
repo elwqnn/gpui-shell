@@ -165,7 +165,7 @@ directory = "~/Pictures/Wallpapers"
 
 ### Services Module
 
-View the health status of all system services (Audio, Network, Bluetooth, UPower, MPRIS, Notifications, Tray, System Info, Privacy, Wallpaper, Brightness, Clipboard, and Compositor). The section header shows how many run. `Enter` opens the service page: restart, stop or start, and the start mode.
+View the health status of all system services (Audio, Network, Bluetooth, UPower, MPRIS, Notifications, Tray, System Info, Privacy, Wallpaper, Brightness, Clipboard, Session, and Compositor). The section header shows how many run. `Enter` opens the service page: restart, stop or start, and the start mode.
 
 **Invoke with:** `;svc` (alias `;s`)
 
