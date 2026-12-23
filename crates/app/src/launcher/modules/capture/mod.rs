@@ -353,7 +353,7 @@ fn code_item(ix: usize, code: &Code, cx: &App) -> Item {
             (SharedString::from(host.clone()), IconName::Link)
         }
         Kind::Wifi(wifi) => {
-            inspector = inspector.fact("Network", wifi.ssid.clone());
+            inspector = inspector.fact("Network", wifi.shown_name());
             let network = AppState::network(cx);
             if wifi.joinable && network.mode() != ServiceMode::Off {
                 if let Some(status) = join_status(&network.get(), &wifi.ssid) {
@@ -364,7 +364,7 @@ fn code_item(ix: usize, code: &Code, cx: &App) -> Item {
             if let Some(password) = &wifi.password {
                 actions = actions.action(copy_secret("Copy Password", password.clone()));
             }
-            (wifi.ssid.clone().into(), IconName::Wifi)
+            (wifi.shown_name().into(), IconName::Wifi)
         }
         Kind::Otp => ("One-time password key".into(), IconName::Lock),
     };

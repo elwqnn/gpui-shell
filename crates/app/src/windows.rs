@@ -19,7 +19,7 @@ use gpui::{
     px, size,
 };
 use serde::{Deserialize, Serialize};
-use services::{Latest, extensions::hides};
+use services::{Latest, extensions::visible};
 use ui::patterns::BarEdge;
 use ui::{ActiveTheme, Tooltip, dimension};
 
@@ -613,8 +613,8 @@ fn tooltip((title, meta): TooltipText) -> Tooltip {
 
 /// An app or a network can give a name of any length, with any character.
 fn tooltip_line(text: &str) -> String {
-    let words = text.split(|c: char| c.is_whitespace() || hides(c));
-    let words: Vec<_> = words.filter(|word| !word.is_empty()).collect();
+    let text: String = text.chars().filter_map(visible).collect();
+    let words: Vec<_> = text.split_whitespace().collect();
     ui::format::truncate(&words.join(" "), TOOLTIP_CHARS)
 }
 

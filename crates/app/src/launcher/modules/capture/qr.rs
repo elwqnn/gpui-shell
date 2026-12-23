@@ -1,7 +1,7 @@
 //! What the text of a QR code or of the screen is. The text is untrusted.
 
 use gpui::SharedString;
-use services::extensions::hides;
+use services::extensions::visible;
 
 /// A longer link can end below the fold of the page, so it only copies.
 pub const SHOWN_CHARS: usize = 600;
@@ -26,6 +26,13 @@ pub struct Wifi {
     pub joinable: bool,
 }
 
+impl Wifi {
+    /// The name to show. The network joins by its exact name.
+    pub fn shown_name(&self) -> String {
+        self.ssid.chars().filter_map(visible).collect()
+    }
+}
+
 pub struct Code {
     pub text: SharedString,
     /// The text to show, with its keys masked.
@@ -46,7 +53,7 @@ impl Code {
         };
         Self {
             text: text.into(),
-            shown: shown.into(),
+            shown: clean(&shown).into(),
             kind,
         }
     }
@@ -54,10 +61,8 @@ impl Code {
     /// Only text or a link: a sign on the screen can start with "WiFi:". The
     /// copy is what the page shows: a paste can act on a hidden character.
     pub fn plain(text: String) -> Self {
-        let text = text.replace("\r\n", "\n");
-        let text = text.replace(|c| hides(c) && !matches!(c, '\n' | '\t'), " ");
         let kind = host(&text).map_or(Kind::Text, Kind::Link);
-        let text = SharedString::from(text);
+        let text = SharedString::from(clean(&text));
         Self {
             shown: text.clone(),
             text,
@@ -68,6 +73,18 @@ impl Code {
     pub fn is_secret(&self) -> bool {
         matches!(self.kind, Kind::Wifi(_) | Kind::Otp)
     }
+}
+
+/// What a page shows of `text`: its lines and tabs, but no hidden character.
+fn clean(text: &str) -> String {
+    let keep = |c| match c {
+        '\n' | '\t' => Some(c),
+        c => visible(c),
+    };
+    text.replace("\r\n", "\n")
+        .chars()
+        .filter_map(keep)
+        .collect()
 }
 
 fn after_scheme<'a>(text: &'a str, scheme: &str) -> Option<&'a str> {
@@ -229,6 +246,12 @@ mod tests {
         for code in [Code::new(hidden.into()), Code::plain(hidden.into())] {
             assert_eq!((&*code.shown, &*code.text), (clean, clean));
         }
+        for c in "\u{61c}\u{200b}\u{200e}\u{200f}\u{2060}\u{2063}\u{206a}\u{feff}\u{e0000}\u{e0041}\u{e007f}".chars() {
+            let code = Code::new(format!("a{c}b"));
+            assert_eq!((&*code.shown, &*code.text), ("ab", "ab"), "{c:?}");
+        }
+        let family = "\u{1f468}\u{200d}\u{1f469} \u{646}\u{200c}\u{647}";
+        assert_eq!(Code::new(family.into()).text, family);
         for secret in ["WIFI:T:WPA;S:a;P:b\u{1b}c;;", "otpauth://totp/a?secret=K\r"] {
             assert_eq!(Code::new(secret.into()).text, secret);
         }
@@ -271,6 +294,15 @@ mod tests {
         assert!(!wifi_of("WIFI:S:Work;T:WPA2-EAP;P:x;;").0.joinable);
         assert!(!wifi_of("WIFI:T:WPA;P:x;;").0.joinable);
         assert!(!wifi_of("wifi:s:a;t:WPA;p:hidden;;").1.contains("hidden"));
+    }
+
+    #[test]
+    fn a_wifi_name_shows_no_hidden_character() {
+        let (wifi, shown) = wifi_of("WIFI:S:Ho\u{200b}me\u{202e}\u{1b}x;P:a\u{200b}b;;");
+        assert_eq!(wifi.shown_name(), "Home  x");
+        assert_eq!(shown, "WIFI:S:Home  x;P:••••••••;");
+        assert_eq!(wifi.ssid, "Ho\u{200b}me\u{202e}\u{1b}x");
+        assert_eq!(wifi.password.as_deref(), Some("a\u{200b}b"));
     }
 
     #[test]
