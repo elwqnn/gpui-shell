@@ -10,6 +10,7 @@
   matugen,
   slurp,
   wl-clipboard,
+  wtype,
 
   freetype,
   fontconfig,
@@ -152,12 +153,12 @@ craneLib.buildPackage (
     inherit cargoArtifacts;
 
     # Wallpaper theming shells out to matugen, clipboard history to
-    # wl-clipboard and screen capture to grim and slurp; the installed shell
-    # runs outside the dev shell, so put them on PATH. Not in commonArgs: the
-    # deps-only build has no binary to wrap.
+    # wl-clipboard and wtype, and screen capture to grim and slurp; the
+    # installed shell runs outside the dev shell, so put them on PATH. Not in
+    # commonArgs: the deps-only build has no binary to wrap.
     postInstall = ''
       wrapProgram $out/bin/${pname} \
-        --prefix PATH : ${lib.makeBinPath [ grim matugen slurp wl-clipboard ]}
+        --prefix PATH : ${lib.makeBinPath [ grim matugen slurp wl-clipboard wtype ]}
     '';
 
     meta = {
