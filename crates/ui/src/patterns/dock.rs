@@ -16,7 +16,7 @@ use crate::traits::{Handler, UsizeHandler};
 use crate::{
     ActiveTheme, Avatar, AvatarSize, Color, Divider, Icon, IconName, IconSize, IconSource, Label,
     LabelCommon, MenuCheck, MenuRow, Radius, Spacing, Surface, TextRole, h_flex, nested_radius,
-    v_flex,
+    thumbnail, v_flex,
 };
 
 const CELL_GROUP: &str = "dock-cell";
@@ -277,9 +277,16 @@ impl DockCell {
         let radius = nested_radius(surface_radius(), dock_padding());
 
         let lead: AnyElement = match self.content {
-            CellContent::Image(source) => img(source)
-                .size(IconFill::Image.relative())
-                .into_any_element(),
+            CellContent::Image(source) => {
+                // The size it has when the cell is magnified.
+                let cell = px(icon_size + magnify_growth(icon_size));
+                let side = IconFill::Image
+                    .relative()
+                    .to_pixels(cell.into(), window.rem_size());
+                img(thumbnail::scaled(source, size(side, side)))
+                    .size(IconFill::Image.relative())
+                    .into_any_element()
+            }
             CellContent::Letter(letter) => h_flex()
                 .size(IconFill::Image.relative())
                 .justify_center()

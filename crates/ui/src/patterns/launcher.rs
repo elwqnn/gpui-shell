@@ -196,7 +196,7 @@ pub fn render_picture(
                     .color(color.unwrap_or(Color::Muted)),
             ))
             .into_any_element(),
-        Lead::Image(source) => img(source.clone())
+        Lead::Image(source) => img(thumbnail::scaled(source.clone(), slot))
             .size_full()
             .rounded(radius)
             .object_fit(ObjectFit::Contain)

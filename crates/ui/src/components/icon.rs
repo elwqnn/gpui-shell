@@ -19,7 +19,8 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use crate::theme::{ActiveTheme, Color};
+use crate::theme::{ActiveTheme, Color, dimension};
+use crate::thumbnail::{has_extension, scaled};
 use gpui::{
     App, IntoElement, Length, RenderOnce, SharedString, Window, img, prelude::*, relative, svg,
 };
@@ -380,18 +381,24 @@ impl RenderOnce for Icon {
             }
             // An SVG on disk can't go through `img()` - that decodes raster
             // formats - so it takes gpui's direct-read path instead.
-            IconSource::External(path) if crate::thumbnail::has_extension(&path, &["svg"]) => tint(
+            IconSource::External(path) if has_extension(&path, &["svg"]) => tint(
                 svg()
                     .size(size)
                     .flex_none()
                     .external_path(path.to_string_lossy().into_owned()),
             )
             .into_any_element(),
-            IconSource::External(path) => img(path)
-                .size(size)
-                .flex_none()
-                .text_color(hsla)
-                .into_any_element(),
+            IconSource::External(path) => {
+                let side = match self.size {
+                    IconSize::Fill => dimension(|s| s.artwork),
+                    other => other.pixels(),
+                };
+                img(scaled(path, gpui::size(side, side)))
+                    .size(size)
+                    .flex_none()
+                    .text_color(hsla)
+                    .into_any_element()
+            }
         }
     }
 }

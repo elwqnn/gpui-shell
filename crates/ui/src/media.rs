@@ -7,10 +7,14 @@ use gpui::ImageSource;
 /// `http(s)` sources are fetched through the app's HTTP client; anything
 /// else is a path, with `~/` expanded.
 pub fn image_source(source: &str) -> ImageSource {
-    if source.starts_with("http://") || source.starts_with("https://") {
+    if is_http(source) {
         return source.to_string().into();
     }
     expand_home(source).into()
+}
+
+pub(crate) fn is_http(source: &str) -> bool {
+    source.starts_with("http://") || source.starts_with("https://")
 }
 
 /// A leading `~/` against `$HOME`; left alone when `$HOME` is unset, so the

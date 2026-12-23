@@ -7,6 +7,7 @@ use gpui::{
 };
 
 use super::surface::{PanelFrame, artwork, card, on_click};
+use crate::thumbnail::scaled;
 use crate::traits::Handler;
 use crate::{
     ActiveTheme, ButtonCommon, ButtonSize, Clickable, Color, EmptyState, Icon, IconButton,
@@ -77,12 +78,16 @@ fn track_progress(position_us: i64, duration_us: i64) -> impl IntoElement {
 }
 
 fn cover(source: Option<ImageSource>, cx: &App) -> impl IntoElement {
-    let well = artwork(dimension(|s| s.artwork))
+    let side = dimension(|s| s.artwork);
+    let well = artwork(side)
         .h_flex()
         .justify_center()
         .bg(cx.theme().colors().elevated_surface_background);
     match source {
-        Some(source) => well.child(img(source).size_full().object_fit(ObjectFit::Cover)),
+        Some(source) => {
+            let source = scaled(source, gpui::size(side, side));
+            well.child(img(source).size_full().object_fit(ObjectFit::Cover))
+        }
         None => well.child(
             Icon::new(IconName::Music)
                 .size(IconSize::Large)
