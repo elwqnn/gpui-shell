@@ -918,6 +918,7 @@ impl Launcher {
                 Item::new(format!("module:{}", meta.id), meta.name)
                     .icon(Lead::glyph(meta.icon))
                     .keywords(meta.description)
+                    .bonus(1)
                     .meta(Meta::text(meta.prefix.clone()))
                     .action(
                         Action::new("Open", move |_, _| Outcome::Open(id, String::new()))
@@ -930,7 +931,7 @@ impl Launcher {
             }))
     }
 
-    /// The modules as rows of the universal search.
+    /// The modules as rows of the universal search, each above its own settings.
     fn named_modules(&self) -> Section {
         let mut modules = self.module_section(0..self.metas.len());
         modules.exact = false;
