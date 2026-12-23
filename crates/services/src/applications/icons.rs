@@ -26,11 +26,29 @@ const SIZE_DIRS: &[&str] = &[
 /// File extensions to try, in priority order.
 const EXTENSIONS: &[&str] = &["svg", "png"];
 
+const PIXMAPS_DIR: &str = "/usr/share/pixmaps";
+
 /// Resolve an icon name or path to an actual filesystem path.
 ///
 /// If `name` is already an absolute path that exists, returns it directly.
 /// Otherwise searches hicolor icon theme directories and `/usr/share/pixmaps`.
 pub fn lookup_icon(name: &str) -> Option<PathBuf> {
+    lookup_in(&icon_theme_base_dirs(), name)
+}
+
+/// The real path of `path` if it is in a folder that [`lookup_icon`] searches.
+pub(crate) fn installed_icon(bases: &[PathBuf], path: &Path) -> Option<PathBuf> {
+    let real = path.canonicalize().ok()?;
+    bases
+        .iter()
+        .map(PathBuf::as_path)
+        .chain([Path::new(PIXMAPS_DIR)])
+        .filter_map(|base| base.canonicalize().ok())
+        .any(|base| real.starts_with(base))
+        .then_some(real)
+}
+
+pub(crate) fn lookup_in(bases: &[PathBuf], name: &str) -> Option<PathBuf> {
     if name.is_empty() {
         return None;
     }
@@ -42,7 +60,7 @@ pub fn lookup_icon(name: &str) -> Option<PathBuf> {
     }
 
     // Search icon theme directories
-    for base in icon_theme_base_dirs() {
+    for base in bases {
         let hicolor = base.join("hicolor");
         if let Some(found) = search_theme_dir(&hicolor, name) {
             return Some(found);
@@ -51,7 +69,7 @@ pub fn lookup_icon(name: &str) -> Option<PathBuf> {
 
     // Fallback: /usr/share/pixmaps
     for ext in EXTENSIONS {
-        let pixmap = PathBuf::from(format!("/usr/share/pixmaps/{name}.{ext}"));
+        let pixmap = PathBuf::from(format!("{PIXMAPS_DIR}/{name}.{ext}"));
         if pixmap.exists() {
             return Some(pixmap);
         }
@@ -75,7 +93,7 @@ fn search_theme_dir(theme_dir: &Path, name: &str) -> Option<PathBuf> {
 }
 
 /// Get icon theme base directories in search order.
-fn icon_theme_base_dirs() -> Vec<PathBuf> {
+pub(crate) fn icon_theme_base_dirs() -> Vec<PathBuf> {
     let mut dirs = Vec::new();
 
     if let Some(home) = std::env::var_os("HOME") {

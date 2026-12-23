@@ -4,6 +4,7 @@ mod dbus;
 
 use std::collections::{HashMap, HashSet};
 use std::fmt::Display;
+use std::path::Path;
 
 use anyhow::Context;
 use dbus::{MprisPlayerProxy, MprisRootProxy};
@@ -105,6 +106,11 @@ fn metadata_art_url(value: &HashMap<String, OwnedValue>) -> Option<String> {
             } else {
                 None
             }
+        })
+        // The render of an SVG has no limit, and any program can be a player.
+        .filter(|source| {
+            let extension = Path::new(source).extension();
+            !extension.is_some_and(|ext| ext.eq_ignore_ascii_case("svg"))
         })
 }
 
@@ -585,6 +591,18 @@ mod tests {
             "Brave"
         );
         assert_eq!(player_name("mpv"), "Mpv");
+    }
+
+    #[test]
+    fn a_cover_is_not_an_svg() {
+        let cover = |url: &str| {
+            let url = OwnedValue::try_from(zbus::zvariant::Value::from(url)).unwrap();
+            metadata_art_url(&HashMap::from([("mpris:artUrl".to_string(), url)]))
+        };
+        assert_eq!(cover("file:///tmp/a.png").as_deref(), Some("/tmp/a.png"));
+        for svg in ["file:///tmp/a.svg", "/tmp/a.SVG", "file://~/a.svg"] {
+            assert_eq!(cover(svg), None, "{svg}");
+        }
     }
 
     #[test]

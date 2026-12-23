@@ -16,6 +16,7 @@ use smallvec::SmallVec;
 
 use crate::components::label::{Label, LabelCommon, LineHeightStyle};
 use crate::components::stack::h_flex;
+use crate::thumbnail::scaled;
 
 // -------------------- Avatar --------------------
 
@@ -110,7 +111,10 @@ impl RenderOnce for Avatar {
             .justify_center()
             .rounded(radius)
             .map(|this| match self.image {
-                Some(source) => this.child(img(source).size(side).rounded(radius)),
+                Some(source) => {
+                    let source = scaled(source, gpui::size(side, side));
+                    this.child(img(source).size(side).rounded(radius))
+                }
                 None => this
                     .bg(cx.theme().colors().elevated_surface_background)
                     .child(

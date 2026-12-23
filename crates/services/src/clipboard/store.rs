@@ -74,7 +74,11 @@ impl Store {
             Captured::Files(uris) => ClipContent::Files(uris),
             Captured::Image { mime, bytes } => {
                 let (width, height) = dimensions(&bytes).unwrap_or_default();
-                let extension = mime.strip_prefix("image/").unwrap_or("img");
+                // The preview renders an `.svg`, and any program can copy one.
+                let extension = mime
+                    .strip_prefix("image/")
+                    .filter(|ext| !ext.eq_ignore_ascii_case("svg"))
+                    .unwrap_or("img");
                 let dir = self.dir.as_ref().context("No cache directory for images")?;
                 let path = crate::cache::store_image(dir, id, extension, &bytes)?;
                 ClipContent::Image {
@@ -146,6 +150,27 @@ mod tests {
 
         store.remove_files(std::slice::from_ref(&image));
         assert_eq!(store.load(), [text]);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_copied_svg_keeps_its_type_but_not_its_extension() {
+        let dir = std::env::temp_dir().join(format!("gpuishell-clip-svg-{}", std::process::id()));
+        let store = Store::new(Some(dir.clone()));
+        for copied in ["image/svg", "image/SVG", "image/svg+xml"] {
+            let capture = Captured::Image {
+                mime: copied.into(),
+                bytes: b"<svg/>".to_vec(),
+            };
+            let ClipContent::Image { path, mime, .. } = store.content(1, capture).unwrap() else {
+                unreachable!()
+            };
+            assert_eq!(path.extension().unwrap(), "img");
+            assert_eq!(
+                (mime.as_str(), fs::read(path).unwrap()),
+                (copied, b"<svg/>".to_vec())
+            );
+        }
         fs::remove_dir_all(dir).unwrap();
     }
 
