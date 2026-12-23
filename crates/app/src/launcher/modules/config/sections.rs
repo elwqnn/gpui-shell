@@ -755,6 +755,7 @@ impl Editable for DockConfig {
                 "placement",
                 "Position and behaviour",
                 vec![
+                    Field::toggle("enabled", "Enabled", lens!(enabled)).describe("Show the dock"),
                     Field::choice("position", "Position", lens!(position), BarEdge::iter()),
                     Field::choice("style", "Style", lens!(style), DockStyle::iter())
                         .describe("Floating off the edge like a card, or attached flush to it"),

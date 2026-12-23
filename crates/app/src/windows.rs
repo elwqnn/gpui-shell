@@ -660,15 +660,18 @@ impl ShellWindows {
                 tracing::warn!("No {} window opened; keeping the old ones", kind.name);
                 return false;
             }
-            cx.update(|cx| {
-                for handle in cx.windows() {
-                    if handle.downcast::<V>().is_some() && !opened.contains(&handle) {
-                        let _ = handle.update(cx, |_, window, _| window.remove_window());
-                    }
-                }
-            });
+            cx.update(|cx| Self::close_views::<V>(cx, &opened));
             true
         })
+    }
+
+    /// Close every `V` window but `keep`.
+    pub fn close_views<V: Render + 'static>(cx: &mut App, keep: &[AnyWindowHandle]) {
+        for handle in cx.windows() {
+            if handle.downcast::<V>().is_some() && !keep.contains(&handle) {
+                let _ = handle.update(cx, |_, window, _| window.remove_window());
+            }
+        }
     }
 
     /// Update the open `kind` singleton on `display_id`, or open it.
@@ -787,11 +790,8 @@ impl ShellWindows {
         for (edge, _) in crate::frame::strips(config) {
             *edge.of(&mut edges) += px(crate::frame::thickness(half));
         }
-        if with_dock && config.dock.reserve_space {
-            let dock = &config.dock;
-            *dock.position.of(&mut edges) += px(crate::dock::thickness(dock)
-                .min(half(dock.position.is_vertical()))
-                + dock.edge_gap());
+        if with_dock {
+            *config.dock.position.of(&mut edges) += crate::dock::reserved(display_id, cx);
         }
         edges
     }

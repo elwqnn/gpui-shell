@@ -6,8 +6,7 @@ use crate::windows::{Displays, Placement, ShellWindows, SurfaceKind, edge_anchor
 
 use super::config::DockConfig;
 use super::{
-    Dock, DockMonitors, dock_item_count, dock_margin, dock_thickness, dock_window_extent,
-    monitor_name_for_display,
+    Dock, DockMonitors, dock_item_count, dock_margin, dock_window_extent, monitor_name_for_display,
 };
 
 fn placement(display_id: Option<DisplayId>, cx: &App) -> Placement {
@@ -30,13 +29,9 @@ fn placement(display_id: Option<DisplayId>, cx: &App) -> Placement {
         // one at the end it is aligned to, the margin keeping it off that end.
         anchor: edge_anchor(config.position, (!config.stretch).then_some(config.align)),
         margin: Some(dock_margin(config)),
-        exclusive_zone: config.reserve_space.then(|| {
-            dock_thickness(config, size).min(crate::state::max_zone(
-                display_id,
-                config.position.is_vertical(),
-                cx,
-            ))
-        }),
+        exclusive_zone: config
+            .reserve_space
+            .then(|| super::zone(cx.config(), item_count, display_id, cx)),
     }
 }
 
@@ -46,6 +41,7 @@ fn placement(display_id: Option<DisplayId>, cx: &App) -> Placement {
 /// the keys that thickness derives from reopen it too.
 #[derive(PartialEq)]
 pub(crate) struct Layout {
+    enabled: bool,
     position: ui::patterns::BarEdge,
     monitors: DockMonitors,
     style: super::DockStyle,
@@ -58,6 +54,7 @@ pub(crate) struct Layout {
 impl Layout {
     pub(crate) fn new(dock: &DockConfig) -> Self {
         Self {
+            enabled: dock.enabled,
             position: dock.position,
             monitors: dock.monitors,
             style: dock.style,
@@ -71,6 +68,10 @@ impl Layout {
 }
 
 pub fn reload(cx: &mut App) {
+    if !cx.config().dock.enabled {
+        ShellWindows::close_views::<Dock>(cx, &[]);
+        return;
+    }
     let displays = match cx.config().dock.monitors {
         DockMonitors::PrimaryOnly => Displays::Primary,
         DockMonitors::All => Displays::All,

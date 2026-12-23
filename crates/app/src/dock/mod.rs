@@ -23,7 +23,7 @@ use ui::patterns::dock::{
 };
 use ui::{ActiveTheme, StyledExt, motion};
 
-use crate::config::{ActiveConfig, ConfigSignals, State};
+use crate::config::{ActiveConfig, Config, ConfigSignals, State};
 use crate::state::{AppState, Watched, display_id_for_window, watch};
 use item::{DockItem, build_dock_items};
 use placement::*;
@@ -72,7 +72,7 @@ fn dock_item_count(
     pinned: &[String],
     monitor_name: Option<&str>,
 ) -> usize {
-    dock_items(windows, apps, pinned, monitor_name).len().max(1)
+    dock_items(windows, apps, pinned, monitor_name).len()
 }
 
 fn activation_index(windows: &[services::Window], previous: Option<usize>) -> Option<usize> {
@@ -208,9 +208,49 @@ fn dock_thickness(config: &DockConfig, size: Size<gpui::Pixels>) -> gpui::Pixels
     }
 }
 
-/// The dock's extent across its edge from its config alone, for the frame
-/// it can be a side of. It does not depend on how many apps are shown.
-pub fn thickness(config: &DockConfig) -> f32 {
+/// How many cells the dock shows with `items` apps: none when it is off or
+/// empty. A side of the frame keeps one, since the frame leaves that edge to it.
+fn cells(config: &Config, items: usize) -> usize {
+    let dock = &config.dock;
+    if !dock.enabled {
+        return 0;
+    }
+    let side = config.has_frame() && config.dock_is_frame_side();
+    (items + usize::from(dock.launcher)).max(usize::from(side))
+}
+
+/// The space a dock with `reserve_space` keeps windows off, its edge gap
+/// included and capped on `display_id`.
+fn zone(config: &Config, items: usize, display_id: Option<DisplayId>, cx: &App) -> Pixels {
+    let dock = &config.dock;
+    let thickness = thickness(dock, cells(config, items));
+    if !dock.reserve_space || thickness == 0. {
+        return px(0.);
+    }
+    px(thickness + dock.edge_gap()).min(crate::state::max_zone(
+        display_id,
+        dock.position.is_vertical(),
+        cx,
+    ))
+}
+
+/// [`zone`] of the dock on `display_id`, as it is now.
+pub fn reserved(display_id: Option<DisplayId>, cx: &App) -> Pixels {
+    let state = AppState::compositor(cx).get();
+    let items = dock_item_count(
+        &state.windows,
+        AppState::applications(cx).all(),
+        State::pinned(cx),
+        monitor_name_for_display(display_id, &state, cx).as_deref(),
+    );
+    zone(cx.config(), items, display_id, cx)
+}
+
+/// The dock's extent across its edge with `cells` in it, 0 without any.
+pub fn thickness(config: &DockConfig, cells: usize) -> f32 {
+    if !config.enabled || cells == 0 {
+        return 0.;
+    }
     let size = dock_window_size(config.position, icon_size(), 1, config.hover_effect);
     f32::from(dock_thickness(config, size))
 }
@@ -230,6 +270,8 @@ pub(super) struct Dock {
     /// The pending hide after a reveal; arming it also cancels `hide_timer`.
     rehide_timer: services::Latest,
     input_region: crate::windows::InputRegion,
+    /// The exclusive zone last set, while the dock reserves its space.
+    zone: Option<Pixels>,
     /// The hidden strip showed last frame, so the next full render slides in.
     strip_shown: bool,
     fit: crate::windows::WindowFit,
@@ -274,6 +316,7 @@ impl Dock {
             hide_timer: Default::default(),
             rehide_timer: Default::default(),
             input_region: Default::default(),
+            zone: None,
             strip_shown: false,
             fit: Default::default(),
             reveals: 0,
@@ -585,6 +628,19 @@ impl Render for Dock {
         let items = self.items(cx);
         let dock_size = self.dock_size(items.len(), cx);
         let is_vertical = position.is_vertical();
+
+        if cx.config().dock.reserve_space {
+            let zone = zone(cx.config(), items.len(), self.display_id, cx);
+            if self.zone.replace(zone) != Some(zone) {
+                window.set_exclusive_zone(zone);
+            }
+        }
+        if cells(cx.config(), items.len()) == 0 {
+            self.input_region.set(window, Vec::new());
+            // No leave event comes from a window that takes no input.
+            self.pointer_inside = false;
+            return div().into_any_element();
+        }
 
         if !self.revealed {
             let strip_size = hidden_strip_size(position, dock_size);
@@ -1152,6 +1208,45 @@ mod tests {
             dock_window_extent(&attached, 2, display),
             Size::new(px(62.0), px(104.0))
         );
+    }
+
+    /// Off or empty, the dock has no thickness, so it reserves nothing. The
+    /// launcher button is content, and so is a side of the frame.
+    #[test]
+    fn a_dock_that_is_off_or_empty_has_no_thickness() {
+        let shell = |dock: DockConfig, framed| crate::config::Config {
+            dock,
+            frame: crate::frame::FrameConfig { enabled: framed },
+            ..Default::default()
+        };
+        let depth = |config: &crate::config::Config, items| {
+            super::thickness(&config.dock, super::cells(config, items))
+        };
+        let on = DockConfig::default();
+        assert_eq!(depth(&shell(on.clone(), true), 0), 0.);
+        assert!(depth(&shell(on.clone(), true), 1) > 0.);
+
+        let off = DockConfig {
+            enabled: false,
+            launcher: true,
+            ..on.clone()
+        };
+        assert_eq!(depth(&shell(off, true), 3), 0.);
+
+        let launcher = DockConfig {
+            launcher: true,
+            ..on.clone()
+        };
+        assert!(depth(&shell(launcher, false), 0) > 0.);
+
+        let taskbar = DockConfig {
+            style: DockStyle::Attached,
+            stretch: true,
+            reserve_space: true,
+            ..on
+        };
+        assert_eq!(depth(&shell(taskbar.clone(), false), 0), 0.);
+        assert!(depth(&shell(taskbar, true), 0) > 0.);
     }
 
     /// The launcher button takes an icon slot of its own.

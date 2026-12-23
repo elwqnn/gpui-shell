@@ -36,6 +36,7 @@ hover_effect = "lift"
 pinned = ["firefox.desktop"]
 
 [control_center.power_actions]
+lock = "loginctl lock-session"
 sleep = "systemctl suspend"
 reboot = "systemctl reboot"
 poweroff = "systemctl poweroff"
@@ -101,6 +102,7 @@ The `[dock]` section configures the pinned and running application dock.
 
 ```toml
 [dock]
+enabled = true            # false removes the dock
 position = "bottom"       # "top", "bottom", "left", or "right"
 style = "floating"        # "floating" (12 px from the edge, rounded) or "attached" (flush to the edge)
 stretch = false           # true spans the whole edge
@@ -124,6 +126,10 @@ floating card that fits its icons and hides when it is in the way.
 
 The dock draws a row on the edge side of each icon: a short pill for one
 window, segments for more, the focused window in the accent colour.
+
+A dock with no pinned app, no window and no launcher button draws nothing,
+takes no clicks and reserves no space. A taskbar that is a side of the
+[frame](#frame) stays, since the frame leaves that edge to it.
 
 Right-click an icon for its menu: the app name with "Not running" or "1
 window", "Open" (or "New window" when the app runs), the open windows to jump

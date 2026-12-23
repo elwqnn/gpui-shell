@@ -109,6 +109,8 @@ impl DockGeometry {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct DockConfig {
+    /// Show the dock.
+    pub enabled: bool,
     /// Screen edge the dock is anchored to. Independent of `bar.position`.
     pub position: BarEdge,
     /// Floating off the edge, or attached to it.
@@ -138,6 +140,7 @@ pub struct DockConfig {
 impl Default for DockConfig {
     fn default() -> Self {
         Self {
+            enabled: true,
             position: BarEdge::Bottom,
             style: DockStyle::default(),
             stretch: false,
@@ -196,6 +199,7 @@ mod tests {
     #[test]
     fn layout_keys_default_to_the_floating_fitted_dock() {
         let config: DockConfig = toml::from_str("").unwrap();
+        assert!(config.enabled);
         assert_eq!(config.style, DockStyle::Floating);
         assert!(!config.stretch && !config.reserve_space && !config.launcher);
         assert_eq!(config.align, DockAlign::Center);
