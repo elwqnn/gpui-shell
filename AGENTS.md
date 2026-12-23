@@ -109,7 +109,8 @@ again), and `gpuishell --validate` prints where the parse gave up.
 
 Their chrome lives in `ui::patterns` (`LauncherFrame`, `BarSurface`/`BarChip`,
 `OsdIndicator`, `SurfaceChrome`); state, keybindings and config stay in `app`.
-Every pattern has a story under "Shell Patterns" in `cargo run -p story`.
+The launcher, bar, panel and OSD patterns have a story under "Shell Patterns" in
+`cargo run -p story`.
 
 ### Shared concepts
 
