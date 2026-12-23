@@ -68,6 +68,8 @@ impl Layout {
 }
 
 pub fn reload(cx: &mut App) {
+    // A dock that goes, or stops reserving its space, gives the popups their margin back.
+    cx.defer(crate::notification::popup::reopen);
     if !cx.config().dock.enabled {
         ShellWindows::close_views::<Dock>(cx, &[]);
         return;

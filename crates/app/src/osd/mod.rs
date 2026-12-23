@@ -1,7 +1,7 @@
 //! On-Screen Display (OSD) for volume and brightness changes.
 //!
 //! Shows a brief overlay with icon, progress bar, and percentage
-//! when volume or brightness changes. Auto-dismisses after `motion.hold_ms`.
+//! when volume or brightness changes. Fades out after `motion.hold_ms`.
 //!
 //! Supports four positions: Top, Bottom, Left, Right.
 //! Left/Right use a vertical layout; Top/Bottom use a horizontal layout.
@@ -10,13 +10,12 @@ mod config;
 
 pub use config::{OsdConfig, OsdPosition};
 
-use std::sync::LazyLock;
-
 use futures_signals::map_ref;
 use futures_signals::signal::SignalExt;
 use futures_util::{Stream, StreamExt};
-use gpui::{App, Context, Edges, Pixels, Render, Size, Window, prelude::*, px};
+use gpui::{App, Context, Edges, Global, Pixels, Render, Size, Window, prelude::*, px};
 use services::{Latest, ManagedService};
+use ui::motion::Transition;
 use ui::patterns::{BarEdge, OsdIndicator};
 use ui::{ActiveTheme, Spacing};
 
@@ -24,6 +23,7 @@ use crate::config::Config;
 use crate::dock::config::DockAlign;
 use crate::state::AppState;
 use crate::status::icons;
+use crate::task::spawn_latest;
 use crate::windows::{PanelId, Placement, ShellWindows, SurfaceKind, edge_anchor};
 
 impl OsdPosition {
@@ -68,6 +68,8 @@ enum OsdKind {
 struct OsdView {
     kind: OsdKind,
     position: OsdPosition,
+    /// Fading out, just before the window closes.
+    leaving: bool,
     fit: crate::windows::WindowFit,
 }
 
@@ -76,6 +78,7 @@ impl OsdView {
         Self {
             kind,
             position,
+            leaving: false,
             fit: Default::default(),
         }
     }
@@ -99,6 +102,7 @@ impl Render for OsdView {
         OsdIndicator::new(icon, level)
             .vertical(self.position.is_vertical())
             .muted(muted)
+            .leaving(self.leaving)
     }
 }
 
@@ -112,6 +116,7 @@ fn show_osd(kind: OsdKind, cx: &mut App) {
         |_| position.placement(),
         |osd: &mut OsdView, cx| {
             osd.kind = kind;
+            osd.leaving = false;
             cx.notify();
         },
         move |_, cx| cx.new(|_| OsdView::new(kind, position)),
@@ -137,14 +142,30 @@ fn close_osd(cx: &mut App) {
     ShellWindows::close_singles(cx, SurfaceKind::OSD, &[]);
 }
 
-/// The newest show owns the dismiss timer.
-static DISMISS: LazyLock<Latest> = LazyLock::new(Latest::new);
+/// The newest show owns the dismiss timer. Not a static, which parallel tests would share.
+#[derive(Default)]
+struct Dismiss(Latest);
 
-/// Schedule the OSD to be dismissed after the timeout, replacing any earlier
-/// dismiss.
+impl Global for Dismiss {}
+
+/// Schedule the OSD to fade out and close after the timeout, replacing any
+/// earlier dismiss.
 fn schedule_dismiss(cx: &mut App) {
-    let timer = cx.background_executor().timer(ui::motion::hold());
-    crate::task::spawn_latest(cx, &DISMISS, timer, |(), cx| close_osd(cx));
+    let latest = cx.default_global::<Dismiss>().0.clone();
+    let hold = cx.background_executor().timer(ui::motion::hold());
+    spawn_latest(cx, &latest.clone(), hold, move |(), cx| {
+        let osd = ShellWindows::single::<OsdView>(cx, SurfaceKind::OSD, None)
+            .filter(|_| Transition::Fade.runs(cx));
+        let Some(osd) = osd else {
+            return close_osd(cx);
+        };
+        let _ = osd.update(cx, |osd, _, cx| {
+            osd.leaving = true;
+            cx.notify();
+        });
+        let fade = cx.background_executor().timer(ui::motion::fast());
+        spawn_latest(cx, &latest, fade, |(), cx| close_osd(cx));
+    });
 }
 
 /// Decides which values the OSD shows. Each transition into Active takes the
@@ -255,6 +276,47 @@ mod tests {
         cx.update(|cx| toggle(PanelId::Mpris, false, cx));
         cx.run_until_parked();
         assert!(change(cx));
+    }
+
+    #[gpui::test]
+    fn the_osd_fades_out_and_a_new_value_keeps_it(cx: &mut TestAppContext) {
+        init(cx);
+        let show = |level, cx: &mut TestAppContext| {
+            cx.update(|cx| show_osd(OsdKind::Brightness { level }, cx));
+            cx.run_until_parked();
+        };
+        // Whether the open OSD is leaving.
+        let leaving = |cx: &mut TestAppContext| {
+            cx.update(|cx| {
+                let osd = ShellWindows::single::<OsdView>(cx, SurfaceKind::OSD, None)?;
+                Some(osd.read(cx).unwrap().leaving)
+            })
+        };
+        let wait = |time, cx: &mut TestAppContext| {
+            cx.executor().advance_clock(time);
+            cx.run_until_parked();
+        };
+        let (hold, fast) = (ui::motion::hold(), ui::motion::fast());
+
+        show(40, cx);
+        assert_eq!(leaving(cx), Some(false));
+        wait(hold, cx);
+        assert_eq!(leaving(cx), Some(true));
+
+        show(45, cx);
+        assert_eq!(leaving(cx), Some(false), "a new value cancels the fade");
+        wait(fast, cx);
+        assert_eq!(leaving(cx), Some(false), "and its close");
+
+        wait(hold - fast, cx);
+        assert_eq!(leaving(cx), Some(true));
+        wait(fast, cx);
+        assert_eq!(leaving(cx), None);
+
+        show(50, cx);
+        cx.update(|cx| cx.set_reduce_motion(true));
+        wait(hold, cx);
+        assert_eq!(leaving(cx), None, "with no motion it closes at once");
     }
 
     #[test]

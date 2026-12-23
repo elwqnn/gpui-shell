@@ -1,6 +1,7 @@
 //! Every child the shell starts, apart from clipboard's tokio `wl-paste`/`wl-copy` pipes.
 
 use std::io;
+use std::path::Path;
 use std::process::{Command, Output, Stdio};
 use std::thread;
 use std::time::Duration;
@@ -16,14 +17,15 @@ pub fn spawn(program: &str, args: &[&str]) -> io::Result<()> {
     reap(program, Command::new(program).args(args))
 }
 
-/// [`spawn`] for private arguments: what `program` prints stays out of our log.
+/// [`spawn`] for private arguments: the name of `program` and what it prints
+/// stay out of our log.
 pub fn spawn_silent(program: &str, args: &[&str]) -> io::Result<()> {
     let mut command = Command::new(program);
     command
         .args(args)
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    reap(program, &mut command)
+    reap("A silent program", &mut command)
 }
 
 fn reap(program: &str, command: &mut Command) -> io::Result<()> {
@@ -67,8 +69,31 @@ pub async fn run_when(
     time: Duration,
     max_bytes: usize,
 ) -> io::Result<Output> {
-    let mut child = tokio::process::Command::new(program)
-        .args(args)
+    let mut command = tokio::process::Command::new(program);
+    command.args(args);
+    limited(program, command, input, time, max_bytes).await
+}
+
+/// [`run`] for the file `program` in the folder `dir`, with an empty input.
+pub async fn run_in(
+    dir: &Path,
+    program: &Path,
+    time: Duration,
+    max_bytes: usize,
+) -> io::Result<Output> {
+    let mut command = tokio::process::Command::new(program);
+    command.current_dir(dir);
+    limited("the program", command, async { Ok(b"") }, time, max_bytes).await
+}
+
+async fn limited(
+    program: &str,
+    mut command: tokio::process::Command,
+    input: impl Future<Output = io::Result<impl AsRef<[u8]>>>,
+    time: Duration,
+    max_bytes: usize,
+) -> io::Result<Output> {
+    let mut child = command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

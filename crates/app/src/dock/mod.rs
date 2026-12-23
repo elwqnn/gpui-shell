@@ -236,6 +236,10 @@ fn zone(config: &Config, items: usize, display_id: Option<DisplayId>, cx: &App) 
 
 /// [`zone`] of the dock on `display_id`, as it is now.
 pub fn reserved(display_id: Option<DisplayId>, cx: &App) -> Pixels {
+    let dock = &cx.config().dock;
+    if !dock.enabled || !dock.reserve_space {
+        return px(0.);
+    }
     let state = AppState::compositor(cx).get();
     let items = dock_item_count(
         &state.windows,
@@ -507,6 +511,7 @@ impl Dock {
             icon_size: icon_size(),
             hover: dock.hover_effect,
             hovered: false,
+            pressed: false,
             content,
             windows,
             bounce: false,
@@ -633,6 +638,7 @@ impl Render for Dock {
             let zone = zone(cx.config(), items.len(), self.display_id, cx);
             if self.zone.replace(zone) != Some(zone) {
                 window.set_exclusive_zone(zone);
+                cx.defer(crate::notification::popup::reopen);
             }
         }
         if cells(cx.config(), items.len()) == 0 {

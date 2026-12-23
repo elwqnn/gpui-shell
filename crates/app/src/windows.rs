@@ -613,7 +613,10 @@ impl ShellWindows {
                 window.set_input_region(Some(&[]));
             }
             if let Some(key) = key {
-                cx.default_global::<Self>().singles.insert(key, handle);
+                let this = cx.default_global::<Self>();
+                this.singles.insert(key, handle);
+                // From here on it can close, and its successor open.
+                this.opening.remove(&key);
             }
             build(window, cx)
         });
@@ -622,7 +625,8 @@ impl ShellWindows {
                 .await
                 .inspect_err(|err| tracing::warn!("Failed to open {} window: {err:#}", kind.name))
                 .ok();
-            if let Some(key) = key {
+            // Once one opened, the key is that of its successor.
+            if let Some(key) = key.filter(|_| opened.is_none()) {
                 cx.update(|cx| cx.default_global::<Self>().opening.remove(&key));
             }
             opened
@@ -1024,6 +1028,38 @@ pub(crate) mod tests {
     };
     use ui::patterns::BarEdge;
     use ui::patterns::frame::frame_hole;
+
+    #[test]
+    fn the_install_guide_rules_name_every_namespace() {
+        let guide = include_str!("../../../docs/src/content/docs/guides/installation.md");
+        let mut namespaces: Vec<_> = [
+            SurfaceKind::BAR,
+            SurfaceKind::DOCK,
+            SurfaceKind::FRAME,
+            SurfaceKind::FRAME_STRIP,
+            SurfaceKind::OSD,
+            SurfaceKind::POPUP,
+            SurfaceKind::LAUNCHER,
+            PanelId::ControlCenter.kind(),
+            PanelId::Mpris.kind(),
+            PanelId::NotificationCenter.kind(),
+            PanelId::Tray(String::new()).kind(),
+            PanelId::DockMenu(String::new()).kind(),
+        ]
+        .map(|kind| kind.namespace)
+        .into();
+        namespaces.sort_unstable();
+        for rule in [
+            "match = { namespace = \"^(",
+            "layerrule = no_anim on, match:namespace ^(",
+        ] {
+            let (_, rest) = guide.split_once(rule).expect("the layer rule");
+            let (names, _) = rest.split_once(")$").expect("its end");
+            let mut documented: Vec<_> = names.split('|').collect();
+            documented.sort_unstable();
+            assert_eq!(documented, namespaces, "{rule}");
+        }
+    }
 
     /// A panel, with a prompt that takes the first Escape when it has one.
     struct Content {

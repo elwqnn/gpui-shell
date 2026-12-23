@@ -168,6 +168,7 @@ impl Render for PopupState {
                     item,
                     compact,
                     leaving: false,
+                    over: false,
                 }),
                 peeks,
                 cx,
@@ -215,6 +216,7 @@ impl Render for Toasts {
             },
             compact: true,
             leaving: false,
+            over: false,
         };
         div().w(popup_window_width()).child(popup_stack(
             [
@@ -234,6 +236,7 @@ impl Render for Toasts {
                     item: signal("14:31"),
                     compact: true,
                     leaving: false,
+                    over: false,
                 },
             ],
             0,

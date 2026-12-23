@@ -58,6 +58,7 @@ pub struct ListItem {
     sublabel: Option<SharedString>,
     disabled: bool,
     selected: bool,
+    pressed: bool,
     instant: bool,
     spacing: ListItemSpacing,
     indent_level: usize,
@@ -86,6 +87,7 @@ impl ListItem {
             sublabel: None,
             disabled: false,
             selected: false,
+            pressed: false,
             instant: false,
             spacing: ListItemSpacing::default(),
             indent_level: 0,
@@ -161,6 +163,12 @@ impl ListItem {
     /// not for a state such as "connected".
     pub fn instant(mut self) -> Self {
         self.instant = true;
+        self
+    }
+
+    /// Draw the press without a pointer.
+    pub fn pressed(mut self, pressed: bool) -> Self {
+        self.pressed = pressed;
         self
     }
 
@@ -245,6 +253,10 @@ impl RenderOnce for ListItem {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let colors = cx.theme().colors();
         let interactive = !self.disabled;
+        let pressable = interactive && self.on_click.is_some();
+        let held = self
+            .pressed
+            .then(|| motion::pressed(colors.element_hover, colors));
         let indent = self.indent_level as f32 * self.indent_step_size;
         let group_name: SharedString = HOVER_GROUP.into();
 
@@ -364,10 +376,12 @@ impl RenderOnce for ListItem {
             instant: self.instant,
             fill,
             interactive,
+            pressable,
             on_hover: self.on_hover,
         }
         .apply_with(inner, window, cx, move |this, on| {
             this.when(on > 0., |this| this.child(accent_bar(on)))
+                .when_some(held, |this, held| this.bg(held))
         });
 
         div()
@@ -378,13 +392,14 @@ impl RenderOnce for ListItem {
 
 /// The one selected and hover look of a row ([`ListItem`], [`MenuRow`](super::menu::MenuRow),
 /// [`TreeViewItem`](super::tree_view_item::TreeViewItem)): `fill` eases in with
-/// selection, or shows at once if `instant`, and `element_hover` eases in on
-/// hover unless the row is inert.
+/// selection, or shows at once if `instant`, `element_hover` eases in on
+/// hover unless the row is inert, and a `pressable` row shows its press.
 pub(crate) struct RowLook {
     pub selected: bool,
     pub instant: bool,
     pub fill: Hsla,
     pub interactive: bool,
+    pub pressable: bool,
     pub on_hover: Option<HoverHandler>,
 }
 
@@ -401,14 +416,18 @@ impl RowLook {
         cx: &mut App,
         decorate: impl FnOnce(Stateful<Div>, f32) -> Stateful<Div> + 'static,
     ) -> AnyElement {
-        let hover_fill = cx.theme().colors().element_hover;
+        let colors = cx.theme().colors();
+        let hover_fill = colors.element_hover;
+        let held = motion::pressed(hover_fill, colors);
         let Self {
             selected,
             instant,
             fill,
             interactive,
+            pressable,
             on_hover,
         } = self;
+        let row = row.when(pressable, |row| row.active(move |s| s.bg(held)));
         let look = move |this: Stateful<Div>, hovered: f32, on: f32| {
             let on = on.clamp(0., 1.);
             let rest = motion::mix(gpui::transparent_black(), fill, on);

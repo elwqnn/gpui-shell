@@ -79,6 +79,7 @@ pub struct OsdIndicator {
     level: u8,
     muted: bool,
     vertical: bool,
+    leaving: bool,
 }
 
 impl OsdIndicator {
@@ -88,6 +89,7 @@ impl OsdIndicator {
             level,
             muted: false,
             vertical: false,
+            leaving: false,
         }
     }
 
@@ -98,6 +100,12 @@ impl OsdIndicator {
 
     pub fn muted(mut self, muted: bool) -> Self {
         self.muted = muted;
+        self
+    }
+
+    /// Fade out, or back in from wherever the fade is.
+    pub fn leaving(mut self, leaving: bool) -> Self {
+        self.leaving = leaving;
         self
     }
 }
@@ -175,7 +183,14 @@ impl RenderOnce for OsdIndicator {
                 }
             });
         let pill = motion::enter(pill, "osd-enter", motion::Enter::Lift);
-        div().size_full().p(inset()).child(pill)
+        let shown = motion::spring_to(motion::Transition::Fade, motion::snappy(), !self.leaving);
+        div()
+            .size_full()
+            .p(inset())
+            .child(pill)
+            .with_spring("osd-leave", shown, |el, shown| {
+                el.opacity(shown.0.clamp(0., 1.))
+            })
     }
 }
 

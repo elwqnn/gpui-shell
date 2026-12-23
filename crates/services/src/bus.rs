@@ -4,32 +4,44 @@
 //! connections are built with zbus's internal executor disabled and are driven
 //! by a task on the shared tokio runtime instead — zbus otherwise spawns one
 //! dedicated OS thread per connection to tick its executor.
+//!
+//! A connection does not come back after its bus goes away, so the next caller
+//! gets a new one: a listener that fails recovers with its next attempt.
 
 use anyhow::Context;
 use futures_util::StreamExt;
 use futures_util::stream::BoxStream;
-use tokio::sync::OnceCell;
+use tokio::sync::Mutex;
 use zbus::fdo::{DBusProxy, RequestNameFlags, RequestNameReply};
 use zbus::names::WellKnownName;
 use zbus::{Connection, connection::Builder};
 
-static SYSTEM: OnceCell<Connection> = OnceCell::const_new();
-static SESSION: OnceCell<Connection> = OnceCell::const_new();
+static SYSTEM: Mutex<Option<Connection>> = Mutex::const_new(None);
+static SESSION: Mutex<Option<Connection>> = Mutex::const_new(None);
 
-/// Get the shared system-bus connection, creating it on first use.
+/// Get the shared system-bus connection, opening it when there is none or it closed.
 pub async fn system() -> zbus::Result<Connection> {
-    SYSTEM
-        .get_or_try_init(|| build(Builder::system()))
-        .await
-        .cloned()
+    shared(&SYSTEM, || build(Builder::system())).await
 }
 
-/// Get the shared session-bus connection, creating it on first use.
+/// Get the shared session-bus connection, opening it when there is none or it closed.
 pub async fn session() -> zbus::Result<Connection> {
-    SESSION
-        .get_or_try_init(|| build(Builder::session()))
-        .await
-        .cloned()
+    shared(&SESSION, || build(Builder::session())).await
+}
+
+/// The connection in `slot` while it is open, else a new one from `open`.
+async fn shared<Fut>(
+    slot: &Mutex<Option<Connection>>,
+    open: impl FnOnce() -> Fut,
+) -> zbus::Result<Connection>
+where
+    Fut: Future<Output = zbus::Result<Connection>>,
+{
+    let mut slot = slot.lock().await;
+    if let Some(conn) = slot.as_ref().filter(|conn| !conn.is_closed()) {
+        return Ok(conn.clone());
+    }
+    Ok(slot.insert(open().await?).clone())
 }
 
 async fn build(builder: zbus::Result<Builder<'static>>) -> zbus::Result<Connection> {
@@ -69,7 +81,7 @@ pub(crate) fn release_bus_name<I: zbus::object_server::Interface>(
     lifecycle: crate::Lifecycle,
     name: WellKnownName<'static>,
     path: &'static str,
-    serialize: &'static tokio::sync::Mutex<()>,
+    serialize: &'static Mutex<()>,
 ) {
     tokio::spawn(async move {
         let _claim = serialize.lock().await;
@@ -85,4 +97,41 @@ pub(crate) fn release_bus_name<I: zbus::object_server::Interface>(
             let _ = dbus.release_name(name).await;
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::net::UnixStream;
+
+    /// A connection to a peer that is no bus, and its other end.
+    async fn pair() -> (Connection, Connection) {
+        let (ours, theirs) = UnixStream::pair().expect("socket pair");
+        let client = Builder::async_io_unix_stream(ours).p2p();
+        let server = Builder::async_io_unix_stream(theirs)
+            .server(zbus::Guid::generate())
+            .map(Builder::p2p);
+        let (client, server) = tokio::join!(build(Ok(client)), build(server));
+        (client.expect("client"), server.expect("server"))
+    }
+
+    #[tokio::test]
+    async fn a_closed_connection_is_replaced_and_an_open_one_is_kept() {
+        let slot = Mutex::new(None);
+        let (first, peer) = pair().await;
+        let (second, _peer) = pair().await;
+
+        let opened = shared(&slot, async || Ok(first.clone())).await.unwrap();
+        assert_eq!(opened.server_guid(), first.server_guid());
+        let kept = shared(&slot, async || Ok(second.clone())).await.unwrap();
+        assert_eq!(kept.server_guid(), first.server_guid());
+
+        peer.close().await.expect("close the peer");
+        first.closed().await;
+        shared(&slot, async || Err(zbus::Error::InvalidReply))
+            .await
+            .expect_err("the bus is still down");
+        let replaced = shared(&slot, async || Ok(second.clone())).await.unwrap();
+        assert_eq!(replaced.server_guid(), second.server_guid());
+    }
 }

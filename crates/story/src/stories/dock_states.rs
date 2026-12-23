@@ -13,6 +13,7 @@ use ui::patterns::{BarEdge, surface_gap};
 use crate::prelude::*;
 
 const HOVERED: usize = 2;
+const PRESSED: usize = 3;
 const SCREEN: f32 = 2560.;
 const SLICES: usize = 3;
 const PAD: Spacing = Spacing::XLarge;
@@ -46,6 +47,7 @@ struct DockState {
     style: DockStyle,
     stretch: bool,
     hover: DockHoverEffect,
+    pressed: bool,
     launcher: bool,
     godot: bool,
 }
@@ -57,6 +59,7 @@ impl Default for DockState {
             style: DockStyle::Floating,
             stretch: false,
             hover: DockHoverEffect::None,
+            pressed: false,
             launcher: false,
             godot: false,
         }
@@ -70,6 +73,7 @@ fn dock(state: DockState, window: &mut Window, cx: &mut App) -> Div {
         icon_size: icon_size(),
         hover: state.hover,
         hovered,
+        pressed: false,
         content,
         windows,
         bounce: false,
@@ -91,7 +95,11 @@ fn dock(state: DockState, window: &mut Window, cx: &mut App) -> Div {
                 None => CellContent::letter(name),
             };
             let hovered = state.hover != DockHoverEffect::None && index == HOVERED;
-            cell(content, windows, hovered).render(("dock-item", index), window, cx)
+            DockCell {
+                pressed: state.pressed && index == PRESSED,
+                ..cell(content, windows, hovered)
+            }
+            .render(("dock-item", index), window, cx)
         })
         .collect::<Vec<_>>();
     let style = ChromeStyle {
@@ -164,7 +172,13 @@ fn view(state: DockState, cx: &mut App) -> AnyView {
 }
 
 pub fn floating_bottom(_: &mut Window, cx: &mut App) -> AnyView {
-    view(DockState::default(), cx)
+    view(
+        DockState {
+            pressed: true,
+            ..Default::default()
+        },
+        cx,
+    )
 }
 
 pub fn hover_lift(_: &mut Window, cx: &mut App) -> AnyView {
