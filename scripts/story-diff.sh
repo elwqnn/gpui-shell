@@ -83,6 +83,7 @@ for job in "${jobs[@]}"; do wait "$job" || failed=1; done
 
 cd "$OUT"
 names=$(find before after -name '*.png' -printf '%f\n' | sort -u)
+[ -n "$names" ] || die "no story rendered"
 : >report
 while read -r name; do
   if [ ! -f "before/$name" ]; then
