@@ -33,6 +33,7 @@ pub struct State {
     /// Overrides `[services]`, per service.
     services: BTreeMap<String, ServiceMode>,
     launches: Launches,
+    emojis: Emojis,
     /// `state.toml` did not parse: a save would overwrite what it holds.
     #[serde(skip)]
     read_only: bool,
@@ -57,8 +58,10 @@ impl Launch {
 }
 
 const LAUNCHES: usize = 30;
+const EMOJIS: usize = 16;
 
 type Launches = services::Recent<Launch, LAUNCHES>;
+type Emojis = services::Recent<String, EMOJIS>;
 
 impl Global for State {}
 
@@ -127,6 +130,15 @@ impl State {
         Self::save(cx);
     }
 
+    pub fn emojis(cx: &App) -> &[String] {
+        &cx.global::<Self>().emojis
+    }
+
+    pub fn record_emoji(emoji: &str, cx: &mut App) {
+        push_emoji(&mut cx.global_mut::<Self>().emojis, emoji);
+        Self::save(cx);
+    }
+
     fn save(cx: &App) {
         let state = cx.global::<Self>().clone();
         if state.read_only {
@@ -165,6 +177,10 @@ fn resolve_mode(
 fn push_launch(launches: &mut Launches, app: &str, at: u64) {
     let app = services::applications::desktop_id(app).to_string();
     launches.push_by(Launch { app, at }, |old, new| old.id() == new.id());
+}
+
+fn push_emoji(emojis: &mut Emojis, emoji: &str) {
+    emojis.push_by(emoji.to_string(), |old, new| old == new);
 }
 
 pub(super) fn state_path() -> anyhow::Result<PathBuf> {
@@ -235,6 +251,7 @@ mod tests {
                 at: 42,
             }]
             .into(),
+            emojis: vec!["👍🏽".to_string()].into(),
             read_only: false,
         };
 
@@ -247,6 +264,7 @@ mod tests {
         );
         assert_eq!(decoded.services.get("tray"), Some(&ServiceMode::Off));
         assert_eq!(decoded.launches, state.launches);
+        assert_eq!(*decoded.emojis, ["👍🏽"]);
     }
 
     #[test]
@@ -284,6 +302,18 @@ mod tests {
         );
         assert_eq!(launches.iter().filter(|l| l.app == "app20").count(), 1);
         assert_eq!(launches[1].app, format!("app{}", LAUNCHES + 4));
+    }
+
+    #[test]
+    fn a_used_emoji_moves_to_the_front_once_and_16_stay() {
+        let mut emojis = Emojis::default();
+        for used in 0..20 {
+            push_emoji(&mut emojis, &used.to_string());
+        }
+        push_emoji(&mut emojis, "10");
+        assert_eq!(emojis.len(), 16);
+        assert_eq!(emojis[..3], ["10", "19", "18"]);
+        assert_eq!(emojis.iter().filter(|used| *used == "10").count(), 1);
     }
 
     #[test]

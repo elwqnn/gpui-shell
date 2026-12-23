@@ -50,6 +50,7 @@ pub struct List {
     /// The launcher fuzzy-ranks items against the search; off, the page
     /// filters in `content` and its order is kept.
     pub(super) filtering: bool,
+    pub(super) by_name: bool,
     pub(super) empty: Option<EmptyView>,
     /// Boxed: it is rare and would otherwise dominate the body's size.
     pub(super) facets: Option<Box<Facets>>,
@@ -94,6 +95,7 @@ impl List {
             chrome: Chrome::default(),
             sections: Vec::new(),
             filtering: true,
+            by_name: false,
             empty: None,
             facets: None,
             grid: false,
@@ -159,6 +161,13 @@ impl List {
 
     pub fn filtering(mut self, filtering: bool) -> Self {
         self.filtering = filtering;
+        self
+    }
+
+    /// The keywords are other names of the items: one that is the search ranks
+    /// right below a title that is. The section with the best row leads.
+    pub fn by_name(mut self) -> Self {
+        self.by_name = true;
         self
     }
 
