@@ -29,3 +29,4 @@ rustix = { version = "1.1", features = ["process"] }
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["test-util"] }
+zbus = { workspace = true, features = ["p2p"] }
