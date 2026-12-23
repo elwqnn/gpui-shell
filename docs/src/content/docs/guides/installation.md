@@ -102,7 +102,7 @@ end = ["Systray", "Battery", "Settings"]
 
 Do not use the Nix package on another distribution. The shell starts and answers
 commands, but it can show no surface: a program from Nix cannot always load the
-graphics driver of the system. `RUST_LOG=warn gpuishell` then prints
+graphics driver of the system. `gpuishell` then prints
 `Failed to create surface`.
 
 Build the shell from source instead. On Arch Linux:

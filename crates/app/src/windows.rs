@@ -725,6 +725,8 @@ pub struct ShellWindows {
     /// The zone under the pointer and its tooltip, once that is open.
     tooltip: Option<(EntityId, Option<WindowHandle<Tooltip>>)>,
     tooltip_delay: Latest,
+    /// Whether a window failed to open before.
+    open_failed: bool,
 }
 
 /// A bar widget's island and where its panel opens against it.
@@ -789,7 +791,9 @@ impl ShellWindows {
         cx.spawn(async move |cx| {
             let opened = open
                 .await
-                .inspect_err(|err| tracing::warn!("Failed to open {} window: {err:#}", kind.name))
+                .inspect_err(|err| {
+                    cx.update(|cx| cx.default_global::<Self>().report_failure(kind.name, err));
+                })
                 .ok();
             // Once one opened, the key is that of its successor.
             if let Some(key) = key.filter(|_| opened.is_none()) {
@@ -797,6 +801,15 @@ impl ShellWindows {
             }
             opened
         })
+    }
+
+    /// Without a graphics adapter each window fails, so only the first is an error.
+    fn report_failure(&mut self, name: &str, err: &anyhow::Error) {
+        if std::mem::replace(&mut self.open_failed, true) {
+            tracing::warn!("Failed to open {name} window: {err:#}");
+        } else {
+            tracing::error!("Failed to open {name} window: {err:#}");
+        }
     }
 
     /// Open a `kind` window on each output of `displays` and, once one is
@@ -1293,6 +1306,24 @@ pub(crate) mod tests {
     use ui::Clickable;
     use ui::patterns::BarEdge;
     use ui::patterns::frame::frame_hole;
+
+    #[test]
+    fn only_the_first_failed_window_is_an_error() {
+        let (reader, writer) = std::io::pipe().unwrap();
+        let subscriber = tracing_subscriber::fmt()
+            .with_max_level(tracing::Level::ERROR)
+            .with_writer(std::sync::Arc::new(writer))
+            .finish();
+        tracing::subscriber::with_default(subscriber, || {
+            let mut windows = ShellWindows::default();
+            let err = anyhow::anyhow!("no adapter");
+            windows.report_failure("bar", &err);
+            windows.report_failure("dock", &err);
+        });
+        let log = std::io::read_to_string(reader).unwrap();
+        assert_eq!(log.lines().count(), 1, "{log}");
+        assert!(log.contains("no adapter"), "{log}");
+    }
 
     #[test]
     fn the_install_guide_rules_name_every_namespace() {
