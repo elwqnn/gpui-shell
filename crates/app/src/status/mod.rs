@@ -62,10 +62,10 @@ pub fn battery_text(upower: &UPowerData) -> Option<String> {
     let time = if charging {
         battery.time_to_full
     } else {
-        // On mains, a trickle rate gives hundreds of hours.
+        // On mains, a trickle rate gives hundreds of hours. A weak charger gives a real time.
         battery
             .time_to_empty
-            .filter(|_| upower.on_battery != Some(false))
+            .filter(|time| upower.on_battery != Some(false) || time.as_secs() < 24 * 60 * 60)
     };
     // UPower reports 0 s when it has no estimate.
     let time = time.filter(|time| !time.is_zero()).map(format::duration);
@@ -275,7 +275,8 @@ mod tests {
         for (text, expected) in [
             (text(Discharging, 65, true, None), "80% · 1h 5m remaining"),
             (text(Discharging, 0, true, None), "80% · On battery"),
-            (text(Discharging, 65, false, None), "80% · Plugged in"),
+            (text(Discharging, 65, false, None), "80% · 1h 5m remaining"),
+            (text(Discharging, 14_374, false, None), "80% · Plugged in"),
             (text(Charging, 20, false, None), "80% · 20m to full"),
             (text(Charging, 0, false, None), "80% · Charging"),
             (text(FullyCharged, 0, false, None), "80% · Fully charged"),
