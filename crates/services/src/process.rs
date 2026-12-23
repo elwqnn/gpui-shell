@@ -6,6 +6,7 @@ use std::process::{Command, Output, Stdio};
 use std::thread;
 use std::time::Duration;
 
+use crate::jobs::report;
 use rustix::process::{Pid, Signal, kill_process_group};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
@@ -14,25 +15,62 @@ const STDERR_TAIL: usize = 4096;
 
 /// Start `program` and reap it on a thread so it never lingers as a zombie.
 pub fn spawn(program: &str, args: &[&str]) -> io::Result<()> {
-    reap(program, Command::new(program).args(args))
+    reap(program, Command::new(program).args(args), None)
+}
+
+/// [`spawn`] that [reports](report) `what` when `program` does not start, or
+/// ends with a code that has `failed`. An end by a signal is no failure.
+pub fn spawn_reported(
+    program: &str,
+    args: &[&str],
+    what: &'static str,
+    failed: fn(i32) -> bool,
+) -> io::Result<()> {
+    let watch = Some((what, failed));
+    reap(program, Command::new(program).args(args), watch)
+}
+
+/// Open a link or a path. A failure is reported, without the target.
+pub fn open(target: &str) {
+    let watch: Watch = ("Open", |code| code != 0);
+    if let Err(err) = reap("xdg-open", &mut silent("xdg-open", &[target]), Some(watch)) {
+        tracing::warn!("xdg-open did not start: {err}");
+    }
 }
 
 /// [`spawn`] for private arguments: the name of `program` and what it prints
 /// stay out of our log.
 pub fn spawn_silent(program: &str, args: &[&str]) -> io::Result<()> {
+    reap("A silent program", &mut silent(program, args), None)
+}
+
+fn silent(program: &str, args: &[&str]) -> Command {
     let mut command = Command::new(program);
     command
         .args(args)
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    reap("A silent program", &mut command)
+    command
 }
 
-fn reap(program: &str, command: &mut Command) -> io::Result<()> {
-    let mut child = command.spawn()?;
-    let label = program.to_string();
+/// What to report, and the exit codes that are a failure.
+type Watch = (&'static str, fn(i32) -> bool);
+
+fn reap(label: &str, command: &mut Command, watch: Option<Watch>) -> io::Result<()> {
+    let mut child = command.spawn().inspect_err(|_| {
+        if let Some((what, _)) = watch {
+            report(what);
+        }
+    })?;
+    let label = label.to_string();
     thread::spawn(move || match child.wait() {
-        Ok(status) if !status.success() => tracing::debug!("{label} exited with {status}"),
+        Ok(status) if !status.success() => match watch {
+            Some((what, failed)) if status.code().is_some_and(failed) => {
+                tracing::warn!("{label} exited with {status}");
+                report(what);
+            }
+            _ => tracing::debug!("{label} exited with {status}"),
+        },
         Err(err) => tracing::warn!("Failed to reap {label}: {err}"),
         Ok(_) => {}
     });
@@ -324,6 +362,32 @@ mod tests {
         task.abort();
         assert!(ends(pid).await);
         let _ = std::fs::remove_file(file);
+    }
+
+    #[tokio::test]
+    async fn a_watched_program_reports_the_codes_that_failed() {
+        let mut failures = crate::jobs::failures();
+        // In this order, so that a wrong report comes before the last one.
+        for (script, what) in [
+            ("exit 1", "code 1"),
+            ("kill -9 $$", "signal"),
+            ("exit 127", "code 127"),
+        ] {
+            spawn_reported("sh", &["-c", script], what, |code| code == 127).expect("sh starts");
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        let missing = spawn_reported("gpuishell-no-such-program", &[], "missing", |_| false);
+        assert!(missing.is_err());
+
+        let mut reported = Vec::new();
+        while reported.last() != Some(&"missing") {
+            let what = tokio::time::timeout(LONG, failures.recv()).await;
+            let what = what.expect("a report").expect("no lag");
+            if ["code 1", "signal", "code 127", "missing"].contains(&what) {
+                reported.push(what);
+            }
+        }
+        assert_eq!(reported, ["code 127", "missing"]);
     }
 
     #[test]
