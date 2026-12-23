@@ -1217,9 +1217,13 @@ impl ShellWindows {
                 // Panels also close themselves (Escape, picking an entry).
                 cx.on_release(move |_, cx| Self::forget_panel(cx, handle))
                     .detach();
-                // The focused part of the content can go away.
+                // The focused part of the content can go away: a button in a
+                // row leaves the focus to its row.
                 cx.on_focus_lost(window, |host: &mut PanelHost<V>, window, cx| {
-                    host.focus_handle.focus(window, cx);
+                    window
+                        .focus_lost_restore_target(cx)
+                        .unwrap_or_else(|| host.focus_handle.clone())
+                        .focus(window, cx);
                 })
                 .detach();
                 PanelHost {
@@ -1451,6 +1455,99 @@ pub(crate) mod tests {
         cx.run_until_parked();
         cx.simulate_keystrokes(panel, "escape");
         assert_eq!(focused(cx), host);
+    }
+
+    /// The step of a command on both rows: idle, busy, done.
+    struct Rows(u8);
+
+    impl Render for Rows {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            use ui::patterns::control_center::{DeviceRow, VpnRow};
+            let handler =
+                || Some(std::rc::Rc::new(|_: &mut Window, _: &mut App| {}) as ui::Handler);
+            let busy = (self.0 == 1).then(|| "Working...".into());
+            div()
+                .h(px(200.))
+                .child(DeviceRow {
+                    id: "phone".into(),
+                    name: "Phone".into(),
+                    icon: ui::IconName::Bluetooth,
+                    connected: false,
+                    paired: self.0 == 2,
+                    battery: None,
+                    busy: busy.clone(),
+                    hovered: false,
+                    on_click: handler().filter(|_| busy.is_none()),
+                    on_disconnect: handler(),
+                    on_pair: handler(),
+                    on_remove: handler(),
+                })
+                .child(VpnRow {
+                    id: "work".into(),
+                    name: "Work".into(),
+                    active: self.0 != 2,
+                    busy: busy.clone(),
+                    on_click: handler().filter(|_| busy.is_none()),
+                    on_disconnect: handler(),
+                })
+        }
+    }
+
+    #[gpui::test]
+    fn a_row_takes_the_focus_of_the_button_that_goes_away(cx: &mut TestAppContext) {
+        init(cx);
+        // Down the list: a row, its button, the next row, its button.
+        for (row, end) in [(1, 2), (3, 0)] {
+            cx.update(|cx| {
+                let cap = || size(px(300.), px(400.));
+                let placement = Placement {
+                    size: cap(),
+                    ..Default::default()
+                };
+                ShellWindows::toggle_panel_on_display(
+                    cx,
+                    None,
+                    PanelId::ControlCenter,
+                    PanelSize::fit_height(cap),
+                    placement,
+                    KeyboardInteractivity::Exclusive,
+                    |_| Rows(0),
+                );
+            });
+            cx.run_until_parked();
+            let panel = open_panel(cx).expect("the panel is open");
+            cx.simulate_window_resize(panel, size(px(300.), px(200.)));
+            let focused = |cx: &mut TestAppContext| {
+                cx.run_until_parked();
+                cx.update_window(panel, |_, window, cx| {
+                    window.focused(cx).map(|focus| focus.downgrade())
+                })
+                .unwrap()
+            };
+            let step = |cx: &mut TestAppContext, step| {
+                cx.update_window(panel, |root, _, cx| {
+                    let host = root.downcast::<super::PanelHost<Rows>>().unwrap();
+                    let rows = host.read(cx).content.clone();
+                    rows.update(cx, |rows, cx| {
+                        rows.0 = step;
+                        cx.notify();
+                    });
+                })
+                .unwrap();
+            };
+            cx.simulate_keystrokes(panel, &"tab ".repeat(row));
+            let on_row = focused(cx);
+            cx.simulate_keystrokes(panel, "tab");
+            let button = focused(cx);
+            assert!(on_row.is_some() && button.is_some() && on_row != button);
+            // The command starts, then it fails (idle again) or succeeds.
+            for next in [1, end] {
+                step(cx, next);
+                assert_eq!(focused(cx), on_row, "row {row}, step {next}");
+            }
+            cx.update(ShellWindows::close_panel);
+            cx.run_until_parked();
+        }
     }
 
     #[test]

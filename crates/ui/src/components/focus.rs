@@ -112,8 +112,9 @@ fn reveal(control: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
         return;
     };
     let (view, clip) = (scroll.bounds(), window.content_mask().bounds);
-    // The header above a list is not in its scroll area.
-    if clip.top() < view.top() || clip.bottom() > view.bottom() {
+    // The header above a list is not in its scroll area. A clipped control
+    // below the view has an empty mask.
+    if !clip.is_empty() && (clip.top() < view.top() || clip.bottom() > view.bottom()) {
         return;
     }
     let mut offset = scroll.offset();
@@ -485,7 +486,7 @@ mod tests {
         assert_eq!(take(&log), ["tile"]);
     }
 
-    /// A button above a list of eight, 40 px each, that shows two.
+    /// A button above a list of eight, 40 px each, that shows two. A tile ends it.
     struct List(ScrollHandle);
 
     impl Render for List {
@@ -501,7 +502,8 @@ mod tests {
                     .h(px(80.))
                     .overflow_y_scroll()
                     .track_scroll(&self.0)
-                    .children((1..9).map(row)),
+                    .children((1..9).map(row))
+                    .child(ToggleTile::new("tile", IconName::Wifi, "WiFi").on_click(|_, _, _| {})),
             )
         }
     }
@@ -536,6 +538,13 @@ mod tests {
         assert_eq!(scroll.offset().y, px(-100.), "the wheel moves past it");
         next(cx);
         assert!(scroll.offset().y > px(-100.), "the next row shows");
+
+        // Back past the header, around to the tile, which clips its content.
+        for _ in 0..3 {
+            cx.update(|window, cx| window.focus_prev(cx));
+        }
+        cx.run_until_parked();
+        assert_eq!(scroll.offset().y, -scroll.max_offset().y, "the tile shows");
     }
 
     #[test]
