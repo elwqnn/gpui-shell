@@ -40,6 +40,7 @@ impl LauncherPage for EmojiModule {
         let list = List::new()
             .placeholder("Search emoji…")
             .unit("emoji")
+            .by_name()
             .empty(EmptyView::new("No matching emoji"))
             .section(Section::new("Recent").items(recent));
         Group::iter().fold(list, |list, group| {
@@ -146,15 +147,30 @@ fn group_name(group: Group) -> &'static str {
 
 #[cfg(test)]
 mod tests {
+    use gpui::TestAppContext;
+
     use super::*;
     use crate::launcher::matcher::Ranker;
 
-    #[test]
-    fn a_name_or_a_shortcode_finds_the_emoji() {
-        let items: Vec<_> = emojis::iter().map(|e| item(e.as_str(), e)).collect();
-        for (query, found) in [("thumbs up", "👍"), ("+1", "👍"), ("raised hands", "🙌")] {
-            let ranked = Ranker::default().rank(query, &items);
-            assert_eq!(items[ranked[0].index].id, found, "{query}");
+    #[gpui::test]
+    fn a_name_or_a_shortcode_finds_the_emoji_first(cx: &mut TestAppContext) {
+        cx.update(|cx| cx.set_global(State::default()));
+        let page = cx.new(|_| EmojiModule);
+        let list = page.update(cx, |page, cx| page.content("", cx));
+        let mut ranker = Ranker::default();
+        ranker.by_name = list.by_name;
+        for (query, found) in [
+            ("thumbs up", "👍"),
+            ("+1", "👍"),
+            ("raised hands", "🙌"),
+            ("fire", "🔥"),
+            ("car", "🚗"),
+            ("key", "🔑"),
+        ] {
+            let ranked = ranker.rank_sections(query, &list.sections, list.filtering, false);
+            let (section, rows) = &ranked[0];
+            let first = &list.sections[*section].items[rows[0].index];
+            assert_eq!(first.id, found, "{query}");
         }
     }
 

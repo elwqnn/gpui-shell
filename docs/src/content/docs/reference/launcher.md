@@ -46,7 +46,7 @@ Each item keeps the actions and the inspector of its module. The section header 
 
 ### Ranking
 
-- A title that contains the text as you typed it is the best match.
+- A title that is the text is the best match, then a title that contains the text as you typed it.
 - The letters of the text can also be scattered in a title. Each group of letters must then start a word or a capital in a word: `vsc` finds Visual Studio Code, and `code` does not find "Close on click outside".
 - A group can skip one letter inside a word, so a small typing error still matches: `firfox` finds Firefox, and `kity` finds kitty.
 - A description, a keyword and a clipboard entry match only as you typed them. They rank below a title.
@@ -185,7 +185,7 @@ aliases = [";s"]
 
 ### Emoji Module
 
-Find an emoji by its name or by its shortcode: `thumbs up` and `+1` both find 👍. The names are in English.
+Find an emoji by its name or by its shortcode: `thumbs up` and `+1` both find 👍. The names are in English. An emoji with that exact name is first, then an emoji with that exact shortcode: `car` finds 🚗 before 🤸, "person cartwheeling".
 
 **Invoke with:** `;emoji`
 
