@@ -423,6 +423,11 @@ pub static STORIES: &[StoryEntry] = &[
         category: StoryCategory::Patterns,
         build: stories::osd::build,
     },
+    StoryEntry {
+        name: "Launcher Cards",
+        category: StoryCategory::Patterns,
+        build: stories::launcher_cards::build,
+    },
     // Launcher
     StoryEntry {
         name: "Launcher · 01 Home",

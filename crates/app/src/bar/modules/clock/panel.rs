@@ -45,28 +45,29 @@ fn weeks(date: NaiveDate, sunday_first: bool) -> impl Iterator<Item = NaiveDate>
     start.iter_days().take(WEEKS * WEEK)
 }
 
+/// The days of [`weeks`], with `today` marked.
+pub fn month_days(month: NaiveDate, today: NaiveDate, sunday_first: bool) -> Vec<CalendarDay> {
+    let day = |day: NaiveDate| CalendarDay {
+        day: day.day(),
+        in_month: (day.year(), day.month()) == (month.year(), month.month()),
+        today: day == today,
+    };
+    weeks(month, sunday_first).map(day).collect()
+}
+
 impl Render for CalendarPanel {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let sunday_first = cx.config().bar.modules.clock.week_starts_on_sunday;
         let today = Local::now().date_naive();
         let month = self.month;
-        let days: Vec<_> = weeks(month, sunday_first).collect();
         Calendar {
             scroll: self.scroll.clone(),
             title: month.format("%B %Y").to_string().into(),
-            week_days: days
-                .iter()
+            week_days: weeks(month, sunday_first)
                 .take(WEEK)
                 .map(|day| day.format("%a").to_string().into())
                 .collect(),
-            days: days
-                .iter()
-                .map(|day| CalendarDay {
-                    day: day.day(),
-                    in_month: (day.year(), day.month()) == (month.year(), month.month()),
-                    today: *day == today,
-                })
-                .collect(),
+            days: month_days(month, today, sunday_first),
             on_previous: Self::show(month.checked_sub_months(Months::new(1)), cx),
             on_next: Self::show(month.checked_add_months(Months::new(1)), cx),
         }

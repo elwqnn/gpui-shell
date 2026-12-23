@@ -2,6 +2,7 @@ use std::marker::PhantomData;
 
 use serde::{Deserialize, Serialize};
 
+use super::cards::EXTENSIONS;
 use super::modules::{
     apps::AppsModule, calculator::CalculatorModule, capture::CaptureModule,
     clipboard::ClipboardModule, commands::CommandsModule, config::ConfigModule, emoji::EmojiModule,
@@ -21,6 +22,7 @@ pub struct LauncherConfig {
     /// Per-module settings, `[launcher.modules.<id>]`.
     #[serde(alias = "views")]
     pub modules: ModulesConfig,
+    pub cards: CardsConfig,
 }
 
 impl Default for LauncherConfig {
@@ -31,6 +33,29 @@ impl Default for LauncherConfig {
             margin_bottom: 0.0,
             margin_left: 0.0,
             modules: ModulesConfig::default(),
+            cards: CardsConfig::default(),
+        }
+    }
+}
+
+/// The cards of the home, `[launcher.cards]`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CardsConfig {
+    /// From left to right: an id of [`super::cards::REGISTRY`], `ext:<folder>`
+    /// or [`super::cards::EXTENSIONS`].
+    pub show: Vec<String>,
+    pub weather_city: String,
+    pub commits_folder: String,
+}
+
+impl Default for CardsConfig {
+    fn default() -> Self {
+        let show = ["clock", "now-playing", "notifications", EXTENSIONS];
+        Self {
+            show: show.map(String::from).to_vec(),
+            weather_city: String::new(),
+            commits_folder: String::new(),
         }
     }
 }

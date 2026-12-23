@@ -8,7 +8,6 @@ use gpui::{App, AppContext, Context, Global, SharedString};
 use services::extensions::{self, Effect, Extension, Manifest, Row, RowAction};
 use services::process;
 use services::widgets::Widget;
-use ui::patterns::WIDGET_CARDS;
 use ui::{IconName, Level, format};
 
 use crate::config::{Config, extensions_dir};
@@ -19,7 +18,7 @@ use crate::launcher::modules::REGISTRY;
 use crate::launcher::page::{LauncherPage, ModuleMeta, Page};
 
 /// Before a folder name, so that it never is the id of a built-in module.
-const ID: &str = "ext:";
+pub const ID: &str = "ext:";
 /// A longer text at the end of a row would leave no room for its title.
 const META_CHARS: usize = 24;
 const PROGRAM_CHARS: usize = 200;
@@ -87,8 +86,7 @@ pub fn widgets(cx: &App) -> Vec<(Widget, SharedString)> {
         };
         Some((widget, manifest.name.clone().into()))
     };
-    let widgets = found(cx).iter().filter_map(widget);
-    widgets.take(WIDGET_CARDS).collect()
+    found(cx).iter().filter_map(widget).collect()
 }
 
 fn meta(extension: &Extension) -> ModuleMeta {
@@ -370,16 +368,11 @@ mod tests {
     fn only_a_good_extension_with_a_widget_has_a_card(cx: &mut TestAppContext) {
         cx.update(|cx| {
             assert!(widgets(cx).is_empty());
-            let found = found("widgets");
-            let card = found[2].clone();
-            set_found(found, cx);
+            set_found(found("widgets"), cx);
             let cards = widgets(cx);
             assert_eq!(cards.len(), 1);
             assert_eq!((&*cards[0].0.id, &*cards[0].1), ("widget", "Card"));
             assert!(cards[0].0.file.ends_with("widget/W.svelte"));
-
-            set_found(vec![card; WIDGET_CARDS + 1], cx);
-            assert_eq!(widgets(cx).len(), WIDGET_CARDS);
         });
     }
 

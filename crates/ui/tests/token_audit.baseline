@@ -1,6 +1,8 @@
 # Hardcoded design values per file; see tests/token_audit.rs.
 # Regenerate with TOKEN_AUDIT_UPDATE=1 cargo test -p ui --test token_audit
 # A `# why` line right above an entry justifies it and survives regeneration.
+# the tick of the clock, not motion
+1 crates/app/src/bar/modules/clock/mod.rs
 # the playback position poll interval, not motion
 1 crates/app/src/bar/modules/mpris/panel.rs
 # the lines and the touchpad distance of a wheel notch, input units not layout
@@ -63,6 +65,8 @@
 1 crates/story/src/stories/indicator.rs
 # demo layout of a component story
 1 crates/story/src/stories/label.rs
+# the sizes of a wide and a compact card
+3 crates/story/src/stories/launcher_cards.rs
 # fixture data: a cover picture and a colour swatch result
 3 crates/story/src/stories/launcher_states.rs
 # demo layout of a component story
@@ -107,6 +111,12 @@
 1 crates/ui/src/patterns/dock.rs
 # the 1 px minimum layer-shell length
 1 crates/ui/src/patterns/launcher.rs
+# the measures of the card design, not on the grid
+4 crates/ui/src/patterns/launcher/cards/calendar.rs
+# the measures of the card design, not on the grid
+4 crates/ui/src/patterns/launcher/cards/clock.rs
+# the measures of the card design, not on the grid
+5 crates/ui/src/patterns/launcher/cards/mod.rs
 # preview miniatures drawn in grid units
 30 crates/ui/src/patterns/launcher/hero.rs
 # the 1 px minimum layer-shell length

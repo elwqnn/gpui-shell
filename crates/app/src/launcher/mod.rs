@@ -1,4 +1,5 @@
 pub mod action;
+pub mod cards;
 pub mod config;
 pub mod content;
 mod matcher;
@@ -128,7 +129,7 @@ pub struct Launcher {
     confirm_timer: Latest,
     /// The last place the pointer was seen.
     pointer: Option<Point<Pixels>>,
-    /// `None` when no extension has a widget.
+    /// `None` with no card to show.
     widgets: Option<Widgets>,
     _settings: Task<()>,
 }
@@ -306,8 +307,7 @@ impl Launcher {
     }
 
     fn shown_widgets(&self) -> Option<&Widgets> {
-        let widgets = self.widgets.as_ref().filter(|_| self.at_cards())?;
-        (!widgets.is_empty()).then_some(widgets)
+        self.widgets.as_ref().filter(|_| self.at_cards())
     }
 
     /// The search the current page sees: the input without the module
@@ -915,11 +915,7 @@ impl Launcher {
             .cloned()
             .or_else(|| {
                 let layout = cx.keyboard_layout().name();
-                let click = self.shown_widgets()?.shortcut(keystroke, layout)?;
-                Some(Action::new("Click", move |_, _| {
-                    click();
-                    Outcome::Stay
-                }))
+                self.shown_widgets()?.shortcut(keystroke, layout, cx)
             });
         match action {
             Some(action) => {
@@ -1410,7 +1406,7 @@ impl Render for Launcher {
         if self.at_cards()
             && let Some(widgets) = &mut self.widgets
         {
-            widgets.start(cx);
+            widgets.start(window.viewport_size().width, cx);
         }
 
         let trailing = self.render_trailing(cx);
@@ -1418,7 +1414,9 @@ impl Render for Launcher {
         let inspector = self.render_inspector(window, cx);
         let act = self.render_act(cx);
         let keys = window.modifiers().control;
-        let widgets = self.shown_widgets().map(|widgets| widgets.row(keys, cx));
+        let width = window.viewport_size().width;
+        let widgets = self.shown_widgets();
+        let widgets = widgets.map(|widgets| widgets.row(width, keys, cx));
 
         div()
             .id("launcher")

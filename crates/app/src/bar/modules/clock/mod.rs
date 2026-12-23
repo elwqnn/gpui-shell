@@ -5,6 +5,7 @@ pub use config::ClockConfig;
 
 mod panel;
 use panel::CalendarPanel;
+pub use panel::month_days;
 
 use chrono::{DateTime, Local};
 use gpui::{AnyElement, App, ClickEvent, Context, Pixels, Point, Window, prelude::*};
@@ -18,6 +19,7 @@ use ui::patterns::bar::parts;
 use super::{BarCtx, BarWidget, BarWidgetDescriptor, BarWidgetMeta, boxed, style};
 use crate::config::ActiveConfig;
 use crate::launcher::modules::config::schema::Field;
+use crate::task::{every, until_next};
 use crate::windows::{PanelAnchor, PanelId, ShellWindows};
 
 pub const fn descriptor() -> BarWidgetDescriptor {
@@ -36,12 +38,6 @@ pub const fn descriptor() -> BarWidgetDescriptor {
 
 /// Shown when the configured format is not valid strftime.
 const FALLBACK_FORMAT: &str = "%H:%M";
-
-/// Time left in the current wall-clock second, so ticks do not drift.
-fn until_next_second() -> Duration {
-    let nanos = u64::from(Local::now().timestamp_subsec_nanos()) % 1_000_000_000;
-    Duration::from_nanos(1_000_000_000 - nanos)
-}
 
 /// chrono's `to_string()` panics on a bad specifier; `write!` returns `Err`.
 fn format_at(now: DateTime<Local>, format: &str) -> String {
@@ -63,7 +59,8 @@ impl Clock {
     /// Create a new clock widget that auto-updates.
     pub fn new(cx: &mut Context<Self>) -> Self {
         let mut shown = Vec::new();
-        crate::task::every(cx, until_next_second, move |_, cx| {
+        let second = || until_next(Duration::from_secs(1));
+        every(cx, second, move |_, cx| {
             // Notify only on new text: a format without seconds redraws once a minute.
             let bar = &cx.config().bar;
             let clock = &bar.modules.clock;
@@ -199,8 +196,10 @@ mod tests {
     }
 
     #[test]
-    fn tick_lands_inside_the_next_second() {
-        let delay = until_next_second();
-        assert!(delay > Duration::ZERO && delay <= Duration::from_secs(1));
+    fn tick_lands_inside_the_next_unit() {
+        for unit in [Duration::from_secs(1), Duration::from_mins(1)] {
+            let delay = until_next(unit);
+            assert!(delay > Duration::ZERO && delay <= unit);
+        }
     }
 }

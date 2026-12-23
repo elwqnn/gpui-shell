@@ -30,6 +30,7 @@ pub mod keybinding;
 pub mod keybinding_hint;
 pub mod label;
 pub mod launcher;
+pub mod launcher_cards;
 pub mod launcher_states;
 pub mod list;
 pub mod media_states;

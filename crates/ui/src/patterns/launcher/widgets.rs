@@ -118,11 +118,22 @@ pub fn widget_row(cards: impl IntoIterator<Item = WidgetCard>) -> Div {
 #[must_use = "WidgetKey does nothing unless rendered"]
 pub struct WidgetKey {
     digit: usize,
+    inside: bool,
 }
 
 impl WidgetKey {
     pub fn new(digit: usize) -> Self {
-        Self { digit }
+        Self {
+            digit,
+            inside: false,
+        }
+    }
+
+    /// Whole in the corner, for an element at the edge of the card, which
+    /// would cut the digit.
+    pub fn inside(mut self) -> Self {
+        self.inside = true;
+        self
     }
 }
 
@@ -130,7 +141,7 @@ impl RenderOnce for WidgetKey {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let colors = cx.theme().colors();
         // Half out of the element, so that its text stays readable.
-        let out = -Spacing::XSmall.pixels();
+        let out = Spacing::XSmall.pixels() * if self.inside { 1. } else { -1. };
         h_flex()
             .debug_selector(|| format!("widget-key-{}", self.digit))
             .absolute()

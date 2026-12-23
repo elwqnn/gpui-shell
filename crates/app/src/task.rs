@@ -3,6 +3,7 @@
 use std::future::Future;
 use std::time::Duration;
 
+use chrono::Local;
 use gpui::{App, Context};
 use services::Latest;
 
@@ -36,6 +37,13 @@ pub fn after<V: 'static>(
         this.update(cx, f).ok();
     })
     .detach();
+}
+
+/// Time left in the current `unit` of the wall clock, so ticks do not drift.
+pub fn until_next(unit: Duration) -> Duration {
+    let unit = unit.as_millis() as i64;
+    let past = Local::now().timestamp_millis().rem_euclid(unit);
+    Duration::from_millis((unit - past) as u64)
 }
 
 /// Run `tick` on the entity after each `interval()` wait, for as long as the

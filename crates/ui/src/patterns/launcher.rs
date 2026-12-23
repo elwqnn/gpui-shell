@@ -1,3 +1,4 @@
+pub mod cards;
 mod hero;
 mod inspector;
 mod widgets;

@@ -5,7 +5,7 @@ description: Put your own cards on the home of the launcher, each from one Svelt
 
 A widget is a card on the home of the [launcher](/gpui-shell/reference/launcher/), above the list. It is one `.svelte` file in the folder of an [extension](/gpui-shell/reference/extensions/). Its script runs in Node: it can read files, start programs and use the network. The shell draws its markup with its own window, fonts and colors. There is no browser.
 
-The cards show when the query is empty, and hide when you type. The launcher shows the first 4 widgets, in the order of the names of their folders.
+The cards show when the query is empty, and hide when you type. The launcher shows 4 cards at most. The `show` key of [`[launcher.cards]`](/gpui-shell/reference/launcher/#cards) gives the choice and the order. By default your widgets come after the builtin cards, in the order of the names of their folders.
 
 :::caution
 A widget has all the rights of your user, like an `exec` line in the configuration of your compositor. Read its files before you add it. The shell never installs, downloads or updates a widget.

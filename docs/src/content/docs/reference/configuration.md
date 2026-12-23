@@ -25,6 +25,11 @@ margin_right = 0.0
 margin_bottom = 0.0
 margin_left = 0.0
 
+[launcher.cards]
+show = ["clock", "now-playing", "notifications", "extensions"]
+weather_city = ""
+commits_folder = ""
+
 [osd]
 position = "right"
 

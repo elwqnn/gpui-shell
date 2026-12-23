@@ -2,6 +2,7 @@
 //! these keep them in step.
 
 use crate::bar::modules::widgets;
+use crate::launcher::cards::{CardKind, REGISTRY as CARDS};
 use crate::launcher::modules::REGISTRY;
 use crate::state::{SERVICES, service_names};
 
@@ -39,6 +40,22 @@ fn the_launcher_table_lists_every_module() {
                 format!("`{}`", d.prefix),
                 ticked(d.aliases),
             )
+        })
+        .collect();
+    assert_eq!(documented, registered);
+}
+
+#[test]
+fn the_launcher_table_lists_every_card() {
+    let documented = table(LAUNCHER, "| Card ");
+    let registered: Vec<_> = CARDS
+        .iter()
+        .map(|CardKind { meta, .. }| {
+            vec![
+                meta.name.to_string(),
+                ticked(&[meta.id]),
+                meta.description.to_string(),
+            ]
         })
         .collect();
     assert_eq!(documented, registered);

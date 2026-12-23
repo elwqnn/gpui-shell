@@ -27,7 +27,9 @@ use crate::dock::config::{
 };
 use crate::launcher::action::{Action, Outcome};
 use crate::launcher::config::ModuleKeys;
-use crate::launcher::config::{LauncherConfig, ModulesConfig as LauncherModulesConfig};
+use crate::launcher::config::{
+    CardsConfig, LauncherConfig, ModulesConfig as LauncherModulesConfig,
+};
 use crate::launcher::content::{Hero, Item};
 use crate::launcher::modules::{
     self,
@@ -466,6 +468,22 @@ impl Editable for KeyboardLayoutConfig {
     }
 }
 
+impl Editable for CardsConfig {
+    fn title() -> &'static str {
+        "Cards"
+    }
+
+    fn fields() -> Vec<Field<Self>> {
+        vec![
+            Field::text("weather_city", "Weather city", lens!(weather_city))
+                .describe("City of the Weather card"),
+            Field::text("commits_folder", "Commits folder", lens!(commits_folder))
+                .hint(TextHint::Path)
+                .describe("Folder of the git repositories of the Commits card"),
+        ]
+    }
+}
+
 impl Editable for LauncherConfig {
     fn title() -> &'static str {
         "Launcher"
@@ -487,6 +505,13 @@ impl Editable for LauncherConfig {
                         |l: &mut Self| &mut l.modules,
                     )
                     .describe("Prefix and options of each launcher module"),
+                    Field::nested(
+                        "cards",
+                        "Cards",
+                        |l: &Self| &l.cards,
+                        |l: &mut Self| &mut l.cards,
+                    )
+                    .describe("What the cards of the home show"),
                 ],
             ),
             Group::new(
@@ -905,6 +930,7 @@ mod tests {
         keys_resolve::<KeyboardLayoutConfig>();
         keys_resolve::<LauncherConfig>();
         keys_resolve::<LauncherModulesConfig>();
+        keys_resolve::<CardsConfig>();
         keys_resolve::<ShellConfig>();
         keys_resolve::<WallpaperConfig>();
         keys_resolve::<ModuleKeys<crate::launcher::modules::apps::AppsModule>>();

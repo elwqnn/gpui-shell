@@ -1,4 +1,5 @@
-//! The Svelte cards of the extensions, at the home of the launcher.
+//! The row of cards at the home of the launcher: the builtin cards, and the
+//! Svelte cards of the extensions.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -10,17 +11,21 @@ use gpui::{
     prelude::*, px, relative, size, svg,
 };
 use services::widgets::{
-    Align, Card, Display, Element, FlexDirection, FlexWrap, Justify, Kind, Length, Position, Show,
-    Style, TextAlign, WhiteSpace, Widget,
+    Align, Card as State, Display, Element, FlexDirection, FlexWrap, Justify, Kind, Length,
+    Position, Show, Style, TextAlign, WhiteSpace, Widget,
 };
-use services::{WidgetsCommand, WidgetsState};
+use services::{ManagedService, WidgetsCommand, WidgetsState};
 use ui::media::{image_source, is_http};
-use ui::patterns::{WidgetCard, WidgetKey, widget_row};
+use ui::patterns::cards::{CardButton, card_face, cards_that_fit};
+use ui::patterns::{WIDGET_CARDS, WidgetCard, WidgetKey, widget_row};
 use ui::thumbnail::{has_extension, scaled};
 use ui::{ActiveTheme, IconName, IconSize, Level, Radius, TextSize, Theme, dimension, parse_color};
 
 use super::Launcher;
+use super::action::{Action, Outcome};
+use super::cards::{CardHandle, CardKind, EXTENSIONS, REGISTRY};
 use super::modules::extension;
+use crate::config::Config;
 use crate::state::{AppState, watch};
 
 const CLICK_KEYS: usize = 9;
@@ -31,52 +36,78 @@ const AZERTY: [&str; CLICK_KEYS] = [
 
 type Click = Rc<dyn Fn(u64)>;
 
-/// The service runs the cards from [`Widgets::start`] to the release of the
-/// launcher.
-pub(super) struct Widgets {
-    names: Vec<(Widget, SharedString)>,
-    cards: Vec<Card>,
+/// One card of the row.
+enum Place {
+    /// `None` until the home shows.
+    Builtin(&'static CardKind, Option<Rc<dyn CardHandle>>),
+    Extension(Widget, SharedString),
+}
+
+impl Place {
+    fn is(&self, other: &Place) -> bool {
+        match (self, other) {
+            (Place::Builtin(a, _), Place::Builtin(b, _)) => a.meta.id == b.meta.id,
+            (Place::Extension(a, _), Place::Extension(b, _)) => a.id == b.id,
+            _ => false,
+        }
+    }
+}
+
+/// The cards that `show` names, each one time.
+fn places(show: &[String], extensions: Vec<(Widget, SharedString)>) -> Vec<Place> {
+    let extension =
+        |(widget, name): &(Widget, SharedString)| Place::Extension(widget.clone(), name.clone());
+    let folder = |name: &str| name.strip_prefix(extension::ID).map(String::from);
+    let mut places: Vec<Place> = Vec::new();
+    for name in show {
+        let found: Vec<Place> = if name == EXTENSIONS {
+            let named: Vec<String> = show.iter().filter_map(|name| folder(name)).collect();
+            let rest = extensions.iter().filter(|(w, _)| !named.contains(&w.id));
+            rest.map(extension).collect()
+        } else {
+            let place = match folder(name) {
+                Some(id) => extensions.iter().find(|(w, _)| w.id == id).map(extension),
+                None => REGISTRY
+                    .iter()
+                    .find(|kind| kind.meta.id == name)
+                    .map(|kind| Place::Builtin(kind, None)),
+            };
+            if place.is_none() {
+                tracing::warn!("Unknown launcher card: {name}");
+            }
+            place.into_iter().collect()
+        };
+        for place in found {
+            if !places.iter().any(|other| other.is(&place)) {
+                places.push(place);
+            }
+        }
+    }
+    places.truncate(WIDGET_CARDS);
+    places
+}
+
+/// The service that runs the cards of the extensions, from [`Widgets::start`]
+/// to the release of the launcher.
+struct Host {
+    cards: Vec<State>,
     show: Rc<dyn Fn(Option<Show>)>,
     click: Click,
-    started: bool,
     _subscriptions: [Subscription; 2],
 }
 
-impl Widgets {
-    /// `None` with no widget.
-    pub fn open(cx: &mut Context<Launcher>) -> Option<Self> {
-        let names = extension::widgets(cx);
-        if names.is_empty() {
-            return None;
-        }
-        let service = AppState::widgets(cx).clone();
-        let clicks = service.clone();
-        watch(cx, service.subscribe(), |this, state: WidgetsState, cx| {
-            if let Some(widgets) = &mut this.widgets {
-                widgets.cards = state.cards;
-                cx.notify();
-            }
-        });
-        let cards = service.get().cards;
-        let show = move |show| service.show(show);
-        let click = move |id| clicks.dispatch(WidgetsCommand::Click(id));
-        Some(Self::new(names, cards, Rc::new(show), Rc::new(click), cx))
-    }
-
+impl Host {
     fn new(
-        names: Vec<(Widget, SharedString)>,
-        cards: Vec<Card>,
+        cards: Vec<State>,
         show: Rc<dyn Fn(Option<Show>)>,
         click: Click,
         cx: &mut Context<Launcher>,
     ) -> Self {
         let hide = show.clone();
         Self {
-            names,
             cards,
             show,
             click,
-            started: false,
             _subscriptions: [
                 cx.on_release(move |_, _| hide(None)),
                 cx.observe_global::<Theme>(|this, cx| {
@@ -87,56 +118,106 @@ impl Widgets {
             ],
         }
     }
+}
 
-    /// The home shows. A launcher that opens in a module needs no host.
-    pub fn start(&mut self, cx: &App) {
-        if !self.started {
-            self.started = true;
-            self.send(cx);
+/// The row of cards.
+pub(super) struct Widgets {
+    places: Vec<Place>,
+    /// `None` with no card of an extension.
+    host: Option<Host>,
+    started: bool,
+}
+
+impl Widgets {
+    /// `None` with no card to show.
+    pub fn open(cx: &mut Context<Launcher>) -> Option<Self> {
+        let show = &Config::global(cx).launcher.cards.show;
+        let mut places = places(show, extension::widgets(cx));
+        let extensions = |place: &Place| matches!(place, Place::Extension(..));
+        let mut host = None;
+        if places.iter().any(extensions) {
+            let service = AppState::widgets(cx).clone();
+            if service.lifecycle().is_stopped() {
+                // Its mode is `off`.
+                places.retain(|place| !extensions(place));
+            } else {
+                let clicks = service.clone();
+                watch(cx, service.subscribe(), |this, state: WidgetsState, cx| {
+                    if let Some(host) = this.widgets.as_mut().and_then(|w| w.host.as_mut()) {
+                        host.cards = state.cards;
+                        cx.notify();
+                    }
+                });
+                let cards = service.get().cards;
+                let show = move |show| service.show(show);
+                let click = move |id| clicks.dispatch(WidgetsCommand::Click(id));
+                host = Some(Host::new(cards, Rc::new(show), Rc::new(click), cx));
+            }
         }
+        (!places.is_empty()).then_some(Self {
+            places,
+            host,
+            started: false,
+        })
+    }
+
+    /// The home shows in a window of the width `window`. A launcher that opens
+    /// in a module builds no card and needs no host.
+    pub fn start(&mut self, window: Pixels, cx: &mut Context<Launcher>) {
+        if self.started {
+            return;
+        }
+        self.started = true;
+        self.places.truncate(cards_that_fit(window));
+        for place in &mut self.places {
+            if let Place::Builtin(kind, card) = place {
+                *card = Some((kind.build)(cx));
+            }
+        }
+        self.send(cx);
     }
 
     fn send(&self, cx: &App) {
-        (self.show)(Some(Show {
-            widgets: self
-                .names
-                .iter()
-                .map(|(widget, _)| widget.clone())
-                .collect(),
+        let Some(host) = &self.host else {
+            return;
+        };
+        let widgets = self.places.iter().filter_map(|place| match place {
+            Place::Extension(widget, _) => Some(widget.clone()),
+            Place::Builtin(..) => None,
+        });
+        (host.show)(Some(Show {
+            widgets: widgets.collect(),
             theme: theme(cx),
         }));
     }
 
-    /// The service has no card while its mode is `off`.
-    pub fn is_empty(&self) -> bool {
-        self.cards.is_empty()
+    /// What the host has of the card `widget`.
+    fn state(&self, widget: &Widget) -> Option<&State> {
+        let cards = &self.host.as_ref()?.cards;
+        cards.iter().find(|card| card.id == widget.id)
     }
 
-    /// The elements that the keys 1 to 9 click, in the order of the row.
-    fn clicks(&self) -> Vec<u64> {
-        fn collect(element: &Element, clicks: &mut Vec<u64>) {
-            if hidden(element) {
-                return;
+    /// The presses of a card, in the order of their digits.
+    fn presses(&self, place: &Place, cx: &App) -> Vec<Action> {
+        match (place, &self.host) {
+            (Place::Builtin(_, Some(card)), _) => card.actions(cx),
+            (Place::Extension(widget, _), Some(host)) => {
+                let press = |id| {
+                    let click = host.click.clone();
+                    Action::new("Click", move |_, _| {
+                        click(id);
+                        Outcome::Stay
+                    })
+                };
+                let state = self.state(widget).into_iter();
+                state.flat_map(clicks).map(press).collect()
             }
-            if element.click {
-                clicks.push(element.id);
-            }
-            for child in &element.children {
-                collect(child, clicks);
-            }
+            _ => Vec::new(),
         }
-        let mut clicks = Vec::new();
-        for card in self.cards.iter().filter(|card| card.error.is_none()) {
-            if let Some(view) = &card.view {
-                collect(view, &mut clicks);
-            }
-        }
-        clicks.truncate(CLICK_KEYS);
-        clicks
     }
 
-    /// The click that `keystroke` does on the keyboard `layout`.
-    pub fn shortcut(&self, keystroke: &Keystroke, layout: &str) -> Option<impl Fn() + 'static> {
+    /// The press of `keystroke` on the keyboard `layout`.
+    pub fn shortcut(&self, keystroke: &Keystroke, layout: &str, cx: &App) -> Option<Action> {
         if keystroke.modifiers != Modifiers::control() {
             return None;
         }
@@ -148,36 +229,82 @@ impl Widgets {
             }
             Err(_) => return None,
         };
-        let id = *self.clicks().get(ix)?;
-        let click = self.click.clone();
-        Some(move || click(id))
+        let presses = self.places.iter().flat_map(|place| self.presses(place, cx));
+        presses.take(CLICK_KEYS).nth(ix)
     }
 
-    /// The row, with the digit of each click element while `keys` is true.
-    pub fn row(&self, keys: bool, cx: &App) -> Div {
+    /// The row in a window of the width `window`, with the digit of each press
+    /// while `keys` is true.
+    pub fn row(&self, window: Pixels, keys: bool, cx: &Context<Launcher>) -> Div {
+        let face = card_face(window, self.places.len());
         let color = cx.theme().colors().text;
-        let paint = Paint {
-            keys: if keys { self.clicks() } else { Vec::new() },
-            click: self.click.clone(),
-        };
-        let cards = self.cards.iter().map(|card| {
-            let named = self.names.iter().find(|(widget, _)| widget.id == card.id);
-            let name = named.map_or_else(|| card.id.clone().into(), |(_, name)| name.clone());
-            match (&card.error, &card.view) {
-                (Some(error), _) => WidgetCard::failed(name, error.clone()),
-                (None, None) => WidgetCard::waiting(name),
-                (None, Some(view)) => {
-                    let ink = Ink {
-                        color,
-                        hover: None,
-                        active: None,
+        let mut pressed = 0;
+        let cards = self.places.iter().map(|place| {
+            let presses = self.presses(place, cx);
+            let first = pressed;
+            pressed += presses.len();
+            let digit = move |ix| (keys && first + ix < CLICK_KEYS).then_some(first + ix + 1);
+            match place {
+                Place::Builtin(kind, None) => WidgetCard::waiting(kind.meta.name),
+                Place::Builtin(kind, Some(card)) => {
+                    let buttons = presses.into_iter().enumerate().map(|(ix, action)| {
+                        let this = cx.weak_entity();
+                        let title = action.title.clone();
+                        CardButton::new((kind.meta.id, ix), title, digit(ix), move |window, cx| {
+                            this.update(cx, |this, cx| this.run(&action, window, cx))
+                                .ok();
+                        })
+                    });
+                    WidgetCard::ready(card.draw(face, buttons.collect(), cx))
+                }
+                Place::Extension(widget, name) => {
+                    let Some((host, state)) = self.host.as_ref().zip(self.state(widget)) else {
+                        return WidgetCard::waiting(name);
                     };
-                    WidgetCard::ready(div().size_full().children(paint.draw(view, ink)))
+                    match (&state.error, &state.view) {
+                        (Some(error), _) => WidgetCard::failed(name, error.clone()),
+                        (None, None) => WidgetCard::waiting(name),
+                        (None, Some(view)) => {
+                            let clicks = clicks(state).into_iter().enumerate();
+                            let paint = Paint {
+                                keys: clicks
+                                    .filter_map(|(ix, id)| Some((id, digit(ix)?)))
+                                    .collect(),
+                                click: host.click.clone(),
+                            };
+                            let ink = Ink {
+                                color,
+                                hover: None,
+                                active: None,
+                            };
+                            WidgetCard::ready(div().size_full().children(paint.draw(view, ink)))
+                        }
+                    }
                 }
             }
         });
-        widget_row(cards).text_color(color)
+        widget_row(cards.collect::<Vec<_>>()).text_color(color)
     }
+}
+
+/// The elements of a card that take a click, in the order of the card.
+fn clicks(card: &State) -> Vec<u64> {
+    fn collect(element: &Element, clicks: &mut Vec<u64>) {
+        if hidden(element) {
+            return;
+        }
+        if element.click {
+            clicks.push(element.id);
+        }
+        for child in &element.children {
+            collect(child, clicks);
+        }
+    }
+    let mut clicks = Vec::new();
+    if let (None, Some(view)) = (&card.error, &card.view) {
+        collect(view, &mut clicks);
+    }
+    clicks
 }
 
 /// The CSS variables of a widget.
@@ -252,7 +379,7 @@ impl Ink {
 
 struct Paint {
     /// The clicks that show their digit.
-    keys: Vec<u64>,
+    keys: Vec<(u64, usize)>,
     click: Click,
 }
 
@@ -303,12 +430,12 @@ impl Paint {
             .children(children)
             .when(element.click, |el| {
                 let (id, click) = (element.id, self.click.clone());
-                let key = self.keys.iter().position(|key| *key == id);
+                let key = self.keys.iter().find(|(key, _)| *key == id);
                 el.cursor_pointer()
                     .role(Role::Button)
                     .when_some(element.label.clone(), |el, label| el.aria_label(label))
                     .on_click(move |_, _, _| click(id))
-                    .children(key.map(|ix| WidgetKey::new(ix + 1)))
+                    .children(key.map(|(_, digit)| WidgetKey::new(*digit)))
             });
         Some(root.into_any_element())
     }
@@ -511,8 +638,11 @@ mod tests {
     use std::sync::Arc;
 
     use gpui::{Entity, TestAppContext, VisualTestContext};
+    use ui::patterns::cards::CardFace;
 
     use super::*;
+    use crate::launcher::cards::{Card, CardDescriptor};
+    use crate::launcher::modules::config::edit_cards;
 
     type Log<T> = Rc<RefCell<Vec<T>>>;
 
@@ -534,7 +664,7 @@ mod tests {
         }
     }
 
-    fn card(id: &str, root: u64, children: Vec<Element>) -> Card {
+    fn card(id: &str, root: u64, children: Vec<Element>) -> State {
         let mut root = Element {
             children,
             ..node(root, Kind::Group)
@@ -544,14 +674,14 @@ mod tests {
         root.style.flex_direction = Some(FlexDirection::Column);
         root.style.width = Some(Length::Relative(1.));
         root.style.height = Some(Length::Relative(1.));
-        Card {
+        State {
             id: id.into(),
             view: Some(Arc::new(root)),
             error: None,
         }
     }
 
-    fn cards() -> Vec<Card> {
+    fn cards() -> Vec<State> {
         let mut gone = button(11);
         gone.style.display = Some(Display::None);
         let mut failed = card("failed", 30, vec![button(31)]);
@@ -571,30 +701,53 @@ mod tests {
     }
 
     /// The real launcher at its home. No module and no service is there.
-    fn home(cards: Vec<Card>, cx: &mut TestAppContext) -> Home<'_> {
+    fn home(cards: Vec<State>, cx: &mut TestAppContext) -> Home<'_> {
         with_input("", cards, cx)
     }
 
-    fn with_input<'a>(input: &str, cards: Vec<Card>, cx: &'a mut TestAppContext) -> Home<'a> {
+    fn with_input<'a>(input: &str, cards: Vec<State>, cx: &'a mut TestAppContext) -> Home<'a> {
+        with_places(input, extensions(&cards), cards, cx)
+    }
+
+    fn extensions(cards: &[State]) -> Vec<Place> {
+        let place = |card: &State| {
+            let widget = widget(&card.id);
+            Place::Extension(widget, card.id.clone().into())
+        };
+        cards.iter().map(place).collect()
+    }
+
+    fn widget(id: &str) -> Widget {
+        Widget {
+            id: id.into(),
+            file: format!("/{id}/W.svelte").into(),
+        }
+    }
+
+    fn with_places<'a>(
+        input: &str,
+        places: Vec<Place>,
+        cards: Vec<State>,
+        cx: &'a mut TestAppContext,
+    ) -> Home<'a> {
         let (launcher, _, cx) = super::super::tests::open(cx);
         let (shows, clicks) = (Log::default(), Log::default());
         launcher.update(cx, |this, cx| {
-            assert!(this.widgets.is_none());
             this.metas.clear();
             this.modules.clear();
             this.searched.clear();
             let (show, click) = (shows.clone(), clicks.clone());
-            let widget = Widget {
-                id: "one".into(),
-                file: "/one/W.svelte".into(),
-            };
-            this.widgets = Some(Widgets::new(
-                vec![(widget, "One".into())],
+            let host = Host::new(
                 cards,
                 Rc::new(move |value| show.borrow_mut().push(value)),
                 Rc::new(move |id| click.borrow_mut().push(id)),
                 cx,
-            ));
+            );
+            this.widgets = (!places.is_empty()).then_some(Widgets {
+                places,
+                host: Some(host),
+                started: false,
+            });
             this.modules_first = false;
             this.pop_to_root(cx);
             this.set_input(input.into(), cx);
@@ -650,14 +803,143 @@ mod tests {
     }
 
     #[gpui::test]
-    fn no_widget_and_no_card_give_no_row(cx: &mut TestAppContext) {
+    fn the_setting_chooses_the_row(cx: &mut TestAppContext) {
         let mut home = home(Vec::new(), cx);
         assert!(!home.has_row());
         // Without an `AppState`, an access to the service panics.
-        assert!(
-            home.launcher
-                .update(home.cx, |_, cx| Widgets::open(cx).is_none())
-        );
+        for (show, row) in [
+            (vec![], false),
+            (vec!["extensions"], false),
+            (vec!["clock"], true),
+        ] {
+            home.launcher.update(home.cx, |this, cx| {
+                let show = show.into_iter().map(String::from).collect();
+                cx.global_mut::<Config>().launcher.cards.show = show;
+                this.widgets = Widgets::open(cx);
+                cx.notify();
+            });
+            assert_eq!(home.has_row(), row);
+            assert_eq!(home.cx.debug_bounds("clock-matrix").is_some(), row);
+        }
+    }
+
+    #[test]
+    fn the_order_and_the_choice_come_from_show() {
+        let row = |show: &str| {
+            let show: Vec<String> = show.split_whitespace().map(String::from).collect();
+            let extensions = ["a", "b", "c"].map(|id| (widget(id), id.into())).to_vec();
+            let places = places(&show, extensions);
+            let ids = places.iter().map(|place| match place {
+                Place::Builtin(kind, _) => kind.meta.id.to_string(),
+                Place::Extension(widget, _) => format!("ext:{}", widget.id),
+            });
+            ids.collect::<Vec<_>>().join(" ")
+        };
+        for (show, shown) in [
+            ("", ""),
+            ("clock", "clock"),
+            ("calendar ext:b clock", "calendar ext:b clock"),
+            ("extensions", "ext:a ext:b ext:c"),
+            ("extensions clock ext:a", "ext:b ext:c clock ext:a"),
+            ("no-card ext:none clock a", "clock"),
+            ("clock calendar extensions", "clock calendar ext:a ext:b"),
+            (
+                "clock ext:a clock ext:a extensions",
+                "clock ext:a ext:b ext:c",
+            ),
+        ] {
+            assert_eq!(row(show), shown, "{show}");
+        }
+    }
+
+    #[gpui::test]
+    fn a_card_opens_its_settings(cx: &mut TestAppContext) {
+        let home = home(Vec::new(), cx);
+        home.launcher.update_in(home.cx, |this, window, cx| {
+            this.run(&edit_cards(), window, cx);
+        });
+        home.cx.run_until_parked();
+        home.launcher.read_with(home.cx, |this, _| {
+            assert_eq!(this.breadcrumb().last().unwrap(), "Cards");
+        });
+    }
+
+    struct Pair;
+
+    impl Card for Pair {
+        const DESCRIPTOR: CardDescriptor = CardDescriptor {
+            id: "pair",
+            name: "Pair",
+            icon: IconName::Clock,
+            description: "Two presses",
+        };
+
+        fn new(_: &mut Context<Self>) -> Self {
+            Self
+        }
+
+        fn actions(&self, _: &App) -> Vec<Action> {
+            vec![
+                Action::new("Hold", |_, _| Outcome::Stay),
+                Action::new("Leave", |_, _| Outcome::Close),
+            ]
+        }
+
+        fn draw(&self, _: CardFace, buttons: Vec<CardButton>, _: &App) -> AnyElement {
+            let buttons = buttons.into_iter().map(|button| button.size(px(20.)));
+            div().flex().children(buttons).into_any_element()
+        }
+    }
+
+    static PAIR: CardKind = CardKind::of::<Pair>();
+
+    /// A card of an extension, [`Pair`], then another one.
+    fn mixed(cx: &mut TestAppContext) -> Home<'_> {
+        let cards = vec![
+            card("one", 1, vec![button(2)]),
+            card("two", 10, (11..20).map(button).collect()),
+        ];
+        let mut places = extensions(&cards);
+        places.insert(1, Place::Builtin(&PAIR, None));
+        with_places("", places, cards, cx)
+    }
+
+    #[gpui::test]
+    fn the_digits_count_over_both_kinds_of_cards(cx: &mut TestAppContext) {
+        let home = mixed(cx);
+        home.cx.simulate_modifiers_change(Modifiers::control());
+        home.cx.run_until_parked();
+        for (key, element) in [
+            ("widget-key-1", "widget-2"),
+            ("widget-key-2", "card-button-Hold"),
+            ("widget-key-3", "card-button-Leave"),
+            ("widget-key-4", "widget-11"),
+            ("widget-key-9", "widget-16"),
+        ] {
+            let element = home.cx.debug_bounds(element).unwrap();
+            let key = home.cx.debug_bounds(key).unwrap();
+            assert!(key.contains(&element.top_right()), "{key:?} {element:?}");
+        }
+        assert!(home.cx.debug_bounds("widget-key-10").is_none());
+
+        home.cx.simulate_keystrokes("ctrl-1 ctrl-4 ctrl-9");
+        assert_eq!(*home.clicks.borrow(), [2, 11, 16]);
+        assert_eq!(home.shows.borrow().len(), 1);
+    }
+
+    #[gpui::test]
+    fn a_press_of_a_builtin_card_stays_or_closes(cx: &mut TestAppContext) {
+        let mut home = mixed(cx);
+        home.cx.simulate_keystrokes("ctrl-2");
+        assert!(home.has_row());
+        let at = home.cx.debug_bounds("card-button-Hold").unwrap().center();
+        home.cx.simulate_click(at, Modifiers::none());
+        assert!(home.has_row());
+
+        let at = home.cx.debug_bounds("card-button-Leave").unwrap().center();
+        home.cx.simulate_click(at, Modifiers::none());
+        home.cx.run_until_parked();
+        assert!(home.cx.windows().is_empty());
     }
 
     #[gpui::test]
@@ -676,7 +958,7 @@ mod tests {
     #[gpui::test]
     fn an_azerty_digit_needs_no_shift(cx: &mut TestAppContext) {
         let home = home(vec![card("one", 1, (2..20).map(button).collect())], cx);
-        home.launcher.read_with(home.cx, |this, _| {
+        home.launcher.read_with(home.cx, |this, cx| {
             let widgets = this.widgets.as_ref().unwrap();
             let click = |key: &str, layout| {
                 let keystroke = Keystroke {
@@ -684,14 +966,13 @@ mod tests {
                     key: key.into(),
                     key_char: None,
                 };
-                widgets.shortcut(&keystroke, layout).map(|click| click())
+                widgets.shortcut(&keystroke, layout, cx).is_some()
             };
             for key in AZERTY {
-                assert!(click(key, "French").is_some(), "{key}");
-                assert!(click(key, "English (US)").is_none(), "{key}");
+                assert!(click(key, "French"), "{key}");
+                assert!(!click(key, "English (US)"), "{key}");
             }
         });
-        assert_eq!(*home.clicks.borrow(), (2..11).collect::<Vec<_>>());
     }
 
     #[gpui::test]
@@ -713,15 +994,6 @@ mod tests {
 
         home.cx.simulate_modifiers_change(Modifiers::none());
         assert!(digit(home.cx, "widget-key-1").is_none());
-    }
-
-    #[gpui::test]
-    fn only_nine_elements_have_a_key(cx: &mut TestAppContext) {
-        let home = home(vec![card("one", 1, (2..20).map(button).collect())], cx);
-        home.launcher.read_with(home.cx, |this, _| {
-            let widgets = this.widgets.as_ref().unwrap();
-            assert_eq!(widgets.clicks(), (2..11).collect::<Vec<_>>());
-        });
     }
 
     #[gpui::test]

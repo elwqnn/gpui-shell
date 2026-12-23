@@ -22,13 +22,24 @@ mod value_page;
 use gpui::AppContext;
 use ui::IconName;
 
-use self::schema::{ConfigPath, Field};
+use self::schema::{ConfigPath, Field, open_section};
 use self::section_page::SectionPage;
 pub(crate) use self::sections::profile_field;
 use crate::config::Config;
+use crate::launcher::action::{Action, Outcome};
 use crate::launcher::page::{Descriptor, Module, Page, Search};
 
 pub type ConfigModule = SectionPage<Config>;
+
+/// Opens the settings of the cards, for a card with none.
+pub fn edit_cards() -> Action {
+    Action::new("Set up the card", |_, cx| {
+        let path = ConfigPath::root()
+            .then("launcher", |c| &c.launcher, |c| &mut c.launcher)
+            .then("cards", |l| &l.cards, |l| &mut l.cards);
+        Outcome::Push(open_section(path, cx))
+    })
+}
 
 impl Module for ConfigModule {
     const DESCRIPTOR: Descriptor = Descriptor {

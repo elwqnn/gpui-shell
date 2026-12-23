@@ -26,6 +26,31 @@ With no scope and an empty input, the launcher shows the home:
 
 Type `?` to show the home with only the modules. The Help module is removed.
 
+## Cards
+
+The home shows a row of cards above the list. The row hides when you type. `Ctrl+1` to `Ctrl+9` press the buttons of the cards, from left to right. Hold `Ctrl` to see the digits.
+
+| Card     | Id         | Shows                                       |
+| -------- | ---------- | ------------------------------------------- |
+| Clock    | `clock`    | The time as a dot matrix, and the date      |
+| Calendar | `calendar` | The date, the week and the days of the month |
+
+`[launcher.cards]` in `config.toml` holds the settings of the cards. A change of `show` applies the next time that the launcher opens.
+
+| Option           | Type       | Default                                                   | Description                                                 |
+| ---------------- | ---------- | --------------------------------------------------------- | ----------------------------------------------------------- |
+| `show`           | `string[]` | `["clock", "now-playing", "notifications", "extensions"]` | The cards, from left to right. The row shows 4 at most, and fewer in a narrow launcher. |
+| `weather_city`   | `string`   | `""`                                                      | The city of the weather card.                               |
+| `commits_folder` | `string`   | `""`                                                      | The folder with the repositories that the commits card reads. |
+
+`show` takes these names:
+
+- The id of a card of the table.
+- `ext:<folder>`: the [widget](/gpui-shell/reference/widgets/) of one extension, by the name of its folder.
+- `extensions`: each widget that the list does not name.
+
+The launcher skips a name that it does not know, and logs a warning. `show = []` removes the row. Without a widget in `show`, the launcher does not start Node.
+
 ## Universal search
 
 Text with no scope and no prefix searches several modules at the same time. The index shows one section for each module that has a match, with this number of rows at most:
