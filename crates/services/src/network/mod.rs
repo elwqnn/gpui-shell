@@ -67,11 +67,6 @@ impl NetworkSubscriber {
                 debug!("Setting WiFi enabled: {}", enabled);
                 nm.set_wireless_enabled(enabled).await?;
             }
-            NetworkCommand::ToggleWifi => {
-                let current = nm.wireless_enabled().await?;
-                debug!("Toggling WiFi: {} -> {}", current, !current);
-                nm.set_wireless_enabled(!current).await?;
-            }
             NetworkCommand::RequestScan => {
                 debug!("Requesting WiFi scan");
                 // Cleared by the `LastScan` change that ends the scan, or by

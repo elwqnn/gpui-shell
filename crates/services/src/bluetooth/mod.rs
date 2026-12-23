@@ -16,7 +16,7 @@ use futures_util::stream::{BoxStream, select_all};
 use inotify::WatchMask;
 use std::path::Path;
 use std::time::Duration;
-use tracing::{debug, error, warn};
+use tracing::{debug, error};
 
 use crate::core::MutableExt;
 use crate::latest::{Latest, timed};
@@ -68,22 +68,6 @@ impl BluetoothSubscriber {
         }
 
         match command {
-            BluetoothCommand::Toggle => {
-                let state = bluetooth.state().await?;
-                match state {
-                    BluetoothState::Active => {
-                        debug!("Turning Bluetooth off");
-                        bluetooth.set_powered(false).await?;
-                    }
-                    BluetoothState::Inactive => {
-                        debug!("Turning Bluetooth on");
-                        bluetooth.set_powered(true).await?;
-                    }
-                    BluetoothState::Unavailable => {
-                        warn!("Cannot toggle Bluetooth: no adapter available");
-                    }
-                }
-            }
             BluetoothCommand::SetPowered(powered) => {
                 debug!("Setting Bluetooth powered: {powered}");
                 bluetooth.set_powered(powered).await?;

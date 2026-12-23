@@ -244,8 +244,6 @@ impl NetworkData {
 pub enum NetworkCommand {
     /// Enable or disable WiFi.
     SetWifiEnabled(bool),
-    /// Toggle WiFi on/off.
-    ToggleWifi,
     /// Request a scan for wireless networks.
     RequestScan,
     /// Connect to a wireless network by SSID.
@@ -275,7 +273,6 @@ impl std::fmt::Debug for NetworkCommand {
             Self::SetWifiEnabled(enabled) => {
                 f.debug_tuple("SetWifiEnabled").field(enabled).finish()
             }
-            Self::ToggleWifi => f.write_str("ToggleWifi"),
             Self::RequestScan => f.write_str("RequestScan"),
             Self::Connect {
                 ssid,

@@ -226,7 +226,7 @@ mod tests {
             ]),
             Some(false)
         );
-        assert_eq!(wifi_wanted(&[NetworkCommand::ToggleWifi]), None);
+        assert_eq!(wifi_wanted(&[NetworkCommand::RequestScan]), None);
         assert_eq!(
             bluetooth_wanted(&[
                 BluetoothCommand::SetPowered(true),
@@ -234,7 +234,7 @@ mod tests {
             ]),
             Some(true)
         );
-        assert_eq!(bluetooth_wanted(&[BluetoothCommand::Toggle]), None);
+        assert_eq!(bluetooth_wanted(&[BluetoothCommand::StartDiscovery]), None);
     }
 
     #[gpui::test]
