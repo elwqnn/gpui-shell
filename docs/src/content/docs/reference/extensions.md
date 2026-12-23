@@ -130,7 +130,7 @@ The shell writes no output of the program to its log.
 
 ## Example: Projects
 
-[`examples/extensions/projects`](https://github.com/andre-brandao/gpui-shell/tree/main/examples/extensions/projects) lists the git repositories under `~/code`, 3 folders deep, with their branch. It opens one in Zed or in kitty, copies its path, or opens its remote. It needs `python3` and `git`, and no network.
+[`examples/extensions/projects`](https://github.com/andre-brandao/gpui-shell/tree/main/examples/extensions/projects) lists the git repositories under `~/code`, 3 folders deep, with their branch. It opens one in Zed or in kitty, copies its path, or opens its remote. It needs `python3`, and no network.
 
 From a clone of the repository, link it into your configuration:
 
@@ -139,9 +139,13 @@ mkdir -p ~/.config/gpuishell/extensions
 ln -s "$PWD/examples/extensions/projects" ~/.config/gpuishell/extensions/
 ```
 
-It does not show if a repository has changes. For that it must run `git status`, and a filter in the configuration of a repository can then run a command. It reads the branch from `.git/HEAD` instead. It removes the user and the password from the link of a remote.
+It starts no git process, because the configuration of a repository can hold a command for git to run, and git reads some files of a repository with no limit. This has effects:
 
-It skips a folder with a control character in its path, and a folder with a name of spaces only.
+- It does not show if a repository has changes.
+- The branch comes from `.git/HEAD`. The remote is the `url` of `origin` in `.git/config`. The example reads no `include` and no `insteadOf`.
+- A linked worktree has no **Open Remote**, because its remote is in the folder of another repository.
+
+It removes the user and the password from the link of a remote. It skips each path with a character that is not printable, such as a newline or a no-break space, and each folder with a name of spaces only.
 
 ## Versions
 
