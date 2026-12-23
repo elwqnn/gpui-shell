@@ -27,3 +27,8 @@ gpui_platform.workspace = true
 anyhow.workspace = true
 rust-embed = { version = "8", features = ["include-exclude"] }
 strum.workspace = true
+
+[dev-dependencies]
+gpui = { workspace = true, features = ["test-support"] }
+gpui_platform = { workspace = true, features = ["test-support"] }
+image = { workspace = true, features = ["png"] }

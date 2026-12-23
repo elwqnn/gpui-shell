@@ -1,6 +1,7 @@
 {
   lib,
   mkShell,
+  stdenv,
 
   nixfmt-rfc-style,
   nixd,
@@ -22,6 +23,8 @@
   heaptrack,
   inferno,
   gum,
+  imagemagick,
+  mesa,
   vulkan-loader,
   wayland,
   xorg,
@@ -46,6 +49,8 @@ mkShell rec {
 
     # Prompts in scripts/ (flamegraph.sh, heaptrack.sh, release.sh).
     gum
+
+    imagemagick # scripts/story-diff.sh
 
     # Profiling
     cargo-flamegraph # scripts/flamegraph.sh
@@ -83,6 +88,8 @@ mkShell rec {
 
   env = {
     LD_LIBRARY_PATH = "${lib.makeLibraryPath buildInputs}";
+    # Software Vulkan driver for scripts/story-diff.sh.
+    LAVAPIPE_ICD = "${mesa}/share/vulkan/icd.d/lvp_icd.${stdenv.hostPlatform.parsed.cpu.name}.json";
     RUST_SRC_PATH = "${rustToolchain}/lib/rustlib/src/rust/library";
     LIBCLANG_PATH = "${llvmPackages.libclang.lib}/lib";
     BINDGEN_EXTRA_CLANG_ARGS = "-isystem ${llvmPackages.libclang.lib}/lib/clang/${lib.versions.major llvmPackages.libclang.version}/include -isystem ${glibc.dev}/include";

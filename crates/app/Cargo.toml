@@ -31,3 +31,6 @@ toml_edit = { version = "0.25", features = ["serde"] }
 image.workspace = true
 uuid.workspace = true
 nucleo-matcher = "0.3"
+
+[dev-dependencies]
+gpui = { workspace = true, features = ["test-support"] }
