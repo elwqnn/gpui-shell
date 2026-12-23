@@ -51,8 +51,8 @@ on the same item id. `content` must not notify.
 
 Modules are built the first time their prefix is typed, so a module that
 subscribes to a service in its constructor starts it only when someone opens
-the module. The modules of the universal search (Applications, Calculator,
-Config, Workspaces, Clipboard, Web Search, Shell) are also built at the first
+the module. The modules of the universal search (Applications, Commands,
+Calculator, Config, Workspaces, Clipboard, Web Search, Shell) are also built at the first
 text typed on the home.
 
 ## 1. Create the module

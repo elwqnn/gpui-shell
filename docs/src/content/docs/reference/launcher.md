@@ -20,7 +20,7 @@ A prefix that a longer prefix or alias can still become waits for the next chara
 With no scope and an empty input, the launcher shows the home:
 
 - **RECENT**: the last 5 apps that you launched from the launcher or the dock, with the time since the launch.
-- **MODULES**: the 13 modules, each with its glyph and its prefix. The inspector shows a live preview of the module: the recent apps for Applications, the player for Media, CPU and memory for System Info, the last 3 clips for Clipboard, the running services for Services.
+- **MODULES**: the 14 modules, each with its glyph and its prefix. The inspector shows a live preview of the module: the recent apps for Applications, the player for Media, CPU and memory for System Info, the last 3 clips for Clipboard, the running services for Services.
 
 `Enter` on a recent app opens it. `Enter` on a module enters its scope.
 
@@ -28,17 +28,29 @@ Type `?` to show the home with only the modules. The Help module is removed.
 
 ## Universal search
 
-Text with no scope and no prefix searches several modules at the same time. The index shows one section for each module that has a match, in this order and with this number of rows at most:
+Text with no scope and no prefix searches several modules at the same time. The index shows one section for each module that has a match, with this number of rows at most:
 
 | Section | Rows | Content |
 | --- | --- | --- |
-| Applications | 5 | Apps, matched on the name and the description |
+| Applications | 5 | Apps, matched on the name, the description and the keywords of the desktop file |
+| Commands | 5 | WiFi, Bluetooth, Mute, Do Not Disturb, the two panels and the power actions |
 | Calculator | 1 | The answer, when the text is a sum such as `2+3*4`. A date or a phone number (`2024-11-02`, `555-1234`) gives no answer |
 | Settings | 3 | Config keys as `Section › Key`, with the value. Matched on the name and the key |
-| Workspaces | 3 | Workspaces, matched on the window titles |
+| Windows and workspaces | 5 | Open windows, matched on the title and the app, then workspaces |
 | Clipboard | 3 | Clipboard entries. No section when the clipboard service is `off` |
+| Modules | 3 | Modules, matched on the name and the description. `Enter` enters the scope |
+
+The section with the best match is first. An answer of the calculator is always above the others.
 
 Each item keeps the actions and the inspector of its module. The section header shows the number of rows.
+
+### Ranking
+
+- A title that contains the text as you typed it is the best match.
+- The letters of the text can also be scattered in a title. Each group of letters must then start a word or a capital in a word: `vsc` finds Visual Studio Code, and `code` does not find "Close on click outside".
+- A group can skip one letter inside a word, so a small typing error still matches: `firfox` finds Firefox, and `kity` finds kitty.
+- A description, a keyword and a clipboard entry match only as you typed them. They rank below a title.
+- The last apps that you launched get a small bonus. It decides between matches that are almost equal. A command gets a little more, so `lock` selects Lock.
 
 ### Fallbacks
 
@@ -50,11 +62,21 @@ The **FALLBACKS** section is always last:
 
 When no section matches, the count shows `0 results`, the fallbacks are the only rows and the first one is selected.
 
+## Actions
+
+`Enter` runs the first action of an item, `Shift+Enter` the second. Open the menu with `Tab` to see them all.
+
+An action that ends the session (Log out, Reboot, Power off) asks first. The first press changes its title to **Confirm** for 3 seconds, and a second press runs it. `Escape`, another item or another action cancels it.
+
+A key that you hold presses one time only, so it cannot confirm by itself. An action that steps a value repeats while you hold its key: the volume in Media (`Alt+Up`, `Alt+Down`) and the order of the bar widgets in Config.
+
+The selection moves at once, with no animation. The row under a pointer that does not move is not highlighted when the launcher opens.
+
 ## Launch history
 
 Each app that you open from the launcher or the dock goes to the start of the launch history in `state.toml`, next to `config.toml`, by its desktop file id (for example `org.gnome.Nautilus.desktop`). The shell writes this file, never `config.toml`, and changes only its own keys: other top-level keys and comments stay. The history keeps the 30 last apps, each one time. An app that is no longer installed does not show. If `state.toml` is missing, the history is empty. If it does not parse, the history is empty, the shell logs a warning and does not write the file until the next start.
 
-The history gives the RECENT section, the time on each app row, the **Launched** fact in the app inspector and the time on the similar apps.
+The history gives the RECENT section, the time on each app row and the **Launched** fact in the details of an app.
 
 ## Options
 
@@ -93,10 +115,10 @@ The `[launcher.modules.help]` section is no longer used. A config that still has
 
 | Module | Prefix | Aliases | Index | Inspector |
 | --- | --- | --- | --- | --- |
-| Applications | `@` | | Apps with their icon and the time since the last launch | Icon, command, desktop file, last launch, open windows, similar apps. `Shift+Enter` opens the app page: actions and windows. |
+| Applications | `@` | | Apps with their icon and the time since the last launch | Icon, description and open windows; `Tab` then `Enter` on a window focuses it. `Shift+Enter` (Show Details) opens the app page: command, desktop file, categories, last launch, windows |
 | Shell | `$` | | The typed command, then the commands run this session | The command, terminal and last run |
 | Web Search | `!` | | The providers with their shebang | The query and the URL; other providers under "Try with" |
-| Workspaces | `;win` | `;ws` | One section per monitor | A preview of the workspace and its windows |
+| Workspaces | `;win` | `;ws` | The open windows, last focused first, then one section of workspaces per monitor | A preview of the workspace and its windows. On a window, `Enter` focuses it and `Shift+Enter` closes it |
 | Wallpaper | `;wall` | `;wp` | A grid of thumbnails | The wallpaper, its size, "Theme from Wallpaper" |
 | Themes | `;theme` | `~` | Facets All, Built-in, Tinted, Wallpaper; a grid of previews | The 16 colours; Appearance and the registries. A dot shows each registry's state; updating, cloning and not downloaded are grey |
 | Services | `;svc` | `;s` | Each service with a status dot and its start mode | Status, memory; `Enter` opens the service page |
@@ -105,6 +127,7 @@ The `[launcher.modules.help]` section is no longer used. A config that still has
 | Calculator | `=` | | The result, the steps, the results you copied | The result in large digits |
 | Clipboard | `;clip` | `;c` | Facets All, Text, Images; Images shows a grid | The clip, wrapped, with its characters and lines |
 | Capture | `;cap` | | The QR codes of the last scan, then "Screenshot Region" and "Scan QR Code" | The full text of the code and what you can do with it |
+| Commands | `;cmd` | | The system controls with their state, the panels, then the power actions | The actions |
 | Config | `;cfg` | | Sections, then keys, then options | A preview, the key facts, the values as rows |
 
 Sizes (clips, memory, disk) read in base 1024 with one decimal, from B to GB: `3.0 KB`, `102.4 MB`, `1.5 GB`.
@@ -122,6 +145,8 @@ Browse and apply wallpapers from a directory. Optionally generates a color schem
 | `directory`               | `string` | `"~/Pictures/Wallpapers"` | Directory containing wallpaper images.        |
 | `matugen`                 | `bool`   | `true`                 | After a wallpaper is applied, generate dark and light themes from it in the background and offer them in the Themes module (facet Wallpaper). Nothing is applied until you pick one. "Theme from Wallpaper" generates and applies the theme that matches the current appearance. |
 | `matugen_scheme`          | `string` | `"scheme-tonal-spot"`  | matugen `--type` to generate with.            |
+
+The module lists the images of the directory and of its subfolders, 4 levels deep.
 
 The grid has two columns. The `columns` key is no longer used: a config that sets it still loads, and the shell logs a warning.
 
@@ -188,6 +213,33 @@ A copy of a Wi-Fi key or a one-time password key stays out of the clipboard hist
 ```toml
 [launcher.modules.capture]
 prefix = ";cap"
+```
+
+### Commands Module
+
+Control the system by name, from `;cmd` or from the universal search.
+
+**Invoke with:** `;cmd`
+
+| Command | Action |
+| --- | --- |
+| WiFi, Bluetooth, Do Not Disturb | Turns it on or off. The launcher stays open and shows the new state |
+| Mute | Mutes or unmutes the output |
+| Notification Center, Control Center | Closes the launcher and opens the panel, or closes an open one |
+| Lock, Sleep, Log out, Reboot, Power off | Runs the command of `[control_center.power_actions]`. Log out, Reboot and Power off ask for a second press |
+
+A command does not show when its service is `off`, when there is no Bluetooth adapter or when its power command is empty.
+
+| Option    | Type       | Default  | Description                                   |
+| --------- | ---------- | -------- | --------------------------------------------- |
+| `prefix`  | `string`   | `";cmd"` | Command prefix to invoke the commands module. |
+| `aliases` | `[string]` | `[]`     | More prefixes that invoke the commands module. |
+
+#### Example
+
+```toml
+[launcher.modules.commands]
+prefix = ";cmd"
 ```
 
 ### Config Module
