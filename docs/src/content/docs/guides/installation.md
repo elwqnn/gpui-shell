@@ -153,10 +153,10 @@ Niri does not animate layers, so it needs no rule.
 
 Each command talks to the running shell. The
 [command line reference](/gpui-shell/reference/configuration/#command-line)
-lists every `--toggle` name. In Lua:
+lists every `--toggle` name. These add to the launcher bind of the
+[Hyprland](#hyprland) section. In Lua:
 
 ```lua
-hl.bind("SUPER + Return", hl.dsp.exec_cmd("gpuishell"))
 hl.bind("SUPER + V", hl.dsp.exec_cmd("gpuishell --input ';clip '"))
 hl.bind("SUPER + A", hl.dsp.exec_cmd("gpuishell --toggle control-center"))
 hl.bind("SUPER + N", hl.dsp.exec_cmd("gpuishell --toggle notification-center"))
