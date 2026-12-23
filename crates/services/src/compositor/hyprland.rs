@@ -93,8 +93,13 @@ struct HyprClient {
     focus_history_id: Option<i64>,
 }
 
+#[derive(Deserialize)]
+struct HyprLock {
+    locked: bool,
+}
+
 /// Send one request as `hyprctl -j` does and return the reply.
-fn request(command: &str) -> Result<String> {
+pub fn request(command: &str) -> Result<String> {
     let path =
         PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR").context("XDG_RUNTIME_DIR not set")?)
             .join("hypr")
@@ -249,6 +254,29 @@ fn focus_first(windows: &mut [super::types::Window], id: &str) {
     }
 }
 
+/// Apply an `activewindow` event: the id, then the class and the title. It
+/// also comes for a new title, which says nothing about the keyboard.
+fn focus_window(state: &mut CompositorState, window: Option<(&str, (&str, &str))>) {
+    let renamed = window.is_some_and(|(id, (class, title))| {
+        let mut windows = state.windows.iter();
+        windows.any(|w| w.is_focused && w.id == id && (w.title != title || w.app_id != class))
+    });
+    state.layer_over_focus &= renamed;
+    if let Some((id, _)) = window {
+        focus_first(&mut state.windows, id);
+    }
+    for w in state.windows.iter_mut() {
+        let named = window.filter(|(id, _)| w.id == *id);
+        w.is_focused = named.is_some();
+        // Hyprland clears urgency once the window is focused.
+        w.is_urgent &= !w.is_focused;
+        if let Some((_, (class, title))) = named {
+            w.title = title.into();
+            w.app_id = class.into();
+        }
+    }
+}
+
 /// Make `id` the active workspace of `monitor` (else its own monitor, else
 /// the focused one) and focus that monitor.
 fn show_workspace(state: &mut CompositorState, id: i32, monitor: Option<&str>) {
@@ -288,10 +316,12 @@ pub fn execute_command(cmd: CompositorCommand) -> Result<()> {
     Ok(())
 }
 
-/// The id of the focused window.
-pub fn focused_id() -> Option<String> {
-    let window = query::<HyprClient>("activewindow").ok()?;
-    Some(window.address).filter(|address| !address.is_empty())
+/// The id of the focused window, `None` while the session is locked: the lock
+/// has the keyboard, and `activewindow` does not show it.
+pub fn unlocked_window(ask: impl Fn(&str) -> Result<String>) -> Option<String> {
+    let lock: HyprLock = serde_json::from_str(&ask("locked").ok()?).ok()?;
+    let window: HyprClient = serde_json::from_str(&ask("activewindow").ok()?).ok()?;
+    (!lock.locked && !window.address.is_empty()).then_some(window.address)
 }
 
 /// Fetch the complete compositor state from Hyprland.
@@ -336,7 +366,10 @@ pub fn fetch_full_state() -> Result<CompositorState> {
         .map(|w| w.monitor)
         .filter(|m| !m.is_empty());
 
-    let focused = focused_id();
+    let focused = query::<HyprClient>("activewindow")
+        .ok()
+        .map(|w| w.address)
+        .filter(|a| !a.is_empty());
     for w in windows.iter_mut() {
         w.is_focused = focused.as_ref() == Some(&w.id);
     }
@@ -353,6 +386,8 @@ pub fn fetch_full_state() -> Result<CompositorState> {
         windows,
         keyboard_layout,
         submap: None,
+        // Unknown until the next focus event.
+        layer_over_focus: true,
     })
 }
 
@@ -397,6 +432,7 @@ const RESYNC_GAP: Duration = Duration::from_millis(500);
 /// Copy to a refetched `state` what only events carry.
 pub fn keep_unsent(old: &CompositorState, state: &mut CompositorState) {
     state.submap.clone_from(&old.submap);
+    state.layer_over_focus = old.layer_over_focus;
     for w in state.windows.iter_mut() {
         w.is_urgent = old.windows.iter().any(|o| o.is_urgent && o.id == w.id);
     }
@@ -407,6 +443,7 @@ fn resync_state(data: &Mutable<CompositorState>, token: &RunToken) -> Result<()>
     let mut state = fetch_full_state()?;
     token.write(data, |old| {
         keep_unsent(old, &mut state);
+        state.layer_over_focus = true;
         *old = state;
     });
     Ok(())
@@ -516,21 +553,17 @@ fn run_listener(data: &Mutable<CompositorState>, token: &RunToken) -> Result<()>
                 if let Some(clients) = clients {
                     replace_windows(state, clients);
                 }
-                if let Some(address) = &address {
-                    focus_first(&mut state.windows, address);
-                }
-                for w in state.windows.iter_mut() {
-                    w.is_focused = Some(&w.id) == address.as_ref();
-                    // Hyprland clears urgency once the window is focused.
-                    w.is_urgent &= !w.is_focused;
-                    if w.is_focused
-                        && let Some(evt) = &evt
-                    {
-                        w.title.clone_from(&evt.title);
-                        w.app_id.clone_from(&evt.class);
-                    }
-                }
+                let named = evt.as_ref().map(|w| (w.class.as_str(), w.title.as_str()));
+                focus_window(state, address.as_deref().zip(named));
             });
+        });
+    }
+
+    {
+        let (data, token) = (data.clone(), token.clone());
+        listener.add_layer_opened_handler(move |namespace| {
+            debug!("Layer opened: {namespace}");
+            token.write(&data, |state| state.layer_over_focus = true);
         });
     }
 
@@ -845,6 +878,55 @@ mod tests {
         assert!(follows_layout_of("laptop", &typing));
         assert_eq!(main_keyboard(&typing).unwrap().name, "laptop");
         assert!(main_keyboard(&[]).is_none());
+    }
+
+    #[test]
+    fn a_layer_has_the_keyboard_until_a_window_gets_the_focus() {
+        let mut state = CompositorState {
+            windows: ["a", "b"]
+                .map(|id| super::super::types::Window {
+                    id: id.into(),
+                    title: "old".into(),
+                    ..Default::default()
+                })
+                .into(),
+            ..Default::default()
+        };
+        let keyboard = |state: &CompositorState| state.keyboard_window().map(|w| w.id.clone());
+        focus_window(&mut state, Some(("a", ("", "old"))));
+        assert_eq!(keyboard(&state).as_deref(), Some("a"));
+
+        state.layer_over_focus = true;
+        assert_eq!(keyboard(&state), None);
+        assert!(state.active_window().is_some());
+
+        focus_window(&mut state, Some(("a", ("", "new"))));
+        assert_eq!(keyboard(&state), None, "a new title is no focus");
+        assert_eq!(state.windows[0].title, "new");
+
+        focus_window(&mut state, Some(("a", ("", "new"))));
+        assert_eq!(keyboard(&state).as_deref(), Some("a"));
+        state.layer_over_focus = true;
+        focus_window(&mut state, Some(("b", ("", "new"))));
+        assert_eq!(keyboard(&state).as_deref(), Some("b"));
+        focus_window(&mut state, None);
+        assert_eq!(keyboard(&state), None);
+    }
+
+    #[test]
+    fn the_session_lock_takes_the_keyboard() {
+        let answer = |locked: &'static str, window: &'static str| {
+            unlocked_window(|command| match command {
+                "locked" => Ok(locked.into()),
+                "activewindow" => Ok(window.into()),
+                _ => anyhow::bail!("unexpected request {command}"),
+            })
+        };
+        let window = r#"{"address": "0x1", "class": "a"}"#;
+        assert_eq!(answer(r#"{"locked": false}"#, window), Some("0x1".into()));
+        assert_eq!(answer(r#"{"locked": true}"#, window), None);
+        assert_eq!(answer(r#"{"locked": false}"#, "{}"), None);
+        assert_eq!(answer("unknown request", window), None);
     }
 
     #[test]

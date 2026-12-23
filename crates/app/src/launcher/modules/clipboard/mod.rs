@@ -342,7 +342,16 @@ fn paste_action(id: u64) -> Action {
             }
             if let Some(target) = target {
                 let keys = paste_keys(AppState::applications(cx).all(), &target.app_id);
-                type_into(target, keys, Vec::new(), "Copied, but not pasted", cx);
+                let typing = type_into(target, keys, Vec::new(), cx);
+                spawn_latest(cx, &Latest::new(), typing, |typed, cx| {
+                    if let Typed::Failed(reason) = typed {
+                        AppState::notification(cx).post_local(
+                            LocalSlot::ActionFailed,
+                            "Copied, but not pasted".into(),
+                            reason,
+                        );
+                    }
+                });
             }
         });
         Outcome::Close
@@ -356,8 +365,17 @@ fn paste_keys(apps: &[Application], app_id: &str) -> &'static [&'static str] {
     if terminal { PASTE_IN_TERMINAL } else { PASTE }
 }
 
+/// What [`type_into`] did.
+pub(crate) enum Typed {
+    Done,
+    /// Another window, a layer or the session lock had the keyboard.
+    NotFocused,
+    Failed(String),
+}
+
 /// Run `wtype` on `input` once the launcher is closed and `target` has the
-/// focus, else type nothing. A failure posts `summary`.
+/// focus, else type nothing. Read `target` from `opened_over` before any wait:
+/// the next launcher overwrites it.
 ///
 /// `args` starts with `-`: `wtype` connects at once and waits for its stdin, so
 /// the focus check comes last. A `wtype` that starts after the check takes long
@@ -366,14 +384,12 @@ pub(crate) fn type_into(
     target: Window,
     args: &'static [&'static str],
     input: Vec<u8>,
-    summary: &'static str,
     cx: &mut App,
-) {
+) -> impl Future<Output = Typed> + use<> {
     let (send, receive) = oneshot::channel::<Vec<u8>>();
-    let notifications = AppState::notification(cx).clone();
     let compositor = AppState::compositor(cx).clone();
     let id = target.id.clone();
-    tokio::spawn(async move {
+    let typing = tokio::spawn(async move {
         let input = async {
             let input = receive.await.map_err(|_| io::ErrorKind::Interrupted)?;
             // Last: the checked state is late by an event.
@@ -384,48 +400,34 @@ pub(crate) fn type_into(
             }
         };
         let time = Duration::from_secs(WTYPE_SECS);
-        let problem = match process::run_when("wtype", args, input, time, WTYPE_MAX_BYTES).await {
-            Ok(output) if output.status.success() => return,
-            Ok(output) => {
-                let stderr = String::from_utf8_lossy(&output.stderr);
-                format!("wtype failed: {}", stderr.trim())
-            }
+        // Its stderr can name a character of the input.
+        match process::run_when("wtype", args, input, time, WTYPE_MAX_BYTES).await {
+            Ok(output) if output.status.success() => Typed::Done,
+            Ok(output) => Typed::Failed(format!("wtype failed: {}", output.status)),
             Err(err) => match err.kind() {
-                io::ErrorKind::Interrupted => return,
-                io::ErrorKind::NotFound => "wtype is not installed".into(),
-                _ => format!("wtype failed: {err}"),
+                io::ErrorKind::Interrupted => Typed::NotFocused,
+                io::ErrorKind::NotFound => Typed::Failed("wtype is not installed".into()),
+                _ => Typed::Failed(format!("wtype failed: {err}")),
             },
-        };
-        notifications.post_local(LocalSlot::ActionFailed, summary.into(), problem);
+        }
     });
-    when_refocused(Some(target), cx, |window, _| {
+    let focused = |cx: &App| AppState::compositor(cx).get().keyboard_window().cloned();
+    refocused(target, focused, cx, |window, _| {
         if window.is_some() {
             let _ = send.send(input);
         }
     });
+    async { typing.await.unwrap_or(Typed::Failed("wtype failed".into())) }
 }
 
 /// Hand `then` the window that gets the keys once the launcher is closed, or
-/// `None` when that is not `target`. Read `target` from `opened_over` before
-/// any wait: the next launcher overwrites it.
-pub(crate) fn when_refocused(
-    target: Option<Window>,
-    cx: &mut App,
-    then: impl FnOnce(Option<Window>, &mut App) + 'static,
-) {
-    let focused = |cx: &App| AppState::compositor(cx).get().active_window().cloned();
-    refocused(target, focused, cx, then);
-}
-
+/// `None` when that is not `target`.
 fn refocused(
-    target: Option<Window>,
+    target: Window,
     focused: fn(&App) -> Option<Window>,
     cx: &mut App,
     then: impl FnOnce(Option<Window>, &mut App) + 'static,
 ) {
-    let Some(target) = target else {
-        return then(None, cx);
-    };
     crate::launcher::after_close(cx, move |cx| {
         poll_focus(target, focused, REFOCUS_POLLS, cx, then);
     });
@@ -545,21 +547,21 @@ mod tests {
 
     impl Global for Focused {}
 
-    fn window(id: &str) -> Option<Window> {
-        Some(Window {
+    fn window(id: &str) -> Window {
+        Window {
             id: id.into(),
             ..Window::default()
-        })
+        }
     }
 
     fn focus(id: &str, cx: &mut TestAppContext) {
-        cx.update(|cx| cx.set_global(Focused(window(id))));
+        cx.update(|cx| cx.set_global(Focused(Some(window(id)))));
     }
 
     /// The window that gets the keys, `Some(None)` once the wait gave up.
     type Outcomes = Rc<RefCell<Option<Option<String>>>>;
 
-    fn wait_for(target: Option<Window>, cx: &mut TestAppContext) -> Outcomes {
+    fn wait_for(target: Window, cx: &mut TestAppContext) -> Outcomes {
         let outcome = Outcomes::default();
         let seen = outcome.clone();
         cx.update(|cx| {
@@ -586,8 +588,6 @@ mod tests {
         focus("a", cx);
         pass(REFOCUS_POLL_MS, cx);
         assert_eq!(*outcome.borrow(), Some(Some("a".into())));
-
-        assert_eq!(*wait_for(None, cx).borrow(), Some(None));
     }
 
     #[gpui::test]
@@ -595,7 +595,7 @@ mod tests {
         windows::init(cx);
         focus("a", cx);
         let outcome = wait_for(window("a"), cx);
-        cx.update(|cx| cx.set_global(OpenedOver(window("b"))));
+        cx.update(|cx| cx.set_global(OpenedOver(Some(window("b")))));
         focus("b", cx);
         for _ in 0..40 {
             pass(REFOCUS_POLL_MS, cx);
