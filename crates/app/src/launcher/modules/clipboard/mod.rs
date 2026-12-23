@@ -9,6 +9,7 @@ use services::{
     ManagedService, ServiceMode, ServiceStatus, Window, applications, process,
 };
 use tokio::sync::oneshot;
+use tokio::task::spawn_blocking;
 use ui::{IconName, format};
 
 use crate::launcher::action::{Action, ActionPanel, Outcome};
@@ -370,8 +371,18 @@ pub(crate) fn type_into(
 ) {
     let (send, receive) = oneshot::channel::<Vec<u8>>();
     let notifications = AppState::notification(cx).clone();
+    let compositor = AppState::compositor(cx).clone();
+    let id = target.id.clone();
     tokio::spawn(async move {
-        let input = async { receive.await.map_err(|_| io::ErrorKind::Interrupted.into()) };
+        let input = async {
+            let input = receive.await.map_err(|_| io::ErrorKind::Interrupted)?;
+            // Last: the checked state is late by an event.
+            let focused = spawn_blocking(move || compositor.focused_now()).await?;
+            match focused == Some(id) {
+                true => Ok(input),
+                false => Err(io::ErrorKind::Interrupted.into()),
+            }
+        };
         let time = Duration::from_secs(WTYPE_SECS);
         let problem = match process::run_when("wtype", args, input, time, WTYPE_MAX_BYTES).await {
             Ok(output) if output.status.success() => return,
