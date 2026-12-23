@@ -264,6 +264,7 @@ pub fn init(cx: &mut App) {
             // One at a time: a window still opening is not there to be closed.
             if let Some(reloading) = reloading {
                 reloading.await;
+                cx.update(crate::notification::popup::reopen);
             }
         }
     })

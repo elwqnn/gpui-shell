@@ -39,7 +39,20 @@ struct NotificationPopupStack {
 }
 
 impl NotificationPopupStack {
-    fn new(subscriber: NotificationSubscriber, notifications: Vec<Arc<Notification>>) -> Self {
+    fn new(
+        subscriber: NotificationSubscriber,
+        notifications: Vec<Arc<Notification>>,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        // A window closed under the pointer, by us or with its output, never sees it leave.
+        cx.on_release(|this, _| {
+            if this.hovered {
+                this.subscriber
+                    .dispatch(NotificationCommand::HoldPopups(false));
+            }
+        })
+        .detach();
+
         Self {
             subscriber,
             notifications,
@@ -253,8 +266,6 @@ fn sync_popup(subscriber: &NotificationSubscriber, cx: &mut App) {
     let kind = SurfaceKind::POPUP;
     if notifications.is_empty() {
         ShellWindows::close_singles(cx, kind, &[]);
-        // A window closed under the pointer never saw it leave.
-        subscriber.dispatch(NotificationCommand::HoldPopups(false));
         return;
     }
 
@@ -272,13 +283,19 @@ fn sync_popup(subscriber: &NotificationSubscriber, cx: &mut App) {
                 popup.set_notifications(notifications.clone(), cx);
             },
             move |_, cx| {
-                let view = cx.new(|_| NotificationPopupStack::new(sub.clone(), shown));
+                let view = cx.new(|cx| NotificationPopupStack::new(sub.clone(), shown, cx));
                 // Catch up with what changed while it opened, once it exists.
                 cx.defer(move |cx| sync_popup(&sub, cx));
                 view
             },
         );
     }
+}
+
+/// Show the popups on the outputs of now.
+pub fn reopen(cx: &mut App) {
+    let subscriber = AppState::notification(cx).clone();
+    sync_popup(&subscriber, cx);
 }
 
 pub fn init(cx: &mut App) {
