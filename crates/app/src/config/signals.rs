@@ -21,7 +21,7 @@ pub struct ConfigSignals {
 impl Global for ConfigSignals {}
 
 impl ConfigSignals {
-    pub(super) fn init(cx: &mut App) {
+    pub(crate) fn init(cx: &mut App) {
         let signals = Self {
             bar: Mutable::new(cx.config().bar.clone()),
             dock: Mutable::new(cx.config().dock.clone()),
@@ -53,7 +53,7 @@ impl ConfigSignals {
         wake(&signals.panels);
     }
 
-    pub(super) fn publish(cx: &App) {
+    pub(crate) fn publish(cx: &App) {
         let signals = Self::global(cx);
         signals.bar.set_neq(cx.config().bar.clone());
         signals.dock.set_neq(cx.config().dock.clone());

@@ -1,7 +1,9 @@
 //! Ranking shared by every module that leaves matching to the launcher.
 
+use std::collections::HashSet;
+
 use nucleo_matcher::pattern::{AtomKind, CaseMatching, Normalization, Pattern};
-use nucleo_matcher::{Config, Matcher, Utf32Str};
+use nucleo_matcher::{Config, Matcher, Utf32Str, chars};
 
 use super::content::{Item, Section};
 
@@ -83,13 +85,13 @@ impl Ranker {
         }
 
         let (case, normalize) = (CaseMatching::Ignore, Normalization::Smart);
-        let fuzzy = Pattern::parse(query, case, normalize);
+        let fuzzy = Pattern::new(query, case, normalize, AtomKind::Fuzzy);
         let written = Pattern::new(query, case, normalize, AtomKind::Substring);
         let mut ranked: Vec<Ranked> = items
             .iter()
             .enumerate()
             .filter_map(|(index, item)| {
-                let mut found = self.find(&fuzzy, &written, item)?;
+                let mut found = self.find(query, &fuzzy, &written, item)?;
                 found.index = index;
                 found.score += item.bonus;
                 Some(found)
@@ -101,7 +103,13 @@ impl Ranker {
 
     /// The best match of the title, the subtitle and the keywords. A title that
     /// holds the query as written counts double, so nothing beats it.
-    fn find(&mut self, fuzzy: &Pattern, written: &Pattern, item: &Item) -> Option<Ranked> {
+    fn find(
+        &mut self,
+        query: &str,
+        fuzzy: &Pattern,
+        written: &Pattern,
+        item: &Item,
+    ) -> Option<Ranked> {
         let in_title = |score, highlights| Ranked {
             score,
             highlights,
@@ -112,8 +120,7 @@ impl Ranker {
         }
         let title = self
             .indices(fuzzy, &item.title)
-            .filter(|(_, at)| starts_words(&item.title, at))
-            .map(|(score, at)| in_title(score, at));
+            .and_then(|(score, _)| Some(in_title(score, Runs::find(&item.title, query)?)));
         let subtitle = item.subtitle.as_deref().unwrap_or_default();
         let detail = self
             .indices(written, subtitle)
@@ -155,16 +162,96 @@ fn section_score(section: &Section, best: Option<&Ranked>) -> u32 {
     }
 }
 
-/// Whether each run of the letters `at` starts a word or a capital in one, as
-/// in "LibreOffice": letters from the middle of words are in any long text.
-fn starts_words(text: &str, at: &[usize]) -> bool {
-    let mut run_end = 0;
-    at.iter().all(|&ix| {
-        let letter = text[ix..].chars().next().unwrap_or_default();
-        let before = text[..ix].chars().next_back().unwrap_or_default();
-        let goes_on = run_end == ix;
-        run_end = ix + letter.len_utf8();
-        goes_on || !before.is_alphanumeric() || (before.is_lowercase() && letter.is_uppercase())
+/// Finds the letters of a title that a query means: each run of them starts a
+/// word, or a capital in one as in "LibreOffice", since letters from the middle
+/// of words are in any long text. A run can skip one letter in a word, as in
+/// "firfox".
+struct Runs {
+    title: Vec<char>,
+    offsets: Vec<usize>,
+    /// Whether each letter starts a word.
+    starts: Vec<bool>,
+}
+
+impl Runs {
+    fn new(title: &str, ascii: bool) -> Self {
+        let mut before = ' ';
+        let mut runs = Self {
+            title: Vec::new(),
+            offsets: Vec::new(),
+            starts: Vec::new(),
+        };
+        for (offset, letter) in title.char_indices() {
+            runs.starts.push(
+                !before.is_alphanumeric() || (before.is_lowercase() && letter.is_uppercase()),
+            );
+            runs.offsets.push(offset);
+            runs.title.push(fold(letter, ascii));
+            before = letter;
+        }
+        runs
+    }
+
+    /// The byte offsets of the letters `query` means, each word on its own.
+    fn find(title: &str, query: &str) -> Option<Vec<usize>> {
+        let ascii = query.is_ascii();
+        let runs = Self::new(title, ascii);
+        let mut found = Vec::new();
+        for word in query.split_whitespace() {
+            let word: Vec<char> = word.chars().map(|letter| fold(letter, ascii)).collect();
+            let mut at = Vec::with_capacity(word.len());
+            if !runs.go_on(&word, &mut at, false, &mut HashSet::new()) {
+                return None;
+            }
+            found.extend(at.into_iter().map(|ix| runs.offsets[ix]));
+        }
+        found.sort_unstable();
+        found.dedup();
+        Some(found)
+    }
+
+    /// Add the rest of `word` to `at`. `tried` holds the dead ends.
+    fn go_on(
+        &self,
+        word: &[char],
+        at: &mut Vec<usize>,
+        skipped: bool,
+        tried: &mut HashSet<(usize, usize, bool)>,
+    ) -> bool {
+        let Some(letter) = word.get(at.len()) else {
+            return true;
+        };
+        let next = at.last().map_or(0, |last| last + 1);
+        if !tried.insert((at.len(), next, skipped)) {
+            return false;
+        }
+        let in_word =
+            |ix: usize| self.title.get(ix).is_some_and(|c| c.is_alphanumeric()) && !self.starts[ix];
+        let along = (!at.is_empty()).then_some((next, skipped));
+        let skip = (!at.is_empty() && !skipped && in_word(next) && in_word(next + 1))
+            .then_some((next + 1, true));
+        let words = (next..self.title.len())
+            .filter(|&ix| self.starts[ix])
+            .map(|ix| (ix, false));
+        for (ix, skipped) in along.into_iter().chain(skip).chain(words) {
+            if self.title.get(ix) == Some(letter) {
+                at.push(ix);
+                if self.go_on(word, at, skipped, tried) {
+                    return true;
+                }
+                at.pop();
+            }
+        }
+        false
+    }
+}
+
+/// `letter` as the matcher compares it: accents count only if the query has one.
+fn fold(letter: char, ascii: bool) -> char {
+    chars::to_lower_case(if ascii {
+        chars::normalize(letter)
+    } else {
+        letter
     })
 }
 
@@ -203,25 +290,54 @@ mod tests {
     }
 
     #[test]
-    fn scattered_letters_match_only_the_starts_of_words() {
+    fn a_title_matches_by_its_words_and_forgives_a_skipped_letter() {
         let mut ranker = Ranker::default();
         let items = [
-            Item::new("vsc", "Visual Studio Code"),
-            Item::new("close", "Close on click outside"),
-            Item::new("impress", "LibreOffice Impress"),
-        ];
+            "Visual Studio Code",
+            "Panels › Close on click outside",
+            "LibreOffice Impress",
+            "Firefox Developer Edition",
+            "kitty",
+            "Cloud Editor",
+            "Éditeur",
+        ]
+        .map(|title| Item::new(title, title));
         for (query, found) in [
+            ("code", vec!["Visual Studio Code"]),
             ("vsc", vec!["Visual Studio Code"]),
             ("vistco", vec!["Visual Studio Code"]),
             ("studio s", vec!["Visual Studio Code"]),
-            ("code", vec!["Visual Studio Code"]),
+            ("kity", vec!["kitty"]),
+            ("kty", vec![]),
+            ("firfox", vec!["Firefox Developer Edition"]),
+            ("fe", vec!["Firefox Developer Edition"]),
+            ("frefx", vec![]),
             ("loim", vec!["LibreOffice Impress"]),
-            ("fire", vec![]),
+            ("fice", vec!["LibreOffice Impress"]),
+            ("fces", vec![]),
+            ("editr", vec!["Cloud Editor"]),
+            ("edteur", vec!["Éditeur"]),
         ] {
             assert_eq!(titles(&mut ranker, query, &items), found, "{query}");
         }
-        let ranked = ranker.rank("studio s", &items);
-        assert_eq!(ranked[0].highlights, [7, 8, 9, 10, 11, 12]);
+        for (query, at) in [
+            ("studio s", vec![7, 8, 9, 10, 11, 12]),
+            ("vistco", vec![0, 1, 7, 8, 14, 15]),
+        ] {
+            assert_eq!(ranker.rank(query, &items)[0].highlights, at, "{query}");
+        }
+    }
+
+    #[test]
+    fn a_long_title_of_equal_letters_ranks_in_no_time() {
+        let title = "a ".repeat(400) + "b";
+        let item = Item::new("a", title);
+        assert!(
+            Ranker::default()
+                .rank("aaaaaaaaaaaaaaac", &[item])
+                .is_empty()
+        );
+        assert_eq!(Runs::find(&"a ".repeat(400), "aaaaaaaaaaaaaaac"), None);
     }
 
     #[test]
