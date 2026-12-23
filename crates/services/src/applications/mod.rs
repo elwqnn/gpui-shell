@@ -151,15 +151,17 @@ impl ApplicationsService {
             Target::App(id) => self.apps.iter().find(|app| app.desktop_id() == *id),
             Target::Desktop(path) => self.apps.iter().find(|app| app.desktop_file == *path),
             Target::Command(command) => {
-                crate::process::spawn("sh", &["-c", command])?;
+                spawn_shell(command)?;
                 return Ok(None);
             }
         };
-        let app =
-            app.ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no such desktop entry"))?;
+        let app = app.ok_or_else(|| {
+            crate::jobs::report(LAUNCH);
+            io::Error::new(io::ErrorKind::NotFound, "no such desktop entry")
+        })?;
         let command = app.command();
         debug!("Launching application: {} ({})", app.name, command.trim());
-        crate::process::spawn("sh", &["-c", &command])?;
+        spawn_shell(&command)?;
         Ok(Some(app.desktop_id()))
     }
 
@@ -174,6 +176,16 @@ impl Default for ApplicationsService {
     fn default() -> Self {
         Self::new()
     }
+}
+
+/// What a failed launch is called in its notification.
+const LAUNCH: &str = "Launch";
+
+/// Many programs end with another code in normal use, so only the two codes of
+/// `sh` for a command that it cannot run count as a failure.
+fn spawn_shell(command: &str) -> io::Result<()> {
+    let cannot_run = |code| matches!(code, 126 | 127);
+    crate::process::spawn_reported("sh", &["-c", command], LAUNCH, cannot_run)
 }
 
 /// Scan for desktop applications in standard XDG directories.
@@ -384,8 +396,23 @@ mod tests {
             service.launch(&Target::Command("true".into())).unwrap(),
             None
         );
+    }
+
+    #[test]
+    fn a_launch_that_cannot_run_is_reported() {
+        let mut failures = crate::jobs::failures();
+        let service = ApplicationsService { apps: Vec::new() };
+        let command = |script: &str| service.launch(&Target::Command(script.into())).unwrap();
+
         let missing = service.launch(&Target::App("gone.desktop".into()));
         assert_eq!(missing.unwrap_err().kind(), io::ErrorKind::NotFound);
+        command("exit 1");
+        command("exit 126");
+        command("exit 127");
+
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        let reports = std::iter::from_fn(|| failures.try_recv().ok());
+        assert_eq!(reports.filter(|what| *what == LAUNCH).count(), 3);
     }
 
     #[test]

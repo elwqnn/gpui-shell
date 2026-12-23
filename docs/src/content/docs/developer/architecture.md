@@ -41,6 +41,10 @@ Every service works the same way (the strip at the bottom of the diagram):
   worker runs commands one at a time; the result comes back through the same
   signal. `request(Command)` awaits the outcome instead, and the queue's
   in-flight list drives progress indicators.
+- **Failure:** a command that nobody awaits, a launch, an open or a power
+  action that fails calls `jobs::report("Launch")`. One observer
+  (`app/src/status/failure.rs`) posts it as a card. Who calls `request` shows
+  the error itself.
 - **Lifecycle:** `ManagedService` (`services/src/lifecycle.rs`). Each
   `start()` gets a fresh `RunToken`; the run, and its command worker, end
   the moment it is stopped or restarted (`token.run_until_cancelled`), not at

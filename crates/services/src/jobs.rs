@@ -11,14 +11,28 @@ use std::collections::VecDeque;
 use std::fmt::Debug;
 use std::future::Future;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 use anyhow::{Result, anyhow};
 use futures_signals::signal::{Mutable, Signal};
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{broadcast, mpsc, oneshot};
 use tracing::{debug, error, warn};
 
 use crate::lifecycle::RunToken;
+
+static FAILURES: LazyLock<broadcast::Sender<&'static str>> =
+    LazyLock::new(|| broadcast::Sender::new(64));
+
+/// Tell the user that `what` failed. It is `&'static str`, so no command line,
+/// link or secret can reach the notification.
+pub fn report(what: &'static str) {
+    let _ = FAILURES.send(what);
+}
+
+/// What failed from now on.
+pub fn failures() -> broadcast::Receiver<&'static str> {
+    FAILURES.subscribe()
+}
 
 struct Job<C> {
     command: C,
@@ -33,6 +47,15 @@ type InFlight<C> = Mutable<Vec<(u64, C)>>;
 struct Ticket<C> {
     id: u64,
     in_flight: InFlight<C>,
+}
+
+/// Hand `outcome` to who waits for it, and shows it. Else report a failure.
+fn settle(name: &'static str, reply: Option<oneshot::Sender<Result<()>>>, outcome: Result<()>) {
+    match reply {
+        Some(reply) => _ = reply.send(outcome),
+        None if outcome.is_err() => report(name),
+        None => {}
+    }
 }
 
 impl<C> Drop for Ticket<C> {
@@ -85,11 +108,12 @@ impl<C> Debug for JobQueue<C> {
 }
 
 impl<C> Default for JobQueue<C> {
-    /// A queue named after its command type, e.g. `NetworkCommand`.
+    /// A queue named after its command type: `Network` for `NetworkCommand`.
     fn default() -> Self {
         let name = std::any::type_name::<C>();
+        let name = name.rsplit("::").next().unwrap_or(name);
         Self {
-            name: name.rsplit("::").next().unwrap_or(name),
+            name: name.strip_suffix("Command").unwrap_or(name),
             inlet: Arc::default(),
             in_flight: Mutable::default(),
             next_ticket: Arc::default(),
@@ -144,12 +168,12 @@ impl<C: Clone + Debug + Send + Sync + 'static> JobQueue<C> {
         }
     }
 
-    /// Queue `command`. Failures are logged by the worker.
+    /// Queue `command`. A failure is logged and [reported](report).
     pub fn send(&self, command: C) {
         self.push(self.job(command, None));
     }
 
-    /// Queue `command` and wait for its outcome.
+    /// Queue `command` and wait for its outcome, which the caller shows.
     pub fn request(&self, command: C) -> impl Future<Output = Result<()>> + use<C> {
         let (reply, outcome) = oneshot::channel();
         self.push(self.job(command, Some(reply)));
@@ -164,14 +188,13 @@ impl<C: Clone + Debug + Send + Sync + 'static> JobQueue<C> {
         let inlet = self.inlet.lock().unwrap_or_else(PoisonError::into_inner);
         let Some(inlet) = inlet.as_ref() else {
             warn!(service = self.name, command = ?job.command, "service not running, command dropped");
-            if let Some(reply) = job.reply {
-                let _ = reply.send(Err(anyhow!("{} is not running", self.name)));
-            }
-            return;
+            let error = anyhow!("{} is not running", self.name);
+            return settle(self.name, job.reply, Err(error));
         };
         if let Err(mpsc::error::SendError(job)) = inlet.tx.send(job) {
             warn!(service = self.name, command = ?job.command, "service worker gone, command dropped");
-            return;
+            let error = anyhow!("{} stopped", self.name);
+            return settle(self.name, job.reply, Err(error));
         }
         if let Some(wake) = &inlet.wake {
             wake();
@@ -221,9 +244,7 @@ impl<C: Clone + Debug + Send + Sync + 'static> JobQueue<C> {
                 if let Err(e) = &outcome {
                     error!(service = name, command = %label, "command failed: {e:#}");
                 }
-                if let Some(reply) = job.reply {
-                    let _ = reply.send(outcome);
-                }
+                settle(name, job.reply, outcome);
             }
         });
     }
@@ -284,9 +305,7 @@ impl<C: Debug> JobReceiver<C> {
             if let Err(e) = &outcome {
                 error!(service = self.name, command = %label, "command failed: {e:#}");
             }
-            if let Some(reply) = job.reply {
-                let _ = reply.send(outcome);
-            }
+            settle(self.name, job.reply, outcome);
         }
     }
 }
@@ -330,6 +349,46 @@ mod tests {
             *log.lock().unwrap(),
             [Cmd::Add(1), Cmd::Add(2), Cmd::Fail, Cmd::Add(3)]
         );
+    }
+
+    /// How often `what` failed. The tests share the channel.
+    fn reported(failures: &mut broadcast::Receiver<&'static str>, what: &str) -> usize {
+        std::iter::from_fn(|| failures.try_recv().ok())
+            .filter(|name| *name == what)
+            .count()
+    }
+
+    #[tokio::test]
+    async fn a_failure_is_reported_unless_someone_waits_for_it() {
+        let mut failures = failures();
+        let queue = JobQueue::new("report-test");
+
+        queue.send(Cmd::Add(1));
+        assert_eq!(reported(&mut failures, "report-test"), 1, "not running");
+
+        let lifecycle = Lifecycle::new(ServiceMode::Eager);
+        queue.run(lifecycle.begin(), handler(Arc::default()));
+        queue.send(Cmd::Fail);
+        queue.send(Cmd::Add(2));
+        assert!(queue.request(Cmd::Fail).await.is_err());
+        assert_eq!(reported(&mut failures, "report-test"), 1, "worker");
+
+        let mut rx = queue.attach(|| {});
+        queue.send(Cmd::Fail);
+        rx.drain(|_| Err(anyhow!("boom")));
+        assert_eq!(reported(&mut failures, "report-test"), 1, "drain");
+
+        drop(rx);
+        queue.send(Cmd::Add(3));
+        assert_eq!(reported(&mut failures, "report-test"), 1, "worker gone");
+        assert!(queue.request(Cmd::Add(3)).await.is_err());
+        assert_eq!(reported(&mut failures, "report-test"), 0, "awaited");
+    }
+
+    #[test]
+    fn a_queue_has_the_name_of_its_commands() {
+        assert_eq!(JobQueue::<crate::NetworkCommand>::default().name, "Network");
+        assert_eq!(JobQueue::<()>::default().name, "()");
     }
 
     #[tokio::test]

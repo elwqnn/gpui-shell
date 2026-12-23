@@ -177,8 +177,9 @@ fn shown(text: &str, chars: usize) -> String {
     shown.map(|c| if hides(c) { ' ' } else { c }).collect()
 }
 
-/// A control character, or one that turns the order of the text around.
-fn hides(c: char) -> bool {
+/// A control character, or one that turns the order of the text around. No text
+/// from outside the shell shows one.
+pub fn hides(c: char) -> bool {
     c.is_control() || matches!(c, '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
 }
 
