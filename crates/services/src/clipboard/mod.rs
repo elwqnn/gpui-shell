@@ -414,6 +414,11 @@ async fn read_text(mime: &str) -> anyhow::Result<String> {
     Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 
+/// Copy `text` like any other program would.
+pub(crate) async fn copy_text(text: &str) -> anyhow::Result<()> {
+    wl_copy(&["--type", "text/plain;charset=utf-8"], text.as_bytes()).await
+}
+
 /// Copy a secret, so that this history and others skip it. A `wl-copy` older
 /// than 2.3 has no `--sensitive`: then the copy fails.
 pub async fn copy_sensitive(text: &str) -> anyhow::Result<()> {

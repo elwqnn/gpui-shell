@@ -1,6 +1,7 @@
-//! What the text of a QR code is. The text is untrusted.
+//! What the text of a QR code or of the screen is. The text is untrusted.
 
 use gpui::SharedString;
+use services::extensions::hides;
 
 /// A longer link can end below the fold of the page, so it only copies.
 pub const SHOWN_CHARS: usize = 600;
@@ -41,12 +42,21 @@ impl Code {
             let open = text.split_once('?').map_or("otpauth:", |(open, _)| open);
             (format!("{open}?{MASK}"), Kind::Otp)
         } else {
-            let kind = host(&text).map_or(Kind::Text, Kind::Link);
-            (text.clone(), kind)
+            return Self::plain(text);
         };
         Self {
             text: text.into(),
             shown: shown.into(),
+            kind,
+        }
+    }
+
+    /// Only text or a link: a sign on the screen can start with "WiFi:".
+    pub fn plain(text: String) -> Self {
+        let kind = host(&text).map_or(Kind::Text, Kind::Link);
+        Self {
+            shown: text.replace(|c| hides(c) && c != '\n', " ").into(),
+            text: text.into(),
             kind,
         }
     }
@@ -188,6 +198,28 @@ mod tests {
         }
         let long = format!("https://example.org/{}", "a".repeat(SHOWN_CHARS));
         assert_eq!(host(&long), None);
+    }
+
+    #[test]
+    fn text_of_the_screen_is_only_text_or_a_link() {
+        for text in [
+            "WiFi: guest",
+            "WIFI:T:WPA;S:Home;P:KEY;;",
+            "otpauth://totp/a?secret=KEY",
+        ] {
+            let code = Code::plain(text.into());
+            assert!(
+                matches!(code.kind, Kind::Text) && !code.is_secret(),
+                "{text}"
+            );
+            assert_eq!(code.shown, text);
+        }
+        let link = Code::plain("https://example.org/a".into());
+        assert!(matches!(link.kind, Kind::Link(host) if host == "example.org"));
+
+        let hidden = "one\u{202e}\n\u{1b}two";
+        let code = Code::plain(hidden.into());
+        assert_eq!((&*code.shown, &*code.text), ("one \n two", hidden));
     }
 
     #[test]

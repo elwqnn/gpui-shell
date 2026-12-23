@@ -182,6 +182,8 @@ pub enum LocalSlot {
     Battery,
     /// Something the user started did not work, such as a paste.
     ActionFailed,
+    /// A screenshot was saved.
+    Screenshot,
 }
 
 impl LocalSlot {
@@ -192,6 +194,15 @@ impl LocalSlot {
     /// from 1, so the two can never meet.
     fn id(self) -> u32 {
         u32::MAX - u32::from(self as u8)
+    }
+
+    /// Good news goes on its own. An error the user has not read yet stays: it
+    /// is worth more than a tidy popup stack.
+    fn urgency_and_timeout(self) -> (Urgency, i32) {
+        match self {
+            Self::Screenshot => (Urgency::Normal, DEFAULT_TIMEOUT_MS),
+            _ => (Urgency::Critical, 0),
+        }
     }
 }
 
@@ -247,25 +258,30 @@ impl NotificationSubscriber {
     /// Post a notification from the shell itself. We *are* the notification
     /// daemon, so it goes straight into the state rather than out over D-Bus -
     /// which also means it still shows when the bus name went to someone else
-    /// or the service is off.
-    ///
-    /// It stays until dismissed: an error the user has not read yet is worth
-    /// more than a tidy popup stack.
+    /// or the service is off. The slot decides how long the popup stays.
     pub fn post_local(&self, slot: LocalSlot, summary: String, body: String) {
         let id = slot.id();
+        let (urgency, timeout_ms) = slot.urgency_and_timeout();
         let notification = Notification {
             id,
             app_name: "GPUi Shell".to_string(),
             summary,
             body,
-            urgency: Urgency::Critical,
-            timeout_ms: 0,
+            urgency,
+            timeout_ms,
             timestamp_ms: Utc::now().timestamp_millis(),
             ..Notification::default()
         };
 
         // Do-not-disturb still applies: it lands in the center, unread.
         self.data.lock_mut().push(notification);
+        if timeout_ms > 0 {
+            let data = self.data.clone();
+            tokio::spawn(async move {
+                popup_due(&data, id).await;
+                deactivate_notification(&data, id);
+            });
+        }
     }
 
     /// Drop a slot's notification, once whatever it complained about is fixed.
@@ -696,26 +712,9 @@ impl NotificationServer {
             let timers = self.timers.clone();
             let token = self.token.clone();
             let countdown = async move {
-                // Any write may move the deadline: a card above went, the
-                // popups were held or let go.
-                let mut changes = data.signal_ref(|_| ()).to_stream();
                 // One that is no longer a popup (dismissed, do-not-disturb)
                 // still closes for its sender.
-                while let Some(deadline) = popup_deadline(&data, id) {
-                    match deadline.map(|deadline| deadline - now_ms()) {
-                        Some(remaining) if remaining <= 0 => break,
-                        Some(remaining) => {
-                            let due = tokio::time::sleep(Duration::from_millis(remaining as u64));
-                            tokio::select! {
-                                _ = due => {}
-                                _ = changes.next() => {}
-                            }
-                        }
-                        None => {
-                            changes.next().await;
-                        }
-                    }
-                }
+                popup_due(&data, id).await;
 
                 if !timer.is_current(ticket) {
                     return;
@@ -823,6 +822,28 @@ fn popup_deadline(data: &Mutable<NotificationData>, id: u32) -> Option<Option<i6
             .and_then(|n| n.expires_at_ms)
             .filter(|_| data.popups_held_since_ms.is_none()),
     )
+}
+
+/// Wait until `id`'s popup is due, or is no longer a popup.
+async fn popup_due(data: &Mutable<NotificationData>, id: u32) {
+    // Any write may move the deadline: a card above went, the popups were held
+    // or let go.
+    let mut changes = data.signal_ref(|_| ()).to_stream();
+    while let Some(deadline) = popup_deadline(data, id) {
+        match deadline.map(|deadline| deadline - now_ms()) {
+            Some(remaining) if remaining <= 0 => break,
+            Some(remaining) => {
+                let due = tokio::time::sleep(Duration::from_millis(remaining as u64));
+                tokio::select! {
+                    _ = due => {}
+                    _ = changes.next() => {}
+                }
+            }
+            None => {
+                changes.next().await;
+            }
+        }
+    }
 }
 
 fn deactivate_notification(data: &Mutable<NotificationData>, id: u32) -> bool {
@@ -1037,6 +1058,40 @@ mod tests {
 
         notifications.clear_local(LocalSlot::ConfigError);
         assert!(notifications.get().notifications.is_empty());
+    }
+
+    /// A saved screenshot is a short message. A second one starts it again.
+    #[tokio::test]
+    async fn a_screenshot_popup_goes_on_its_own() {
+        let notifications = NotificationSubscriber::new();
+        let post = |name: &str| {
+            notifications.post_local(LocalSlot::Screenshot, "Saved".into(), name.into());
+        };
+        post("first");
+        post("second");
+        let card = notifications.latest_popup().expect("a popup");
+        assert_eq!(
+            (card.body.as_str(), card.urgency),
+            ("second", Urgency::Normal)
+        );
+        assert_eq!(card.timeout_ms, DEFAULT_TIMEOUT_MS);
+
+        // Its time passes.
+        for item in notifications.data.lock_mut().notifications.iter_mut() {
+            Arc::make_mut(item).expires_at_ms = Some(now_ms());
+        }
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while notifications.latest_popup().is_some() {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("the popup goes");
+        assert_eq!(
+            notifications.get().notifications.len(),
+            1,
+            "one card stays in the center"
+        );
     }
 
     /// The user reads them in the center, so none may pop up again after it.

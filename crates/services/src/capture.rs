@@ -1,4 +1,5 @@
-//! A screen region as a picture, with `slurp` and `grim`, and the QR codes in it.
+//! A screen region as a picture, with `slurp` and `grim`, and the QR codes, the
+//! text or the colour in it.
 
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -14,7 +15,7 @@ use crate::{clipboard, process};
 const CHOOSE: Duration = Duration::from_secs(300);
 const WORK: Duration = Duration::from_secs(20);
 const MAX_PNG: usize = 128 << 20;
-/// A QR code holds 7089 characters at most.
+/// A QR code holds 7089 characters at most, a full screen of text about 50 000.
 const MAX_TEXTS: usize = 256 << 10;
 
 /// Reads a PNG on stdin and prints its QR codes, see [`qr_worker`].
@@ -24,8 +25,17 @@ pub const QR_WORKER_ARG: &str = "--qr-worker";
 pub async fn choose_region() -> Result<Option<String>> {
     // No border: the compositor fades slurp out, and grim would catch it. The
     // grey shows on black and on white.
-    let args = ["-w", "0", "-b", "80808066"];
-    let output = tool("slurp", &args, CHOOSE, 256).await?;
+    choose(&["-w", "0", "-b", "80808066"]).await
+}
+
+/// Let the user click one point, as a region of one pixel.
+pub async fn choose_point() -> Result<Option<String>> {
+    // No tint: it would change the colour under the pointer.
+    choose(&["-p", "-w", "0", "-b", "00000000"]).await
+}
+
+async fn choose(args: &[&str]) -> Result<Option<String>> {
+    let output = tool("slurp", args, b"", CHOOSE, 256).await?;
     if String::from_utf8_lossy(&output.stderr).contains("selection cancelled") {
         return Ok(None);
     }
@@ -35,7 +45,7 @@ pub async fn choose_region() -> Result<Option<String>> {
 
 /// The pixels of `region`, as PNG.
 pub async fn grab(region: &str) -> Result<Vec<u8>> {
-    let output = tool("grim", &["-g", region, "-"], WORK, MAX_PNG).await?;
+    let output = tool("grim", &["-g", region, "-"], b"", WORK, MAX_PNG).await?;
     succeeded("grim", output)
 }
 
@@ -79,6 +89,50 @@ pub async fn save_screenshot(png: Vec<u8>, dir: PathBuf) -> Result<PathBuf> {
         .await
         .with_context(|| format!("saved {}, but did not copy it", path.display()))?;
     Ok(path)
+}
+
+/// The languages that `tesseract` can read, for its `-l`.
+pub async fn text_languages() -> Result<String> {
+    let output = tool("tesseract", &["--list-langs"], b"", WORK, MAX_TEXTS).await?;
+    let list = String::from_utf8(succeeded("tesseract", output)?)?;
+    languages(&list).context("tesseract has no language data")
+}
+
+/// The list has a header. `osd` finds the direction of a page, not its text.
+fn languages(list: &str) -> Option<String> {
+    let names = list.lines().skip(1).map(str::trim);
+    let names: Vec<_> = names
+        .filter(|name| !name.is_empty() && *name != "osd")
+        .collect();
+    (!names.is_empty()).then(|| names.join("+"))
+}
+
+/// The text in `png`, copied. `None` when there is none.
+pub async fn read_text(png: &[u8], languages: &str) -> Result<Option<String>> {
+    let args = ["stdin", "stdout", "-l", languages];
+    let output = tool("tesseract", &args, png, WORK, MAX_TEXTS).await?;
+    let text = String::from_utf8(succeeded("tesseract", output)?)?;
+    let text = text.trim();
+    if text.is_empty() {
+        return Ok(None);
+    }
+    clipboard::copy_text(text).await?;
+    Ok(Some(text.to_string()))
+}
+
+/// The colour of the first pixel of `png` as `#RRGGBB`, copied.
+pub async fn read_colour(png: &[u8]) -> Result<String> {
+    let colour = colour(png)?;
+    clipboard::copy_text(&colour).await?;
+    Ok(colour)
+}
+
+/// A fractional scale can give more than one pixel for a point.
+fn colour(png: &[u8]) -> Result<String> {
+    let picture = image::load_from_memory_with_format(png, ImageFormat::Png)?.to_rgb8();
+    let pixel = picture.get_pixel_checked(0, 0);
+    let [r, g, b] = pixel.context("The picture has no pixel")?.0;
+    Ok(format!("#{r:02X}{g:02X}{b:02X}"))
 }
 
 /// The text of each QR code in `png`. A picture is untrusted and the decoder
@@ -142,8 +196,14 @@ fn decode_once(picture: &GrayImage) -> Vec<String> {
     texts
 }
 
-async fn tool(program: &str, args: &[&str], time: Duration, max_bytes: usize) -> Result<Output> {
-    let run = process::run(program, args, b"", time, max_bytes).await;
+async fn tool(
+    program: &str,
+    args: &[&str],
+    input: &[u8],
+    time: Duration,
+    max_bytes: usize,
+) -> Result<Output> {
+    let run = process::run(program, args, input, time, max_bytes).await;
     run.map_err(|err| match err.kind() {
         io::ErrorKind::NotFound => anyhow!("{program} is not installed"),
         _ => err.into(),
@@ -189,9 +249,27 @@ mod tests {
 
     #[tokio::test]
     async fn a_missing_tool_is_named() {
-        let error = tool("gpuishell-no-such-tool", &[], WORK, 1).await;
+        let error = tool("gpuishell-no-such-tool", &[], b"", WORK, 1).await;
         let error = error.unwrap_err().to_string();
         assert_eq!(error, "gpuishell-no-such-tool is not installed");
+    }
+
+    #[test]
+    fn every_language_reads_but_not_the_page_direction() {
+        let list = |names: &str| languages(&format!("List of available languages (3):\n{names}"));
+        assert_eq!(list("eng\nfra\nosd\n").as_deref(), Some("eng+fra"));
+        assert_eq!(list("osd\n"), None);
+    }
+
+    #[test]
+    fn a_colour_is_the_first_pixel() {
+        for side in [1, 2] {
+            let mut picture = image::RgbImage::from_pixel(side, side, image::Rgb([9, 9, 9]));
+            picture.put_pixel(0, 0, image::Rgb([0x0a, 0xb0, 0xff]));
+            let mut png = io::Cursor::new(Vec::new());
+            picture.write_to(&mut png, ImageFormat::Png).unwrap();
+            assert_eq!(colour(png.get_ref()).unwrap(), "#0AB0FF");
+        }
     }
 
     #[test]
