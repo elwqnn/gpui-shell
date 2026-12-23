@@ -214,17 +214,20 @@ pub(super) enum Press {
     Ignore,
 }
 
+/// An action by its item and its title, since a page can rebuild its actions
+/// between two presses.
+type Pressed = (Option<SharedString>, SharedString);
+
 /// Decides which presses run an action. A held key presses once, unless its
 /// action repeats: it would act on the rows that move up, or confirm by itself.
 #[derive(Default)]
 pub(super) struct Presses {
     /// The last key that went down, until it goes up.
     key: Option<String>,
-    /// Whether the action that key already pressed repeats.
-    spent: Option<bool>,
-    /// The item and the title of the action that waits for its second press,
-    /// since a page can rebuild its actions between the two.
-    waiting: Option<(Option<SharedString>, SharedString)>,
+    /// The action that key already pressed.
+    spent: Option<Pressed>,
+    /// The action that waits for its second press.
+    waiting: Option<Pressed>,
 }
 
 impl Presses {
@@ -243,21 +246,20 @@ impl Presses {
     }
 
     pub fn press(&mut self, item: Option<&SharedString>, action: &Action, by_key: bool) -> Press {
+        let pressed = (item.cloned(), action.title.clone());
         if by_key {
-            // Both repeat, or an Enter that opens a page steps a value on it.
-            if self
-                .spent
-                .is_some_and(|repeats| !(repeats && action.repeats))
-            {
+            // Only the same one: a step can put another one under the key.
+            let repeats = |spent: &Pressed| action.repeats && *spent == pressed;
+            if self.spent.as_ref().is_some_and(|spent| !repeats(spent)) {
                 return Press::Ignore;
             }
-            self.spent = Some(action.repeats);
+            self.spent = Some(pressed.clone());
         }
         if !action.confirm || self.waits(item, action) {
             self.waiting = None;
             return Press::Run;
         }
-        self.waiting = Some((item.cloned(), action.title.clone()));
+        self.waiting = Some(pressed);
         Press::Ask
     }
 
@@ -387,6 +389,9 @@ mod tests {
             assert_eq!(presses.press(None, &step, true), Press::Run);
         }
         assert_eq!(presses.press(None, &open, true), Press::Ignore);
+        let (back, other) = (step.clone().title("Volume Down"), Some("other".into()));
+        assert_eq!(presses.press(None, &back, true), Press::Ignore);
+        assert_eq!(presses.press(other.as_ref(), &step, true), Press::Ignore);
         presses.key_up("up");
         presses.key_down("enter");
         assert_eq!(presses.press(None, &open, true), Press::Run);
