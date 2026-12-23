@@ -621,6 +621,11 @@ pub static STORIES: &[StoryEntry] = &[
         build: stories::control_center_states::power_confirm,
     },
     StoryEntry {
+        name: "Control center · 13 Audio",
+        category: StoryCategory::ControlCenter,
+        build: stories::control_center_states::audio_devices,
+    },
+    StoryEntry {
         name: "Notification center · 01 List",
         category: StoryCategory::Notifications,
         build: stories::notification_states::list,

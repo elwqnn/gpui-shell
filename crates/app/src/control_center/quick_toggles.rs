@@ -17,6 +17,7 @@ use crate::status::connection::{Bluetooth, Vpn, Wifi};
 pub enum ExpandedSection {
     #[default]
     None,
+    Audio,
     WiFi,
     Bluetooth,
     Vpn,

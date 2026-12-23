@@ -2,6 +2,7 @@
 //! section. The look lives in `ui::patterns::control_center`; this module
 //! feeds it from the services.
 
+mod audio;
 mod bluetooth;
 pub mod config;
 mod power;
@@ -133,6 +134,7 @@ impl Render for ControlCenter {
 
         let section = match expanded {
             ExpandedSection::None => None,
+            ExpandedSection::Audio => Some(audio::section(&self.audio, cx).into_any_element()),
             ExpandedSection::WiFi => self.wifi.clone().map(|wifi| wifi.into_any_element()),
             ExpandedSection::Bluetooth => {
                 Some(bluetooth::section(&self.bluetooth, cx).into_any_element())
@@ -154,7 +156,13 @@ impl Render for ControlCenter {
                         Rc::new(move |_, cx| power(ExpandedSection::Power, cx)),
                         cx,
                     ))
-                    .child(sliders::levels(&self.audio, &self.brightness, cx))
+                    .child(sliders::levels(
+                        expanded,
+                        toggle.clone(),
+                        &self.audio,
+                        &self.brightness,
+                        cx,
+                    ))
                     .child(quick_toggles::tiles(
                         expanded,
                         toggle,

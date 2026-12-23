@@ -12,9 +12,9 @@ use super::surface::{card, on_click};
 use crate::traits::Handler;
 use crate::{
     ActiveTheme, Banner, Button, ButtonCommon, ButtonSize, ButtonStyle, Chip, Clickable, Color,
-    Disableable, Divider, EmptyState, F32Handler, Icon, IconButton, IconName, IconSize, InputField,
-    Label, LabelCommon, Level, LevelDot, ListItem, PanelHeader, Radius, SectionLabel, Slider,
-    Spacing, Spinner, Stepper, TextRole, ToggleTile, Toggleable, dimension, h_flex,
+    Disableable, Divider, EmptyState, Expands, F32Handler, Icon, IconButton, IconName, IconSize,
+    InputField, Label, LabelCommon, Level, LevelDot, ListItem, PanelHeader, Radius, SectionLabel,
+    Slider, Spacing, Spinner, Stepper, TextRole, ToggleTile, Toggleable, dimension, h_flex,
     swap_on_row_hover, tooltip_above, v_flex,
 };
 
@@ -180,11 +180,24 @@ pub struct LevelSlider {
     pub on_change: Option<F32Handler>,
     /// The -/+ buttons, with the signed step of 5.
     pub on_step: Option<F32Handler>,
+    /// Whether the audio devices are open; `None` leaves the chevron's place
+    /// empty, so every slider of the card has the same width.
+    pub expanded: Option<bool>,
+    pub on_expand: Option<Handler>,
 }
 
 impl RenderOnce for LevelSlider {
     fn render(self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
         let id = |part: &str| SharedString::from(format!("{}-{part}", self.id));
+        let chevron = self.expanded.map(|open| {
+            icon_button(
+                id("expand"),
+                Expands::Below.chevron(open),
+                "Audio devices",
+                ButtonSize::Compact,
+                self.on_expand,
+            )
+        });
         h_flex()
             .w_full()
             .gap(Spacing::Medium.pixels())
@@ -228,6 +241,12 @@ impl RenderOnce for LevelSlider {
                             handler((next - value) as f32, window, cx)
                         })
                     }),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .size(ButtonSize::Compact.height())
+                    .children(chevron),
             )
     }
 }
@@ -630,6 +649,32 @@ impl RenderOnce for VpnRow {
     }
 }
 
+/// An audio output or input; the active one is the default.
+#[derive(IntoElement)]
+pub struct AudioRow {
+    pub id: SharedString,
+    pub name: SharedString,
+    pub icon: IconName,
+    pub active: bool,
+    pub on_click: Option<Handler>,
+}
+
+impl RenderOnce for AudioRow {
+    fn render(self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
+        StatusRow {
+            id: self.id,
+            icon: self.icon,
+            label: self.name,
+            busy: None,
+            level: on(self.active),
+            hovered: false,
+            on_click: self.on_click,
+            trailing: Vec::new(),
+            hover: None,
+        }
+    }
+}
+
 /// No handler shows the row disabled.
 fn power_row(
     id: &'static str,
@@ -747,6 +792,30 @@ pub fn password_card(prompt: PasswordPrompt, cx: &App) -> Div {
     card(cx).child(prompt)
 }
 
+/// The rows of a card under their name and count; no rows draw nothing.
+fn group(name: &'static str, rows: Vec<impl IntoElement>) -> Vec<AnyElement> {
+    if rows.is_empty() {
+        return Vec::new();
+    }
+    vec![
+        SectionLabel::new(name)
+            .count(rows.len().to_string())
+            .into_any_element(),
+        v_flex().children(rows).into_any_element(),
+    ]
+}
+
+pub fn audio_card(outputs: Vec<AudioRow>, inputs: Vec<AudioRow>, cx: &App) -> Div {
+    let empty = outputs.is_empty() && inputs.is_empty();
+    card(cx)
+        .child(PanelHeader::new("Audio"))
+        .when(empty, |card| {
+            card.child(EmptyState::new("No audio devices"))
+        })
+        .children(group("Output", outputs))
+        .children(group("Input", inputs))
+}
+
 pub struct BluetoothCard {
     pub discovering: bool,
     pub on_scan: Option<Handler>,
@@ -762,16 +831,6 @@ pub fn bluetooth_card(bluetooth: BluetoothCard, cx: &App) -> Div {
         nearby,
     } = bluetooth;
     let empty = paired.is_empty() && nearby.is_empty();
-    let group = |name: &'static str, devices: Vec<DeviceRow>| {
-        (!devices.is_empty()).then(|| {
-            [
-                SectionLabel::new(name)
-                    .count(devices.len().to_string())
-                    .into_any_element(),
-                v_flex().children(devices).into_any_element(),
-            ]
-        })
-    };
     card(cx)
         .child(PanelHeader::new("Bluetooth").child(scan_button(
             "bt-scan",
@@ -782,8 +841,8 @@ pub fn bluetooth_card(bluetooth: BluetoothCard, cx: &App) -> Div {
         .when(empty, |card| {
             card.child(EmptyState::new("No paired devices"))
         })
-        .children(group("Paired", paired).into_iter().flatten())
-        .children(group("Nearby", nearby).into_iter().flatten())
+        .children(group("Paired", paired))
+        .children(group("Nearby", nearby))
 }
 
 pub fn vpn_card(profiles: Vec<VpnRow>, cx: &App) -> Div {
