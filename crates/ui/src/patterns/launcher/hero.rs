@@ -8,7 +8,7 @@ use gpui::{
     relative, size,
 };
 
-use super::{ElementBuilder, Lead, render_picture};
+use super::{ElementBuilder, Lead, render_cover, render_picture};
 use crate::traits::Handler;
 use crate::{
     ActiveTheme, Base16Palette, CircularProgress, Color, Icon, IconName, IconSize, IconSource,
@@ -293,7 +293,7 @@ impl Hero {
                     .pl(Spacing::XLarge.pixels())
                     .pr(Spacing::XXLarge.pixels())
                     .child(artwork_frame(artwork).bg(colors.surface_background).child(
-                        render_picture(
+                        render_cover(
                             cover,
                             size(artwork, artwork),
                             Radius::Large.pixels(),

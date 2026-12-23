@@ -169,6 +169,35 @@ fn half(icon: Icon) -> Div {
 }
 
 /// A clip does not round corners, so images take the radius themselves.
+fn fitted(image: Option<impl Into<ImageSource>>, radius: Pixels, fit: ObjectFit) -> Div {
+    // In a block, gpui takes the height of an image from its ratio: a tall one
+    // hangs out of its slot.
+    div().size_full().flex().children(image.map(|image| {
+        img(image)
+            .size_full()
+            .rounded(radius)
+            .object_fit(fit)
+            .debug_selector(|| "picture".into())
+    }))
+}
+
+/// A cover fills its square, as in the media panel; other pictures show whole.
+fn render_cover(
+    lead: &Lead,
+    slot: Size<Pixels>,
+    radius: Pixels,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyElement {
+    match lead {
+        Lead::Image(source) => {
+            let image = thumbnail::scaled(source.clone(), slot);
+            fitted(Some(image), radius, ObjectFit::Cover).into_any_element()
+        }
+        lead => render_picture(lead, slot, radius, window, cx),
+    }
+}
+
 pub fn render_picture(
     lead: &Lead,
     slot: Size<Pixels>,
@@ -196,23 +225,14 @@ pub fn render_picture(
                     .color(color.unwrap_or(Color::Muted)),
             ))
             .into_any_element(),
-        Lead::Image(source) => img(thumbnail::scaled(source.clone(), slot))
-            .size_full()
-            .rounded(radius)
-            .object_fit(ObjectFit::Contain)
-            .into_any_element(),
+        Lead::Image(source) => {
+            let image = thumbnail::scaled(source.clone(), slot);
+            fitted(Some(image), radius, ObjectFit::Contain).into_any_element()
+        }
         Lead::Thumbnail { path, mtime, owner } => {
             let image =
                 thumbnail::cached_image(path, *mtime, slot, *owner, window.scale_factor(), cx);
-            div()
-                .size_full()
-                .children(image.map(|image| {
-                    img(image)
-                        .size_full()
-                        .rounded(radius)
-                        .object_fit(ObjectFit::Cover)
-                }))
-                .into_any_element()
+            fitted(image, radius, ObjectFit::Cover).into_any_element()
         }
         Lead::Swatch(color) => div()
             .size_full()
@@ -929,6 +949,31 @@ impl RenderOnce for LauncherFrame {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[gpui::test]
+    fn a_picture_of_any_ratio_stays_in_its_slot(cx: &mut gpui::TestAppContext) {
+        let cx = cx.add_empty_window();
+        let slot = size(px(112.), px(112.));
+        for (width, height) in [(112, 224), (224, 112), (30, 30)] {
+            let frame = image::Frame::new(image::RgbaImage::new(width, height));
+            let lead = Lead::Image(std::sync::Arc::new(gpui::RenderImage::new(vec![frame])).into());
+            for render in [render_picture, render_cover] {
+                cx.draw(gpui::Point::default(), slot, |window, cx| {
+                    div()
+                        .size(slot.width)
+                        .child(render(&lead, slot, px(0.), window, cx))
+                });
+                let bounds = cx.debug_bounds("picture").unwrap();
+                assert_eq!(
+                    bounds,
+                    gpui::Bounds::from_corners(
+                        Default::default(),
+                        gpui::point(slot.width, slot.height)
+                    )
+                );
+            }
+        }
+    }
 
     #[test]
     fn the_window_keeps_the_shell_defaults() {
