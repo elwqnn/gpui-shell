@@ -19,7 +19,7 @@ use niri_ipc::{
     Action, Event, Reply, Request, Response, WorkspaceReferenceArg,
     state::{EventStreamState, EventStreamStatePart},
 };
-use tracing::info;
+use tracing::{debug, info};
 
 use crate::core::MutableExt;
 use crate::lifecycle::RunToken;
@@ -238,6 +238,14 @@ pub fn start_listener(data: Mutable<CompositorState>, token: RunToken) {
     });
 }
 
+/// Compares the record's own tag: an unknown value inside a known event is an error.
+fn is_unknown_event(line: &str, err: &serde_json::Error) -> bool {
+    line.split('"').nth(1).is_some_and(|tag| {
+        err.to_string()
+            .starts_with(&format!("unknown variant `{tag}`"))
+    })
+}
+
 fn run_listener(
     data: &Mutable<CompositorState>,
     token: &RunToken,
@@ -266,8 +274,13 @@ fn run_listener(
         if !line.ends_with('\n') {
             anyhow::bail!("Niri event stream closed with an incomplete record");
         }
-        let event: Event =
-            serde_json::from_str(&line).context("Invalid Niri event (incompatible IPC schema)")?;
+        let event: Event = match serde_json::from_str(&line) {
+            Err(err) if is_unknown_event(&line, &err) => {
+                debug!("Skipping a Niri event: {err}");
+                continue;
+            }
+            event => event.context("Invalid Niri event (incompatible IPC schema)")?,
+        };
         apply_event(&mut state, event)?;
         publish_state(&state, data);
     }
@@ -721,6 +734,23 @@ mod tests {
         let error = run_listener(&data, &lifecycle.begin(), boot).unwrap_err();
         assert!(error.to_string().contains("incomplete record"));
         assert!(data.lock_ref().active_window().is_some());
+        thread.join().unwrap();
+    }
+
+    #[tokio::test]
+    async fn an_unknown_event_is_skipped_but_an_unknown_value_is_an_error() {
+        let unknown = "{\"FromANewerNiri\":{\"id\":1}}\n";
+        let bad_value = "{\"CastStartedOrChanged\":{\"cast\":{\"stream_id\":1,\"session_id\":1,\"kind\":\"FromANewerNiri\"}}}\n";
+        let (socket, done, thread) = fixture(format!(
+            "{WORKSPACES}{WINDOWS}{unknown}{FOCUS_NONE}{bad_value}{FOCUS_ONE}"
+        ));
+        let boot = bootstrap_stream(socket, Duration::from_secs(2)).unwrap();
+        let data = Mutable::new(boot.snapshot());
+        let lifecycle = Lifecycle::new(ServiceMode::Eager);
+        done.send(()).unwrap();
+        let error = run_listener(&data, &lifecycle.begin(), boot).unwrap_err();
+        assert!(format!("{error:#}").contains("unknown variant `FromANewerNiri`"));
+        assert!(data.lock_ref().active_window().is_none());
         thread.join().unwrap();
     }
 
