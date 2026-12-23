@@ -17,8 +17,8 @@ use gpui::{
 };
 use services::Latest;
 use ui::patterns::{
-    ActionBar, ActionHint, Facets as FacetsView, IndexRow, LauncherFrame, MenuEntry, MenuView,
-    ScopeChip, ThumbCell, cell_gap, cell_height, render_inspector, scope_count,
+    ActionBar, ActionHint, Facets as FacetsView, GRID_COLUMNS, IndexRow, LauncherFrame, MenuEntry,
+    MenuView, ScopeChip, ThumbCell, cell_gap, cell_height, render_inspector, scope_count,
 };
 use ui::{
     ActiveTheme, IconName, SectionLabel, TextField, ThumbnailCache, VariableList,
@@ -39,7 +39,6 @@ use crate::windows::{Placement, ShellWindows, SurfaceKind};
 
 /// Rows to jump on Page Up/Down.
 const ROWS_PER_PAGE: usize = 7;
-const GRID_COLUMNS: usize = 2;
 const PLACEHOLDER: &str = "Search apps, modules and settings…";
 
 /// `module` is `None` on the home.

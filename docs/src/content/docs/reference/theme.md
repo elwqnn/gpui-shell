@@ -265,7 +265,7 @@ The parts inside them:
 | Key | Default | Range | Used by |
 |-----|---------|-------|---------|
 | `launcher_query_height`, `launcher_act_height`, `launcher_index_width` | `14`, `11`, `80` | 0-500 | the launcher's query row, action bar and index |
-| `launcher_cell_width`, `launcher_cell_height`, `launcher_cell_gap`, `launcher_thumb_height` | `37`, `26`, `2`, `21` | 0-500 | the launcher's grid |
+| `launcher_cell_width`, `launcher_cell_height`, `launcher_cell_gap`, `launcher_thumb_height` | `37`, `26`, `2`, `21` | 0-500 | the launcher's grid; its cells are narrower than `launcher_cell_width` when two do not fit the index |
 | `launcher_hero_width`, `launcher_hero_height` | `128`, `36` | 0-500 | the launcher's hero card |
 | `inspector_gap`, `inspector_fact_width`, `inspector_fact_label` | `4`, `62`, `23` | 0-500 | the launcher's inspector |
 | `artwork` | `14` | 0-500 | media artwork |
