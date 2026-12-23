@@ -158,7 +158,7 @@ fn audio(cx: &App) -> Div {
     audio_card(
         vec![
             row("Built-in speakers", IconName::Volume, false),
-            row("WH-1000XM4", IconName::Headphones, true),
+            row("Studio Headset", IconName::Headphones, true),
         ],
         vec![row("Internal microphone", IconName::Mic, true)],
         cx,
