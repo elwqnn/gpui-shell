@@ -3,11 +3,10 @@
 
 use std::rc::Rc;
 
-use gpui::{Context, FocusHandle, Focusable, Render, Window, div, prelude::*};
+use gpui::{Context, Render, Window, prelude::*};
 use ui::Handler;
 use ui::patterns::dock::{DockMenu, DockMenuWindow, menu_rows};
 
-use crate::keybinds::Cancel;
 use crate::state::AppState;
 use crate::windows::ShellWindows;
 
@@ -24,17 +23,7 @@ pub(super) fn row_count(item: &DockItem) -> usize {
 }
 
 pub(super) struct DockContextMenu {
-    item: DockItem,
-    focus_handle: FocusHandle,
-}
-
-impl DockContextMenu {
-    pub(super) fn new(item: DockItem, cx: &mut Context<Self>) -> Self {
-        Self {
-            item,
-            focus_handle: cx.focus_handle(),
-        }
-    }
+    pub(super) item: DockItem,
 }
 
 fn handler(item: &DockItem, action: impl Fn(&DockItem, &mut gpui::App) + 'static) -> Handler {
@@ -45,19 +34,10 @@ fn handler(item: &DockItem, action: impl Fn(&DockItem, &mut gpui::App) + 'static
     })
 }
 
-impl Focusable for DockContextMenu {
-    fn focus_handle(&self, _cx: &gpui::App) -> FocusHandle {
-        self.focus_handle.clone()
-    }
-}
-
 impl Render for DockContextMenu {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if !self.focus_handle.is_focused(window) {
-            self.focus_handle.focus(window, cx);
-        }
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
         let item = &self.item;
-        let menu = DockMenu {
+        DockMenu {
             name: item.name.clone().into(),
             icon: item.icon_path.clone().map(Into::into),
             windows: item
@@ -87,15 +67,6 @@ impl Render for DockContextMenu {
                         .dispatch(services::CompositorCommand::CloseWindow(window.id.clone()));
                 }
             }),
-        };
-
-        div()
-            .id("dock-context-menu")
-            .track_focus(&self.focus_handle)
-            .key_context("DockContextMenu")
-            .on_action(cx.listener(|_this, _: &Cancel, _window, cx| {
-                ShellWindows::close_panel(cx);
-            }))
-            .child(menu)
+        }
     }
 }

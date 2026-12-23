@@ -42,7 +42,8 @@ pub fn register(cx: &mut App) {
         KeyBinding::new("down", CursorDown, Some("Launcher > TextField")),
     ]);
 
-    cx.bind_keys([KeyBinding::new("escape", Cancel, Some("DockContextMenu"))]);
+    // Every panel; a deeper context, like the WiFi prompt's, takes it first.
+    cx.bind_keys([KeyBinding::new("escape", Cancel, Some("Panel"))]);
 
     // Control Center WiFi password prompt.
     cx.bind_keys([

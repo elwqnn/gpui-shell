@@ -158,7 +158,7 @@ pub struct UPowerData {
     pub battery: Option<BatteryData>,
     /// Current power profile.
     pub power_profile: PowerProfile,
-    /// Whether power profiles daemon is available.
+    /// Whether a power profile service answers.
     pub power_profiles_available: bool,
     /// Whether running on battery power; `None` when UPower can't tell.
     /// Unlike the battery state, it doesn't flip when charging pauses.
@@ -188,17 +188,10 @@ impl UPowerData {
             None
         };
 
-        // Get power profile if available
-        let (power_profile, power_profiles_available) = match PowerProfilesProxy::new(conn).await {
-            Ok(pp) => {
-                let profile = pp
-                    .active_profile()
-                    .await
-                    .map(|s| PowerProfile::from(s.as_str()))
-                    .unwrap_or_default();
-                (profile, true)
-            }
-            Err(_) => (PowerProfile::default(), false),
+        // The proxy builds without a service behind it; only an answer counts.
+        let profile = match PowerProfilesProxy::new(conn).await {
+            Ok(pp) => pp.active_profile().await.ok(),
+            Err(_) => None,
         };
 
         // Get system power state
@@ -216,8 +209,8 @@ impl UPowerData {
 
         Ok(Self {
             battery,
-            power_profile,
-            power_profiles_available,
+            power_profile: profile.as_deref().map_or_else(Default::default, Into::into),
+            power_profiles_available: profile.is_some(),
             on_battery,
             lid_closed,
             charge_limit,
@@ -454,7 +447,10 @@ async fn listen(data: &Mutable<UPowerData>, conn: &Connection) -> Result<()> {
         Ok(pp) => streams.push(watch_property(
             data,
             pp.receive_active_profile_changed().await,
-            |data, value: String| data.power_profile = PowerProfile::from(value.as_str()),
+            |data, value: String| {
+                data.power_profile = PowerProfile::from(value.as_str());
+                data.power_profiles_available = true;
+            },
         )),
         Err(e) => warn!("PowerProfiles not available: {}", e),
     }
