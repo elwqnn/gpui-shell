@@ -219,7 +219,8 @@ async fn finish(mut command: Command, time: Duration) -> io::Result<()> {
 pub fn first_line_to(from: io::PipeReader, program: &str, args: &[&str]) -> Command {
     let mut command = Command::new("bash");
     command
-        .args(["-c", FIRST_LINE, program])
+        // `-p`: the options, startup file and functions of the user stay out.
+        .args(["-p", "-c", FIRST_LINE, program])
         .args(args)
         .stdin(from)
         .stdout(Stdio::null())
@@ -451,18 +452,29 @@ mod tests {
 
     #[tokio::test]
     async fn the_line_is_in_no_argument_and_no_environment() {
-        let from = produce(script("echo s3cret"), LONG)
-            .await
-            .expect("exits with 0");
+        let startup = pid_file("startup");
+        std::fs::write(&startup, "set -a").expect("a file");
         let look = "cat /proc/$$/environ /proc/$$/cmdline /proc/$PPID/cmdline; cat >&2";
-        let output = first_line_to(from, "sh", &["-c", look])
-            .env("line", "exported")
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .output()
-            .expect("runs");
-        assert_eq!(output.stderr, b"s3cret");
-        assert!(!String::from_utf8_lossy(&output.stdout).contains("s3cret"));
+        for (key, value) in [
+            ("line", "exported"),
+            ("SHELLOPTS", "allexport"),
+            ("BASH_ENV", startup.to_str().expect("a name")),
+            ("BASH_FUNC_head%%", "() { echo changed; }"),
+        ] {
+            let from = produce(script("echo s3cret"), LONG)
+                .await
+                .expect("exits with 0");
+            let output = first_line_to(from, "sh", &["-c", look])
+                .env(key, value)
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .output()
+                .expect("runs");
+            assert_eq!(output.stderr, b"s3cret", "{key}");
+            let seen = String::from_utf8_lossy(&output.stdout);
+            assert!(!seen.contains("s3cret"), "{key}");
+        }
+        let _ = std::fs::remove_file(startup);
     }
 
     #[tokio::test]
