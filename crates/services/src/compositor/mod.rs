@@ -99,7 +99,7 @@ impl CompositorSubscriber {
     /// layer can get them instead.
     pub fn focused_now(&self) -> Option<String> {
         if self.backend == CompositorBackend::Hyprland {
-            let window = hyprland::unlocked_window(hyprland::request)?;
+            let window = hyprland::reachable_window(hyprland::request)?;
             return (!self.data.lock_ref().layer_over_focus).then_some(window);
         }
         let state = fetch_full_state(self.backend).ok()?;
