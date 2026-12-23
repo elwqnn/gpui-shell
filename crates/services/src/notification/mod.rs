@@ -178,6 +178,7 @@ pub enum LocalSlot {
     ConfigError,
     ThemeError,
     ConfigWriteError,
+    Battery,
 }
 
 impl LocalSlot {
@@ -773,7 +774,8 @@ fn first_free_id(data: &NotificationData) -> u32 {
     let lowest_slot = LocalSlot::ConfigError
         .id()
         .min(LocalSlot::ThemeError.id())
-        .min(LocalSlot::ConfigWriteError.id());
+        .min(LocalSlot::ConfigWriteError.id())
+        .min(LocalSlot::Battery.id());
     data.notifications
         .next_id(|n| if n.id < lowest_slot { n.id.into() } else { 0 }) as u32
 }

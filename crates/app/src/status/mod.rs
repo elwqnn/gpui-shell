@@ -1,6 +1,7 @@
 //! How each domain state from `services` looks: its words, icon and level,
 //! written once. Screens ask the state; none matches on it.
 
+pub mod battery;
 pub mod connection;
 pub mod icons;
 pub mod identity;
