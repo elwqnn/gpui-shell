@@ -13,8 +13,13 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 /// Bytes of stderr that [`run`] keeps, from its end.
 const STDERR_TAIL: usize = 4096;
-/// A CR acts as Enter in a paste, so it goes with the newline.
-const FIRST_LINE: &str = r#"head -n1 | tr -d '\r\n' | "$0" "$@""#;
+/// The exit code of [`first_line_to`] for an empty line.
+pub const EMPTY_LINE: i32 = 65;
+/// A CR acts as Enter in a paste, so it goes with the newline. The line is in
+/// no argument, as `printf` is a builtin, and in no environment.
+const FIRST_LINE: &str = r#"unset line; line=$(head -n1 | tr -d '\r\n')
+[ -n "$line" ] || exit 65
+builtin printf %s "$line" | "$0" "$@""#;
 
 /// Start `program` and reap it on a thread so it never lingers as a zombie.
 pub fn spawn(program: &str, args: &[&str]) -> io::Result<()> {
@@ -209,9 +214,10 @@ async fn finish(mut command: Command, time: Duration) -> io::Result<()> {
 }
 
 /// The command that gives the first line of `from`, without its end, to the
-/// stdin of `program`. It exits with 127 when `program` is missing.
+/// stdin of `program`. It exits with 127 when `program` is missing, and with
+/// [`EMPTY_LINE`] before it starts `program` when there is nothing to give.
 pub fn first_line_to(from: io::PipeReader, program: &str, args: &[&str]) -> Command {
-    let mut command = Command::new("sh");
+    let mut command = Command::new("bash");
     command
         .args(["-c", FIRST_LINE, program])
         .args(args)
@@ -414,7 +420,6 @@ mod tests {
             ("s3cret\\r\\nuser: me\\n", "s3cret"),
             ("  a b\\\\$x \\n", "  a b\\$x "),
             ("no end", "no end"),
-            ("\\nsecond\\n", ""),
         ] {
             let command = script(&format!("printf '{printed}'"));
             let from = produce(command, LONG).await.expect("exits with 0");
@@ -426,7 +431,38 @@ mod tests {
         }
         let from = produce(script("echo x"), LONG).await.expect("exits with 0");
         let missing = first_line_to(from, "gpuishell-no-such-program", &[]).status();
-        assert_eq!(missing.expect("sh runs").code(), Some(127));
+        assert_eq!(missing.expect("bash runs").code(), Some(127));
+    }
+
+    #[tokio::test]
+    async fn an_empty_first_line_starts_no_program() {
+        for printed in ["", "\\n", "\\nsecond\\n", "\\r\\nsecond\\n"] {
+            let from = produce(script(&format!("printf '{printed}'")), LONG)
+                .await
+                .expect("exits with 0");
+            let output = first_line_to(from, "echo", &["started"])
+                .stdout(Stdio::piped())
+                .output()
+                .expect("runs");
+            assert_eq!(output.status.code(), Some(EMPTY_LINE), "{printed:?}");
+            assert_eq!(output.stdout, b"");
+        }
+    }
+
+    #[tokio::test]
+    async fn the_line_is_in_no_argument_and_no_environment() {
+        let from = produce(script("echo s3cret"), LONG)
+            .await
+            .expect("exits with 0");
+        let look = "cat /proc/$$/environ /proc/$$/cmdline /proc/$PPID/cmdline; cat >&2";
+        let output = first_line_to(from, "sh", &["-c", look])
+            .env("line", "exported")
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .output()
+            .expect("runs");
+        assert_eq!(output.stderr, b"s3cret");
+        assert!(!String::from_utf8_lossy(&output.stdout).contains("s3cret"));
     }
 
     #[tokio::test]

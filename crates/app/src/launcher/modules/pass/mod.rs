@@ -5,20 +5,22 @@
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::LazyLock;
 use std::time::Duration;
 
 use gpui::{App, AppContext, Context};
-use services::{Latest, LocalSlot, clipboard, process};
+use services::{Latest, LocalSlot, Ticket, clipboard, process};
+use tokio::sync::Mutex;
+use tokio::task::JoinSet;
 use ui::{IconName, format};
 
-use super::clipboard::{NOT_PASTED, Typed, paste_into};
+use super::clipboard::{NOT_PASTED, paste_into};
 use crate::launcher::action::{Action, ActionPanel, Outcome};
 use crate::launcher::content::{Content, EmptyView, Item, Lead, List, Section};
 use crate::launcher::matcher::Ranker;
 use crate::launcher::modules::config::schema::Field;
 use crate::launcher::page::{Descriptor, LauncherPage, Module, Page};
 use crate::state::AppState;
-use crate::task::spawn_latest;
 
 const MAX_DEPTH: usize = 8;
 /// The user can have to type a passphrase.
@@ -127,62 +129,128 @@ fn entry(name: String) -> Item {
         )
 }
 
+/// The newest choice of the user: only this one is copied and pasted.
+static NEWEST: LazyLock<Latest> = LazyLock::new(Latest::new);
+/// Held during a copy, so that the newest choice copies last.
+static COPYING: Mutex<()> = Mutex::const_new(());
+
+struct Choice {
+    newest: Latest,
+    ticket: Ticket,
+}
+
+impl Choice {
+    fn new(newest: &Latest) -> Self {
+        Self {
+            newest: newest.clone(),
+            ticket: newest.begin(),
+        }
+    }
+
+    /// Drops `work` and gives `None` once there is a newer choice.
+    async fn unless_newer<T>(&self, work: impl Future<Output = T>) -> Option<T> {
+        tokio::select! {
+            biased;
+            () = self.newest.superseded(self.ticket) => None,
+            done = work => Some(done),
+        }
+    }
+
+    /// Returns the title of the notice and the reason when a step fails.
+    async fn deliver<S, C>(
+        self,
+        generated: impl Future<Output = Result<(), String>>,
+        secret: impl Future<Output = Result<S, String>>,
+        copy: impl AsyncFnOnce(S) -> Result<C, String>,
+        paste: impl AsyncFnOnce(C) -> Result<(), String>,
+    ) -> Result<(), (&'static str, String)> {
+        // A newer choice does not end it: `pass` can be at work on the store.
+        generated
+            .await
+            .map_err(|why| ("Nothing was generated", why))?;
+        let not_copied = |why| ("Nothing was copied", why);
+        let Some(secret) = self.unless_newer(secret).await else {
+            return Ok(());
+        };
+        let secret = secret.map_err(not_copied)?;
+        let turn = COPYING.lock().await;
+        if !self.newest.is_current(self.ticket) {
+            return Ok(());
+        }
+        // Nor this: an ended `wl-copy` can leave its buffer file.
+        let copied = copy(secret).await.map_err(not_copied)?;
+        drop(turn);
+        let pasted = self.unless_newer(paste(copied)).await;
+        pasted.unwrap_or(Ok(())).map_err(|why| (NOT_PASTED, why))
+    }
+}
+
 /// Copy the password of `name` once the launcher is closed, so a passphrase
 /// prompt can get the keys.
 fn deliver(name: String, generate: bool, paste: bool, cx: &mut App) -> Outcome {
     // Now: during the prompt, the launcher can open over another window.
     let target = crate::launcher::opened_over(cx).cloned();
+    let choice = Choice::new(&NEWEST);
     crate::launcher::after_close(cx, move |cx| {
-        let work = tokio::spawn(async move {
-            let store = store();
-            if generate {
-                let made = async {
-                    let command = generate_command(&store, &name)?;
-                    process::succeed(command, PASS_TIME).await.map_err(reason)
-                };
-                made.await.map_err(|why| ("Nothing was generated", why))?;
-            }
-            copy(&store, &name)
-                .await
-                .map_err(|why| ("Nothing was copied", why))
+        let store = store();
+        let new = generate.then(|| (store.clone(), name.clone()));
+        let generated = on_tokio(async move {
+            let Some((store, name)) = new else {
+                return Ok(());
+            };
+            let command = generate_command(&store, &name)?;
+            process::succeed(command, PASS_TIME).await.map_err(reason)
         });
-        spawn_latest(cx, &Latest::new(), work, move |copied, cx| {
-            let copied = copied.unwrap_or(Err(("Nothing was copied", "the task ended".into())));
-            match copied {
-                Err((title, why)) => notice(title, why, cx),
-                Ok(_) if !paste => {}
-                Ok(false) => notice(
-                    NOT_PASTED,
-                    "The clipboard did not show it in time".into(),
-                    cx,
-                ),
-                Ok(true) => {
-                    let Some(target) = target else {
-                        return notice(NOT_PASTED, "No window had the focus".into(), cx);
-                    };
-                    let pasting = paste_into(target, cx);
-                    spawn_latest(cx, &Latest::new(), pasting, |typed, cx| match typed {
-                        Typed::Done => {}
-                        Typed::NotFocused => {
-                            notice(NOT_PASTED, "The window lost the focus".into(), cx)
-                        }
-                        Typed::Failed(why) => notice(NOT_PASTED, why, cx),
-                    });
+        let secret = on_tokio(async move {
+            let command = show_command(&store, &name)?;
+            process::produce(command, PASS_TIME).await.map_err(reason)
+        });
+        let copy = async |secret| {
+            on_tokio(async {
+                let copied = clipboard::copy_secret_line(secret).await;
+                copied.map_err(|err| err.to_string())
+            })
+            .await
+        };
+        cx.spawn(async move |cx| {
+            let paste = async |mark: Option<String>| {
+                if !paste {
+                    return Ok(());
                 }
+                let mark = mark.ok_or("The clipboard did not show it in time")?;
+                let target = target.ok_or("No window had the focus")?;
+                let ready = async move {
+                    match clipboard::shows(&mark).await {
+                        true => Ok(()),
+                        false => Err("The clipboard changed".into()),
+                    }
+                };
+                cx.update(|cx| paste_into(target, ready, cx)).await.done()
+            };
+            let delivered = choice.deliver(generated, secret, copy, paste).await;
+            if let Err((title, why)) = delivered {
+                cx.update(|cx| notice(title, why, cx));
             }
-        });
+        })
+        .detach();
     });
     Outcome::Close
 }
 
-fn notice(title: &str, why: String, cx: &App) {
-    AppState::notification(cx).post_local(LocalSlot::ActionFailed, title.into(), why);
+/// Run `work` on tokio. It ends when this future drops.
+async fn on_tokio<T: Send + 'static>(
+    work: impl Future<Output = Result<T, String>> + Send + 'static,
+) -> Result<T, String> {
+    let mut tasks = JoinSet::new();
+    tasks.spawn(work);
+    match tasks.join_next().await {
+        Some(Ok(done)) => done,
+        _ => Err("the task ended".into()),
+    }
 }
 
-async fn copy(store: &Path, name: &str) -> Result<bool, String> {
-    let secret = process::produce(show_command(store, name)?, PASS_TIME).await;
-    let copied = clipboard::copy_secret_line(secret.map_err(reason)?).await;
-    copied.map_err(|err| err.to_string())
+fn notice(title: &str, why: String, cx: &App) {
+    AppState::notification(cx).post_local(LocalSlot::ActionFailed, title.into(), why);
 }
 
 fn reason(err: io::Error) -> String {
@@ -280,9 +348,12 @@ fn scan(dir: &Path, folder: &str, depth: usize, names: &mut Vec<String>) {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::RefCell;
     use std::fs;
     use std::io::Write;
     use std::process::Stdio;
+
+    use tokio::sync::oneshot;
 
     use super::*;
 
@@ -338,6 +409,115 @@ mod tests {
             }
             let _ = fs::remove_dir_all(&self.0);
         }
+    }
+
+    /// What `name` does, with a producer that ends at the send on `prompt`.
+    async fn choose(
+        choice: Choice,
+        name: &'static str,
+        prompt: oneshot::Receiver<()>,
+        log: &RefCell<Vec<String>>,
+    ) -> Result<(), (&'static str, String)> {
+        let step = |step: &str| log.borrow_mut().push(format!("{step} {name}"));
+        let secret = async {
+            let _ = prompt.await;
+            Ok(name)
+        };
+        let copy = async |secret| {
+            tokio::task::yield_now().await;
+            step("copy");
+            Ok(secret)
+        };
+        let paste = async |_| {
+            step("keys");
+            Ok(())
+        };
+        choice.deliver(async { Ok(()) }, secret, copy, paste).await
+    }
+
+    #[tokio::test]
+    async fn only_the_newest_choice_is_copied_and_pasted() {
+        let (newest, log) = (Latest::new(), RefCell::<Vec<String>>::default());
+        let ((passphrase, first), (other, second)) = (oneshot::channel(), oneshot::channel());
+        let (old, new) = (Choice::new(&newest), Choice::new(&newest));
+        let second = async {
+            let _ = other.send(());
+            let done = choose(new, "b", second, &log).await;
+            let _ = passphrase.send(());
+            done
+        };
+        let done = tokio::join!(choose(old, "a", first, &log), second);
+        assert_eq!(done, (Ok(()), Ok(())));
+        assert_eq!(*log.borrow(), ["copy b", "keys b"]);
+    }
+
+    #[tokio::test]
+    async fn a_copy_that_runs_ends_before_the_newer_one_and_gets_no_keys() {
+        let (newest, log) = (Latest::new(), RefCell::<Vec<String>>::default());
+        let step = |step: &str| log.borrow_mut().push(step.to_string());
+        let (started, starts) = oneshot::channel();
+        let old = Choice::new(&newest).deliver(
+            async { Ok(()) },
+            async { Ok(()) },
+            async |()| {
+                let _ = started.send(());
+                tokio::time::sleep(Duration::from_millis(50)).await;
+                step("copy a");
+                Ok(())
+            },
+            async |()| {
+                step("keys a");
+                Ok(())
+            },
+        );
+        let new = async {
+            let _ = starts.await;
+            let (send, prompt) = oneshot::channel();
+            let _ = send.send(());
+            choose(Choice::new(&newest), "b", prompt, &log).await
+        };
+        assert_eq!(tokio::join!(old, new), (Ok(()), Ok(())));
+        assert_eq!(*log.borrow(), ["copy a", "copy b", "keys b"]);
+    }
+
+    #[tokio::test]
+    async fn a_newer_choice_ends_the_keys_but_no_generate() {
+        let (newest, log) = (Latest::new(), RefCell::<Vec<String>>::default());
+        let step = |step: &str| log.borrow_mut().push(step.to_string());
+        let paste = Choice::new(&newest).deliver(
+            async { Ok(()) },
+            async { Ok(()) },
+            async |()| Ok(()),
+            async |()| {
+                newest.begin();
+                tokio::task::yield_now().await;
+                step("keys");
+                Ok(())
+            },
+        );
+        assert_eq!(paste.await, Ok(()));
+        let generate = Choice::new(&newest).deliver(
+            async {
+                newest.begin();
+                tokio::task::yield_now().await;
+                step("generated");
+                Ok(())
+            },
+            async {
+                step("shown");
+                Ok(())
+            },
+            async |()| {
+                step("copied");
+                Ok(())
+            },
+            async |()| {
+                step("keys");
+                Ok(())
+            },
+        );
+        assert_eq!(generate.await, Ok(()));
+        assert_eq!(*log.borrow(), ["generated"]);
     }
 
     #[test]

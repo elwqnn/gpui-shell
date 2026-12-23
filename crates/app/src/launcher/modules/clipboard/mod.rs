@@ -1,4 +1,5 @@
 use std::io;
+use std::sync::OnceLock;
 use std::time::{Duration, SystemTime};
 
 use strum::IntoEnumIterator;
@@ -9,7 +10,7 @@ use services::{
     ManagedService, ServiceMode, ServiceStatus, Window, applications, process,
 };
 use tokio::sync::oneshot;
-use tokio::task::spawn_blocking;
+use tokio::task::{JoinSet, spawn_blocking};
 use ui::{IconName, format};
 
 use crate::launcher::action::{Action, ActionPanel, Outcome};
@@ -342,9 +343,9 @@ fn paste_action(id: u64) -> Action {
                 );
             }
             if let Some(target) = target {
-                let pasting = paste_into(target, cx);
+                let pasting = paste_into(target, async { Ok(()) }, cx);
                 spawn_latest(cx, &Latest::new(), pasting, |typed, cx| {
-                    if let Typed::Failed(reason) = typed {
+                    if let Err(reason) = typed.done() {
                         AppState::notification(cx).post_local(
                             LocalSlot::ActionFailed,
                             NOT_PASTED.into(),
@@ -359,10 +360,18 @@ fn paste_action(id: u64) -> Action {
     .icon(IconName::Clipboard)
 }
 
-/// [`type_into`] with the keys that paste the clipboard in `target`.
-pub(crate) fn paste_into(target: Window, cx: &mut App) -> impl Future<Output = Typed> + use<> {
+/// [`type_into`] with the keys that paste the clipboard in `target`, unless
+/// `ready` gives a reason not to. It runs just before the focus check.
+pub(crate) fn paste_into<R>(
+    target: Window,
+    ready: R,
+    cx: &mut App,
+) -> impl Future<Output = Typed> + use<R>
+where
+    R: Future<Output = Result<(), String>> + Send + 'static,
+{
     let keys = paste_keys(AppState::applications(cx).all(), &target.app_id);
-    type_into(target, keys, Vec::new(), cx)
+    type_when(target, keys, Vec::new(), ready, cx)
 }
 
 fn paste_keys(apps: &[Application], app_id: &str) -> &'static [&'static str] {
@@ -379,9 +388,20 @@ pub(crate) enum Typed {
     Failed(String),
 }
 
+impl Typed {
+    /// Or why nothing was typed.
+    pub(crate) fn done(self) -> Result<(), String> {
+        match self {
+            Self::Done => Ok(()),
+            Self::NotFocused => Err("The window lost the focus".into()),
+            Self::Failed(why) => Err(why),
+        }
+    }
+}
+
 /// Run `wtype` on `input` once the launcher is closed and `target` has the
 /// focus, else type nothing. Read `target` from `opened_over` before any wait:
-/// the next launcher overwrites it.
+/// the next launcher overwrites it. When the future drops, `wtype` ends.
 ///
 /// `args` starts with `-`: `wtype` connects at once and waits for its stdin, so
 /// the focus check comes last. A `wtype` that starts after the check takes long
@@ -392,12 +412,31 @@ pub(crate) fn type_into(
     input: Vec<u8>,
     cx: &mut App,
 ) -> impl Future<Output = Typed> + use<> {
+    type_when(target, args, input, async { Ok(()) }, cx)
+}
+
+fn type_when<R>(
+    target: Window,
+    args: &'static [&'static str],
+    input: Vec<u8>,
+    ready: R,
+    cx: &mut App,
+) -> impl Future<Output = Typed> + use<R>
+where
+    R: Future<Output = Result<(), String>> + Send + 'static,
+{
     let (send, receive) = oneshot::channel::<Vec<u8>>();
     let compositor = AppState::compositor(cx).clone();
     let id = target.id.clone();
-    let typing = tokio::spawn(async move {
+    let mut typing = JoinSet::new();
+    typing.spawn(async move {
+        let refused = OnceLock::new();
         let input = async {
             let input = receive.await.map_err(|_| io::ErrorKind::Interrupted)?;
+            if let Err(why) = ready.await {
+                let _ = refused.set(why);
+                return Err(io::ErrorKind::Interrupted.into());
+            }
             // Last: the checked state is late by an event.
             let focused = spawn_blocking(move || compositor.focused_now()).await?;
             match focused == Some(id) {
@@ -407,7 +446,11 @@ pub(crate) fn type_into(
         };
         let time = Duration::from_secs(WTYPE_SECS);
         // Its stderr can name a character of the input.
-        match process::run_when("wtype", args, input, time, WTYPE_MAX_BYTES).await {
+        let ended = process::run_when("wtype", args, input, time, WTYPE_MAX_BYTES).await;
+        if let Some(why) = refused.into_inner() {
+            return Typed::Failed(why);
+        }
+        match ended {
             Ok(output) if output.status.success() => Typed::Done,
             Ok(output) => Typed::Failed(format!("wtype failed: {}", output.status)),
             Err(err) => match err.kind() {
@@ -423,7 +466,12 @@ pub(crate) fn type_into(
             let _ = send.send(input);
         }
     });
-    async { typing.await.unwrap_or(Typed::Failed("wtype failed".into())) }
+    async move {
+        match typing.join_next().await {
+            Some(Ok(typed)) => typed,
+            _ => Typed::Failed("wtype failed".into()),
+        }
+    }
 }
 
 /// Hand `then` the window that gets the keys once the launcher is closed, or

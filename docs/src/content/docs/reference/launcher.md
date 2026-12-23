@@ -197,7 +197,7 @@ Find a text, an image or a file that you copied.
 | `Ctrl+Shift+X` | **Delete Entry** |
 | `Ctrl+Shift+D` | **Clear History**. It asks for a second press |
 
-The shell sends the paste keys only when that window has the keyboard again. When another window, a layer such as a screenshot tool, or the lock screen has it, the entry is only copied. The paste needs `wtype`.
+The shell sends the paste keys only when that window has the keyboard again. When another window, a layer such as a screenshot tool, or the lock screen has it, the entry is only copied. On Hyprland, the paste is also held back while the pointer is over a layer of another program, such as another bar. A notification then says that the entry was copied, but not pasted. The paste needs `wtype`.
 
 | Option    | Type       | Default   | Description                                    |
 | --------- | ---------- | --------- | ---------------------------------------------- |
@@ -225,9 +225,9 @@ Copy, paste or generate a password of your [pass](https://www.passwordstore.org/
 
 Type a name that does not exist, for example `web/shop`, to get **Generate**. It makes a password with `pass generate` and copies it. It never changes an entry that exists.
 
-The launcher closes first, so the passphrase prompt of GnuPG can get the keys. It waits 2 minutes at most.
+The launcher closes first, so the passphrase prompt of GnuPG can get the keys. It waits 2 minutes at most. A new choice during that time ends the one before it: only the newest one is copied and pasted. A **Generate** that runs still makes its entry.
 
-A notification says when nothing was copied, or when the password was copied but not pasted.
+A notification says when nothing was copied, for example because the first line of the entry is empty, or when the password was copied but not pasted.
 
 - The password stays on the clipboard for 45 seconds, or until you copy something else. If the shell ends before that, the password stays.
 - The password stays out of the clipboard history. Another program of your user can read the clipboard during that time, and a clipboard manager that ignores the password hint can store it.

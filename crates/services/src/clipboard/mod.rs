@@ -441,8 +441,9 @@ fn text(bytes: &[u8]) -> anyhow::Result<String> {
 }
 
 /// Copy the first line of `secret` for [`SECRET_TIME`], with no read of it.
-/// `false` when the clipboard does not show this copy within [`SHOW_TIME`].
-pub async fn copy_secret_line(secret: PipeReader) -> anyhow::Result<bool> {
+/// Returns its mark for [`shows`], or `None` when the clipboard does not show
+/// this copy within [`SHOW_TIME`].
+pub async fn copy_secret_line(secret: PipeReader) -> anyhow::Result<Option<String>> {
     // The hint alone can be of the secret before this one.
     let now = SystemTime::now().duration_since(UNIX_EPOCH)?;
     let mark = format!("text/x-gpuishell-{}", now.as_nanos());
@@ -458,11 +459,11 @@ pub async fn copy_secret_line(secret: PipeReader) -> anyhow::Result<bool> {
             match child.try_wait()?.map(|status| (status.code(), status)) {
                 Some((Some(0), _)) => return Ok(false),
                 Some((Some(127), _)) => bail!("wl-copy is not installed"),
+                Some((Some(process::EMPTY_LINE), _)) => bail!("The first line is empty"),
                 Some((_, status)) => bail!("wl-copy failed: {status}"),
                 None => {}
             }
-            let listed = wl_paste(LIST_TYPES).await.unwrap_or_default();
-            if types(&listed).is_ok_and(|types| types.contains(&mark.as_str())) {
+            if shows(&mark).await {
                 return Ok(true);
             }
             tokio::time::sleep(SHOW_POLL).await;
@@ -480,7 +481,13 @@ pub async fn copy_secret_line(secret: PipeReader) -> anyhow::Result<bool> {
             warn!("Could not clear a password from the clipboard: {err:#}");
         }
     });
-    Ok(shown)
+    Ok(shown.then_some(mark))
+}
+
+/// Whether the clipboard still holds the copy with this mark.
+pub async fn shows(mark: &str) -> bool {
+    let listed = wl_paste(LIST_TYPES).await.unwrap_or_default();
+    types(&listed).is_ok_and(|types| types.contains(&mark))
 }
 
 /// Copy a secret, so that this history and others skip it. A `wl-copy` older
