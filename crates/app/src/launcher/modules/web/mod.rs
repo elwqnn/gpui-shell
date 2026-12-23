@@ -208,7 +208,7 @@ impl LauncherPage for WebSearchModule {
     }
 }
 
-fn url_encode(s: &str) -> String {
+pub(crate) fn url_encode(s: &str) -> String {
     let mut encoded = String::new();
     for c in s.chars() {
         match c {
