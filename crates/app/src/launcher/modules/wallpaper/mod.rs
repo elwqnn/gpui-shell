@@ -1,6 +1,7 @@
 mod config;
 pub use config::WallpaperConfig;
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -252,7 +253,7 @@ impl WallpaperModule {
         if current {
             inspector = inspector.tag("current", Level::Accent);
         } else if self.problem().is_some() {
-            inspector = inspector.tag("unavailable", Level::Error);
+            inspector = inspector.tag(self.status.label(), self.status.level());
         }
         // Set, then the theme, then the viewer, as the design reads.
         inspector.related(action_rows_in(actions, [0, 2, 1]))
@@ -379,13 +380,23 @@ fn tilde(path: &Path) -> String {
 /// Every image in `dir` and in its folders, by name.
 fn scan_wallpapers(dir: &Path) -> Vec<WallpaperEntry> {
     let mut entries = Vec::new();
-    scan_folder(dir, SCAN_DEPTH, &mut entries);
+    scan_folder(dir, SCAN_DEPTH, &mut HashSet::new(), &mut entries);
     entries.sort_by_cached_key(|entry| entry.name.to_lowercase());
     entries
 }
 
-/// The depth also ends a loop of symlinks.
-fn scan_folder(dir: &Path, depth: usize, entries: &mut Vec<WallpaperEntry>) {
+/// `visited` holds the real path of each folder: a symlink can lead to one twice.
+fn scan_folder(
+    dir: &Path,
+    depth: usize,
+    visited: &mut HashSet<PathBuf>,
+    entries: &mut Vec<WallpaperEntry>,
+) {
+    if let Ok(real) = dir.canonicalize()
+        && !visited.insert(real)
+    {
+        return;
+    }
     let Ok(read_dir) = std::fs::read_dir(dir) else {
         tracing::warn!("Could not read wallpaper directory: {}", dir.display());
         return;
@@ -394,7 +405,7 @@ fn scan_folder(dir: &Path, depth: usize, entries: &mut Vec<WallpaperEntry>) {
         if !path.is_dir() {
             entries.extend(wallpaper_entry(path));
         } else if depth > 0 && !file_name(&path).starts_with('.') {
-            scan_folder(&path, depth - 1, entries);
+            scan_folder(&path, depth - 1, visited, entries);
         }
     }
 }
@@ -436,6 +447,7 @@ mod tests {
             std::fs::create_dir_all(dir).unwrap();
             std::fs::write(dir.join(file), []).unwrap();
         }
+        std::os::unix::fs::symlink(&root, root.join("loop")).unwrap();
 
         let found: Vec<_> = scan_wallpapers(&root)
             .into_iter()
