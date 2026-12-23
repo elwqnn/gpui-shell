@@ -120,8 +120,10 @@ impl TryFrom<RawAction> for RowAction {
         let effect = match (raw.open, raw.copy, raw.run) {
             (Some(link), None, None) if is_link(&link) => Effect::Open(link),
             (Some(_), None, None) => return Err("`open` takes an http or https link".into()),
-            (None, Some(text), None) if text.len() <= MAX_VALUE => Effect::Copy(text),
-            (None, Some(_), None) => return Err("`copy` is longer than 8 KiB".into()),
+            (None, Some(text), None) if is_copy(&text) => Effect::Copy(text),
+            (None, Some(_), None) => {
+                return Err("`copy` is longer than 8 KiB or holds a control character".into());
+            }
             (None, None, Some(argv)) => run_effect(argv)?,
             _ => return Err("an action takes one of `open`, `copy` and `run`".into()),
         };
@@ -138,6 +140,11 @@ fn is_link(text: &str) -> bool {
     rest.is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '['))
         && text.len() <= MAX_VALUE
         && text.bytes().all(|byte| byte.is_ascii_graphic())
+}
+
+/// A paste into a terminal can act on a control character.
+fn is_copy(text: &str) -> bool {
+    text.len() <= MAX_VALUE && !text.contains(|c: char| c.is_control() && c != '\n' && c != '\t')
 }
 
 fn run_effect(argv: Vec<String>) -> Result<Effect, String> {
@@ -519,7 +526,7 @@ mod tests {
                 r#""open":"https://a.example/b?c""#,
                 Effect::Open("https://a.example/b?c".into()),
             ),
-            (r#""copy":"a\nb""#, Effect::Copy("a\nb".into())),
+            (r#""copy":"a\n\tb""#, Effect::Copy("a\n\tb".into())),
             (r#""run":["ls","-l","a b;c"]"#, run("ls", &["-l", "a b;c"])),
             (r#""run":["/bin/ls"]"#, run("/bin/ls", &[])),
         ] {
@@ -542,6 +549,10 @@ mod tests {
             r#""open":"https://a.example","copy":"x""#,
             r#""copy":"x","run":["ls"]"#,
             r#""copy":1"#,
+            r#""copy":"a\rb""#,
+            r#""copy":"a\u001b[31mb""#,
+            r#""copy":"a\u0000b""#,
+            r#""copy":"a\u009bb""#,
             r#""copy":"x","confirm":true"#,
             r#""run":"ls -l""#,
             r#""run":[]"#,
@@ -661,7 +672,9 @@ mod tests {
             return;
         }
         let root = scratch("example");
-        let script = format!(r#"HOME="$PWD/home" exec '{EXAMPLE}/projects.py'"#);
+        // The limit is for a HEAD with no end.
+        let run = format!(r#"HOME="$PWD/home" exec '{EXAMPLE}/projects.py'"#);
+        let script = format!("ulimit -v 4000000\n{run}");
         let code = extension(&root, "test", GOOD, &script).join("home/code");
         let repository = |path: &str, head: &str, remote: &str| {
             let git = code.join(path).join(".git");
@@ -690,8 +703,26 @@ mod tests {
         repository("three/inside", main, "https://git.example/o/inside");
         repository(".hidden/four", main, "https://git.example/o/four");
         repository("a/b/c/five", main, "https://git.example/o/five");
+        repository("web", main, "http://me:secret@git.example:3000/o/web.git");
+        repository("bad\nname", main, "https://git.example/o/bad");
+        repository("a/ ", main, "https://git.example/o/space");
+        for name in ["pipe", "zero"] {
+            repository(name, main, "https://git.example/o/endless");
+            fs::remove_file(code.join(name).join(".git/HEAD")).unwrap();
+        }
+        let pipe = Command::new("mkfifo")
+            .arg(code.join("pipe/.git/HEAD"))
+            .status();
+        assert!(pipe.unwrap().success());
+        symlink("/dev/zero", code.join("zero/.git/HEAD")).unwrap();
+        let locked = code.join("locked");
+        fs::create_dir(&locked).unwrap();
+        let lock = |mode| fs::set_permissions(&locked, fs::Permissions::from_mode(mode)).unwrap();
+        lock(0o000);
 
-        let rows = list(&only(&root).unwrap()).await.unwrap();
+        let rows = list(&only(&root).unwrap()).await;
+        lock(0o755);
+        let rows = rows.unwrap();
         let shown: Vec<_> = rows
             .iter()
             .map(|row| (row.id.as_str(), row.title.as_str(), row.meta.text.as_str()))
@@ -699,14 +730,23 @@ mod tests {
         let expected = [
             ("a/b/two", "two", "01234567"),
             ("a/one", "one", "main"),
+            ("pipe", "pipe", ""),
             ("three", "three", "fix/it"),
+            ("web", "web", "main"),
+            ("zero", "zero", ""),
         ];
         assert_eq!(shown, expected);
         let link = |row: &Row| row.actions.get(3).map(|action| action.effect.clone());
         let open = |link: &str| Some(Effect::Open(link.into()));
-        assert_eq!(link(&rows[0]), None);
-        assert_eq!(link(&rows[1]), open("https://git.example/owner/one"));
-        assert_eq!(link(&rows[2]), open("https://git.example/o/three"));
+        let links = [
+            None,
+            open("https://git.example/owner/one"),
+            None,
+            open("https://git.example/o/three"),
+            open("http://git.example:3000/o/web"),
+            None,
+        ];
+        assert_eq!(rows.iter().map(link).collect::<Vec<_>>(), links);
         for path in ["a/one", "three"] {
             assert!(!code.join(path).join("trap").exists());
         }

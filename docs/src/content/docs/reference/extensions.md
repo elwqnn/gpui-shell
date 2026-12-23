@@ -23,6 +23,7 @@ Put each extension in its own folder:
 - The name of the folder takes 1 to 32 of `a-z`, `0-9` and `-`, and does not start with `-`. The shell skips a folder that starts with a dot.
 - The folder can be a symbolic link.
 - The shell reads the first 32 folders, in the order of their names.
+- The folder must be on a local disk. The shell reads it each time the launcher opens, and waits for it: a network mount that does not answer stops the whole shell.
 
 The launcher looks for extensions each time it opens, so a new folder needs no restart. To turn an extension off, move its folder away.
 
@@ -100,12 +101,13 @@ The program prints one JSON object on its standard output, and ends with the exi
 | Key | Value | Effect |
 | --- | --- | --- |
 | `open` | A link that starts with `http://` or `https://`, in printable ASCII with no space | Opens the link with `xdg-open` |
-| `copy` | A text | Copies the text. It also goes to the clipboard history |
+| `copy` | A text, with no control character but newline and tab | Copies the text. It also goes to the clipboard history |
 | `run` | A list of 1 to 64 strings: a program and its arguments. The program is a name on `PATH` or an absolute path | Starts the program and closes the launcher. The shell discards what it prints |
 
 Leave a key out when it has no value. An unknown key is an error. An unknown `icon` or `level` is not: the row uses the default.
 
 - **Print no secret.** The launcher shows the rows, and a copied text stays in the clipboard history.
+- **Clean the names that come from others**, such as the name of a file or of a branch. A copied text can hold a newline, and a paste into a terminal can then run a command. A row shows a newline as a space, so you do not see it there.
 - `run` uses no shell, so a space or a `;` in an argument is safe. Do not give text from outside, such as the name of a file, to `sh -c`.
 
 ## Limits
@@ -120,7 +122,11 @@ Leave a key out when it has no value. An unknown key is an error. An unknown `ic
 
 ## Errors
 
-The program can fail to start, end with another exit code, pass a limit, or print something else than the JSON above. Then the shell refuses the whole list, keeps the last good one, and shows the row `Could not update` above it. The row has the last line of the standard error, or the reason. Its actions are **Retry** and **Copy Error**. The shell writes no output of the program to its log.
+The program can fail to start, end with another exit code, pass a limit, or print something else than the JSON above. Then the shell refuses the whole list, keeps the last good one, and shows the row `Could not update` above it. The row has the last line of the standard error, or the reason. Its actions are **Retry** and **Copy Error**. When you type a filter that has a match, the first match is selected, not the error.
+
+If the program of a `run` action does not start, the launcher stays open and shows the row `Could not start`. It goes away with the next good list or with `Ctrl+R`.
+
+The shell writes no output of the program to its log.
 
 ## Example: Projects
 
@@ -134,6 +140,8 @@ ln -s "$PWD/examples/extensions/projects" ~/.config/gpuishell/extensions/
 ```
 
 It does not show if a repository has changes. For that it must run `git status`, and a filter in the configuration of a repository can then run a command. It reads the branch from `.git/HEAD` instead. It removes the user and the password from the link of a remote.
+
+It skips a folder with a control character in its path, and a folder with a name of spaces only.
 
 ## Versions
 
