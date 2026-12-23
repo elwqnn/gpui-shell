@@ -17,7 +17,8 @@ opacity of every panel is `[tokens.surface] panel`, unset following
 12 px.
 
 - **Header**: battery level and status, then the charge limit (only when the
-  battery supports one), the power profile (gauge, zap, moon), the config
+  battery supports one), the power profile (gauge, zap, moon; only when a
+  power profile service such as power-profiles-daemon answers), the config
   editor and the Power section. The battery takes the warning colour at
   UPower's low level and the error colour at its critical level (20 % and
   5 % when UPower gives no level); charging shows only in the icon, never

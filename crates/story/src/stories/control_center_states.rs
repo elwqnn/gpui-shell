@@ -74,7 +74,7 @@ fn header(fixture: Fixture) -> Header {
         profile_icon: profile,
         power_open: fixture.section == Section::Power,
         on_charge_limit: None,
-        on_profile: None,
+        on_profile: noop(),
         on_config: None,
         on_power: None,
     }

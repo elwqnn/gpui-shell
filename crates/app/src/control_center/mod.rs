@@ -212,7 +212,9 @@ fn header(upower: &UPowerData, power_open: bool, on_power: ui::Handler, cx: &App
         profile_icon: icons::power_profile_icon(upower.power_profile),
         power_open,
         on_charge_limit: charge_limit.map(|on| service.command(UPowerCommand::SetChargeLimit(!on))),
-        on_profile: Some(service.command(UPowerCommand::CyclePowerProfile)),
+        on_profile: upower
+            .power_profiles_available
+            .then(|| service.command(UPowerCommand::CyclePowerProfile)),
         on_config: Some(Rc::new(|_, cx| open_config_editor(cx))),
         on_power: Some(on_power),
     }

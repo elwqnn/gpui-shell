@@ -99,6 +99,7 @@ pub struct Header {
     pub profile_icon: IconName,
     pub power_open: bool,
     pub on_charge_limit: Option<Handler>,
+    /// `None` hides the button: no power profile service answers.
     pub on_profile: Option<Handler>,
     pub on_config: Option<Handler>,
     pub on_power: Option<Handler>,
@@ -147,13 +148,15 @@ impl RenderOnce for Header {
                     .active(on),
                 )
             })
-            .child(icon_button(
-                "power-profile",
-                self.profile_icon,
-                "Power profile",
-                md,
-                self.on_profile,
-            ))
+            .when_some(self.on_profile, |row, handler| {
+                row.child(icon_button(
+                    "power-profile",
+                    self.profile_icon,
+                    "Power profile",
+                    md,
+                    Some(handler),
+                ))
+            })
             .child(Divider::vertical().length(IconSize::Medium.pixels()))
             .child(icon_button("config", IconName::Sliders, "Settings", md, self.on_config).round())
             .child(
