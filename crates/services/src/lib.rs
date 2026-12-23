@@ -13,6 +13,7 @@ pub mod capture;
 pub mod clipboard;
 pub mod compositor;
 pub mod core;
+pub mod extensions;
 pub mod jobs;
 pub mod latest;
 pub mod lifecycle;

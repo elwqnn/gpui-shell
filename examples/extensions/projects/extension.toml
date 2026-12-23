@@ -1,0 +1,6 @@
+schema = 1
+name = "Projects"
+exec = "projects.py"
+prefix = ";proj"
+icon = "git_branch"
+refresh = 60
