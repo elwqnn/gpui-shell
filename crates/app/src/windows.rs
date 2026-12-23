@@ -1012,7 +1012,7 @@ impl ShellWindows {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::{
         PanelId, PanelSize, Placement, ShellWindows, SurfaceKind, align_to_island, place_panel,
     };
@@ -1044,7 +1044,7 @@ mod tests {
         }
     }
 
-    fn init(cx: &mut TestAppContext) {
+    pub(crate) fn init(cx: &mut TestAppContext) {
         cx.update(|cx| {
             cx.set_global(crate::config::Config::default());
             ui::Theme::set(ui::Theme::default(), cx);
@@ -1053,7 +1053,7 @@ mod tests {
         });
     }
 
-    fn toggle(id: PanelId, prompt: bool, cx: &mut App) {
+    pub(crate) fn toggle(id: PanelId, prompt: bool, cx: &mut App) {
         let cap = || size(px(200.), px(400.));
         let placement = Placement {
             size: cap(),
