@@ -315,8 +315,8 @@ mod tests {
     use super::*;
 
     /// A good extension that never starts here, and a refused one.
-    fn found() -> Vec<Extension> {
-        let root = std::env::temp_dir().join(format!("gpuishell-extension-{}", std::process::id()));
+    fn found(test: &str) -> Vec<Extension> {
+        let root = std::env::temp_dir().join(format!("gpuishell-{test}-{}", std::process::id()));
         for (id, schema) in [("good", 1), ("newer", 2)] {
             let dir = root.join(id);
             fs::create_dir_all(&dir).unwrap();
@@ -365,7 +365,7 @@ mod tests {
     #[gpui::test]
     fn an_extension_is_a_module_and_a_refused_one_shows_why(cx: &mut TestAppContext) {
         let cx = cx.add_empty_window();
-        cx.update(|_, cx| set_found(found(), cx));
+        cx.update(|_, cx| set_found(found("module"), cx));
         let metas = cx.update(|_, cx| metas(cx));
         let ids: Vec<_> = metas.iter().map(|meta| meta.id.as_ref()).collect();
         assert_eq!(ids, ["ext:good", "ext:newer"]);
@@ -387,7 +387,7 @@ mod tests {
     fn a_failed_run_keeps_the_last_list_under_its_error(cx: &mut TestAppContext) {
         let cx = cx.add_empty_window();
         cx.update(|_, cx| {
-            set_found(found(), cx);
+            set_found(found("failed-run"), cx);
             let lists = &mut cx.global_mut::<Extensions>().lists;
             lists.insert("good".into(), Listing::default());
             let items = r#"
