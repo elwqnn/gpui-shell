@@ -4,7 +4,7 @@ use std::time::{Duration, SystemTime};
 
 use strum::IntoEnumIterator;
 
-use gpui::{App, AppContext, Context, Rgba, SharedString};
+use gpui::{App, AppContext, Context, Hsla, Rgba, SharedString};
 use services::{
     Application, ClipContent, ClipEntry, ClipboardCommand, ClipboardData, Latest, LocalSlot,
     ManagedService, ServiceMode, ServiceStatus, Window, applications, process,
@@ -230,10 +230,7 @@ fn item(entry: &ClipEntry, owner: gpui::EntityId, grid: bool, searched: usize) -
     .actions(actions);
     match &entry.content {
         ClipContent::Text(text) => {
-            let lead = Rgba::try_from(text.trim())
-                .ok()
-                .filter(|_| text.trim().starts_with('#'))
-                .map_or_else(|| Lead::glyph(GLYPH), |color| Lead::Swatch(color.into()));
+            let lead = color(text).map_or_else(|| Lead::glyph(GLYPH), Lead::Swatch);
             item.icon(lead).keywords(format::truncate(text, searched))
         }
         ClipContent::Files(uris) => {
@@ -266,7 +263,14 @@ fn item(entry: &ClipEntry, owner: gpui::EntityId, grid: bool, searched: usize) -
     }
 }
 
-fn title(entry: &ClipEntry) -> SharedString {
+/// The color that a clip like `#a9bab3` names.
+pub(crate) fn color(text: &str) -> Option<Hsla> {
+    let text = text.trim();
+    let hex = text.starts_with('#').then(|| Rgba::try_from(text).ok());
+    hex.flatten().map(Hsla::from)
+}
+
+pub(crate) fn title(entry: &ClipEntry) -> SharedString {
     match &entry.content {
         ClipContent::Text(text) => {
             let line = text.lines().map(str::trim).find(|l| !l.is_empty());
@@ -287,13 +291,7 @@ fn title(entry: &ClipEntry) -> SharedString {
 fn actions(id: u64, content: &ClipContent) -> ActionPanel {
     let mut panel = ActionPanel::new()
         .action(paste_action(id))
-        .action(
-            Action::new("Copy to Clipboard", move |_, cx| {
-                AppState::clipboard(cx).dispatch(ClipboardCommand::Copy(id));
-                Outcome::Close
-            })
-            .icon(IconName::Copy),
-        )
+        .action(copy_action(id))
         .action(
             Action::new("Delete Entry", move |_, cx| {
                 AppState::clipboard(cx).dispatch(ClipboardCommand::Delete(id));
@@ -314,6 +312,14 @@ fn actions(id: u64, content: &ClipContent) -> ActionPanel {
         _ => {}
     }
     panel.section("Manage", [clear_action()])
+}
+
+pub(crate) fn copy_action(id: u64) -> Action {
+    Action::new("Copy to Clipboard", move |_, cx| {
+        AppState::clipboard(cx).dispatch(ClipboardCommand::Copy(id));
+        Outcome::Close
+    })
+    .icon(IconName::Copy)
 }
 
 fn clear_action() -> Action {

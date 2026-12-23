@@ -53,7 +53,7 @@ pub use jobs::JobQueue;
 pub use latest::{Latest, Ticket, debounce, timed};
 pub use lifecycle::{Lifecycle, ManagedService, RunToken, ServiceMode};
 pub use mpris::{
-    MprisCommand, MprisData, MprisPlayerData, MprisPlayerMetadata, MprisSubscriber,
+    LastPlayer, MprisCommand, MprisData, MprisPlayerData, MprisPlayerMetadata, MprisSubscriber,
     PlaybackPosition, PlaybackStatus, PlayerCommand,
 };
 pub use network::{

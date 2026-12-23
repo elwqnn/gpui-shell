@@ -132,6 +132,8 @@ pub struct MprisPlayerData {
     pub service: String,
     /// The player's own display name (`Identity`), when it has one.
     pub identity: Option<String>,
+    /// The desktop file of the player, without its extension (`DesktopEntry`).
+    pub desktop_entry: Option<String>,
     pub metadata: Option<MprisPlayerMetadata>,
     pub art_url: Option<String>,
     pub duration_us: Option<i64>,
@@ -197,6 +199,38 @@ fn player_name(service: &str) -> String {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct MprisData {
     pub players: Vec<MprisPlayerData>,
+    /// Stays when its player leaves the bus.
+    pub last: Option<LastPlayer>,
+}
+
+/// The last track that played, else the first one that a player announced.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LastPlayer {
+    pub title: String,
+    pub desktop_entry: Option<String>,
+}
+
+impl MprisData {
+    /// A player often clears its title before it leaves, so an empty title
+    /// keeps the last one. So does a player that only waits beside it.
+    fn remember(&mut self) {
+        let last = self
+            .players
+            .iter()
+            .filter_map(|player| {
+                let title = player.metadata.as_ref()?.title.as_deref()?.trim();
+                (!title.is_empty()).then_some((player, title))
+            })
+            .min_by_key(|(player, _)| player.state);
+        if let Some((player, title)) = last
+            && (player.state == PlaybackStatus::Playing || self.last.is_none())
+        {
+            self.last = Some(LastPlayer {
+                title: title.to_string(),
+                desktop_entry: player.desktop_entry.clone(),
+            });
+        }
+    }
 }
 
 /// Commands for controlling a specific MPRIS player.
@@ -304,10 +338,15 @@ crate::memory::heap_size!(MprisPlayerMetadata { artists, title });
 crate::memory::heap_size!(MprisPlayerData {
     service,
     identity,
+    desktop_entry,
     metadata,
     art_url
 });
-crate::memory::heap_size!(MprisData { players });
+crate::memory::heap_size!(LastPlayer {
+    title,
+    desktop_entry
+});
+crate::memory::heap_size!(MprisData { players, last });
 
 /// The MPRIS wire volume (0-1), read once into a [`Percent`].
 async fn read_volume(proxy: &MprisPlayerProxy<'_>) -> Option<Percent> {
@@ -319,12 +358,16 @@ fn update_player(data: &Mutable<MprisData>, service: &str, f: impl FnOnce(&mut M
     data.update_if_changed(|data| {
         if let Some(player) = data.players.iter_mut().find(|p| p.service == service) {
             f(player);
+            data.remember();
         }
     });
 }
 
 /// Fetch current MPRIS data from all available players.
-async fn fetch_mpris_data(conn: &Connection) -> anyhow::Result<MprisData> {
+async fn fetch_mpris_data(
+    conn: &Connection,
+    last: Option<LastPlayer>,
+) -> anyhow::Result<MprisData> {
     let dbus = DBusProxy::new(conn).await?;
     let names: Vec<String> = dbus
         .list_names()
@@ -343,13 +386,14 @@ async fn fetch_mpris_data(conn: &Connection) -> anyhow::Result<MprisData> {
             Err(_) => return None,
         };
 
-        let identity = match MprisRootProxy::builder(conn).destination(name.as_str()) {
-            Ok(builder) => match builder.build().await {
-                Ok(root) => root.identity().await.ok(),
-                Err(_) => None,
-            },
-            Err(_) => None,
-        };
+        let (identity, desktop_entry) =
+            match MprisRootProxy::builder(conn).destination(name.as_str()) {
+                Ok(builder) => match builder.build().await {
+                    Ok(root) => (root.identity().await.ok(), root.desktop_entry().await.ok()),
+                    Err(_) => (None, None),
+                },
+                Err(_) => (None, None),
+            };
         let metadata_raw = proxy.metadata().await.ok();
         let metadata = metadata_raw.clone().map(MprisPlayerMetadata::from);
         let art_url = metadata_raw.as_ref().and_then(metadata_art_url);
@@ -366,6 +410,7 @@ async fn fetch_mpris_data(conn: &Connection) -> anyhow::Result<MprisData> {
         Some(MprisPlayerData {
             service: name.clone(),
             identity,
+            desktop_entry,
             metadata,
             art_url,
             duration_us,
@@ -380,7 +425,9 @@ async fn fetch_mpris_data(conn: &Connection) -> anyhow::Result<MprisData> {
     .flatten()
     .collect();
 
-    Ok(MprisData { players })
+    let mut data = MprisData { players, last };
+    data.remember();
+    Ok(data)
 }
 
 /// Only meaningful alongside a track; a stopped player reports nothing.
@@ -404,7 +451,8 @@ async fn run(data: Mutable<MprisData>, token: RunToken) -> anyhow::Result<()> {
         data,
         &token,
         || async move {
-            fetch_mpris_data(conn)
+            let last = data.lock_ref().last.clone();
+            fetch_mpris_data(conn, last)
                 .await
                 .context("fetching MPRIS players")
         },
@@ -603,6 +651,54 @@ mod tests {
         for svg in ["file:///tmp/a.svg", "/tmp/a.SVG", "file://~/a.svg"] {
             assert_eq!(cover(svg), None, "{svg}");
         }
+    }
+
+    #[test]
+    fn the_last_track_outlives_its_player() {
+        let titled = |title: &str| {
+            Some(MprisPlayerMetadata {
+                title: Some(title.into()),
+                artists: None,
+            })
+        };
+        let mut data = MprisData {
+            players: vec![
+                MprisPlayerData {
+                    metadata: titled("Paused"),
+                    state: PlaybackStatus::Paused,
+                    ..Default::default()
+                },
+                MprisPlayerData {
+                    metadata: titled("Contact"),
+                    desktop_entry: Some("music".into()),
+                    state: PlaybackStatus::Playing,
+                    ..Default::default()
+                },
+            ],
+            last: None,
+        };
+        data.remember();
+        let last = data.last.clone();
+        assert_eq!(last.as_ref().unwrap().title, "Contact");
+        assert_eq!(
+            last.as_ref().unwrap().desktop_entry.as_deref(),
+            Some("music")
+        );
+
+        data.players = vec![MprisPlayerData {
+            metadata: titled(" "),
+            ..Default::default()
+        }];
+        data.remember();
+        data.players = vec![MprisPlayerData {
+            metadata: titled("Paused"),
+            state: PlaybackStatus::Paused,
+            ..Default::default()
+        }];
+        data.remember();
+        data.players.clear();
+        data.remember();
+        assert_eq!(data.last, last);
     }
 
     #[test]

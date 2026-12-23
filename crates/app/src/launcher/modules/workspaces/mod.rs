@@ -1,4 +1,4 @@
-use gpui::{App, AppContext, Context};
+use gpui::{App, AppContext, Context, SharedString};
 use services::{
     Application, CompositorCommand, CompositorState, Window as CompositorWindow, Workspace,
 };
@@ -118,19 +118,20 @@ fn item(ws: &Workspace, urgent: bool) -> Item {
         meta = meta.dot(Level::Accent);
     }
     let shown = (ws.clone(), title.clone());
-    let id = ws.id;
     Item::new(ws.id.to_string(), title)
         .keywords(ws.monitor.clone())
         .icon(Lead::glyph(GLYPH))
         .meta(meta)
         .inspect(move |cx| inspector(&shown.0, &shown.1, cx))
-        .action(
-            Action::new("Switch", move |_, cx| {
-                AppState::compositor(cx).dispatch(CompositorCommand::FocusWorkspace(id));
-                Outcome::Close
-            })
-            .icon(IconName::ArrowRight),
-        )
+        .action(switch_action("Switch", ws.id))
+}
+
+pub(crate) fn switch_action(title: impl Into<SharedString>, id: i32) -> Action {
+    Action::new(title, move |_, cx| {
+        AppState::compositor(cx).dispatch(CompositorCommand::FocusWorkspace(id));
+        Outcome::Close
+    })
+    .icon(IconName::ArrowRight)
 }
 
 fn window_item(window: &CompositorWindow, apps: &[Application]) -> Item {

@@ -36,4 +36,6 @@ pub trait MprisPlayer {
 pub trait MprisRoot {
     #[zbus(property)]
     fn identity(&self) -> Result<String>;
+    #[zbus(property)]
+    fn desktop_entry(&self) -> Result<String>;
 }

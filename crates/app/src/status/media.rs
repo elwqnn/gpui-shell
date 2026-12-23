@@ -2,7 +2,7 @@
 
 use gpui::SharedString;
 use services::{MprisData, MprisPlayerData, Percent, PlaybackStatus};
-use ui::{IconName, Level};
+use ui::{IconName, Level, format};
 
 use super::Status;
 use super::identity::{self, Kind};
@@ -71,6 +71,19 @@ impl<'a> NowPlaying<'a> {
     /// The title, or the player's name when it reports none.
     pub fn heading(&self) -> String {
         self.title.clone().unwrap_or_else(|| self.player.name())
+    }
+
+    /// The share that has played, the position and the length; `None` for a
+    /// track with no length.
+    pub fn progress(&self) -> Option<(f32, SharedString, SharedString)> {
+        let (position, duration) = (self.player.position_us()?, self.player.duration_us?);
+        (duration > 0).then(|| {
+            (
+                position as f32 / duration as f32,
+                format::track_time(position).into(),
+                format::track_time(duration).into(),
+            )
+        })
     }
 
     pub fn playing(&self) -> bool {

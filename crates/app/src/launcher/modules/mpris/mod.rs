@@ -1,8 +1,8 @@
-use gpui::{App, AppContext, Context, SharedString};
+use gpui::{App, AppContext, Context};
 use services::{MprisCommand, MprisData, MprisPlayerData, MprisSubscriber, PlayerCommand};
 use ui::Handler;
 use ui::patterns::MediaControls;
-use ui::{IconName, Level, format, image_source};
+use ui::{IconName, Level, image_source};
 
 use crate::bar::modules::mpris::tick_while_playing;
 use crate::launcher::action::{Action, ActionPanel, Outcome};
@@ -50,14 +50,6 @@ fn preview(meta: &ModuleMeta, cx: &App) -> Inspector {
 
 fn hero(now: &NowPlaying, controls: Option<MediaControls>) -> Hero {
     let player = now.player;
-    let progress = match (player.position_us(), player.duration_us) {
-        (Some(position), Some(duration)) if duration > 0 => Some((
-            position as f32 / duration as f32,
-            SharedString::from(format::track_time(position)),
-            SharedString::from(format::track_time(duration)),
-        )),
-        _ => None,
-    };
     let cover = match &player.art_url {
         Some(art) => Lead::Image(image_source(art)),
         None => Lead::Icon(now.icon().into()),
@@ -66,7 +58,7 @@ fn hero(now: &NowPlaying, controls: Option<MediaControls>) -> Hero {
         cover,
         title: now.heading().into(),
         subtitle: now.artist.clone().unwrap_or_default().into(),
-        progress,
+        progress: now.progress(),
         playing: now.playing(),
         controls,
     }

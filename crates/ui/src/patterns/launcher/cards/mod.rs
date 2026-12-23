@@ -1,10 +1,18 @@
 //! The looks of the builtin cards, and the parts that they share.
 
 mod calendar;
+mod clipboard;
 mod clock;
+mod notifications;
+mod now_playing;
+mod workspaces;
 
 pub use calendar::CalendarCard;
+pub use clipboard::{CLIPBOARD_ROWS, ClipKind, ClipLine, ClipboardCard};
 pub use clock::ClockCard;
+pub use notifications::{NotificationLine, NotificationsBody, NotificationsCard};
+pub use now_playing::{NowPlayingCard, NowPlayingTrack};
+pub use workspaces::{WORKSPACE_CELLS, WorkspaceCell, WorkspaceState, WorkspacesCard};
 
 use std::rc::Rc;
 
@@ -20,6 +28,7 @@ use crate::theme::{border_width, inset_radius};
 use crate::traits::Handler;
 use crate::{
     ActiveTheme, Color, Icon, IconName, IconSize, Label, LabelCommon, Spacing, TextRole, h_flex,
+    v_flex,
 };
 
 /// A card under this width takes its compact form.
@@ -58,18 +67,23 @@ pub fn cards_that_fit(window_width: Pixels) -> usize {
     (2..=WIDGET_CARDS).rev().find(fits).unwrap_or(1)
 }
 
-/// The whole card with the padding of `face`, its children centred in the
-/// height and spread over the width.
-pub fn card_body(face: CardFace) -> Div {
+/// The padding of `face`, inside the border of the card.
+fn card_padding(face: CardFace) -> Pixels {
     let padding = if face.compact {
         PADDING_COMPACT
     } else {
         PADDING
     };
+    padding - border_width()
+}
+
+/// The whole card with the padding of `face`, its children centred in the
+/// height and spread over the width.
+pub fn card_body(face: CardFace) -> Div {
     h_flex()
         .size_full()
         .justify_between()
-        .px(padding - border_width())
+        .px(card_padding(face))
 }
 
 /// The radius of a corner that touches the corner of the card: the card clips
@@ -94,6 +108,11 @@ pub fn plate(face: CardFace, color: Hsla) -> Div {
         .overflow_hidden()
         .rounded_l(radius)
         .bg(color)
+}
+
+/// The rows beside a [`plate`].
+pub fn plate_side(face: CardFace) -> Div {
+    v_flex().flex_1().min_w_0().px(card_padding(face))
 }
 
 pub fn capsule(size: Size<Pixels>, color: Hsla) -> Div {
@@ -256,7 +275,7 @@ mod tests {
     fn fits(cx: &mut VisualTestContext, parts: [&'static str; 2]) {
         let card = cx.debug_bounds("widget-card").unwrap();
         let [left, right] = parts.map(|part| -> Bounds<Pixels> { cx.debug_bounds(part).unwrap() });
-        assert!(left.right() < right.left(), "{left:?} {right:?}");
+        assert!(left.right() <= right.left(), "{left:?} {right:?}");
         for part in [left, right] {
             assert!(part.is_contained_within(&card), "{part:?} {card:?}");
             let off = part.center().y - card.center().y;
@@ -306,6 +325,154 @@ mod tests {
                 calendar.into_any_element()
             });
             fits(cx, ["calendar-date", "calendar-month"]);
+        }
+    }
+
+    fn button(label: &'static str) -> CardButton {
+        CardButton::new(label, label, None, |_, _| {})
+    }
+
+    const LONG: &str = "A name that is much longer than the room that its card has for it";
+
+    #[gpui::test]
+    fn now_playing_fits_a_long_title(cx: &mut TestAppContext) {
+        for (width, compact) in WIDTHS {
+            let cx = stage(width, cx, move || {
+                let card = NowPlayingCard {
+                    face: CardFace { compact },
+                    title: LONG.into(),
+                    detail: LONG.into(),
+                    track: Some(NowPlayingTrack {
+                        cover: None,
+                        playing: true,
+                        played: 0.5,
+                        time: "1:02:41 / 1:36:21".into(),
+                    }),
+                    buttons: ["Previous", "Pause", "Next"].map(button).into(),
+                };
+                card.into_any_element()
+            });
+            fits(cx, ["now-playing-plate", "now-playing-track"]);
+            let card = cx.debug_bounds("widget-card").unwrap();
+            let next = cx.debug_bounds("card-button-Next").unwrap();
+            assert!(next.is_contained_within(&card), "{next:?} {card:?}");
+        }
+    }
+
+    #[gpui::test]
+    fn the_empty_now_playing_card_has_room_for_its_title(cx: &mut TestAppContext) {
+        // "Last played: Contact" is 117 px wide in the font of the shell.
+        const TEXT: Pixels = px(117.);
+        for (width, compact) in WIDTHS {
+            let cx = stage(width, cx, move || {
+                let card = NowPlayingCard {
+                    face: CardFace { compact },
+                    title: "Nothing playing".into(),
+                    detail: LONG.into(),
+                    track: None,
+                    buttons: vec![button("Start")],
+                };
+                card.into_any_element()
+            });
+            fits(cx, ["now-playing-plate", "now-playing-track"]);
+            let card = cx.debug_bounds("widget-card").unwrap();
+            let text = cx.debug_bounds("now-playing-text").unwrap();
+            assert!(text.is_contained_within(&card), "{text:?} {card:?}");
+            assert!(text.size.width >= TEXT, "{text:?}");
+        }
+    }
+
+    #[gpui::test]
+    fn three_notifications_fit_beside_the_plate(cx: &mut TestAppContext) {
+        for (width, compact) in WIDTHS {
+            let cx = stage(width, cx, move || {
+                let rows = (0..3).map(|_| NotificationLine {
+                    app: LONG.into(),
+                    text: LONG.into(),
+                    age: "14 m".into(),
+                });
+                let card = NotificationsCard {
+                    face: CardFace { compact },
+                    title: "200 new".into(),
+                    body: NotificationsBody::Rows(rows.collect()),
+                    button: Some(("Clear all".into(), button("Clear all"))),
+                };
+                card.into_any_element()
+            });
+            fits(cx, ["notifications-plate", "notifications-list"]);
+        }
+    }
+
+    #[gpui::test]
+    fn do_not_disturb_fits_beside_the_plate(cx: &mut TestAppContext) {
+        for (width, compact) in WIDTHS {
+            let cx = stage(width, cx, move || {
+                let card = NotificationsCard {
+                    face: CardFace { compact },
+                    title: "Do not disturb".into(),
+                    body: NotificationsBody::Quiet("5 waiting".into()),
+                    button: Some(("Turn off".into(), button("Turn off"))),
+                };
+                card.into_any_element()
+            });
+            fits(cx, ["notifications-plate", "notifications-list"]);
+            let press = cx.debug_bounds("card-button-Turn off").unwrap();
+            let card = cx.debug_bounds("widget-card").unwrap();
+            assert!(press.is_contained_within(&card), "{press:?} {card:?}");
+        }
+    }
+
+    #[gpui::test]
+    fn a_long_clip_keeps_its_row_in_the_card(cx: &mut TestAppContext) {
+        for (width, compact) in WIDTHS {
+            let cx = stage(width, cx, move || {
+                let clips = ["First", "Second", "Third"].map(|label| ClipLine {
+                    kind: ClipKind::Text,
+                    text: LONG.into(),
+                    age: "14 m".into(),
+                    button: button(label),
+                });
+                let card = ClipboardCard {
+                    face: CardFace { compact },
+                    clips: clips.into(),
+                };
+                card.into_any_element()
+            });
+            let card = cx.debug_bounds("widget-card").unwrap();
+            let rows = ["First", "Second", "Third"].map(|label| {
+                let selector: &'static str = format!("card-button-{label}").leak();
+                cx.debug_bounds(selector).unwrap()
+            });
+            for row in rows {
+                assert!(row.is_contained_within(&card), "{row:?} {card:?}");
+                assert!((row.size.height - rows[0].size.height).abs() <= px(1.));
+            }
+            assert!(rows[0].bottom() <= rows[1].top() && rows[1].bottom() <= rows[2].top());
+        }
+    }
+
+    #[gpui::test]
+    fn ten_workspaces_fill_the_card(cx: &mut TestAppContext) {
+        for (width, _) in WIDTHS {
+            let cx = stage(width, cx, || {
+                let cells = (1..=WORKSPACE_CELLS as i32).map(|number| WorkspaceCell {
+                    number,
+                    state: WorkspaceState::Windows,
+                    button: Some(button("Go")),
+                });
+                let card = WorkspacesCard {
+                    cells: cells.collect(),
+                };
+                card.into_any_element()
+            });
+            let card = cx.debug_bounds("widget-card").unwrap();
+            let [first, last] =
+                ["workspace-1", "workspace-10"].map(|cell| cx.debug_bounds(cell).unwrap());
+            let border = border_width();
+            assert_eq!(first.origin - card.origin, gpui::point(border, border));
+            let end = card.bottom_right() - last.bottom_right();
+            assert!((end.x - border).abs() <= px(1.) && (end.y - border).abs() <= px(1.));
+            assert!((first.size.width - last.size.width).abs() <= px(1.));
         }
     }
 

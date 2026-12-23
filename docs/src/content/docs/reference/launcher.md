@@ -30,10 +30,14 @@ Type `?` to show the home with only the modules. The Help module is removed.
 
 The home shows a row of cards above the list. The row hides when you type. `Ctrl+1` to `Ctrl+9` press the buttons of the cards, from left to right. Hold `Ctrl` to see the digits.
 
-| Card     | Id         | Shows                                       |
-| -------- | ---------- | ------------------------------------------- |
-| Clock    | `clock`    | The time as a dot matrix, and the date      |
-| Calendar | `calendar` | The date, the week and the days of the month |
+| Card          | Id              | Shows                                           |
+| ------------- | --------------- | ----------------------------------------------- |
+| Clock         | `clock`         | The time as a dot matrix, and the date          |
+| Calendar      | `calendar`      | The date, the week and the days of the month    |
+| Now playing   | `now-playing`   | The track of the media player, and its controls |
+| Notifications | `notifications` | The last notifications, or do not disturb       |
+| Clipboard     | `clipboard`     | The last three clips, to copy one again         |
+| Workspaces    | `workspaces`    | The first ten workspaces, to go to one          |
 
 `[launcher.cards]` in `config.toml` holds the settings of the cards. A change of `show` applies the next time that the launcher opens.
 
