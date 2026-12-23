@@ -173,10 +173,17 @@ mod tests {
 
     #[test]
     fn a_code_reads_as_it_is_inverted_and_small() {
-        let mut inverted = code();
-        imageops::invert(&mut inverted);
+        let inverted = |mut picture: GrayImage| {
+            imageops::invert(&mut picture);
+            picture
+        };
         assert_eq!(decode(&code()), [LINK]);
-        assert_eq!(decode(&inverted), [LINK]);
+        assert_eq!(decode(&inverted(code())), [LINK]);
+
+        let small = imageops::resize(&code(), 72, 72, imageops::FilterType::Triangle);
+        assert!(decode_once(&small).is_empty());
+        assert!(decode_once(&inverted(small.clone())).is_empty());
+        assert_eq!(decode(&small), [LINK]);
         assert!(decode(&GrayImage::from_pixel(64, 64, image::Luma([255]))).is_empty());
     }
 
