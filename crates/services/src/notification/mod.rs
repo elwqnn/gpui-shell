@@ -22,7 +22,7 @@ use zbus::{
 };
 
 use crate::ServiceStatus;
-use crate::applications::icons::lookup_icon;
+use crate::applications::icons::{icon_theme_base_dirs, installed_icon, lookup_in};
 use crate::core::MutableExt;
 use crate::latest::Latest;
 use crate::lifecycle::{Lifecycle, ManagedService, RunToken};
@@ -604,44 +604,11 @@ impl NotificationServer {
             .get("urgency")
             .and_then(|v| u8::try_from(v.clone()).ok())
             .map_or(Urgency::Normal, Urgency::from_hint);
-        // Some senders (e.g. Chromium) write the icon/image to a temp file and
-        // unlink it shortly after sending the notification, so only keep paths
-        // that still exist by the time we parse the hints - otherwise gpui's
-        // asset cache logs a load error for a file that's already gone.
-        // Image priority follows the spec: `image-data`, `image-path`, then an
-        // `app_icon` that is a file. A file `app_icon` beside a real image is
-        // the app icon; one that became the image (a screenshot) is not shown
-        // twice.
-        let app_icon_file = is_image_source(app_icon).then(|| normalize_path(app_icon));
-        let hinted_image = cache_image_data(&hints, id).or_else(|| {
-            hint_string(&hints, &["image-path", "image_path"])
-                .and_then(|p| cache_image_file(&normalize_path(&p), id))
-        });
-        let icon_is_image = hinted_image.is_none() && app_icon_file.is_some();
-        let image_path = hinted_image.or_else(|| {
-            let icon_file = app_icon_file.as_deref()?;
-            cache_image_file(icon_file, id)
-        });
-        let app_icon_path = match &app_icon_file {
-            Some(_) if icon_is_image => None,
-            Some(file) => Some(file.clone()),
-            None => hint_string(&hints, &["app_icon", "icon-path", "icon_path"])
-                .filter(|value| is_image_source(value))
-                .map(|p| normalize_path(&p)),
-        }
-        .and_then(|p| cache_image_file(&p, id));
-        // Fallback: resolve named icon via XDG icon theme lookup
-        let app_icon_path = app_icon_path.or_else(|| {
-            if !app_icon.is_empty() && app_icon_file.is_none() {
-                lookup_icon(app_icon)
-            } else {
-                None
-            }
-        });
-        // Fallback: try desktop-entry hint for icon lookup
-        let app_icon_path = app_icon_path.or_else(|| {
-            hint_string(&hints, &["desktop-entry"]).and_then(|entry| lookup_icon(&entry))
-        });
+        let folders = ImageFolders {
+            icons: icon_theme_base_dirs(),
+            cache: image_cache_dir(),
+        };
+        let (app_icon_path, image_path) = folders.images(app_icon, &hints, id);
         // The spec: critical notifications don't expire on their own.
         let timeout_ms = if urgency == Urgency::Critical {
             0
@@ -935,41 +902,109 @@ async fn prune_image_cache(data: Mutable<NotificationData>) {
 const IMAGE_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "gif", "bmp", "webp", "svg"];
 const MAX_IMAGE_BYTES: u64 = 16 * 1024 * 1024;
 
-fn cache_image_file(source: &Path, id: u32) -> Option<PathBuf> {
-    use std::io::Read;
-    use std::os::unix::fs::OpenOptionsExt;
-
-    let ext = source
-        .extension()
-        .and_then(|ext| ext.to_str())
-        .filter(|ext| IMAGE_EXTENSIONS.iter().any(|e| ext.eq_ignore_ascii_case(e)))?;
-    // O_NONBLOCK: a FIFO swapped in after the name check cannot block the open.
-    let file = std::fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(0o4000)
-        .open(source)
-        .ok()?;
-    let meta = file.metadata().ok()?;
-    if !meta.is_file() || meta.len() > MAX_IMAGE_BYTES {
-        return None;
-    }
-    let mut bytes = Vec::new();
-    file.take(MAX_IMAGE_BYTES + 1)
-        .read_to_end(&mut bytes)
-        .ok()?;
-    if bytes.len() as u64 > MAX_IMAGE_BYTES {
-        return None;
-    }
-    write_cached(id, ext, &bytes)
+struct ImageFolders {
+    /// Where [`lookup_icon`](crate::applications::icons::lookup_icon) searches.
+    icons: Vec<PathBuf>,
+    cache: Option<PathBuf>,
 }
 
-fn write_cached(id: u32, ext: &str, bytes: &[u8]) -> Option<PathBuf> {
-    crate::cache::store_image(&image_cache_dir()?, id.into(), ext, bytes).ok()
+impl ImageFolders {
+    /// The app icon and the image of a notification.
+    ///
+    /// Some senders (e.g. Chromium) write the icon/image to a temp file and
+    /// unlink it shortly after sending the notification, so only keep paths
+    /// that still exist by the time we parse the hints - otherwise gpui's
+    /// asset cache logs a load error for a file that's already gone.
+    /// Image priority follows the spec: `image-data`, `image-path`, then an
+    /// `app_icon` that is a file. A file `app_icon` beside a real image is
+    /// the app icon; one that became the image (a screenshot) is not shown
+    /// twice.
+    fn images(
+        &self,
+        app_icon: &str,
+        hints: &HashMap<String, OwnedValue>,
+        id: u32,
+    ) -> (Option<PathBuf>, Option<PathBuf>) {
+        let app_icon_file = is_image_source(app_icon).then(|| normalize_path(app_icon));
+        let hinted_image = self.cache_data(hints, id).or_else(|| {
+            hint_string(hints, &["image-path", "image_path"])
+                .and_then(|p| self.cache_file(&normalize_path(&p), id))
+        });
+        let icon_is_image = hinted_image.is_none() && app_icon_file.is_some();
+        let image_path = hinted_image.or_else(|| {
+            let icon_file = app_icon_file.as_deref()?;
+            self.cache_file(icon_file, id)
+        });
+        let app_icon_path = match &app_icon_file {
+            Some(_) if icon_is_image => None,
+            Some(file) => Some(file.clone()),
+            None => hint_string(hints, &["app_icon", "icon-path", "icon_path"])
+                .filter(|value| is_image_source(value))
+                .map(|p| normalize_path(&p)),
+        }
+        .and_then(|p| self.cache_file(&p, id))
+        // Fallback: resolve named icon via XDG icon theme lookup
+        .or_else(|| self.named_icon(app_icon))
+        // Fallback: try desktop-entry hint for icon lookup
+        .or_else(|| self.named_icon(&hint_string(hints, &["desktop-entry"])?));
+        (app_icon_path, image_path)
+    }
+
+    /// The theme icon that a sender names. The lookup also takes a path, which
+    /// would show an SVG from any folder.
+    fn named_icon(&self, name: &str) -> Option<PathBuf> {
+        if name.contains('/') {
+            return None;
+        }
+        lookup_in(&self.icons, name)
+            .or_else(|| lookup_in(&self.icons, name.strip_suffix(".desktop")?))
+    }
+
+    fn cache_file(&self, source: &Path, id: u32) -> Option<PathBuf> {
+        use std::io::Read;
+        use std::os::unix::fs::OpenOptionsExt;
+
+        let ext = source
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .filter(|ext| IMAGE_EXTENSIONS.iter().any(|e| ext.eq_ignore_ascii_case(e)))?;
+        // The render of an SVG has no limit, so only an installed icon is one.
+        let source = match ext.eq_ignore_ascii_case("svg") {
+            true => installed_icon(&self.icons, source)?,
+            false => source.to_path_buf(),
+        };
+        // O_NONBLOCK: a FIFO swapped in after the name check cannot block the open.
+        let file = std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(0o4000)
+            .open(source)
+            .ok()?;
+        let meta = file.metadata().ok()?;
+        if !meta.is_file() || meta.len() > MAX_IMAGE_BYTES {
+            return None;
+        }
+        let mut bytes = Vec::new();
+        file.take(MAX_IMAGE_BYTES + 1)
+            .read_to_end(&mut bytes)
+            .ok()?;
+        if bytes.len() as u64 > MAX_IMAGE_BYTES {
+            return None;
+        }
+        self.write(id, ext, &bytes)
+    }
+
+    fn cache_data(&self, hints: &HashMap<String, OwnedValue>, id: u32) -> Option<PathBuf> {
+        self.write(id, "png", &image_data_png(hints)?)
+    }
+
+    fn write(&self, id: u32, ext: &str, bytes: &[u8]) -> Option<PathBuf> {
+        crate::cache::store_image(self.cache.as_deref()?, id.into(), ext, bytes).ok()
+    }
 }
 
 /// `image-data` (`iibiiay`): width, height, row stride, has alpha, bits per
-/// sample, channels, pixels. Written out as a PNG.
-fn cache_image_data(hints: &HashMap<String, OwnedValue>, id: u32) -> Option<PathBuf> {
+/// sample, channels, pixels. Encoded as a PNG.
+fn image_data_png(hints: &HashMap<String, OwnedValue>) -> Option<Vec<u8>> {
     let value = ["image-data", "image_data", "icon_data"]
         .iter()
         .find_map(|key| hints.get(*key))?;
@@ -1010,7 +1045,7 @@ fn cache_image_data(hints: &HashMap<String, OwnedValue>, id: u32) -> Option<Path
     let mut png = Vec::new();
     rgba.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
         .ok()?;
-    write_cached(id, "png", &png)
+    Some(png)
 }
 
 #[cfg(test)]
@@ -1144,6 +1179,60 @@ mod tests {
             normalize_path("file:///tmp/My%20%C3%A9.png"),
             PathBuf::from("/tmp/My é.png"),
         );
+    }
+
+    #[test]
+    fn a_sender_shows_an_svg_of_an_installed_icon_only() {
+        let root = std::env::temp_dir().join(format!("gpuishell-notify-{}", std::process::id()));
+        let apps = root.join("icons/hicolor/scalable/apps");
+        std::fs::create_dir_all(&apps).unwrap();
+        let folders = ImageFolders {
+            icons: vec![root.join("icons")],
+            cache: Some(root.join("cache")),
+        };
+        let file = |path: PathBuf| {
+            std::fs::write(&path, path.to_str().unwrap()).unwrap();
+            path.to_str().unwrap().to_owned()
+        };
+        let (svg, png) = (file(root.join("x.svg")), file(root.join("x.png")));
+        let installed = file(apps.join("org.mozilla.firefox.svg"));
+        let link = apps.join("link.svg");
+        std::os::unix::fs::symlink(&svg, &link).unwrap();
+        let link = link.to_str().unwrap();
+
+        let images = |app_icon: &str, hint: Option<(&str, &str)>| {
+            let hints = hint.map(|(key, value)| {
+                let value = zbus::zvariant::Value::from(value).try_into().unwrap();
+                (key.to_string(), value)
+            });
+            folders.images(app_icon, &hints.into_iter().collect(), 1)
+        };
+        let source = |path: Option<PathBuf>| std::fs::read_to_string(path?).ok();
+
+        for path in [&svg, link, &format!("file://{svg}")] {
+            assert_eq!(images(path, None), (None, None), "{path}");
+            let hint = Some(("image-path", path));
+            assert_eq!(images("", hint), (None, None), "{path}");
+        }
+        for path in [&installed, &png, &format!("file://{png}")] {
+            let shown = path.strip_prefix("file://").unwrap_or(path);
+            let (icon, image) = images(path, None);
+            assert!(icon.is_none() && image.as_ref().unwrap().starts_with(root.join("cache")));
+            assert_eq!(source(image).as_deref(), Some(shown));
+        }
+
+        for name in ["org.mozilla.firefox", "org.mozilla.firefox.desktop"] {
+            let (icon, _) = images("", Some(("desktop-entry", name)));
+            assert_eq!(source(icon), Some(installed.clone()), "{name}");
+        }
+        let without_extension = svg.strip_suffix(".svg").unwrap();
+        for path in [&svg, without_extension, &format!("{svg}.desktop")] {
+            let hint = Some(("desktop-entry", path));
+            assert_eq!(images("", hint), (None, None), "{path}");
+        }
+        assert!(apps.join("../../../../x.svg").exists());
+        assert_eq!(images("../../../../x", None), (None, None));
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     /// A restarted daemon must not hand out ids still in the history: `Notify`

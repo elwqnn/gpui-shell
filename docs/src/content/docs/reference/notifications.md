@@ -64,7 +64,9 @@ with `RUST_LOG=warn` to see the reason in its log.
 Notification images (image data, or a PNG, JPEG, GIF, BMP, WebP or SVG file
 of at most 16 MiB) are copied to `notifications/` under the
 [cache directory](/gpui-shell/reference/configuration/#cache); other files
-are ignored.
+are ignored. An SVG file must be in an icon theme folder (`~/.icons`,
+`~/.local/share/icons`, `icons` in `$XDG_DATA_DIRS`) or in
+`/usr/share/pixmaps`; a link to a file elsewhere does not count.
 
 ## Removed options
 
