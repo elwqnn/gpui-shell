@@ -201,8 +201,8 @@ chip, never coloured while charging: warning at UPower's low level and error
 at its critical level (20 % and 5 % when UPower gives no level). A leaf marks
 Power Saver and a zap marks Performance; Balanced shows no mark. Click the
 island to open the control center. The wheel on the island changes the volume
-by 5 % for each notch; a touchpad does the same for each 30 px. The Settings
-module has no configuration options.
+by 5 % for each notch; a touchpad does the same for each 30 units that the
+compositor reports. The Settings module has no configuration options.
 
 ## Configuration Example with Modules
 

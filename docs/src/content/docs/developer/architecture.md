@@ -46,7 +46,9 @@ Every service works the same way (the strip at the bottom of the diagram):
   the moment it is stopped or restarted (`token.run_until_cancelled`), not at
   the next event. Startup mode per service is `eager`, `lazy` or
   `off` (`[services]` in config), and the `;svc` launcher module controls them
-  at runtime.
+  at runtime. What a service holds for its state lives in a task of the run,
+  so a stop releases it: `session` holds the night light child and the logind
+  inhibitor this way (`hold` in `services/src/session/mod.rs`).
 
 The compositor is the exception: it connects at startup, can't be stopped,
 and picks its backend (Hyprland, Niri or Mango) at runtime.
