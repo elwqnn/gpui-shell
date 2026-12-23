@@ -205,7 +205,7 @@ fn windows_of<'a>(app: &Application, windows: &'a [CompositorWindow]) -> Vec<&'a
 }
 
 fn window_row(app: &Application, window: &CompositorWindow) -> RelatedRow {
-    RelatedRow::new(window.title.clone())
+    RelatedRow::new(window_title(window, &app.name))
         .lead(app_lead(app, GLYPH))
         .meta(Meta::text(format!("ws {}", window.workspace_id)))
         .action(focus_window(window))
@@ -223,8 +223,24 @@ pub(crate) fn focus_window(window: &CompositorWindow) -> Action {
     .icon(IconName::Maximize)
 }
 
-/// The actions of a window's row: focus it, or close it and stay.
-pub(crate) fn window_actions(window: &CompositorWindow) -> ActionPanel {
+/// A window's row, called `name` if the window has no title.
+pub(crate) fn window_item(window: &CompositorWindow, name: &str, lead: Lead) -> Item {
+    Item::new(format!("window:{}", window.id), window_title(window, name))
+        .icon(lead)
+        .meta(Meta::text(format!("ws {}", window.workspace_id)))
+        .actions(window_actions(window))
+}
+
+fn window_title(window: &CompositorWindow, name: &str) -> String {
+    if window.title.is_empty() {
+        name.to_string()
+    } else {
+        window.title.clone()
+    }
+}
+
+/// Focus the window, or close it and stay.
+fn window_actions(window: &CompositorWindow) -> ActionPanel {
     let id = window.id.clone();
     ActionPanel::new().action(focus_window(window)).action(
         Action::new("Close Window", move |_, cx| {
@@ -344,11 +360,7 @@ impl LauncherPage for AppPage {
                 .inspector(inspector.clone())
         });
         let window_items = open.into_iter().map(|window| {
-            Item::new(format!("window:{}", window.id), window.title.clone())
-                .icon(app_lead(app, GLYPH))
-                .meta(Meta::text(format!("ws {}", window.workspace_id)))
-                .actions(window_actions(window))
-                .inspector(inspector.clone())
+            window_item(window, &app.name, app_lead(app, GLYPH)).inspector(inspector.clone())
         });
         List::new()
             .placeholder("Search…")

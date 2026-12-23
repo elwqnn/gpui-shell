@@ -126,15 +126,12 @@ fn item(ws: &Workspace, urgent: bool) -> Item {
 
 fn window_item(window: &CompositorWindow, apps: &[Application]) -> Item {
     let (lead, app) = window_lead(window, apps);
-    let id = format!("window:{}", window.id);
-    let item = if window.title.is_empty() {
-        Item::new(id, app)
+    let item = apps::window_item(window, &app, lead);
+    if window.title.is_empty() {
+        item
     } else {
-        Item::new(id, window.title.clone()).subtitle(app)
-    };
-    item.icon(lead)
-        .meta(Meta::text(format!("ws {}", window.workspace_id)))
-        .actions(apps::window_actions(window))
+        item.subtitle(app)
+    }
 }
 
 impl LauncherPage for WorkspacesModule {
@@ -206,5 +203,6 @@ mod tests {
             &[],
         );
         assert_eq!(untitled.title.as_ref(), "ghostty");
+        assert_eq!(untitled.subtitle, None);
     }
 }
