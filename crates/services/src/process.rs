@@ -17,14 +17,15 @@ pub fn spawn(program: &str, args: &[&str]) -> io::Result<()> {
     reap(program, Command::new(program).args(args))
 }
 
-/// [`spawn`] for private arguments: what `program` prints stays out of our log.
+/// [`spawn`] for private arguments: the name of `program` and what it prints
+/// stay out of our log.
 pub fn spawn_silent(program: &str, args: &[&str]) -> io::Result<()> {
     let mut command = Command::new(program);
     command
         .args(args)
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    reap(program, &mut command)
+    reap("A silent program", &mut command)
 }
 
 fn reap(program: &str, command: &mut Command) -> io::Result<()> {
