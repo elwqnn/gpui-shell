@@ -7,7 +7,7 @@ use crate::lifecycle::RunToken;
 use anyhow::{Context, Result};
 use futures_signals::signal::Mutable;
 use hyprland::{
-    data::Devices,
+    data::{Devices, Keyboard},
     dispatch::{
         Dispatch, DispatchType, MonitorIdentifier, WindowIdentifier, WorkspaceIdentifierWithSpecial,
     },
@@ -91,6 +91,9 @@ struct HyprClient {
     class: String,
     title: String,
     pid: i32,
+    /// -1 for a window that never had focus.
+    #[serde(rename = "focusHistoryID")]
+    focus_history_id: Option<i64>,
 }
 
 /// Run a `hyprctl -j` query. The crate's types need workspace ids that Hyprland 0.57 omits.
@@ -126,6 +129,7 @@ fn map_client(c: HyprClient, monitors: &[super::types::Monitor]) -> super::types
         monitor,
         workspace_id: c.workspace.id(),
         is_focused: false,
+        focus_order: c.focus_history_id.and_then(|id| u32::try_from(id).ok()),
         is_minimized: false,
         is_urgent: false,
         pid: u32::try_from(c.pid).ok(),
@@ -153,6 +157,43 @@ fn replace_windows(state: &mut CompositorState, clients: Vec<HyprClient>) {
             w
         })
         .collect();
+}
+
+/// wtype and input methods type through a virtual keyboard with a keymap of its own.
+fn is_virtual(keyboard: &str) -> bool {
+    keyboard.starts_with("hl-virtual-keyboard")
+}
+
+/// The real keyboard in use, else any real one: Hyprland has one main
+/// keyboard, and it is the virtual one while that types.
+fn main_keyboard(keyboards: &[Keyboard]) -> Option<&Keyboard> {
+    let real = || keyboards.iter().filter(|k| !is_virtual(&k.name));
+    real().find(|k| k.main).or_else(|| real().next())
+}
+
+/// Whether a layout event of `keyboard` changes the layout in use.
+fn follows_layout_of(keyboard: &str, keyboards: &[Keyboard]) -> bool {
+    !is_virtual(keyboard)
+        && keyboards
+            .iter()
+            .find(|k| k.main && !is_virtual(&k.name))
+            .is_none_or(|main| main.name == keyboard)
+}
+
+/// Put `id` first in the focus order: a focus event does not carry the order.
+fn focus_first(windows: &mut [super::types::Window], id: &str) {
+    let Some(old) = windows.iter().find(|w| w.id == id).map(|w| w.focus_order) else {
+        return;
+    };
+    for w in windows {
+        if w.id == id {
+            w.focus_order = Some(0);
+        } else if let Some(order) = &mut w.focus_order
+            && old.is_none_or(|old| *order < old)
+        {
+            *order += 1;
+        }
+    }
 }
 
 /// Make `id` the active workspace of `monitor` (else its own monitor, else
@@ -287,12 +328,7 @@ pub fn fetch_full_state() -> Result<CompositorState> {
 
     let keyboard_layout = Devices::get()
         .ok()
-        .and_then(|d| {
-            d.keyboards
-                .into_iter()
-                .find(|k| k.main)
-                .map(|k| k.active_keymap)
-        })
+        .and_then(|d| main_keyboard(&d.keyboards).map(|k| k.active_keymap.clone()))
         .unwrap_or_else(|| "Unknown".to_string());
 
     Ok(CompositorState {
@@ -465,6 +501,9 @@ fn run_listener(data: &Mutable<CompositorState>, token: &RunToken) -> Result<()>
                 if let Some(clients) = clients {
                     replace_windows(state, clients);
                 }
+                if let Some(address) = &address {
+                    focus_first(&mut state.windows, address);
+                }
                 for w in state.windows.iter_mut() {
                     w.is_focused = Some(&w.id) == address.as_ref();
                     // Hyprland clears urgency once the window is focused.
@@ -569,7 +608,11 @@ fn run_listener(data: &Mutable<CompositorState>, token: &RunToken) -> Result<()>
     {
         let (data, token) = (data.clone(), token.clone());
         listener.add_layout_changed_handler(move |evt| {
-            debug!("Keyboard layout changed: {}", evt.layout_name);
+            debug!("Keyboard layout changed: {evt:?}");
+            let keyboards = Devices::get().map(|d| d.keyboards).unwrap_or_default();
+            if !follows_layout_of(&evt.keyboard_name, &keyboards) {
+                return;
+            }
             token.write(&data, |state| state.keyboard_layout = evt.layout_name);
         });
     }
@@ -687,5 +730,65 @@ mod tests {
 
         let none: HyprClient = serde_json::from_str("{}").unwrap();
         assert!(none.address.is_empty());
+    }
+
+    fn keyboards(all: &[(&str, &str, bool)]) -> Vec<Keyboard> {
+        all.iter()
+            .map(|(name, keymap, main)| {
+                serde_json::from_value(serde_json::json!({
+                    "address": "0x1", "name": name, "rules": "", "model": "", "layout": "us,fr",
+                    "variant": "", "options": "", "active_keymap": keymap, "main": main,
+                }))
+                .unwrap()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn only_the_real_keyboard_in_use_sets_the_layout() {
+        let idle = keyboards(&[
+            ("power-button", "French", false),
+            ("laptop", "English (US)", true),
+        ]);
+        assert!(follows_layout_of("laptop", &idle));
+        assert!(!follows_layout_of("power-button", &idle));
+        assert_eq!(main_keyboard(&idle).unwrap().name, "laptop");
+
+        let typing = keyboards(&[
+            ("laptop", "English (US)", false),
+            ("hl-virtual-keyboard-wtype", "error", true),
+        ]);
+        assert!(!follows_layout_of("hl-virtual-keyboard-wtype", &typing));
+        assert!(follows_layout_of("laptop", &typing));
+        assert_eq!(main_keyboard(&typing).unwrap().name, "laptop");
+        assert!(main_keyboard(&[]).is_none());
+    }
+
+    #[test]
+    fn a_focus_event_reorders_the_focus_history() {
+        let clients: Vec<HyprClient> = serde_json::from_str(
+            r#"[
+                {"address": "0xa", "focusHistoryID": 0},
+                {"address": "0xb", "focusHistoryID": 1},
+                {"address": "0xc", "focusHistoryID": 2},
+                {"address": "0xd", "focusHistoryID": -1},
+                {"address": "0xe"}
+            ]"#,
+        )
+        .unwrap();
+        let mut windows: Vec<_> = clients.into_iter().map(|c| map_client(c, &[])).collect();
+        let order = |windows: &[crate::Window]| -> Vec<Option<u32>> {
+            windows.iter().map(|w| w.focus_order).collect()
+        };
+        assert_eq!(order(&windows), [Some(0), Some(1), Some(2), None, None]);
+
+        focus_first(&mut windows, "0xb");
+        assert_eq!(order(&windows), [Some(1), Some(0), Some(2), None, None]);
+        focus_first(&mut windows, "0xb");
+        assert_eq!(order(&windows), [Some(1), Some(0), Some(2), None, None]);
+        focus_first(&mut windows, "0xd");
+        assert_eq!(order(&windows), [Some(2), Some(1), Some(3), Some(0), None]);
+        focus_first(&mut windows, "0xunknown");
+        assert_eq!(order(&windows), [Some(2), Some(1), Some(3), Some(0), None]);
     }
 }

@@ -5,6 +5,7 @@
 //! for maintaining compositor state from the event stream.
 
 use std::{
+    cmp::Reverse,
     collections::HashMap,
     env,
     io::{BufRead, BufReader, Write as _},
@@ -395,6 +396,16 @@ fn map_state(niri: &EventStreamState) -> CompositorState {
         },
     );
 
+    // Niri updates a timestamp some time after the focus, so the focused window goes first.
+    let focus_history: Vec<u64> = niri
+        .windows
+        .windows
+        .values()
+        .filter(|w| w.is_focused || w.focus_timestamp.is_some())
+        .sorted_by_key(|w| Reverse((w.is_focused, w.focus_timestamp.map(|t| (t.secs, t.nanos)))))
+        .map(|w| w.id)
+        .collect();
+
     let windows: Vec<Window> = niri
         .windows
         .windows
@@ -410,6 +421,10 @@ fn map_state(niri: &EventStreamState) -> CompositorState {
                 .unwrap_or_default(),
             workspace_id: w.workspace_id.unwrap_or(0) as i32,
             is_focused: w.is_focused,
+            focus_order: focus_history
+                .iter()
+                .position(|id| *id == w.id)
+                .map(|place| place as u32),
             is_minimized: false,
             is_urgent: w.is_urgent,
             pid: w.pid.and_then(|pid| u32::try_from(pid).ok()),
@@ -595,6 +610,35 @@ mod tests {
                 "{version}"
             );
         }
+    }
+
+    #[test]
+    fn the_focus_order_starts_at_the_focused_window() {
+        let window = |id: u64, secs: Option<u64>, focused: bool| {
+            let stamp = secs.map_or("null".into(), |s| format!("{{\"secs\":{s},\"nanos\":0}}"));
+            format!(
+                "{{\"WindowOpenedOrChanged\":{{\"window\":{{\"id\":{id},\"title\":null,\"app_id\":null,\"pid\":null,\"workspace_id\":1,\"is_focused\":{focused},\"is_floating\":false,\"is_urgent\":false,\"focus_timestamp\":{stamp},\"layout\":{{\"pos_in_scrolling_layout\":null,\"tile_size\":[1.0,1.0],\"window_size\":[1,1],\"tile_pos_in_workspace_view\":null,\"window_offset_in_tile\":[0.0,0.0]}}}}}}}}\n"
+            )
+        };
+        let mut state = bootstrap_fixture(format!("{WORKSPACES}{WINDOWS}"))
+            .unwrap()
+            .state;
+        for event in [
+            window(1, Some(30), false),
+            window(2, None, false),
+            window(3, Some(20), false),
+            window(4, Some(10), true),
+        ] {
+            apply_event(&mut state, serde_json::from_str(&event).unwrap()).unwrap();
+        }
+        let mut order: Vec<_> = map_state(&state)
+            .windows
+            .into_iter()
+            .map(|w| (w.id, w.focus_order))
+            .collect();
+        order.sort();
+        let expected = [("1", Some(1)), ("2", None), ("3", Some(2)), ("4", Some(0))];
+        assert_eq!(order, expected.map(|(id, place)| (id.to_string(), place)));
     }
 
     #[test]
