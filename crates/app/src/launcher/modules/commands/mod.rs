@@ -107,8 +107,8 @@ fn bluetooth(bluetooth: &BluetoothData) -> Item {
     let on = bluetooth.state == BluetoothState::Active;
     item("bluetooth", "Bluetooth", status.icon())
         .meta(status.meta())
-        .action(Action::new(switch(on), |_, cx| {
-            AppState::bluetooth(cx).dispatch(BluetoothCommand::Toggle);
+        .action(Action::new(switch(on), move |_, cx| {
+            AppState::bluetooth(cx).dispatch(BluetoothCommand::SetPowered(!on));
             Outcome::Stay
         }))
 }
