@@ -119,6 +119,7 @@ arrows show the month before and the month after.
 
 The Settings island already shows the battery. The standalone Battery widget
 draws the same block, for custom layouts, and hides when there is no battery.
+Its tooltip gives the charge and the time that is left, or the state.
 
 | Option            | Type    | Default | Description                    |
 | ----------------- | ------- | ------- | ------------------------------ |
@@ -145,7 +146,7 @@ ignored with a warning.
 
 The tray has no options. Its icon size is `[tokens.icon] tray` in
 `theme.toml` (4 units, 16 px); `icon_size` here and `[tokens.size]
-tray_icon` are deprecated.
+tray_icon` are deprecated. The tooltip of an item is its name.
 
 ### Media Player Module (Mpris)
 
@@ -207,6 +208,11 @@ Power Saver and a zap marks Performance; Balanced shows no mark. Click the
 island to open the control center. The wheel on the island changes the volume
 by 5 % for each notch; a touchpad does the same for each 30 units that the
 compositor reports. The Settings module has no configuration options.
+
+Keep the pointer on the island for half a second for its tooltip: the name of
+the network, then the battery and the volume. A tooltip opens outside the bar.
+It takes no click and no focus, and it closes when the pointer leaves or when
+a panel or the launcher opens.
 
 ## Configuration Example with Modules
 

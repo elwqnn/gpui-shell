@@ -28,7 +28,7 @@
   Colours are literal hex on purpose: some viewers can't resolve var().
 -->
   <title id="title">GPUi Shell architecture</title>
-  <desc id="desc">One process. crates/services talks to everything outside it: D-Bus daemons, compositor IPC, PulseAudio, PipeWire, udev, desktop files, wl-clipboard and hyprsunset, each through a service that holds its state in a Mutable. crates/app holds every service in the AppState global; state::Watched turns their signals into re-renders of the layer-shell windows: per-display bar, dock and frame (which closes a panel on a click outside it), panels, launcher, OSD and notification popups. Windows send commands back with dispatch. Config and theme files are hot-reloaded with inotify, and a second gpuishell invocation reaches the running one through a unix socket. crates/ui provides the components, shell patterns and theme the windows render with; crates/assets the icons; crates/story is a dev-only gallery.</desc>
+  <desc id="desc">One process. crates/services talks to everything outside it: D-Bus daemons, compositor IPC, PulseAudio, PipeWire, udev, desktop files, wl-clipboard and hyprsunset, each through a service that holds its state in a Mutable. crates/app holds every service in the AppState global; state::Watched turns their signals into re-renders of the layer-shell windows: per-display bar, dock and frame (which closes a panel on a click outside it), the tooltip popup of a bar or dock item, panels, launcher, OSD and notification popups. Windows send commands back with dispatch. Config and theme files are hot-reloaded with inotify, and a second gpuishell invocation reaches the running one through a unix socket. crates/ui provides the components, shell patterns and theme the windows render with; crates/assets the icons; crates/story is a dev-only gallery.</desc>
   <style>
     .bg{fill:#f6f8fa}
     .frame{fill:#ffffff;fill-opacity:.55;stroke:#d0d7de;stroke-dasharray:6 4}
@@ -210,11 +210,11 @@
   <path class="edge" d="M882 604H892" marker-end="url(#arrow)"/>
 
   <rect class="win" x="892" y="100" width="224" height="64" rx="8"/>
-  <text class="t" x="908" y="124">Bar</text>
+  <text class="t" x="908" y="124">Bar · tooltip</text>
   <text class="s" x="908" y="146">per display · Top layer</text>
 
   <rect class="win" x="892" y="176" width="224" height="64" rx="8"/>
-  <text class="t" x="908" y="200">Dock</text>
+  <text class="t" x="908" y="200">Dock · tooltip</text>
   <text class="s" x="908" y="222">per display · Top layer</text>
 
   <rect class="win" x="892" y="252" width="224" height="80" rx="8"/>

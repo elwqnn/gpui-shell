@@ -17,8 +17,7 @@ use std::rc::Rc;
 
 use gpui::{App, Context, Entity, ScrollHandle, Window, prelude::*};
 use services::{
-    AudioData, BluetoothData, BrightnessData, ChargeLimit, NetworkData, SessionData, UPowerCommand,
-    UPowerData,
+    AudioData, BluetoothData, BrightnessData, NetworkData, SessionData, UPowerCommand, UPowerData,
 };
 use ui::Color;
 use ui::patterns::PanelFrame;
@@ -150,41 +149,6 @@ impl Render for ControlCenter {
 
 fn header(upower: &UPowerData, power_open: bool, on_power: ui::Handler, cx: &App) -> Header {
     let battery = upower.battery.as_ref();
-    let status = battery.map_or_else(
-        || "No battery".to_string(),
-        |b| {
-            let remaining = if b.is_charging() {
-                b.time_to_full
-            } else {
-                b.time_to_empty
-            };
-            // UPower reports 0 s when it has no estimate.
-            let remaining = remaining.filter(|d| !d.is_zero()).map(ui::format::duration);
-            let status = if let Some(time) = remaining {
-                if b.is_charging() {
-                    format!("{time} to full")
-                } else {
-                    format!("{time} remaining")
-                }
-            } else if b.is_charging() {
-                "Charging".to_string()
-            } else if b.is_full() {
-                "Fully charged".to_string()
-            } else if upower.on_battery == Some(false) {
-                // Charging paused, e.g. held at the charge limit.
-                "Plugged in".to_string()
-            } else {
-                "On battery".to_string()
-            };
-            match upower.charge_limit {
-                Some(ChargeLimit {
-                    enabled: true,
-                    end_threshold: Some(end),
-                }) => format!("{status} · limit {}", ui::format::percent(end)),
-                _ => status,
-            }
-        },
-    );
     let battery_color = match battery {
         Some(b) => Color::Level(crate::status::battery(b.level())),
         None => Color::Muted,
@@ -196,7 +160,7 @@ fn header(upower: &UPowerData, power_open: bool, on_power: ui::Handler, cx: &App
         battery_icon: icons::battery_data_icon(battery),
         battery_color,
         level: battery.map_or_else(|| "AC".into(), |b| ui::format::percent(b.percentage).into()),
-        status: status.into(),
+        status: crate::status::battery_text(upower).map_or_else(|| "No battery".into(), Into::into),
         charge_limit,
         profile_icon: icons::power_profile_icon(upower.power_profile),
         power_open,
