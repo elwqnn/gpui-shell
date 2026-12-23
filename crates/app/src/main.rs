@@ -33,8 +33,27 @@ mod status;
 mod task;
 mod windows;
 
+/// Fixed thresholds: glibc raises its own after one large block is freed, and
+/// then keeps hundreds of MB of decoded images in the heap.
+#[cfg(target_env = "gnu")]
+fn return_freed_memory() {
+    unsafe extern "C" {
+        safe fn mallopt(param: i32, value: i32) -> i32;
+    }
+    const M_TRIM_THRESHOLD: i32 = -1;
+    const M_MMAP_THRESHOLD: i32 = -3;
+    mallopt(M_MMAP_THRESHOLD, 256 * 1024);
+    mallopt(M_TRIM_THRESHOLD, 256 * 1024);
+}
+
+fn main() -> anyhow::Result<()> {
+    #[cfg(target_env = "gnu")]
+    return_freed_memory();
+    run()
+}
+
 #[tokio::main]
-async fn main() {
+async fn run() -> anyhow::Result<()> {
     #[cfg(not(target_os = "linux"))]
     compile_error!("This application requires a Linux system with Wayland.");
 
@@ -60,7 +79,7 @@ async fn main() {
     // Try to acquire single-instance lock or signal existing instance.
     // Secondary path exits immediately after signaling the primary instance.
     let Some(ipc) = IpcSubscriber::init(&args) else {
-        return;
+        return Ok(());
     };
 
     // Initialize services (requires async)
@@ -98,4 +117,5 @@ async fn main() {
 
         ipc.start(cx);
     });
+    Ok(())
 }

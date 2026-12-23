@@ -21,6 +21,9 @@ use image::{DynamicImage, Frame, ImageFormat, ImageReader, RgbaImage};
 /// Default memory budget: about 300 wallpaper previews at 2x.
 pub const DEFAULT_THUMBNAIL_BUDGET: usize = 32 * 1024 * 1024;
 
+/// Loads that run at the same time: a 4K source takes 33 MB while it decodes.
+const MAX_LOADS: usize = 4;
+
 /// Raster formats the cache decodes; anything else is left to the caller.
 const SUPPORTED_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "gif", "bmp", "webp"];
 
@@ -160,9 +163,22 @@ struct State {
     bytes: usize,
     tick: u64,
     disk_dir: Option<PathBuf>,
+    /// Waiting for one of the [`MAX_LOADS`] places.
+    queue: Vec<ThumbnailKey>,
+    loads: usize,
 }
 
 impl State {
+    /// The newest request, which is most likely still on screen.
+    fn next_load(&mut self) -> Option<ThumbnailKey> {
+        if self.loads == MAX_LOADS {
+            return None;
+        }
+        let key = self.queue.pop()?;
+        self.loads += 1;
+        Some(key)
+    }
+
     /// Least-recently-used ready entries to drop so `bytes` fits the budget.
     fn evict(&mut self, keep: &ThumbnailKey) -> Vec<Arc<RenderImage>> {
         let mut evicted = Vec::new();
@@ -200,6 +216,8 @@ impl ThumbnailCache {
             bytes: 0,
             tick: 0,
             disk_dir,
+            queue: Vec::new(),
+            loads: 0,
         })))
     }
 
@@ -218,7 +236,7 @@ impl ThumbnailCache {
     /// The thumbnail for `key`, starting a background load on a miss.
     /// `owner` is notified when the load finishes.
     pub fn get(&self, key: &ThumbnailKey, owner: EntityId, cx: &App) -> Thumbnail {
-        let disk_dir = {
+        {
             let mut state = self.0.borrow_mut();
             state.tick += 1;
             let tick = state.tick;
@@ -241,29 +259,43 @@ impl ThumbnailCache {
             state
                 .entries
                 .insert(key.clone(), Slot::Loading(vec![owner]));
-            state.disk_dir.clone()
-        };
-
-        let key = key.clone();
-        let load_key = key.clone();
-        let job = cx
-            .background_executor()
-            .spawn(async move { load_thumbnail(load_key, disk_dir.as_deref()) });
-        let this = self.clone();
-        cx.spawn(async move |cx| {
-            let image = job
-                .await
-                .map(|buffer| Arc::new(RenderImage::new(vec![Frame::new(buffer)])));
-            cx.update(|cx| this.finish(key, image, cx));
-        })
-        .detach();
-
+            state.queue.push(key.clone());
+        }
+        self.start_loads(cx);
         Thumbnail::Loading
+    }
+
+    fn start_loads(&self, cx: &App) {
+        loop {
+            let (key, disk_dir) = {
+                let mut state = self.0.borrow_mut();
+                let Some(key) = state.next_load() else {
+                    return;
+                };
+                (key, state.disk_dir.clone())
+            };
+            let load_key = key.clone();
+            let job = cx
+                .background_executor()
+                .spawn(async move { load_thumbnail(load_key, disk_dir.as_deref()) });
+            let this = self.clone();
+            cx.spawn(async move |cx| {
+                let image = job
+                    .await
+                    .map(|buffer| Arc::new(RenderImage::new(vec![Frame::new(buffer)])));
+                cx.update(|cx| {
+                    this.finish(key, image, cx);
+                    this.start_loads(cx);
+                });
+            })
+            .detach();
+        }
     }
 
     fn finish(&self, key: ThumbnailKey, image: Option<Arc<RenderImage>>, cx: &mut App) {
         let (owners, evicted) = {
             let mut state = self.0.borrow_mut();
+            state.loads -= 1;
             let slot = match image {
                 Some(image) => {
                     let dims = image.size(0);
@@ -478,6 +510,19 @@ mod tests {
                 .contains_key(&ThumbnailKey::new("b", None, (4, 4)))
         );
         assert!(state.entries.contains_key(&keep));
+    }
+
+    #[test]
+    fn loads_are_capped_and_the_newest_request_goes_first() {
+        let cache = ThumbnailCache::new(0, None);
+        let mut state = cache.0.borrow_mut();
+        state.queue = (0..MAX_LOADS as u64 + 2).map(|n| key(n, (1, 1))).collect();
+        let newest = state.queue.last().cloned();
+        assert_eq!(state.next_load(), newest);
+        while state.next_load().is_some() {}
+        assert_eq!((state.loads, state.queue.len()), (MAX_LOADS, 2));
+        state.loads -= 1;
+        assert!(state.next_load().is_some());
     }
 
     #[test]
