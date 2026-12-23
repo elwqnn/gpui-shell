@@ -28,7 +28,9 @@ opacity of every panel is `[tokens.surface] panel`, unset following
   muted; `−` and `+` step by 5 %. The chevron of the volume opens the Audio
   section.
 - **Toggles**: WiFi and Bluetooth, then Mic and VPN. VPN shows only with a
-  saved VPN profile. The chevron of a tile opens its section.
+  saved VPN profile. The chevron of a tile opens its section. A WiFi or
+  Bluetooth switch that takes more than 100 ms shows "Turning on..." or
+  "Turning off..." and takes no click until it ends.
 - **Section**: one card under the tiles, one section at a time.
   - Audio: the devices under OUTPUT and INPUT, the default one marked. Click
     another device to make it the default. The running streams that follow the
