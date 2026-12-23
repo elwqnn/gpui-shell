@@ -184,6 +184,29 @@ skip; `RowLook` gives `ListItem`, `MenuRow` and `TreeViewItem` one hover and
 selected look, and `scroll_metrics` (`ThumbMetrics`, `track`) is the one
 scrollbar geometry and drag. Rule: no local step, row styling or thumb maths.
 
+### Motion
+
+`ui::motion` (`ui/src/theme/motion.rs`) holds every transition, timed by
+`[tokens.motion]`. `crates/ui/tests/tokens.rs` holds each profile to the
+budget of `max_duration_ms` (300 ms). A new surface follows these rules:
+
+1. Nothing moves on a keyboard selection, on typing, or when the launcher or
+   a panel closes: 0 ms.
+2. A press shows in the next frame (`motion::pressed`). If no answer comes
+   within 100 ms, a pending state shows.
+3. A state change (toggle, level, hover) looks done in 100 to 200 ms:
+   `snappy` covers 90% of the way in 100 ms, `smooth` in 150 ms.
+4. An enter (`motion::enter`) is 90% done by 100 ms, travels 8 px or less
+   (`size.panel_enter`) and stays in the 300 ms budget: `slow_ms` is 260.
+5. An exit is shorter than its enter, 90 to 150 ms (`fast_ms`), or there is
+   none.
+6. Each surface has one owner of its enter and exit: the shell. The `no_anim`
+   layer rule of the [install guide](/gpui-shell/guides/installation/#layer-rule)
+   turns the compositor's off.
+7. A dragged control stays on the pointer: 0 ms.
+8. Only work in progress moves without end (`spin`, `pulse`), and a new state
+   can interrupt every transition.
+
 ## Adding things
 
 - **Bar module:** a directory in `app/src/bar/modules/` with a
