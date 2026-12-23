@@ -107,13 +107,6 @@ pub fn execute_command(cmd: CompositorCommand) -> Result<()> {
             send_command(&format!("dispatch focusid client,{}", id))?;
             "dispatch killclient".to_string()
         }
-        CompositorCommand::Custom(action, args) => {
-            if args.is_empty() {
-                format!("dispatch {}", action)
-            } else {
-                format!("dispatch {},{}", action, args)
-            }
-        }
     };
 
     let reply = send_command(&dispatch)?;

@@ -8,9 +8,6 @@ use anyhow::{Context, Result};
 use futures_signals::signal::Mutable;
 use hyprland::{
     data::{Devices, Keyboard},
-    dispatch::{
-        Dispatch, DispatchType, MonitorIdentifier, WindowIdentifier, WorkspaceIdentifierWithSpecial,
-    },
     error::HyprError,
     event_listener::EventListener,
     prelude::*,
@@ -96,8 +93,8 @@ struct HyprClient {
     focus_history_id: Option<i64>,
 }
 
-/// Run a `hyprctl -j` query. The crate's types need workspace ids that Hyprland 0.57 omits.
-fn query<T: DeserializeOwned>(command: &str) -> Result<T> {
+/// Send one request as `hyprctl -j` does and return the reply.
+fn request(command: &str) -> Result<String> {
     let path =
         PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR").context("XDG_RUNTIME_DIR not set")?)
             .join("hypr")
@@ -110,7 +107,63 @@ fn query<T: DeserializeOwned>(command: &str) -> Result<T> {
     stream.write_all(format!("j/{command}").as_bytes())?;
     let mut reply = String::new();
     stream.read_to_string(&mut reply)?;
-    Ok(serde_json::from_str(&reply)?)
+    Ok(reply)
+}
+
+/// Run a query. The crate's types need workspace ids that Hyprland 0.57 omits.
+fn query<T: DeserializeOwned>(command: &str) -> Result<T> {
+    Ok(serde_json::from_str(&request(command)?)?)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct HyprStatus {
+    config_provider: String,
+}
+
+/// Whether `dispatch` takes Lua. Versions before Lua do not know `status`.
+fn takes_lua() -> bool {
+    query::<HyprStatus>("status").is_ok_and(|status| status.config_provider == "lua")
+}
+
+/// The request for `command`. A Lua `dispatch` evaluates its argument, so each
+/// string goes in as an escaped literal: `{:?}` gives one that Lua reads too.
+fn command_request(command: &CompositorCommand, lua: bool) -> String {
+    use CompositorCommand::*;
+    match (command, lua) {
+        (NextKeyboardLayout, _) => "switchxkblayout all next".into(),
+        (FocusWorkspace(id), false) => format!("dispatch workspace {id}"),
+        (FocusWorkspace(id), true) => format!("dispatch hl.dsp.focus({{ workspace = {id} }})"),
+        (FocusSpecialWorkspace(name), false) => format!("dispatch workspace special:{name}"),
+        (FocusSpecialWorkspace(name), true) => {
+            let target = format!("special:{name}");
+            format!("dispatch hl.dsp.focus({{ workspace = {target:?} }})")
+        }
+        (ToggleSpecialWorkspace(name), false) => format!("dispatch togglespecialworkspace {name}"),
+        (ToggleSpecialWorkspace(name), true) => {
+            format!("dispatch hl.dsp.workspace.toggle_special({name:?})")
+        }
+        (FocusMonitor(id), false) => format!("dispatch focusmonitor {id}"),
+        (FocusMonitor(id), true) => format!("dispatch hl.dsp.focus({{ monitor = {id} }})"),
+        (ScrollWorkspace(dir), lua) => {
+            let step = if *dir > 0 { "+1" } else { "-1" };
+            if lua {
+                format!("dispatch hl.dsp.focus({{ workspace = {step:?} }})")
+            } else {
+                format!("dispatch workspace {step}")
+            }
+        }
+        (FocusWindow(id), false) => format!("dispatch focuswindow address:{id}"),
+        (FocusWindow(id), true) => {
+            let window = format!("address:{id}");
+            format!("dispatch hl.dsp.focus({{ window = {window:?} }})")
+        }
+        (CloseWindow(id), false) => format!("dispatch closewindow address:{id}"),
+        (CloseWindow(id), true) => {
+            let window = format!("address:{id}");
+            format!("dispatch hl.dsp.window.close({{ window = {window:?} }})")
+        }
+    }
 }
 
 /// Map a Hyprland client into our generic `Window`, resolving its
@@ -230,49 +283,8 @@ fn show_workspace(state: &mut CompositorState, id: i32, monitor: Option<&str>) {
 
 /// Execute a compositor command synchronously.
 pub fn execute_command(cmd: CompositorCommand) -> Result<()> {
-    match cmd {
-        CompositorCommand::FocusWorkspace(id) => {
-            Dispatch::call(DispatchType::Workspace(WorkspaceIdentifierWithSpecial::Id(
-                id,
-            )))?;
-        }
-        CompositorCommand::FocusSpecialWorkspace(name) => {
-            Dispatch::call(DispatchType::Workspace(
-                WorkspaceIdentifierWithSpecial::Special(Some(name.as_str())),
-            ))?;
-        }
-        CompositorCommand::ToggleSpecialWorkspace(name) => {
-            Dispatch::call(DispatchType::ToggleSpecialWorkspace(Some(name)))?;
-        }
-        CompositorCommand::FocusMonitor(id) => {
-            Dispatch::call(DispatchType::FocusMonitor(MonitorIdentifier::Id(id)))?;
-        }
-        CompositorCommand::ScrollWorkspace(dir) => {
-            let d = if dir > 0 { "+1" } else { "-1" };
-            Dispatch::call(DispatchType::Workspace(
-                WorkspaceIdentifierWithSpecial::Relative(d.to_string().parse()?),
-            ))?;
-        }
-        CompositorCommand::NextKeyboardLayout => {
-            hyprland::ctl::switch_xkb_layout::call(
-                "all",
-                hyprland::ctl::switch_xkb_layout::SwitchXKBLayoutCmdTypes::Next,
-            )?;
-        }
-        CompositorCommand::FocusWindow(address) => {
-            Dispatch::call(DispatchType::FocusWindow(WindowIdentifier::Address(
-                hyprland::shared::Address::new(address),
-            )))?;
-        }
-        CompositorCommand::CloseWindow(address) => {
-            Dispatch::call(DispatchType::CloseWindow(WindowIdentifier::Address(
-                hyprland::shared::Address::new(address),
-            )))?;
-        }
-        CompositorCommand::Custom(dispatcher, args) => {
-            Dispatch::call(DispatchType::Custom(&dispatcher, &args))?;
-        }
-    }
+    let reply = request(&command_request(&cmd, takes_lua()))?;
+    anyhow::ensure!(reply == "ok", "Hyprland refused the command: {reply}");
     Ok(())
 }
 
@@ -730,6 +742,74 @@ mod tests {
 
         let none: HyprClient = serde_json::from_str("{}").unwrap();
         assert!(none.address.is_empty());
+    }
+
+    #[test]
+    fn each_command_has_a_request_for_both_config_providers() {
+        use CompositorCommand::*;
+        let cases = [
+            (
+                FocusWorkspace(2),
+                "dispatch workspace 2",
+                "dispatch hl.dsp.focus({ workspace = 2 })",
+            ),
+            (
+                FocusSpecialWorkspace("magic".into()),
+                "dispatch workspace special:magic",
+                r#"dispatch hl.dsp.focus({ workspace = "special:magic" })"#,
+            ),
+            (
+                ToggleSpecialWorkspace("magic".into()),
+                "dispatch togglespecialworkspace magic",
+                r#"dispatch hl.dsp.workspace.toggle_special("magic")"#,
+            ),
+            (
+                FocusMonitor(1),
+                "dispatch focusmonitor 1",
+                "dispatch hl.dsp.focus({ monitor = 1 })",
+            ),
+            (
+                ScrollWorkspace(3),
+                "dispatch workspace +1",
+                r#"dispatch hl.dsp.focus({ workspace = "+1" })"#,
+            ),
+            (
+                ScrollWorkspace(-3),
+                "dispatch workspace -1",
+                r#"dispatch hl.dsp.focus({ workspace = "-1" })"#,
+            ),
+            (
+                NextKeyboardLayout,
+                "switchxkblayout all next",
+                "switchxkblayout all next",
+            ),
+            (
+                FocusWindow("0x5f".into()),
+                "dispatch focuswindow address:0x5f",
+                r#"dispatch hl.dsp.focus({ window = "address:0x5f" })"#,
+            ),
+            (
+                CloseWindow("0x5f".into()),
+                "dispatch closewindow address:0x5f",
+                r#"dispatch hl.dsp.window.close({ window = "address:0x5f" })"#,
+            ),
+        ];
+        for (command, hyprlang, lua) in cases {
+            assert_eq!(command_request(&command, false), hyprlang);
+            assert_eq!(command_request(&command, true), lua);
+        }
+    }
+
+    #[test]
+    fn a_name_cannot_leave_its_lua_string() {
+        let name = "a\"b\\\nc";
+        assert_eq!(
+            command_request(
+                &CompositorCommand::ToggleSpecialWorkspace(name.into()),
+                true
+            ),
+            r#"dispatch hl.dsp.workspace.toggle_special("a\"b\\\nc")"#
+        );
     }
 
     fn keyboards(all: &[(&str, &str, bool)]) -> Vec<Keyboard> {

@@ -211,8 +211,6 @@ pub enum CompositorCommand {
     FocusWindow(String),
     /// Ask a window to close, by its `Window.id`.
     CloseWindow(String),
-    /// Custom dispatcher command (dispatcher name, arguments).
-    Custom(String, String),
 }
 
 #[cfg(test)]

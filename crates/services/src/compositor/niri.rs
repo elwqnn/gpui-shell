@@ -75,15 +75,6 @@ pub fn execute_command(cmd: CompositorCommand) -> Result<()> {
                 .map_err(|_| anyhow!("Invalid window id '{}' for Niri backend", id))?;
             Action::CloseWindow { id: Some(id) }
         }
-        CompositorCommand::Custom(action, args) => {
-            if action == "spawn" {
-                Action::Spawn {
-                    command: vec![args],
-                }
-            } else {
-                anyhow::bail!("Unknown custom dispatch: {}", action);
-            }
-        }
     };
 
     send_action(action)
