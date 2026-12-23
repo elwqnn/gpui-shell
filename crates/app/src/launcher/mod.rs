@@ -756,6 +756,7 @@ impl Launcher {
     }
 
     fn cancel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.confirmation.reset();
         if self.menu.take().is_some() {
             cx.notify();
         } else if !self.input.read(cx).value().is_empty() {
@@ -1605,6 +1606,14 @@ mod tests {
         assert_eq!(state(cx), ("Reboot".to_string(), 1));
         enter(cx);
         assert_eq!(state(cx), ("Confirm".to_string(), 1));
+
+        cx.update(|window, cx| {
+            launcher.update(cx, |this, cx| {
+                this.toggle_menu(cx);
+                this.cancel(window, cx);
+            });
+        });
+        assert_eq!(state(cx), ("Reboot".to_string(), 1));
     }
 
     #[test]
