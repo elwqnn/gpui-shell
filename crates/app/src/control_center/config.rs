@@ -26,8 +26,19 @@ impl Default for PowerActionsConfig {
 }
 
 /// Control Center configuration.
-#[derive(Default, Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ControlCenterConfig {
+    /// Colour temperature of the night light, in kelvin.
+    pub night_light_temperature: u16,
     pub power_actions: PowerActionsConfig,
+}
+
+impl Default for ControlCenterConfig {
+    fn default() -> Self {
+        Self {
+            night_light_temperature: 4500,
+            power_actions: PowerActionsConfig::default(),
+        }
+    }
 }

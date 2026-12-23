@@ -18,9 +18,10 @@ pub fn button(
 }
 
 /// The lines gpui counts for one wheel notch, and the touchpad distance that
-/// does the same. Input units, not layout.
+/// does the same: 30 units of the compositor, which gpui multiplies by 3 on
+/// Wayland. Input units, not layout.
 const NOTCH_LINES: f32 = 3.;
-const NOTCH_DISTANCE: Pixels = px(30.);
+const NOTCH_DISTANCE: Pixels = px(90.);
 
 /// Adds scroll events up to whole notches: a touchpad and a high-resolution
 /// wheel send parts of one.

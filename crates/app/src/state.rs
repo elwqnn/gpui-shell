@@ -178,6 +178,7 @@ services! {
     wallpaper: WallpaperSubscriber = "wallpaper",
     brightness: BrightnessSubscriber = "brightness",
     clipboard: ClipboardSubscriber = "clipboard",
+    session: SessionSubscriber = "session",
 }
 
 /// Watch a signal and apply distinct consecutive updates to component state.

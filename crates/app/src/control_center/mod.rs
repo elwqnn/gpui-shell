@@ -17,7 +17,8 @@ use std::rc::Rc;
 
 use gpui::{App, Context, Entity, FocusHandle, Focusable, ScrollHandle, Window, div, prelude::*};
 use services::{
-    AudioData, BluetoothData, BrightnessData, ChargeLimit, NetworkData, UPowerCommand, UPowerData,
+    AudioData, BluetoothData, BrightnessData, ChargeLimit, NetworkData, SessionData, UPowerCommand,
+    UPowerData,
 };
 use ui::Color;
 use ui::patterns::PanelFrame;
@@ -41,6 +42,7 @@ pub struct ControlCenter {
     bluetooth: Watched<BluetoothData>,
     brightness: Watched<BrightnessData>,
     network: Watched<NetworkData>,
+    session: Watched<SessionData>,
     upower: Watched<UPowerData>,
     expanded: ExpandedSection,
     focus_handle: FocusHandle,
@@ -83,6 +85,7 @@ impl ControlCenter {
             bluetooth: Watched::new(cx, AppState::bluetooth, |this| &mut this.bluetooth),
             brightness: Watched::new(cx, AppState::brightness, |this| &mut this.brightness),
             network: Watched::new(cx, AppState::network, |this| &mut this.network),
+            session: Watched::new(cx, AppState::session, |this| &mut this.session),
             upower: Watched::new(cx, AppState::upower, |this| &mut this.upower),
             expanded: ExpandedSection::None,
             focus_handle: cx.focus_handle(),
@@ -167,15 +170,7 @@ impl Render for ControlCenter {
                         &self.brightness,
                         cx,
                     ))
-                    .child(quick_toggles::tiles(
-                        expanded,
-                        toggle,
-                        &self.network,
-                        &self.bluetooth,
-                        &self.audio,
-                        (&self.wifi_switch, &self.bluetooth_switch),
-                        cx,
-                    ))
+                    .child(quick_toggles::tiles(self, toggle, cx))
                     .children(section),
             )
     }

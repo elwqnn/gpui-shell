@@ -26,6 +26,7 @@ mod percent;
 pub mod privacy;
 pub mod process;
 pub mod recent;
+pub mod session;
 pub mod status;
 pub mod sysinfo;
 pub mod themes;
@@ -63,6 +64,7 @@ pub use notification::{
 pub use percent::Percent;
 pub use privacy::{ApplicationNode, Media, PrivacyData, PrivacySubscriber};
 pub use recent::Recent;
+pub use session::{SessionCommand, SessionData, SessionSubscriber, SessionSwitch};
 pub use status::ServiceStatus;
 pub use sysinfo::{DiskInfo, NetworkInfo, Sample as SysInfoSample, SysInfoData, SysInfoSubscriber};
 pub use themes::{

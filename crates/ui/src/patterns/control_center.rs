@@ -269,6 +269,8 @@ pub struct Toggles {
     pub bluetooth: Tile,
     pub mic: Tile,
     pub vpn: Option<Tile>,
+    pub night_light: Tile,
+    pub keep_awake: Tile,
 }
 
 pub fn toggles(toggles: Toggles) -> Div {
@@ -289,6 +291,8 @@ pub fn toggles(toggles: Toggles) -> Div {
         bluetooth,
         mic,
         vpn,
+        night_light,
+        keep_awake,
     } = toggles;
     let wifi_icon = if wifi.on {
         IconName::Wifi
@@ -311,6 +315,18 @@ pub fn toggles(toggles: Toggles) -> Div {
             Some(tile("bt-toggle", bluetooth_icon, "Bluetooth", bluetooth)),
             Some(tile("mic-toggle", mic_icon, "Mic", mic)),
             vpn.map(|vpn| tile("vpn-toggle", IconName::Shield, "VPN", vpn)),
+            Some(tile(
+                "night-light-toggle",
+                IconName::SunDim,
+                "Night light",
+                night_light,
+            )),
+            Some(tile(
+                "keep-awake-toggle",
+                IconName::Eye,
+                "Keep awake",
+                keep_awake,
+            )),
         ]
         .into_iter()
         .flatten(),
