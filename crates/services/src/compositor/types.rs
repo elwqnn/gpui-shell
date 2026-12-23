@@ -57,6 +57,9 @@ pub struct Window {
     pub workspace_id: i32,
     /// Whether this window currently has focus.
     pub is_focused: bool,
+    /// Place in the focus history, 0 for the last focused window. `None` for
+    /// one that never had focus, or when the compositor does not tell.
+    pub focus_order: Option<u32>,
     /// Whether this window is minimized (always `false` on backends with
     /// no minimize concept, e.g. Niri).
     pub is_minimized: bool,
@@ -208,8 +211,6 @@ pub enum CompositorCommand {
     FocusWindow(String),
     /// Ask a window to close, by its `Window.id`.
     CloseWindow(String),
-    /// Custom dispatcher command (dispatcher name, arguments).
-    Custom(String, String),
 }
 
 #[cfg(test)]

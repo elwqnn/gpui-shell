@@ -2,17 +2,22 @@
 //!
 //! This module provides a configurable shell bar for any screen edge.
 
+use std::time::Duration;
+
 use futures::StreamExt;
 use futures_signals::map_ref;
-use futures_signals::signal::SignalExt;
-use gpui::{AnyElement, App, Context, DisplayId, Pixels, Size, Task, Window, prelude::*, px};
+use futures_signals::signal::{Mutable, SignalExt};
+use gpui::{
+    AnyElement, App, Context, DisplayChanges, DisplayEvent, DisplayId, Pixels, Size, Task, Window,
+    prelude::*, px,
+};
 use ui::ActiveTheme;
 use ui::patterns::bar::parts;
 
 use super::config::{BarItem, BarStyle};
 use super::modules::{self, BarCtx, Widget};
 use crate::config::{ActiveConfig, ConfigSignals};
-use crate::state::watch;
+use crate::state::{AppState, watch};
 use crate::windows::{Placement, ShellWindows, SurfaceKind, edge_anchor};
 use ui::patterns::BarEdge;
 
@@ -155,17 +160,20 @@ fn placement(display_id: Option<DisplayId>, cx: &App) -> Placement {
 /// zones, margins and outputs. Each window applies the rest in place.
 #[derive(PartialEq)]
 struct EdgeLayout {
+    /// How many times the outputs changed.
+    outputs: u32,
     frame: crate::frame::Layout,
     bar: (BarEdge, f32, f32, Option<f32>),
     dock: crate::dock::Layout,
 }
 
 impl EdgeLayout {
-    fn new(config: &crate::config::Config) -> Self {
+    fn new(config: &crate::config::Config, outputs: u32) -> Self {
         let bar = &config.bar;
         let spec = bar.spec();
         let gap = (bar.style == BarStyle::Floating).then(|| spec.floating_gap());
         Self {
+            outputs,
             frame: crate::frame::Layout::new(config),
             bar: (bar.position, spec.size(), spec.depth(), gap),
             dock: crate::dock::Layout::new(&config.dock),
@@ -173,43 +181,91 @@ impl EdgeLayout {
     }
 }
 
-/// Open the frame, bar and dock, and reopen them when their layout changes.
+/// Outputs change in bursts, and the compositor reports its monitors a little later.
+const DISPLAY_SETTLE: Duration = Duration::from_millis(300);
+
+/// Count the settled changes of the outputs, each once the compositor state
+/// holds the new monitors: the edge windows open at their size.
+fn output_changes(cx: &mut App) -> Mutable<u32> {
+    let outputs = Mutable::new(0);
+    let counter = outputs.clone();
+    let mut settling = None;
+    cx.observe_displays(move |event, cx| {
+        if matches!(event, DisplayEvent::Changed { changes, .. } if !changes.contains(DisplayChanges::BOUNDS))
+        {
+            return;
+        }
+        let compositor = AppState::compositor(cx).clone();
+        let counter = counter.clone();
+        // Dropping the last task cancels it.
+        drop(settling.replace(cx.spawn(async move |cx| {
+            cx.background_executor().timer(DISPLAY_SETTLE).await;
+            let refreshed = cx.background_spawn(async move { compositor.refresh() });
+            if let Err(err) = refreshed.await {
+                tracing::warn!("Failed to refresh the monitors: {err:#}");
+            }
+            counter.replace_with(|count| *count + 1);
+        })));
+    })
+    .detach();
+    outputs
+}
+
+/// Open the frame, bar and dock, and reopen them when their layout or the
+/// outputs change.
 pub fn init(cx: &mut App) {
+    let outputs = output_changes(cx);
     let signals = ConfigSignals::global(cx);
     let changes = map_ref! {
+        let outputs = outputs.signal(),
         let _bar = signals.bar.signal_cloned(),
         let _dock = signals.dock.signal_cloned(),
         let _frame = signals.frame.signal_cloned(),
-        let _panels = signals.panels.signal_cloned() => ()
+        let _panels = signals.panels.signal_cloned() => *outputs
     }
     .to_stream();
 
     cx.spawn(async move |cx| {
         // Small delay to allow Wayland to enumerate displays
         cx.background_executor()
-            .timer(std::time::Duration::from_millis(100))
+            .timer(Duration::from_millis(100))
             .await;
 
         tracing::info!("Opening the edge windows");
-        let (opening, mut current) =
-            cx.update(|cx| (open_frame_and_bar(cx), EdgeLayout::new(cx.config())));
+        let (opening, mut current) = cx.update(|cx| {
+            let layout = EdgeLayout::new(cx.config(), outputs.get());
+            (open_frame_and_bar(cx), layout)
+        });
         opening.await;
         // The dock opens whether the bar did or not.
         cx.update(crate::dock::reload);
 
-        let mut changes = Box::pin(changes.skip(1));
-        while changes.next().await.is_some() {
-            cx.update(|cx| {
-                let next = EdgeLayout::new(cx.config());
-                if next.frame != current.frame || next.bar != current.bar {
-                    tracing::info!("Bar layout changed; reopening the edge windows");
-                    reload(cx);
-                } else if next.dock != current.dock {
+        let mut changes = Box::pin(changes);
+        while let Some(outputs) = changes.next().await {
+            let reloading = cx.update(|cx| {
+                let next = EdgeLayout::new(cx.config(), outputs);
+                let previous = std::mem::replace(&mut current, next);
+                if cx.displays().is_empty() {
+                    return None;
+                }
+                if current.outputs != previous.outputs
+                    || current.frame != previous.frame
+                    || current.bar != previous.bar
+                {
+                    tracing::info!("Bar layout or outputs changed; reopening the edge windows");
+                    return Some(reload(cx));
+                }
+                if current.dock != previous.dock {
                     tracing::info!("Dock layout changed; reopening dock windows");
                     crate::dock::reload(cx);
                 }
-                current = next;
+                None
             });
+            // One at a time: a window still opening is not there to be closed.
+            if let Some(reloading) = reloading {
+                reloading.await;
+                cx.update(crate::notification::popup::reopen);
+            }
         }
     })
     .detach();
@@ -219,14 +275,13 @@ pub fn init(cx: &mut App) {
 /// exclusive zones in creation order (niri) or by layer (Hyprland), so the
 /// frame's strips go first, then the bar, then the dock: each is laid out
 /// inside what came before it.
-pub fn reload(cx: &mut App) {
+pub fn reload(cx: &mut App) -> Task<()> {
     let opening = open_frame_and_bar(cx);
     cx.spawn(async move |cx| {
         if opening.await {
             cx.update(crate::dock::reload);
         }
     })
-    .detach();
 }
 
 /// Whether a bar opened.

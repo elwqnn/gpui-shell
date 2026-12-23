@@ -5,8 +5,8 @@
 1 crates/app/src/bar/modules/mpris/panel.rs
 # the lines and the touchpad distance of a wheel notch, input units not layout
 2 crates/app/src/bar/modules/style.rs
-# the 1 px minimum layer-shell length and the startup retry timer
-2 crates/app/src/bar/view.rs
+# the 1 px minimum layer-shell length, the startup retry and the display settle timers
+3 crates/app/src/bar/view.rs
 # how long a power action waits for its second press, behaviour not motion
 1 crates/app/src/control_center/power.rs
 # how long a radio switches before its tile says so, behaviour not motion
@@ -17,6 +17,10 @@
 1 crates/app/src/frame.rs
 # socket timeouts and poll interval, not design
 3 crates/app/src/ipc/service.rs
+# the time an action waits for its confirmation, not motion
+1 crates/app/src/launcher/action.rs
+# the wait for the compositor to unmap the launcher, not motion
+1 crates/app/src/launcher/mod.rs
 # the wait until the compositor has faded the launcher out, not motion
 1 crates/app/src/launcher/modules/capture/mod.rs
 # one day, for the "yesterday" label

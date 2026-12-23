@@ -58,6 +58,7 @@ pub struct ListItem {
     sublabel: Option<SharedString>,
     disabled: bool,
     selected: bool,
+    instant: bool,
     spacing: ListItemSpacing,
     indent_level: usize,
     indent_step_size: Pixels,
@@ -85,6 +86,7 @@ impl ListItem {
             sublabel: None,
             disabled: false,
             selected: false,
+            instant: false,
             spacing: ListItemSpacing::default(),
             indent_level: 0,
             indent_step_size: Spacing::Large.pixels(),
@@ -152,6 +154,13 @@ impl ListItem {
     /// shifts right with the indent instead of spanning the full width.
     pub fn inset(mut self, inset: bool) -> Self {
         self.inset = inset;
+        self
+    }
+
+    /// Show the selection at once: for a selection that the keyboard moves,
+    /// not for a state such as "connected".
+    pub fn instant(mut self) -> Self {
+        self.instant = true;
         self
     }
 
@@ -352,6 +361,7 @@ impl RenderOnce for ListItem {
             });
         let inner = RowLook {
             selected: self.selected,
+            instant: self.instant,
             fill,
             interactive,
             on_hover: self.on_hover,
@@ -368,16 +378,18 @@ impl RenderOnce for ListItem {
 
 /// The one selected and hover look of a row ([`ListItem`], [`MenuRow`](super::menu::MenuRow),
 /// [`TreeViewItem`](super::tree_view_item::TreeViewItem)): `fill` eases in with
-/// selection, `element_hover` on hover unless the row is inert.
+/// selection, or shows at once if `instant`, and `element_hover` eases in on
+/// hover unless the row is inert.
 pub(crate) struct RowLook {
     pub selected: bool,
+    pub instant: bool,
     pub fill: Hsla,
     pub interactive: bool,
     pub on_hover: Option<HoverHandler>,
 }
 
 impl RowLook {
-    pub fn apply(self, row: Stateful<Div>, window: &mut Window, cx: &mut App) -> impl IntoElement {
+    pub fn apply(self, row: Stateful<Div>, window: &mut Window, cx: &mut App) -> AnyElement {
         self.apply_with(row, window, cx, |this, _| this)
     }
 
@@ -388,27 +400,30 @@ impl RowLook {
         window: &mut Window,
         cx: &mut App,
         decorate: impl FnOnce(Stateful<Div>, f32) -> Stateful<Div> + 'static,
-    ) -> impl IntoElement {
+    ) -> AnyElement {
         let hover_fill = cx.theme().colors().element_hover;
         let Self {
             selected,
+            instant,
             fill,
             interactive,
             on_hover,
         } = self;
-        motion::hover_toggle_with(
-            row,
-            on_hover,
-            selected,
-            window,
-            cx,
-            move |this, hovered, on| {
-                let on = on.clamp(0., 1.);
-                let rest = motion::mix(gpui::transparent_black(), fill, on);
-                let hover = if interactive { hover_fill } else { rest };
-                decorate(this.bg(motion::mix(rest, hover, hovered)), on)
-            },
-        )
+        let look = move |this: Stateful<Div>, hovered: f32, on: f32| {
+            let on = on.clamp(0., 1.);
+            let rest = motion::mix(gpui::transparent_black(), fill, on);
+            let hover = if interactive { hover_fill } else { rest };
+            decorate(this.bg(motion::mix(rest, hover, hovered)), on)
+        };
+        if instant {
+            let on = f32::from(u8::from(selected));
+            motion::hover_with(row, on_hover, window, cx, move |this, hovered| {
+                look(this, hovered, on)
+            })
+            .into_any_element()
+        } else {
+            motion::hover_toggle_with(row, on_hover, selected, window, cx, look).into_any_element()
+        }
     }
 }
 

@@ -150,7 +150,7 @@ pub fn empty(_: &mut Window, cx: &mut App) -> AnyView {
 
 struct PopupState {
     hovered: bool,
-    popups: fn() -> Vec<(NotificationItem, Option<f32>)>,
+    popups: fn() -> Vec<NotificationItem>,
 }
 
 impl Render for PopupState {
@@ -164,10 +164,9 @@ impl Render for PopupState {
             .h_full()
             .when(compact, |window| window.max_h(popup_rest_height()))
             .child(popup_stack(
-                popups.into_iter().map(|(item, expiry)| NotificationPopup {
+                popups.into_iter().map(|item| NotificationPopup {
                     item,
                     compact,
-                    expiry,
                     leaving: false,
                 }),
                 peeks,
@@ -176,28 +175,18 @@ impl Render for PopupState {
     }
 }
 
-fn popups(
-    hovered: bool,
-    popups: fn() -> Vec<(NotificationItem, Option<f32>)>,
-    cx: &mut App,
-) -> AnyView {
+fn popups(hovered: bool, popups: fn() -> Vec<NotificationItem>, cx: &mut App) -> AnyView {
     cx.new(|_| PopupState { hovered, popups }).into()
 }
 
 pub fn at_rest(_: &mut Window, cx: &mut App) -> AnyView {
-    popups(false, || vec![(signal("14:31"), Some(0.7))], cx)
+    popups(false, || vec![signal("14:31")], cx)
 }
 
 pub fn hovered(_: &mut Window, cx: &mut App) -> AnyView {
     popups(
         true,
-        || {
-            vec![
-                (signal("14:31"), Some(0.62)),
-                (spotify("14:31"), Some(0.45)),
-                (thunderbird("14:30"), Some(0.2)),
-            ]
-        },
+        || vec![signal("14:31"), spotify("14:31"), thunderbird("14:30")],
         cx,
     )
 }
@@ -206,13 +195,10 @@ pub fn critical(_: &mut Window, cx: &mut App) -> AnyView {
     popups(
         false,
         || {
-            vec![(
-                NotificationItem {
-                    level: Level::Error,
-                    ..signal("14:31")
-                },
-                None,
-            )]
+            vec![NotificationItem {
+                level: Level::Error,
+                ..signal("14:31")
+            }]
         },
         cx,
     )
@@ -228,7 +214,6 @@ impl Render for Toasts {
                 ..item(id, "System", None, "now", summary, body)
             },
             compact: true,
-            expiry: Some(0.7),
             leaving: false,
         };
         div().w(popup_window_width()).child(popup_stack(
@@ -248,7 +233,6 @@ impl Render for Toasts {
                 NotificationPopup {
                     item: signal("14:31"),
                     compact: true,
-                    expiry: Some(0.7),
                     leaving: false,
                 },
             ],

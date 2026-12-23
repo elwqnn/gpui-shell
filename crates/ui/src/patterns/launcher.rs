@@ -408,6 +408,7 @@ impl RenderOnce for IndexRow {
                 .render((self.id.clone(), "meter").into(), self.selected)
         });
         let mut row = ListItem::new(self.id)
+            .instant()
             .toggle_state(self.selected)
             .children([title.into_any_element()])
             .children(detail.map(IntoElement::into_any_element));
@@ -527,9 +528,12 @@ impl RenderOnce for ThumbCell {
             .overflow_hidden()
             .border(ring_width)
             .child(picture);
-        motion::hover_toggle(cell, selected, window, cx, move |cell, hovered, on| {
-            let rest = mix(colors.border, colors.accent, on);
-            let ring = mix(rest, mix(colors.border_focused, colors.accent, on), hovered);
+        motion::hover(cell, window, cx, move |cell, hovered| {
+            let ring = if selected {
+                colors.accent
+            } else {
+                mix(colors.border, colors.border_focused, hovered)
+            };
             cell.child(thumb.border_color(ring)).child(caption)
         })
     }

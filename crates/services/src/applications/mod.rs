@@ -31,6 +31,9 @@ pub struct Application {
     /// reliably match a running window's app_id/class back to this entry.
     pub startup_wm_class: Option<String>,
     pub categories: Vec<String>,
+    /// Searched but not shown: `Keywords`, and the `Comment` or `GenericName`
+    /// that `description` leaves out.
+    pub keywords: Vec<String>,
 }
 
 /// The desktop file id (`firefox.desktop`) of a desktop file path or an id.
@@ -230,6 +233,14 @@ fn get_application_dirs() -> Vec<PathBuf> {
     dirs
 }
 
+/// The entries of a `;` separated value.
+fn list(value: &str) -> impl Iterator<Item = String> {
+    value
+        .split(';')
+        .filter(|entry| !entry.is_empty())
+        .map(str::to_string)
+}
+
 /// Parse a desktop file and extract application information.
 fn parse_desktop_file(path: &PathBuf) -> Option<Application> {
     let content = fs::read_to_string(path).ok()?;
@@ -240,6 +251,7 @@ fn parse_desktop_file(path: &PathBuf) -> Option<Application> {
     let mut description = None;
     let mut startup_wm_class = None;
     let mut categories = Vec::new();
+    let mut keywords = Vec::new();
     let mut no_display = false;
     let mut hidden = false;
     let mut in_desktop_entry = false;
@@ -266,14 +278,10 @@ fn parse_desktop_file(path: &PathBuf) -> Option<Application> {
                 "Icon" => icon = Some(value.to_string()),
                 "Comment" if description.is_none() => description = Some(value.to_string()),
                 "GenericName" if description.is_none() => description = Some(value.to_string()),
+                "Comment" | "GenericName" => keywords.push(value.to_string()),
+                "Keywords" => keywords.extend(list(value)),
                 "StartupWMClass" => startup_wm_class = Some(value.to_string()),
-                "Categories" => {
-                    categories = value
-                        .split(';')
-                        .filter(|category| !category.is_empty())
-                        .map(str::to_string)
-                        .collect();
-                }
+                "Categories" => categories = list(value).collect(),
                 "NoDisplay" => no_display = value == "true",
                 "Hidden" => hidden = value == "true",
                 _ => {}
@@ -300,6 +308,7 @@ fn parse_desktop_file(path: &PathBuf) -> Option<Application> {
         desktop_file: path.clone(),
         startup_wm_class,
         categories,
+        keywords,
     })
 }
 
@@ -355,6 +364,7 @@ mod tests {
             desktop_file: PathBuf::from(format!("/usr/share/applications/{name}.desktop")),
             startup_wm_class: startup_wm_class.map(str::to_string),
             categories: Vec::new(),
+            keywords: Vec::new(),
         }
     }
 
@@ -444,19 +454,24 @@ mod tests {
     }
 
     #[test]
-    fn parses_startup_wm_class_from_desktop_file() {
+    fn parses_the_searched_keys_of_a_desktop_file() {
         let dir = std::env::temp_dir().join(format!("gpuishell-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("test-app.desktop");
         std::fs::write(
             &path,
-            "[Desktop Entry]\nName=Test App\nExec=test-app\nStartupWMClass=test-app-wm\nCategories=System;TerminalEmulator;\n",
+            "[Desktop Entry]\nName=Test App\nExec=test-app\nStartupWMClass=test-app-wm\nCategories=System;TerminalEmulator;\nGenericName=Text Editor\nComment=A code editor\nKeywords=files;file management;\n",
         )
         .unwrap();
 
         let parsed = parse_desktop_file(&path).unwrap();
         assert_eq!(parsed.startup_wm_class.as_deref(), Some("test-app-wm"));
         assert_eq!(parsed.categories, ["System", "TerminalEmulator"]);
+        assert_eq!(parsed.description.as_deref(), Some("Text Editor"));
+        assert_eq!(
+            parsed.keywords,
+            ["A code editor", "files", "file management"]
+        );
 
         std::fs::remove_dir_all(&dir).unwrap();
     }

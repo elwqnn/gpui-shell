@@ -1,11 +1,12 @@
 mod config;
 pub use config::WallpaperConfig;
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use gpui::{App, AppContext, Context, Global, SharedString};
-use services::{Latest, WallpaperCommand, WallpaperData};
+use services::{Latest, ManagedService, ServiceStatus, WallpaperCommand, WallpaperData};
 use ui::{ActiveTheme, Base16Palette, IconName, Level, WallpaperPalettes};
 
 use crate::config::ActiveConfig;
@@ -16,10 +17,13 @@ use crate::launcher::content::{
 use crate::launcher::modules::config::schema::Field;
 use crate::launcher::modules::theme::apply_palette;
 use crate::launcher::page::{Descriptor, LauncherPage, Module, Page};
-use crate::state::{AppState, Watched};
+use crate::state::{AppState, Watched, watch};
 use crate::status::Status;
 
 const IMAGE_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "gif", "bmp", "webp"];
+
+/// Levels of folders searched below the wallpaper folder.
+const SCAN_DEPTH: usize = 4;
 
 impl Module for WallpaperModule {
     const DESCRIPTOR: Descriptor = Descriptor {
@@ -91,6 +95,7 @@ pub struct WallpaperModule {
     directory: PathBuf,
     entries: Vec<WallpaperEntry>,
     wallpaper: Watched<WallpaperData>,
+    status: ServiceStatus,
     scanning: bool,
     matugen: bool,
     matugen_scheme: String,
@@ -111,6 +116,13 @@ impl WallpaperModule {
             },
         );
 
+        let service = AppState::wallpaper(cx);
+        let (status, status_signal) = (service.status(), service.status_signal());
+        watch(cx, status_signal, |this, status, cx| {
+            this.status = status;
+            cx.notify();
+        });
+
         cx.default_global::<GeneratedTheme>();
         cx.observe_global::<GeneratedTheme>(|_, cx| cx.notify())
             .detach();
@@ -119,10 +131,37 @@ impl WallpaperModule {
             directory,
             entries: Vec::new(),
             wallpaper: Watched::new(cx, AppState::wallpaper, |this| &mut this.wallpaper),
+            status,
             scanning: true,
             matugen: config.matugen,
             matugen_scheme: config.matugen_scheme.clone(),
         }
+    }
+
+    /// Why no wallpaper can be set, if so.
+    fn problem(&self) -> Option<SharedString> {
+        match &self.status {
+            ServiceStatus::Error(message) => Some(
+                message
+                    .clone()
+                    .map_or_else(|| "The wallpaper service failed".into(), SharedString::from),
+            ),
+            ServiceStatus::Stopped | ServiceStatus::Unavailable => {
+                Some("The wallpaper service is off".into())
+            }
+            ServiceStatus::Active | ServiceStatus::Initializing => None,
+        }
+    }
+
+    /// The folders between the wallpaper folder and the image.
+    fn subfolder(&self, entry: &WallpaperEntry) -> String {
+        entry
+            .path
+            .strip_prefix(&self.directory)
+            .ok()
+            .and_then(Path::parent)
+            .map(|folder| folder.to_string_lossy().to_string())
+            .unwrap_or_default()
     }
 
     fn generation(&self, cx: &App) -> SharedString {
@@ -197,10 +236,10 @@ impl WallpaperModule {
         let file_name = file_name(&entry.path);
         let mut inspector = Inspector::new(file_name)
             .hero(Hero::Image(lead))
-            .subtitle(if current {
-                format!("Set on {screens}")
-            } else {
-                "Not set".to_string()
+            .subtitle(match (current, self.problem()) {
+                (true, _) => format!("Set on {screens}").into(),
+                (false, Some(problem)) => problem,
+                (false, None) => "Not set".into(),
             })
             .fact(
                 "Size",
@@ -210,9 +249,11 @@ impl WallpaperModule {
             )
             .fact("Format", entry.extension.clone())
             .fact("Theme", self.generation(cx))
-            .fact("Folder", tilde(&self.directory));
+            .fact("Folder", entry.path.parent().map(tilde).unwrap_or_default());
         if current {
             inspector = inspector.tag("current", Level::Accent);
+        } else if self.problem().is_some() {
+            inspector = inspector.tag(self.status.label(), self.status.level());
         }
         // Set, then the theme, then the viewer, as the design reads.
         inspector.related(action_rows_in(actions, [0, 2, 1]))
@@ -298,7 +339,7 @@ impl LauncherPage for WallpaperModule {
                 entry.path.to_string_lossy().to_string(),
                 file_name(&entry.path),
             )
-            .keywords(entry.extension.clone())
+            .keywords(format!("{} {}", entry.extension, self.subfolder(entry)))
             .icon(lead.clone())
             .meta(Meta::chosen(current, "current"))
             .inspect({
@@ -336,33 +377,84 @@ fn tilde(path: &Path) -> String {
     }
 }
 
+/// Every image in `dir` and in its folders, by name.
 fn scan_wallpapers(dir: &Path) -> Vec<WallpaperEntry> {
-    let Ok(read_dir) = std::fs::read_dir(dir) else {
-        tracing::warn!("Could not read wallpaper directory: {}", dir.display());
-        return Vec::new();
-    };
-
-    let mut entries: Vec<WallpaperEntry> = read_dir
-        .filter_map(|entry| entry.ok())
-        .filter_map(|entry| {
-            let path = entry.path();
-            let extension = path.extension()?.to_str()?.to_lowercase();
-            if !path.is_file() || !IMAGE_EXTENSIONS.contains(&extension.as_str()) {
-                return None;
-            }
-            let name = path.file_stem()?.to_str()?.to_string();
-            let mtime = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
-            let dimensions = image::image_dimensions(&path).ok();
-            Some(WallpaperEntry {
-                path,
-                name,
-                extension: extension.to_uppercase(),
-                mtime,
-                dimensions,
-            })
-        })
-        .collect();
-
+    let mut entries = Vec::new();
+    scan_folder(dir, SCAN_DEPTH, &mut HashSet::new(), &mut entries);
     entries.sort_by_cached_key(|entry| entry.name.to_lowercase());
     entries
+}
+
+/// `visited` holds the real path of each folder: a symlink can lead to one twice.
+fn scan_folder(
+    dir: &Path,
+    depth: usize,
+    visited: &mut HashSet<PathBuf>,
+    entries: &mut Vec<WallpaperEntry>,
+) {
+    if let Ok(real) = dir.canonicalize()
+        && !visited.insert(real)
+    {
+        return;
+    }
+    let Ok(read_dir) = std::fs::read_dir(dir) else {
+        tracing::warn!("Could not read wallpaper directory: {}", dir.display());
+        return;
+    };
+    for path in read_dir.flatten().map(|entry| entry.path()) {
+        if !path.is_dir() {
+            entries.extend(wallpaper_entry(path));
+        } else if depth > 0 && !file_name(&path).starts_with('.') {
+            scan_folder(&path, depth - 1, visited, entries);
+        }
+    }
+}
+
+fn wallpaper_entry(path: PathBuf) -> Option<WallpaperEntry> {
+    let extension = path.extension()?.to_str()?.to_lowercase();
+    if !path.is_file() || !IMAGE_EXTENSIONS.contains(&extension.as_str()) {
+        return None;
+    }
+    let name = path.file_stem()?.to_str()?.to_string();
+    let mtime = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
+    let dimensions = image::image_dimensions(&path).ok();
+    Some(WallpaperEntry {
+        path,
+        name,
+        extension: extension.to_uppercase(),
+        mtime,
+        dimensions,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_scan_finds_nested_images_down_to_its_depth() {
+        let root = std::env::temp_dir().join(format!("gpuishell-walls-{}", std::process::id()));
+        let deepest = (0..SCAN_DEPTH).fold(root.clone(), |dir, n| dir.join(n.to_string()));
+        let too_deep = deepest.join("deeper");
+        let hidden = root.join(".git");
+        for (dir, file) in [
+            (&root, "b.png"),
+            (&root, "notes.txt"),
+            (&deepest, "A.JPG"),
+            (&too_deep, "c.png"),
+            (&hidden, "d.png"),
+        ] {
+            std::fs::create_dir_all(dir).unwrap();
+            std::fs::write(dir.join(file), []).unwrap();
+        }
+        std::os::unix::fs::symlink(&root, root.join("loop")).unwrap();
+
+        let found: Vec<_> = scan_wallpapers(&root)
+            .into_iter()
+            .map(|entry| entry.path)
+            .collect();
+
+        std::fs::remove_dir_all(&root).unwrap();
+        assert_eq!(found, [deepest.join("A.JPG"), root.join("b.png")]);
+    }
 }

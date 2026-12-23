@@ -760,6 +760,7 @@ mod tests {
             desktop_file: PathBuf::from(format!("/usr/share/applications/{desktop_file}")),
             startup_wm_class: None,
             categories: Vec::new(),
+            keywords: Vec::new(),
         }
     }
 

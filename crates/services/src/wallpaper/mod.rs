@@ -108,12 +108,15 @@ impl ManagedService for WallpaperSubscriber {
 
 /// Start the awww daemon if it's not already running.
 fn start_daemon(token: &RunToken) -> anyhow::Result<()> {
-    let running = crate::process::output("awww", &["query"]).is_ok_and(|o| o.status.success());
-    if running {
-        debug!("awww daemon already running");
-    } else {
-        debug!("Starting awww daemon");
-        crate::process::spawn("awww-daemon", &[]).context("starting awww-daemon")?;
+    match crate::process::output("awww", &["query"]) {
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            anyhow::bail!("awww is not installed")
+        }
+        Ok(output) if output.status.success() => debug!("awww daemon already running"),
+        _ => {
+            debug!("Starting awww daemon");
+            crate::process::spawn("awww-daemon", &[]).context("starting awww-daemon")?;
+        }
     }
     token.active();
     Ok(())

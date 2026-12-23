@@ -232,8 +232,8 @@ impl LauncherPage for MprisModule {
             .placeholder("Filter players…")
             .unit("player")
             .empty(
-                EmptyView::new("No media players")
-                    .description("Nothing on the session bus speaks MPRIS"),
+                EmptyView::new("Nothing is playing")
+                    .description("Start a song or a video, and its player shows here"),
             )
             .section(
                 Section::new("Players")

@@ -7,7 +7,20 @@ use std::path::{Path, PathBuf};
 
 /// Size subdirectories to search, in priority order.
 const SIZE_DIRS: &[&str] = &[
-    "scalable", "48x48", "64x64", "128x128", "256x256", "32x32", "24x24", "22x22", "16x16",
+    "scalable",
+    "48x48",
+    "64x64",
+    "128x128",
+    "256x256",
+    "96x96",
+    "72x72",
+    "192x192",
+    "512x512",
+    "1024x1024",
+    "32x32",
+    "24x24",
+    "22x22",
+    "16x16",
 ];
 
 /// File extensions to try, in priority order.

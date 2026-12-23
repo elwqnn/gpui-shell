@@ -94,16 +94,19 @@ impl CompositorSubscriber {
         self.backend
     }
 
-    /// Force a full state refresh.
-    ///
-    /// Normally not needed as incremental updates keep state in sync,
-    /// but can be useful if state gets out of sync for some reason.
+    /// Refetch the full state, blocking. Hyprland and Niri send no event with
+    /// the new size of a monitor.
     pub fn refresh(&self) -> Result<()> {
         if self.backend == CompositorBackend::Niri {
             return niri::refresh(&self.data);
         }
-        let state = fetch_full_state(self.backend)?;
-        self.data.update_if_changed(|d| *d = state);
+        let mut state = fetch_full_state(self.backend)?;
+        self.data.update_if_changed(|d| {
+            if self.backend == CompositorBackend::Hyprland {
+                hyprland::keep_unsent(d, &mut state);
+            }
+            *d = state;
+        });
         Ok(())
     }
 }

@@ -107,13 +107,6 @@ pub fn execute_command(cmd: CompositorCommand) -> Result<()> {
             send_command(&format!("dispatch focusid client,{}", id))?;
             "dispatch killclient".to_string()
         }
-        CompositorCommand::Custom(action, args) => {
-            if args.is_empty() {
-                format!("dispatch {}", action)
-            } else {
-                format!("dispatch {},{}", action, args)
-            }
-        }
     };
 
     let reply = send_command(&dispatch)?;
@@ -216,6 +209,7 @@ fn build_windows(clients: &[Value], monitors: &[Monitor]) -> Vec<Window> {
                 monitor,
                 workspace_id: (monitor_index as i32) * 100 + tag_index,
                 is_focused: c["is_focused"].as_bool().unwrap_or(false),
+                focus_order: None,
                 is_minimized: c["is_minimized"].as_bool().unwrap_or(false),
                 is_urgent: false,
                 pid: None,

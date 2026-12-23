@@ -150,7 +150,7 @@ impl LauncherPage for ClipboardModule {
         }
         let owner = cx.entity_id();
         Some(
-            Section::new("Clipboard").items(
+            Section::new("Clipboard").text().items(
                 self.clips
                     .entries
                     .iter()
