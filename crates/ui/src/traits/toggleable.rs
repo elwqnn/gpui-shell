@@ -12,6 +12,16 @@ pub enum ToggleState {
     Selected,
 }
 
+impl From<ToggleState> for gpui::Toggled {
+    fn from(state: ToggleState) -> Self {
+        match state {
+            ToggleState::Unselected => Self::False,
+            ToggleState::Indeterminate => Self::Mixed,
+            ToggleState::Selected => Self::True,
+        }
+    }
+}
+
 impl ToggleState {
     pub fn selected(self) -> bool {
         matches!(self, Self::Selected)

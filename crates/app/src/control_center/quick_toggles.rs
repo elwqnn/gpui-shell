@@ -13,8 +13,8 @@ use ui::patterns::control_center::{Tile, Toggles, toggles};
 use super::ControlCenter;
 use crate::config::ActiveConfig;
 use crate::state::{AppState, Command};
-use crate::status::Status;
 use crate::status::connection::{Bluetooth, Vpn, Wifi};
+use crate::status::{Status, session_switch};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ExpandedSection {
@@ -97,12 +97,8 @@ pub fn bluetooth_wanted(pending: &[BluetoothCommand]) -> Option<bool> {
 }
 
 fn session_tile(switch: &SessionSwitch, on_click: Handler) -> Tile {
-    let status = match &switch.error {
-        Some(error) => error.clone().into(),
-        None => if switch.on { "On" } else { "Off" }.into(),
-    };
     Tile {
-        status,
+        status: session_switch(switch),
         on: switch.on,
         expanded: None,
         on_click: Some(on_click),

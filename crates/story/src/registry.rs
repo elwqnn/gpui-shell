@@ -32,6 +32,7 @@ pub enum StoryCategory {
     Dock,
     #[strum(serialize = "Media panel")]
     MediaPanel,
+    Calendar,
     #[strum(serialize = "Tray menu")]
     TrayMenu,
     #[strum(serialize = "OSD")]
@@ -729,6 +730,16 @@ pub static STORIES: &[StoryEntry] = &[
         name: "Media panel · 03 Empty",
         category: StoryCategory::MediaPanel,
         build: stories::media_states::empty,
+    },
+    StoryEntry {
+        name: "Calendar · 01 Current month",
+        category: StoryCategory::Calendar,
+        build: stories::calendar_states::current_month,
+    },
+    StoryEntry {
+        name: "Calendar · 02 Another month",
+        category: StoryCategory::Calendar,
+        build: stories::calendar_states::another_month,
     },
     StoryEntry {
         name: "Tray menu · 04 Menu",

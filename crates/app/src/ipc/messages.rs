@@ -16,6 +16,7 @@ const TOGGLE_PREFIX: &str = "ipc:toggle:";
 )]
 #[strum(serialize_all = "kebab-case")]
 pub enum Toggle {
+    Calendar,
     ControlCenter,
     NotificationCenter,
     OsdVolume,
@@ -35,6 +36,7 @@ impl Toggle {
 
     pub(crate) fn run(self, cx: &mut App) {
         match self {
+            Self::Calendar => bar::modules::clock::toggle_panel(cx),
             Self::ControlCenter => bar::modules::settings::toggle_panel(cx),
             Self::NotificationCenter => {
                 AppState::notification(cx).dispatch(NotificationCommand::MarkAllRead);

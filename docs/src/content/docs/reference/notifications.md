@@ -35,6 +35,12 @@ in `[notification]` are deprecated. For one release the old key still applies, w
 Only the margins on the anchored sides apply. With the default margins, the
 popups sit 12 px under the bar and their edge lines up with the bar islands.
 
+## Keyboard
+
+The [keys of every panel](/gpui-shell/reference/control-center/#keyboard) work
+in the notification center: `Tab` goes from card to card and to their buttons,
+and `Delete` dismisses the card. The popups never take the keyboard.
+
 ## Icons
 
 `[notification.icons]` takes `bell`, `bell_off`, `close` and `dnd`. Each is a

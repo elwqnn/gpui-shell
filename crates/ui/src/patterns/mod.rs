@@ -8,6 +8,7 @@
 //! Patterns own presentation only - state and keybindings stay in the app.
 
 pub mod bar;
+pub mod calendar;
 pub mod control_center;
 pub mod dock;
 pub mod frame;

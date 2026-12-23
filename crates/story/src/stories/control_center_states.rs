@@ -84,6 +84,7 @@ fn header(fixture: Fixture) -> Header {
 fn level(id: &str, icon: IconName, value: u8, muted: bool, expanded: Option<bool>) -> LevelSlider {
     LevelSlider {
         id: id.to_string().into(),
+        name: id.to_string().into(),
         icon,
         value,
         muted,
@@ -249,6 +250,7 @@ fn password(error: bool, field: Option<Entity<TextField>>, cx: &App) -> Div {
             field: field
                 .map(IntoElement::into_any_element)
                 .unwrap_or_else(|| div().into_any_element()),
+            focused: true,
             error: error.then(|| "Wrong or missing password".into()),
             connecting: false,
             can_submit: true,

@@ -33,7 +33,7 @@ Text with no scope and no prefix searches several modules at the same time. The 
 | Section | Rows | Content |
 | --- | --- | --- |
 | Applications | 5 | Apps, matched on the name, the description and the keywords of the desktop file |
-| Commands | 5 | WiFi, Bluetooth, Mute, Do Not Disturb, the two panels and the power actions |
+| Commands | 5 | WiFi, Bluetooth, Mute, Night Light, Keep Awake, Do Not Disturb, the two panels and the power actions |
 | Calculator | 1 | The answer, when the text is a sum such as `2+3*4`. A date or a phone number (`2024-11-02`, `555-1234`) gives no answer |
 | Settings | 3 | Config keys as `Section › Key`, with the value. Matched on the name and the key |
 | Windows and workspaces | 5 | Open windows, matched on the title and the app, then workspaces |
@@ -226,6 +226,7 @@ Control the system by name, from `;cmd` or from the universal search.
 | Command | Action |
 | --- | --- |
 | WiFi, Bluetooth, Do Not Disturb | Turns it on or off. The launcher stays open and shows the new state |
+| Night Light, Keep Awake | Turns it on or off as the [tile](/gpui-shell/reference/control-center/#night-light-and-keep-awake) does. The launcher stays open and shows the new state, or why it failed |
 | Mute | Mutes or unmutes the output |
 | Notification Center, Control Center | Closes the launcher and opens the panel |
 | Lock, Sleep, Log out, Reboot, Power off | Runs the command of `[control_center.power_actions]`. Log out, Reboot and Power off ask for a second press |

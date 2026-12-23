@@ -219,8 +219,8 @@
 
   <rect class="win" x="892" y="252" width="224" height="80" rx="8"/>
   <text class="t" x="908" y="276">Panels · Overlay</text>
-  <text class="s" x="908" y="298">control center · tray</text>
-  <text class="s" x="908" y="316">media · sysinfo · notifs</text>
+  <text class="s" x="908" y="298">control center · calendar</text>
+  <text class="s" x="908" y="316">media · tray · notifs</text>
 
   <rect class="win" x="892" y="344" width="224" height="64" rx="8"/>
   <text class="t" x="908" y="368">Launcher</text>
