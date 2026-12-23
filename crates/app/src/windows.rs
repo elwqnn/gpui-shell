@@ -247,6 +247,13 @@ pub enum PanelAnchor {
     Island(Bounds<Pixels>),
 }
 
+impl PanelAnchor {
+    /// Centred on the widget, wherever the click was.
+    pub fn centre(widget: Bounds<Pixels>) -> Self {
+        Self::Click(widget.center())
+    }
+}
+
 /// How a panel window is sized: its width and a height cap the content
 /// fits under. Read again on every render, so a theme reload that changes
 /// the tokens behind it resizes an open panel.

@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use chrono::{Datelike, Days, Local, Months, NaiveDate};
+use chrono::{Datelike, Local, Months, NaiveDate, Weekday};
 use gpui::{Context, ScrollHandle, Window, prelude::*};
 use ui::Handler;
 use ui::patterns::calendar::{Calendar, CalendarDay, WEEK, WEEKS};
@@ -36,15 +36,12 @@ impl CalendarPanel {
 /// The weeks that hold the month of `date`, from the first day of a week.
 fn weeks(date: NaiveDate, sunday_first: bool) -> impl Iterator<Item = NaiveDate> {
     let first = date.with_day(1).unwrap_or(date);
-    let weekday = first.weekday();
-    let before = if sunday_first {
-        weekday.num_days_from_sunday()
+    let week = first.week(if sunday_first {
+        Weekday::Sun
     } else {
-        weekday.num_days_from_monday()
-    };
-    let start = first
-        .checked_sub_days(Days::new(before.into()))
-        .unwrap_or(first);
+        Weekday::Mon
+    });
+    let start = week.checked_first_day().unwrap_or(first);
     start.iter_days().take(WEEKS * WEEK)
 }
 

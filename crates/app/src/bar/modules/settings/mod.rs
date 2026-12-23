@@ -2,7 +2,7 @@
 //! battery. Clicking opens the Control Center panel, the wheel changes the
 //! volume.
 
-use gpui::{AnyElement, Bounds, Context, Pixels, Point, ScrollEvent, Window, div, prelude::*};
+use gpui::{AnyElement, Context, Pixels, Point, ScrollEvent, Window, div, prelude::*};
 use services::{
     AudioCommand, AudioData, BatteryLevel, BluetoothData, NetworkData, PrivacyData, UPowerData,
 };
@@ -64,7 +64,10 @@ impl Settings {
 
     /// Toggle the control center panel.
     fn toggle_panel(&self, at: Point<Pixels>, window: &Window, cx: &mut gpui::App) {
-        let at = self.bounds.get().map_or(PanelAnchor::Click(at), anchor);
+        let at = self
+            .bounds
+            .get()
+            .map_or(PanelAnchor::Click(at), PanelAnchor::centre);
         ShellWindows::toggle_panel(
             cx,
             window,
@@ -103,11 +106,6 @@ impl Settings {
     }
 }
 
-/// The control center opens centred on the island.
-fn anchor(island: Bounds<Pixels>) -> PanelAnchor {
-    PanelAnchor::Click(island.center())
-}
-
 /// Toggle the control center from outside the bar (`gpuishell --toggle`).
 pub fn toggle_panel(cx: &mut gpui::App) {
     ShellWindows::toggle_panel_from_bar(
@@ -120,7 +118,13 @@ pub fn toggle_panel(cx: &mut gpui::App) {
 
 impl BarWidget for Settings {
     fn render(&mut self, ctx: &BarCtx, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        ShellWindows::anchor_panel(cx, window, PanelId::ControlCenter, &self.bounds, anchor);
+        ShellWindows::anchor_panel(
+            cx,
+            window,
+            PanelId::ControlCenter,
+            &self.bounds,
+            PanelAnchor::centre,
+        );
         let volume_icon = icons::volume_icon(self.audio.sink_volume.round(), self.audio.sink_muted);
         let battery = style::battery(ctx, &self.upower, true, true);
         let icons: Vec<IconName> = [

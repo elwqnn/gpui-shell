@@ -509,7 +509,7 @@ impl Chrome {
     /// for a privacy or battery chip at an end.
     pub const STATUS: Self = Self::new(Shell::Standard, IslandEnds::STATUS).interactive();
     pub const BATTERY: Self = Self::new(Shell::Standard, IslandEnds::STATUS);
-    pub const CLOCK: Self = Self::new(Shell::Standard, IslandEnds::CLOCK);
+    pub const CLOCK: Self = Self::new(Shell::Standard, IslandEnds::CLOCK).interactive();
     pub const BELL: Self = Self {
         chip: true,
         ..Self::new(Shell::Standard, IslandEnds::CHIP).interactive()

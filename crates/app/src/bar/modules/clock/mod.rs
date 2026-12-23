@@ -7,7 +7,7 @@ mod panel;
 use panel::CalendarPanel;
 
 use chrono::{DateTime, Local};
-use gpui::{AnyElement, App, Bounds, ClickEvent, Context, Pixels, Point, Window, prelude::*};
+use gpui::{AnyElement, App, ClickEvent, Context, Pixels, Point, Window, prelude::*};
 use std::fmt::Write as _;
 use std::time::Duration;
 use ui::IconName;
@@ -88,7 +88,9 @@ impl Clock {
             cx,
             window,
             PanelId::Calendar,
-            self.bounds.get().map_or(PanelAnchor::Click(at), anchor),
+            self.bounds
+                .get()
+                .map_or(PanelAnchor::Click(at), PanelAnchor::centre),
             ui::patterns::calendar::panel_size,
             CalendarPanel::new,
         );
@@ -101,7 +103,13 @@ impl Clock {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        ShellWindows::anchor_panel(cx, window, PanelId::Calendar, &self.bounds, anchor);
+        ShellWindows::anchor_panel(
+            cx,
+            window,
+            PanelId::Calendar,
+            &self.bounds,
+            PanelAnchor::centre,
+        );
         style::button(
             "clock",
             cx.listener(|this, event: &ClickEvent, window, cx| {
@@ -132,10 +140,6 @@ impl Clock {
             lines
         }
     }
-}
-
-fn anchor(widget: Bounds<Pixels>) -> PanelAnchor {
-    PanelAnchor::Click(widget.center())
 }
 
 /// Toggle the calendar from outside the bar (`gpuishell --toggle`).
