@@ -97,6 +97,14 @@ fn item_label(item: &BarItem) -> String {
         .join(" + ")
 }
 
+/// By name, not by place, so the selection goes with a widget that moves. The
+/// count tells two equal widgets apart.
+fn row_id(slot: Slot, items: &[BarItem], ix: usize) -> String {
+    let names = items[ix].names();
+    let before = items[..ix].iter().filter(|item| item.names() == names);
+    format!("{}:{}:{}", slot.key(), names.join("+"), before.count())
+}
+
 fn item_icon(item: &BarItem) -> IconName {
     match item {
         BarItem::Widget(name) => widgets::find(name)
@@ -148,7 +156,7 @@ impl LayoutPage {
             .iter()
             .any(|name| widgets::find(name).is_none());
         let mut row = Item::new(
-            format!("{}:{ix}:{}", slot.key(), item.names().join("+")),
+            row_id(slot, slot.items(self.path.read(cx)), ix),
             item_label(item),
         )
         .icon(item_icon(item));
@@ -358,5 +366,20 @@ impl LauncherPage for AddWidgetPage {
             .empty(EmptyView::new("No such widget"))
             .actions(file_actions(ActionPanel::new()))
             .section(Section::new("Widgets").items(items))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_selection_goes_with_a_widget_that_moves() {
+        let mut items = ["Clock", "Mpris", "Clock"].map(|name| BarItem::Widget(name.into()));
+        let ids = |items: &[BarItem]| [0, 1, 2].map(|ix| row_id(Slot::Start, items, ix));
+        let [clock, mpris, other] = ids(&items);
+        assert_ne!(clock, other);
+        items.swap(0, 1);
+        assert_eq!(ids(&items), [mpris, clock, other]);
     }
 }
