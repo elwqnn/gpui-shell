@@ -1,0 +1,203 @@
+//! What the text of a QR code is. The text is untrusted.
+
+use gpui::SharedString;
+
+/// A longer link can end below the fold of the page, so it only copies.
+pub const SHOWN_CHARS: usize = 600;
+const MASK: &str = "••••••••";
+
+pub enum Kind {
+    Text,
+    /// The host of an `http` or `https` link.
+    Link(String),
+    Wifi(Wifi),
+    /// A one-time password key.
+    Otp,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub struct Wifi {
+    pub ssid: String,
+    pub password: Option<String>,
+    /// False when the shell cannot join it: WEP, a login, a bad name.
+    pub joinable: bool,
+}
+
+pub struct Code {
+    pub text: SharedString,
+    /// The text to show, with its keys masked.
+    pub shown: SharedString,
+    pub kind: Kind,
+}
+
+impl Code {
+    pub fn new(text: String) -> Self {
+        let (shown, kind) = if let Some(fields) = after_scheme(&text, "wifi:") {
+            let (shown, wifi) = wifi(fields);
+            (format!("WIFI:{shown}"), Kind::Wifi(wifi))
+        } else if after_scheme(&text, "otpauth").is_some() {
+            let open = text.split_once('?').map_or("otpauth:", |(open, _)| open);
+            (format!("{open}?{MASK}"), Kind::Otp)
+        } else {
+            let kind = host(&text).map_or(Kind::Text, Kind::Link);
+            (text.clone(), kind)
+        };
+        Self {
+            text: text.into(),
+            shown: shown.into(),
+            kind,
+        }
+    }
+
+    pub fn is_secret(&self) -> bool {
+        matches!(self.kind, Kind::Wifi(_) | Kind::Otp)
+    }
+}
+
+fn after_scheme<'a>(text: &'a str, scheme: &str) -> Option<&'a str> {
+    let text = text.trim_start();
+    let start = text.get(..scheme.len())?;
+    start
+        .eq_ignore_ascii_case(scheme)
+        .then(|| &text[scheme.len()..])
+}
+
+/// Printable ASCII only: other characters can make a link read as another one.
+fn host(text: &str) -> Option<String> {
+    if text.len() > SHOWN_CHARS || !text.bytes().all(|byte| byte.is_ascii_graphic()) {
+        return None;
+    }
+    let url = reqwest::Url::parse(text).ok()?;
+    matches!(url.scheme(), "http" | "https")
+        .then(|| url.host_str().map(String::from))
+        .flatten()
+}
+
+/// Fields such as `T:WPA;S:name;P:key;H:true;;`, where `\` escapes a character.
+/// Returns them with the key masked, and what they mean.
+fn wifi(fields: &str) -> (String, Wifi) {
+    let (mut shown, mut ssid, mut password, mut security) =
+        (String::new(), String::new(), None, String::new());
+    for field in split_unescaped(fields) {
+        let (name, value) = field.split_once(':').unwrap_or((field, ""));
+        match name.trim().to_ascii_uppercase().as_str() {
+            "P" if !value.is_empty() => {
+                password = Some(unescape(value));
+                shown.push_str(&format!("{name}:{MASK};"));
+                continue;
+            }
+            "S" => ssid = unescape(value),
+            "T" => security = value.trim().to_ascii_uppercase(),
+            _ => {}
+        }
+        shown.push_str(field);
+        shown.push(';');
+    }
+    let open = matches!(security.as_str(), "" | "NOPASS") && password.is_none();
+    let personal = matches!(
+        security.as_str(),
+        "" | "WPA" | "WPA2" | "WPA3" | "WPA/WPA2" | "WPA2/WPA3" | "SAE"
+    ) && password.is_some();
+    let joinable = (1..=32).contains(&ssid.len()) && (open || personal);
+    (
+        shown,
+        Wifi {
+            ssid,
+            password,
+            joinable,
+        },
+    )
+}
+
+fn split_unescaped(fields: &str) -> Vec<&str> {
+    let mut escaped = false;
+    fields
+        .split(|c| {
+            let ends = c == ';' && !escaped;
+            escaped = c == '\\' && !escaped;
+            ends
+        })
+        .filter(|field| !field.is_empty())
+        .collect()
+}
+
+fn unescape(value: &str) -> String {
+    let mut chars = value.chars();
+    let mut text = String::new();
+    while let Some(c) = chars.next() {
+        text.extend(if c == '\\' { chars.next() } else { Some(c) });
+    }
+    text
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn wifi_of(text: &str) -> (Wifi, SharedString) {
+        let code = Code::new(text.into());
+        assert!(code.is_secret());
+        match code.kind {
+            Kind::Wifi(wifi) => (wifi, code.shown),
+            _ => panic!("not Wi-Fi: {text}"),
+        }
+    }
+
+    #[test]
+    fn only_a_plain_web_link_opens() {
+        let host = |text: &str| match Code::new(text.into()).kind {
+            Kind::Link(host) => Some(host),
+            _ => None,
+        };
+        assert_eq!(
+            host("https://example.org/a?b=c"),
+            Some("example.org".into())
+        );
+        assert_eq!(host("HTTP://example.org"), Some("example.org".into()));
+        assert_eq!(host("https://bank.com@evil.org/"), Some("evil.org".into()));
+        for text in [
+            "javascript:alert(1)",
+            "file:///etc/passwd",
+            "ftp://example.org",
+            "example.org",
+            "https://",
+            " https://example.org",
+            "https://example.org/\u{202e}gpj.exe",
+            "https://example.org\n--flag",
+            "--help",
+        ] {
+            assert_eq!(host(text), None, "{text:?}");
+        }
+        let long = format!("https://example.org/{}", "a".repeat(SHOWN_CHARS));
+        assert_eq!(host(&long), None);
+    }
+
+    #[test]
+    fn a_wifi_code_is_read_and_its_key_is_masked() {
+        let (wifi, shown) = wifi_of(r"WIFI:T:WPA;S:Caf\;e\:1;P:a\\b\;c;H:true;;");
+        assert_eq!(wifi.ssid, "Caf;e:1");
+        assert_eq!(wifi.password.as_deref(), Some(r"a\b;c"));
+        assert!(wifi.joinable);
+        assert_eq!(shown, r"WIFI:T:WPA;S:Caf\;e\:1;P:••••••••;H:true;");
+
+        assert!(wifi_of("WIFI:S:Open;T:nopass;;").0.joinable);
+        assert!(!wifi_of("WIFI:S:Old;T:WEP;P:12345;;").0.joinable);
+        assert!(!wifi_of("WIFI:S:Work;T:WPA2-EAP;P:x;;").0.joinable);
+        assert!(!wifi_of("WIFI:T:WPA;P:x;;").0.joinable);
+        assert!(!wifi_of("wifi:s:a;t:WPA;p:hidden;;").1.contains("hidden"));
+    }
+
+    #[test]
+    fn a_one_time_password_key_never_shows() {
+        for text in [
+            "otpauth://totp/Site:me?secret=KEY&issuer=Site",
+            "OTPAUTH://totp/me?issuer=Site&SECRET=KEY",
+            "otpauth-migration://offline?data=KEY",
+            "otpauth:KEY",
+            " otpauth://totp/me?secret=KEY",
+        ] {
+            let code = Code::new(text.into());
+            assert!(code.is_secret() && !code.shown.contains("KEY"), "{text}");
+        }
+    }
+}

@@ -3,13 +3,14 @@ use services::NotificationCommand;
 use strum::IntoEnumIterator;
 
 use crate::args::Args;
+use crate::launcher::modules::capture::{self, Job};
 use crate::state::AppState;
 use crate::{bar, launcher, notification, osd};
 
 const LAUNCHER_PREFIX: &str = "ipc:launcher:";
 const TOGGLE_PREFIX: &str = "ipc:toggle:";
 
-/// What `gpuishell --toggle <name>` opens or closes.
+/// What `gpuishell --toggle <name>` opens, closes, starts or cancels.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, strum::EnumString, strum::IntoStaticStr, strum::EnumIter,
 )]
@@ -19,6 +20,8 @@ pub enum Toggle {
     NotificationCenter,
     OsdVolume,
     OsdBrightness,
+    Screenshot,
+    ScanQr,
 }
 
 impl Toggle {
@@ -39,6 +42,8 @@ impl Toggle {
             }
             Self::OsdVolume => osd::show_volume(cx),
             Self::OsdBrightness => osd::show_brightness(cx),
+            Self::Screenshot => capture::toggle(Job::Screenshot, cx),
+            Self::ScanQr => capture::toggle(Job::ScanQr, cx),
         }
     }
 }

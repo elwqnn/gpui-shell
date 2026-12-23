@@ -143,7 +143,7 @@ impl ClipboardSubscriber {
                         )
                     }
                 };
-                wl_copy(&mime, &bytes).await
+                wl_copy(&["--type", &mime], &bytes).await
             }
             ClipboardCommand::Delete(id) => {
                 let mut removed = Vec::new();
@@ -414,12 +414,19 @@ async fn read_text(mime: &str) -> anyhow::Result<String> {
     Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 
+/// Copy a secret, so that this history and others skip it. A `wl-copy` older
+/// than 2.3 has no `--sensitive`: then the copy fails.
+pub async fn copy_sensitive(text: &str) -> anyhow::Result<()> {
+    let args = ["--sensitive", "--type", "text/plain;charset=utf-8"];
+    wl_copy(&args, text.as_bytes()).await
+}
+
 /// `wl-copy` forks to serve the selection, so this returns once it has the
 /// data.
-async fn wl_copy(mime: &str, bytes: &[u8]) -> anyhow::Result<()> {
+pub(crate) async fn wl_copy(args: &[&str], bytes: &[u8]) -> anyhow::Result<()> {
     // Not `process::output`: the data goes through a stdin pipe.
     let mut child = Command::new("wl-copy")
-        .args(["--type", mime])
+        .args(args)
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
