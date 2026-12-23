@@ -1,7 +1,7 @@
 //! Tooltip - a small chip shown when hovering an interactive element.
 
 use crate::patterns::SurfaceChrome;
-use crate::theme::{Color, Spacing, TextRole, dimension};
+use crate::theme::{Color, Spacing, TextRole, border_width, dimension};
 use gpui::{
     AnyElement, AnyView, App, Bounds, Context, Div, ElementId, FontStyle, Hsla, IntoElement,
     ParentElement, Pixels, Point, Render, SharedString, Size, Stateful, Styled, TextRun, Window,
@@ -12,13 +12,14 @@ use crate::components::label::{Label, LabelCommon};
 use crate::components::stack::{h_flex, v_flex};
 use crate::traits::StyledExt;
 
-/// The only part of the shell with a shadow.
+/// The only part of the shell with a shadow, unless it is [`Self::flush`].
 pub struct Tooltip {
     title: SharedString,
     meta: Option<SharedString>,
     /// The control in window coordinates, and the pointer when the tooltip opened.
     anchor: Option<(Bounds<Pixels>, Point<Pixels>)>,
     area: Option<Bounds<Pixels>>,
+    flush: bool,
 }
 
 impl Tooltip {
@@ -28,6 +29,7 @@ impl Tooltip {
             meta: None,
             anchor: None,
             area: None,
+            flush: false,
         }
     }
 
@@ -45,6 +47,12 @@ impl Tooltip {
     /// Keeps an anchored tooltip inside `area` rather than the window.
     pub fn inside(mut self, area: Bounds<Pixels>) -> Self {
         self.area = Some(area);
+        self
+    }
+
+    /// Fills a window of [`Self::chip_size`]: a hairline, since the window would clip a shadow.
+    pub fn flush(mut self) -> Self {
+        self.flush = true;
         self
     }
 
@@ -71,11 +79,17 @@ impl Tooltip {
     }
 
     fn chip(&self, cx: &App) -> Div {
+        let card = SurfaceChrome::card(cx);
+        let card = if self.flush {
+            card
+        } else {
+            card.no_border().shadow(cx)
+        };
         v_flex()
             .ui_font()
             .px(Spacing::Medium.pixels())
             .py(Spacing::XSmall.pixels())
-            .map(|chip| SurfaceChrome::card(cx).no_border().shadow(cx).paint(chip))
+            .map(|chip| card.paint(chip))
             .child(
                 Label::new(self.title.clone())
                     .size(TextRole::Tag)
@@ -92,7 +106,7 @@ impl Tooltip {
     }
 
     /// What [`Self::chip`] measures, without a layout pass.
-    fn chip_size(&self, window: &Window) -> Size<Pixels> {
+    pub fn chip_size(&self, window: &Window) -> Size<Pixels> {
         let role = TextRole::Tag;
         let rem = window.rem_size();
         let mut tag = font(role.family().name());
@@ -120,9 +134,10 @@ impl Tooltip {
             .iter()
             .map(width)
             .fold(width(&self.title), Pixels::max);
+        let border = if self.flush { border_width() } else { px(0.) } * 2.;
         size(
-            text_width + Spacing::Medium.pixels() * 2.,
-            role.line_height().to_pixels(rem) * lines + Spacing::XSmall.pixels() * 2.,
+            text_width + Spacing::Medium.pixels() * 2. + border,
+            role.line_height().to_pixels(rem) * lines + Spacing::XSmall.pixels() * 2. + border,
         )
     }
 }
@@ -174,6 +189,9 @@ pub fn tooltip_above(
 impl Render for Tooltip {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let chip = self.chip(cx);
+        if self.flush {
+            return chip.size_full().into_any_element();
+        }
         let Some((control, pointer)) = self.anchor else {
             // Outer offset keeps the card from appearing directly under the cursor.
             return div()

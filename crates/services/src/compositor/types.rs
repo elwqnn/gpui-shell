@@ -98,6 +98,9 @@ pub struct CompositorState {
     pub keyboard_layout: String,
     /// Current submap/mode (if any).
     pub submap: Option<String>,
+    /// A layer opened since a window last got the focus. It can hold the
+    /// keyboard, which Hyprland's active window does not show.
+    pub layer_over_focus: bool,
 }
 
 impl CompositorState {
@@ -116,6 +119,11 @@ impl CompositorState {
     /// The focused window.
     pub fn active_window(&self) -> Option<&Window> {
         self.windows.iter().find(|w| w.is_focused)
+    }
+
+    /// The focused window, unless a layer can hold the keyboard over it.
+    pub fn keyboard_window(&self) -> Option<&Window> {
+        self.active_window().filter(|_| !self.layer_over_focus)
     }
 
     /// The windows on this workspace.

@@ -70,16 +70,28 @@ pub fn ap_state(
     }
 }
 
+fn wired(network: &NetworkData) -> Option<&str> {
+    network.active_connections.iter().find_map(|c| match c {
+        ActiveConnectionInfo::Wired { name, .. } => Some(name.as_str()),
+        ActiveConnectionInfo::WiFi { .. } => None,
+    })
+}
+
 /// The bar's network icon: a cable wins over Wi-Fi.
 pub fn network_icon(network: &NetworkData) -> IconName {
-    let wired = network
-        .active_connections
-        .iter()
-        .any(|c| matches!(c, ActiveConnectionInfo::Wired { .. }));
-    if wired {
-        IconName::Ethernet
-    } else {
-        Wifi::new(network).icon()
+    match wired(network) {
+        Some(_) => IconName::Ethernet,
+        None => Wifi::new(network).icon(),
+    }
+}
+
+/// The name of the connection that [`network_icon`] shows.
+pub fn network_label(network: &NetworkData) -> SharedString {
+    match (wired(network), Wifi::new(network)) {
+        (Some(name), _) => name.to_string().into(),
+        (None, Wifi::Off) => "WiFi off".into(),
+        (None, Wifi::On) => "WiFi not connected".into(),
+        (None, Wifi::Connected(ssid)) => ssid,
     }
 }
 

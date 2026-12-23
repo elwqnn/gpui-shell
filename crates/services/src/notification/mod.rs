@@ -376,9 +376,7 @@ impl NotificationSubscriber {
             }
             _ => {}
         }
-        for id in self.target_ids(&command) {
-            self.dismiss_by_id(id).await?;
-        }
+        self.dismiss(self.target_ids(&command), close_on_bus).await;
         Ok(())
     }
 
@@ -396,15 +394,26 @@ impl NotificationSubscriber {
         }
     }
 
-    async fn dismiss_by_id(&self, id: u32) -> anyhow::Result<()> {
-        if self.lifecycle.is_up() {
-            let conn = crate::bus::session().await?;
-            let proxy = NotificationsProxy::new(&conn).await?;
-            let _ = proxy.close_notification(id).await;
+    /// `close` tells the sender first: the daemon does not know a removed card.
+    async fn dismiss<Fut>(&self, ids: Vec<u32>, close: impl Fn(u32) -> Fut)
+    where
+        Fut: Future<Output = zbus::Result<()>>,
+    {
+        for id in ids {
+            if self.lifecycle.is_up()
+                && let Err(err) = close(id).await
+            {
+                debug!("Notification {id} closes without its sender: {err}");
+            }
+            remove_notification(&self.data, id);
         }
-        remove_notification(&self.data, id);
-        Ok(())
     }
+}
+
+async fn close_on_bus(id: u32) -> zbus::Result<()> {
+    let conn = crate::bus::session().await?;
+    let proxy = NotificationsProxy::new(&conn).await?;
+    proxy.close_notification(id).await
 }
 
 impl ManagedService for NotificationSubscriber {
@@ -1157,6 +1166,33 @@ mod tests {
             }
         }
         assert_eq!(first_free_id(&notifications.get()), 8);
+    }
+
+    #[tokio::test]
+    async fn a_dismiss_removes_the_cards_while_the_bus_is_down() {
+        let notifications = NotificationSubscriber::new();
+        let _run = notifications.lifecycle.begin();
+        for id in 1..=3 {
+            notifications.data.lock_mut().push(Notification {
+                id,
+                ..Notification::default()
+            });
+        }
+        let bus_down = async |_| Err(zbus::Error::InvalidReply);
+
+        let one = notifications.target_ids(&NotificationCommand::Dismiss(2));
+        notifications.dismiss(one, bus_down).await;
+        let left: Vec<u32> = notifications
+            .get()
+            .notifications
+            .iter()
+            .map(|n| n.id)
+            .collect();
+        assert_eq!(left, [3, 1]);
+
+        let all = notifications.target_ids(&NotificationCommand::DismissAll);
+        notifications.dismiss(all, bus_down).await;
+        assert!(notifications.get().notifications.is_empty());
     }
 
     #[tokio::test]

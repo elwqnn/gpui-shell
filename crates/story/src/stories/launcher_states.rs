@@ -1214,12 +1214,14 @@ pub fn clipboard(_: &mut Window, cx: &mut App) -> AnyView {
             .related(related(
                 "Actions",
                 vec![
-                    related_row(IconName::Copy, "Copy to Clipboard", "enter"),
-                    related_row(IconName::Trash, "Delete Entry", "shift enter"),
+                    related_row(IconName::Clipboard, "Paste", "enter"),
+                    related_row(IconName::Copy, "Copy to Clipboard", "shift enter"),
+                    related_row(IconName::Trash, "Delete Entry", "ctrl shift X"),
+                    related_row(IconName::Trash, "Clear History", "ctrl shift D"),
                 ],
             )),
         menu: None,
-        act: act(&["Clipboard"], Some("Delete Entry"), "Copy to Clipboard"),
+        act: act(&["Clipboard"], Some("Copy to Clipboard"), "Paste"),
     })
 }
 
