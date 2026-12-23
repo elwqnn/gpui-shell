@@ -1,6 +1,6 @@
 # Roadmap to 1.0
 
-GPUi Shell is at **v0.1.0**. This document is the public plan for getting to
+GPUi Shell is at **v0.1.3**. This document is the public plan for getting to
 **1.0**: what "1.0" means, the milestones on the way there, and where help is
 most welcome.
 
@@ -27,8 +27,10 @@ that is exactly the feedback this file exists to collect.
 5. **It is easy to contribute to.** CI checks every PR, the architecture is
    documented, and there is a clear path from "I want to help" to a merged PR.
 
-Out of scope for 1.0: X11 support, a plugin/scripting API (see
+Out of scope for 1.0: X11 support, bar extensions and a scripting API (see
 [After 1.0](#after-10)), and compositors other than the three above.
+[Launcher extensions](docs/src/content/docs/reference/extensions.md) exist
+already, with manifest schema 1.
 
 ## How to read this
 
@@ -63,25 +65,23 @@ _Goal: the shell runs for days without a restart._
 
 Services lifecycle (do these in order):
 
-- [x] Service cancellation: stop/restart actually stops the old run. Today a
-      quiet bus parks the listener forever, which leaks a thread and runtime
-      on every restart, and stale listeners can still write data.
-- [ ] Service supervision: retry with backoff instead of dying on the first
+- [x] Service cancellation: stop/restart actually stops the old run.
+- [x] Service supervision: retry with backoff instead of dying on the first
       error, replacing the hand-rolled retry loops in tray/mpris.
 - [x] Command dispatch through a per-service job queue instead of a mix of
       inline calls, foreground `cx.spawn` and a thread per command.
-- [ ] Compositor as a managed service, with a `RunToken` and a supervised
+- [x] Compositor as a managed service, with a `RunToken` and a supervised
       reconnect after a compositor reload kills the IPC socket.
 
 Known bugs:
 
-- [ ] Workspaces widget doesn't scope to its own monitor (#33).
-- [ ] Wallpaper picker decodes every wallpaper at full resolution and never
+- [x] Workspaces widget doesn't scope to its own monitor (#33).
+- [x] Wallpaper picker decodes every wallpaper at full resolution and never
       frees them (#39).
 
 Hardening:
 
-- [ ] Remove `.expect`/`unwrap` panics on startup paths, and fail with a
+- [x] Remove `.expect`/`unwrap` panics on startup paths, and fail with a
       readable error instead (e.g. no compositor detected).
 - [ ] Long-session soak test: script that runs the shell for 24h while
       sampling RSS, threads and fds (builds on the existing profiling
@@ -98,21 +98,20 @@ Module APIs. The design discussion is open now, and the code lands here:
       per-module config tables, the monitor a module is on, and a shape a
       post-1.0 plugin system (Lua, TypeScript or Rust, to be decided) can
       target unchanged.
-- [ ] Launcher module API, with the same goals, plus `&mut self`, a real
-      `Context` and async matching, so stateful modules drop their
-      interior-mutability workarounds and click and Enter take the same
-      path.
-- [ ] Port the built-in bar modules and launcher modules to the new APIs.
+- [x] Launcher module API, with the same goals, plus `&mut self` and a real
+      `Context`, so stateful modules drop their interior-mutability
+      workarounds and click and Enter take the same path.
+- [x] Port the built-in bar modules and launcher modules to the new APIs.
 - [ ] Rewrite the "Adding a bar module" and "Adding a launcher module" guides
       against the new APIs, and move them out of `developer/unstable/`.
 
 Launcher quality:
 
-- [ ] Fuzzy matching with ranking and match highlighting (e.g. port or use Zed's
-      `fuzzy` crate) to replace per-module `contains` filters.
-- [ ] Render path: `uniform_list` instead of measure-all, and parse the
-      query once per change instead of once per row.
-- [ ] Unify the launcher and panel window registries so only one surface is
+- [x] Fuzzy matching with ranking and match highlighting (`nucleo-matcher`)
+      to replace per-module `contains` filters.
+- [x] Render path: a virtual list (`VariableList`) instead of measure-all, and
+      parse the query once per change instead of once per row.
+- [x] Unify the launcher and panel window registries so only one surface is
       open at a time.
 
 Input:
@@ -123,7 +122,8 @@ Input:
 
 New launcher modules, written against the new API (propose yours):
 
-- [ ] Calculator, clipboard history, emoji picker, power/session menu.
+- [x] Calculator, clipboard history, power/session commands.
+- [ ] Emoji picker.
 
 ## v0.5: Polish, performance & consistency
 
@@ -131,14 +131,14 @@ _Goal: every module feels finished, on every compositor._
 
 Code health (each item independent):
 
-- [ ] Registry macro for `Services`, so adding a service touches one list
+- [x] Registry macro for `Services`, so adding a service touches one list
       instead of five.
 - [ ] Split hot fields (network throughput, sysinfo) out of whole-struct
       signals so they stop re-rendering every subscriber.
-- [ ] Shared `ui::patterns::LauncherRow` and merged shell/web modules, which
-      are near line-for-line copies today.
-- [ ] Rethink `memory_bytes()`. The hand-written size arithmetic in 12
-      services drifts silently.
+- [x] Shared launcher row (`ui::patterns::IndexRow`), so the shell and web
+      modules are no longer near line-for-line copies.
+- [x] Rethink `memory_bytes()`: the `heap_size!` macro replaces the
+      hand-written size arithmetic in 12 services.
 
 Parity & UX:
 
@@ -148,18 +148,18 @@ Parity & UX:
       scale changes.
 - [ ] Accessibility pass: keyboard reachability of every control-center
       control, and contrast checks for built-in themes.
-- [ ] Every `ui::patterns` surface and bar module has a story in
+- [x] Every `ui::patterns` surface and bar module has a story in
       `cargo run -p story`.
 
 ## v0.6: Configuration
 
 _Goal: change settings without opening an editor._
 
-- [ ] Config module: browse and change settings (bar layout, modules,
+- [x] Config module: browse and change settings (bar layout, modules,
       launcher, services) from the launcher instead of editing
-      `config.toml` by hand. The shell never writes `config.toml`, so this
-      needs a decision on where changes go: `state.toml` overrides, or
-      opt-in writes that keep the user's comments and formatting.
+      `config.toml` by hand. It writes only the edited keys of
+      `config.toml`, and keeps the user's comments and formatting. The
+      dock pins and the service modes from `;svc` go to `state.toml`.
 
 ## v0.9: Release candidate
 
@@ -188,8 +188,8 @@ _Goal: freeze the surface and get it in front of as many users as possible._
 
 Ideas we're interested in but won't block 1.0 on. Discussion welcome:
 
-- Plugin or scripting API for third-party bar modules and launcher modules,
-  built on the bar module and launcher module APIs from v0.4
+- Bar extensions, and a scripting API for third-party bar modules and launcher
+  modules, built on the bar module and launcher module APIs from v0.4
 - Lock screen and idle integration
 - More compositors (Sway, river)
 - Theme sharing / importing from other ecosystems (base16, matugen)

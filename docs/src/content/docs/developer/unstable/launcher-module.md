@@ -4,9 +4,10 @@ description: Write a launcher module against the current, unstable Rust API.
 ---
 
 > **Unstable.** The `Module` and `LauncherPage` API can still change before 1.0, and
-> modules live in-tree and are written in Rust. Pages describe declarative
-> views (lists, grids, details, actions, navigation), so a future plugin API
-> can take the same shape.
+> these modules live in-tree and are written in Rust. Pages describe declarative
+> views (lists, grids, details, actions, navigation). For a list that a program
+> in any language prints, write an [extension](/gpui-shell/reference/extensions/)
+> instead.
 
 We'll build a `Links` module: type `;l`, filter a list of saved links, press
 Enter to open one.
@@ -184,7 +185,7 @@ All of these live in `launcher::content` and `launcher::action`.
 | Deep link from elsewhere | `launcher::open(LinksModule::DESCRIPTOR.id, cx)`, or `Outcome::open::<LinksModule>(query)` from an action |
 
 The renderer lives in `ui::patterns::launcher`: `LauncherFrame`, `IndexRow`,
-`ThumbCell`, `Inspector` with `render_inspector`, the thirteen `Hero` kinds and
+`ThumbCell`, `Inspector` with `render_inspector`, the `Hero` kinds and
 `ActionBar`. The "Launcher" stories in `cargo run -p story` draw each state
 from fixture data through it. A `;cfg`-style miniature of a shell surface
 comes from `ui::patterns::preview`, which draws the shell's own builders at
@@ -212,7 +213,12 @@ Prefixes must be unique. Check `?` in the launcher for the ones taken.
 cargo run -- --input ";l"
 ```
 
-Before the PR, give every config field a doc comment. You don't need to edit
-`reference/launcher.md`: the Claude Docs workflow (`claude-docs.yml`)
-updates the reference pages from changed `config.rs` files when `dev` merges
-into `main`. Keep the config in a file named `config.rs` so it's picked up.
+Before the PR:
+
+- Add a row for the module to the table in `reference/launcher.md`, at its
+  place in `REGISTRY`: the test `the_launcher_table_lists_every_module` fails
+  without it.
+- Give every config field a doc comment, and keep the config in a file named
+  `config.rs`. On a pull request to `main`, the Claude Docs workflow
+  (`claude-docs.yml`) updates the reference pages from the changed
+  `config.rs` files.
