@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use gpui::{
     AnyElement, App, ClickEvent, Context, Entity, EntityId, FocusHandle, Focusable, Global,
-    KeyUpEvent, MouseButton, MouseMoveEvent, Pixels, Point, SharedString, Size, Subscription,
+    KeyUpEvent, MouseButton, MouseMoveEvent, Pixels, Point, SharedString, Size, Subscription, Task,
     Window, div, layer_shell::Anchor, point, prelude::*, px,
 };
 use services::Latest;
@@ -30,11 +30,11 @@ use self::content::{Content, EmptyView, Inspector, Item, Lead, List, Meta, Secti
 use self::matcher::Ranker;
 use self::modules::{REGISTRY, apps};
 use self::page::{Module, ModuleId, ModuleMeta, Page};
-use crate::config::Config;
+use crate::config::{Config, ConfigSignals};
 use crate::keybinds::{
     Cancel, Confirm, CursorDown, CursorUp, PageDown, PageUp, SecondaryConfirm, ToggleActions,
 };
-use crate::state::AppState;
+use crate::state::{AppState, watch_task};
 use crate::windows::{Placement, ShellWindows, SurfaceKind};
 
 /// Rows to jump on Page Up/Down.
@@ -111,7 +111,8 @@ pub struct Launcher {
     ranker: Ranker,
     /// `?`: the home lists only the modules.
     modules_first: bool,
-    /// Each module's ranked search group, kept until the module notifies.
+    /// Each module's ranked search group, kept until the module notifies or a
+    /// setting changes.
     searched: Vec<Option<Section>>,
     /// Modules with a group in the home body; only their notifies rebuild it.
     home_groups: Vec<usize>,
@@ -126,6 +127,7 @@ pub struct Launcher {
     confirm_timer: Latest,
     /// The last place the pointer was seen.
     pointer: Option<Point<Pixels>>,
+    _settings: Task<()>,
 }
 
 impl Launcher {
@@ -167,6 +169,16 @@ impl Launcher {
             }
         });
 
+        // Any page can show a setting or hide what a service mode turns off.
+        let revision = ConfigSignals::global(cx).revision.clone();
+        let opened = revision.get();
+        let settings = watch_task(cx, revision.signal(), move |this, now, cx| {
+            if now != opened {
+                this.searched.fill(None);
+                this.invalidate(false, cx);
+            }
+        });
+
         let mut launcher = Launcher {
             input,
             focus_handle: cx.focus_handle(),
@@ -198,6 +210,7 @@ impl Launcher {
             presses: Presses::default(),
             confirm_timer: Latest::new(),
             pointer: None,
+            _settings: settings,
         };
         if let Some(start) = start {
             launcher.apply(start, cx);
@@ -498,7 +511,16 @@ impl Launcher {
         self.list.reset(self.rows.len());
     }
 
+    /// Leaving a row cancels its action that waits for a second press.
+    fn select(&mut self, ix: usize) {
+        if ix != self.selected {
+            self.presses.reset();
+        }
+        self.selected = ix;
+    }
+
     fn select_first(&mut self) {
+        self.presses.reset();
         self.selected = 0;
         self.menu = None;
         self.list.scroll_to_item(0);
@@ -655,7 +677,7 @@ impl Launcher {
                 let facets = self.body.as_ref().and_then(|b| b.facets.as_deref());
                 let empty = self.input.read(cx).value().is_empty();
                 match sideways(left, self.selected, row, empty && facets.is_some()) {
-                    Sideways::Select(ix) => self.selected = ix,
+                    Sideways::Select(ix) => self.select(ix),
                     Sideways::Facet(step) => {
                         if let Some(facets) = facets
                             && let Some(value) = facets.step(step > 0)
@@ -672,8 +694,8 @@ impl Launcher {
             // A list wraps; a grid stops at its edges.
             NavKey::Up | NavKey::Down if !grid => {
                 let forward = key == NavKey::Down;
-                self.selected =
-                    step_selection(Some(self.selected), count, forward, |_| true).unwrap_or(0);
+                let next = step_selection(Some(self.selected), count, forward, |_| true);
+                self.select(next.unwrap_or(0));
             }
             NavKey::Up => self.move_row(false),
             NavKey::Down => self.move_row(true),
@@ -698,7 +720,9 @@ impl Launcher {
             Box::new(self.rows[..row].iter().rev())
         };
         if let Some(Row::Items(target)) = rows.find(|row| matches!(row, Row::Items(_))) {
-            self.selected = (target.start + column).min(target.end - 1);
+            let ix = (target.start + column).min(target.end - 1);
+            drop(rows);
+            self.select(ix);
         }
     }
 
@@ -710,11 +734,11 @@ impl Launcher {
         }
         let columns = if self.is_grid() { GRID_COLUMNS } else { 1 };
         let step = ROWS_PER_PAGE * columns;
-        self.selected = if down {
+        self.select(if down {
             (self.selected + step).min(count - 1)
         } else {
             self.selected.saturating_sub(step)
-        };
+        });
         self.scroll_to_selected();
         cx.notify();
     }
@@ -778,6 +802,7 @@ impl Launcher {
                     {
                         menu.seen = filter;
                         menu.selected = 0;
+                        this.presses.reset();
                         cx.notify();
                     }
                 });
@@ -845,6 +870,7 @@ impl Launcher {
                 let forward = key == NavKey::Down;
                 menu.selected =
                     step_selection(Some(menu.selected), count, forward, |_| true).unwrap_or(0);
+                self.presses.reset();
             }
         }
         cx.notify();
@@ -1099,7 +1125,7 @@ impl Launcher {
             let item = &body.sections[entry.section].items[entry.index];
             let selected = entry_ix == self.selected;
             let select = cx.listener(move |this, _: &ClickEvent, window, cx| {
-                this.selected = entry_ix;
+                this.select(entry_ix);
                 this.activate(0, window, cx);
             });
             let content = if body.grid {
@@ -1129,7 +1155,7 @@ impl Launcher {
                 .on_mouse_down(
                     MouseButton::Right,
                     cx.listener(move |this, _, _, cx| {
-                        this.selected = entry_ix;
+                        this.select(entry_ix);
                         this.menu = None;
                         this.toggle_menu(cx);
                     }),
@@ -1462,18 +1488,15 @@ pub fn opened_over(cx: &App) -> Option<&services::Window> {
     cx.try_global::<OpenedOver>()?.0.as_ref()
 }
 
-/// The focused window, else the last focused one if a monitor shows it: a
-/// panel holds the keyboard over it, an empty workspace does not.
+/// The focused window, else the last focused one if the focused monitor shows
+/// it: a panel holds the keyboard over it. Over an empty workspace there is
+/// none, whatever another monitor shows.
 fn window_under(state: &services::CompositorState) -> Option<&services::Window> {
-    let shown = |w: &services::Window| {
-        state
-            .monitors
-            .iter()
-            .any(|m| [m.active_workspace_id, m.special_workspace_id].contains(&w.workspace_id))
-    };
     state.active_window().or_else(|| {
+        let monitor = state.monitor_by_name(state.focused_monitor.as_deref()?)?;
+        let shown = [monitor.active_workspace_id, monitor.special_workspace_id];
         let mut windows = state.windows.iter();
-        windows.find(|w| w.focus_order == Some(0) && shown(w))
+        windows.find(|w| w.focus_order == Some(0) && shown.contains(&w.workspace_id))
     })
 }
 
@@ -1552,7 +1575,7 @@ mod tests {
     use gpui::{KeyUpEvent, Keystroke, Modifiers, TestAppContext, VisualTestContext};
 
     use super::*;
-    use crate::launcher::page::LauncherPage;
+    use crate::launcher::page::{Build, LauncherPage};
 
     /// Rows whose first action asks for a confirmation, with a log of what ran.
     struct Rows(Log);
@@ -1578,8 +1601,12 @@ mod tests {
         }
     }
 
-    fn open(cx: &mut TestAppContext) -> (Entity<Launcher>, Log, &mut VisualTestContext) {
+    pub(super) fn open(cx: &mut TestAppContext) -> (Entity<Launcher>, Log, &mut VisualTestContext) {
         crate::windows::tests::init(cx);
+        cx.update(|cx| {
+            cx.set_global(crate::config::State::default());
+            ConfigSignals::init(cx);
+        });
         let log = Log::default();
         let page = cx.new(|_| Rows(log.clone()));
         let (launcher, cx) = cx.add_window_view(|window, cx| {
@@ -1589,6 +1616,23 @@ mod tests {
         });
         cx.run_until_parked();
         (launcher, log, cx)
+    }
+
+    /// Add a module that no descriptor names, as an extension is.
+    pub(super) fn add_module(launcher: &mut Launcher, name: &str, build: Build) {
+        let id = name.to_lowercase();
+        launcher.metas.push(ModuleMeta {
+            prefix: format!(";{id}").into(),
+            id: id.into(),
+            aliases: Vec::new(),
+            name: name.to_string().into(),
+            icon: IconName::Layers,
+            description: "Found at run time".into(),
+            build,
+            preview: None,
+        });
+        launcher.modules.push(None);
+        launcher.searched.push(None);
     }
 
     fn title(launcher: &Entity<Launcher>, cx: &VisualTestContext) -> String {
@@ -1639,7 +1683,6 @@ mod tests {
         }
     }
 
-    /// A module that no descriptor names, as an extension is.
     struct Found(SharedString);
 
     impl LauncherPage for Found {
@@ -1653,19 +1696,9 @@ mod tests {
         let (launcher, _, cx) = open(cx);
         launcher.update(cx, |this, _| {
             for name in ["Notes", "Projects"] {
-                let id = name.to_lowercase();
-                this.metas.push(ModuleMeta {
-                    prefix: format!(";{id}").into(),
-                    id: id.into(),
-                    aliases: Vec::new(),
-                    name: name.to_string().into(),
-                    icon: IconName::Layers,
-                    description: "Found at run time".into(),
-                    build: |meta, cx| Page::new(cx.new(|_| Found(meta.id.clone()))),
-                    preview: None,
+                add_module(this, name, |meta, cx| {
+                    Page::new(cx.new(|_| Found(meta.id.clone())))
                 });
-                this.modules.push(None);
-                this.searched.push(None);
             }
         });
         let shown = |cx: &mut VisualTestContext| {
@@ -1687,6 +1720,32 @@ mod tests {
         let modules = launcher.read_with(cx, |this, _| this.named_modules());
         let ranked = Ranker::default().rank("projects", &modules.items);
         assert_eq!(modules.items[ranked[0].index].title, "Projects");
+    }
+
+    #[gpui::test]
+    fn a_move_of_the_selection_cancels_the_confirmation(cx: &mut TestAppContext) {
+        let (launcher, log, cx) = open(cx);
+        let press = |key: &'static str, cx: &mut VisualTestContext| {
+            cx.simulate_keystrokes(key);
+            release(key, cx);
+        };
+        for away in [["down", "up"], ["pagedown", "pageup"]] {
+            press("enter", cx);
+            assert_eq!(title(&launcher, cx), "Confirm");
+            for key in away {
+                press(key, cx);
+            }
+            assert_eq!(title(&launcher, cx), "End", "{away:?}");
+        }
+        press("enter", cx);
+        assert_eq!(title(&launcher, cx), "Confirm");
+        assert!(log.borrow().is_empty());
+
+        let row = cx.debug_bounds("launcher-entry-1").unwrap().center();
+        cx.simulate_click(row, Modifiers::none());
+        assert!(log.borrow().is_empty());
+        cx.simulate_click(row, Modifiers::none());
+        assert_eq!(*log.borrow(), ["End two"]);
     }
 
     #[gpui::test]
@@ -1723,16 +1782,21 @@ mod tests {
             focus_order,
             ..Default::default()
         };
+        let monitor = |name: &str, active_workspace_id| services::Monitor {
+            name: name.into(),
+            active_workspace_id,
+            ..Default::default()
+        };
         let mut state = services::CompositorState {
-            monitors: vec![services::Monitor {
-                active_workspace_id: 2,
-                ..Default::default()
-            }],
+            monitors: vec![monitor("left", 2), monitor("right", 3)],
+            focused_monitor: Some("left".into()),
             windows: vec![window("a", 2, Some(1)), window("b", 2, Some(0))],
             ..Default::default()
         };
         let under = |state: &services::CompositorState| window_under(state).map(|w| w.id.clone());
         assert_eq!(under(&state).as_deref(), Some("b"));
+        state.focused_monitor = Some("right".into());
+        assert_eq!(under(&state), None);
         state.windows[0].is_focused = true;
         assert_eq!(under(&state).as_deref(), Some("a"));
         state.windows = vec![window("c", 1, Some(0)), window("d", 2, None)];

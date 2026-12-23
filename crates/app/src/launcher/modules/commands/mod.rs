@@ -195,8 +195,12 @@ impl LauncherPage for CommandsModule {
 
 #[cfg(test)]
 mod tests {
+    use gpui::{TestAppContext, VisualTestContext};
+
     use super::*;
+    use crate::config::{Config, ConfigSignals};
     use crate::launcher::matcher::Ranker;
+    use crate::launcher::tests::{add_module, open};
 
     #[test]
     fn a_command_wins_over_a_used_app_by_its_name() {
@@ -238,6 +242,41 @@ mod tests {
             let first = &sections[*section].items[rows[0].index];
             assert_eq!(first.title, found, "{query}");
         }
+    }
+
+    struct Session;
+
+    impl LauncherPage for Session {
+        fn content(&mut self, _query: &str, _cx: &mut Context<Self>) -> Content {
+            List::new()
+        }
+
+        fn search(&mut self, _query: &str, cx: &mut Context<Self>) -> Option<Section> {
+            let commands = &cx.config().control_center.power_actions;
+            Some(Section::new("Commands").items(power(commands)))
+        }
+    }
+
+    #[gpui::test]
+    fn a_changed_power_command_reaches_the_search(cx: &mut TestAppContext) {
+        let (launcher, _, cx) = open(cx);
+        launcher.update(cx, |this, _| {
+            add_module(this, "Session", |_, cx| Page::new(cx.new(|_| Session)));
+        });
+        let rows = |cx: &mut VisualTestContext| {
+            cx.run_until_parked();
+            launcher.update(cx, |this, cx| {
+                this.group("session", "", cx).unwrap().items.len()
+            })
+        };
+        assert_eq!(rows(cx), 5);
+        cx.update(|_, cx| {
+            let config = cx.global_mut::<Config>();
+            config.control_center.power_actions.reboot = String::new();
+        });
+        assert_eq!(rows(cx), 5);
+        cx.update(|_, cx| ConfigSignals::publish(cx));
+        assert_eq!(rows(cx), 4);
     }
 
     #[test]
