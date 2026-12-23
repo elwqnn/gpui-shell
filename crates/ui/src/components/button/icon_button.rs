@@ -2,8 +2,8 @@
 
 use crate::theme::{Color, Radius};
 use gpui::{
-    AnyView, App, ClickEvent, CursorStyle, ElementId, FocusHandle, IntoElement, ParentElement,
-    RenderOnce, Window,
+    AnyView, App, ClickEvent, CursorStyle, ElementId, IntoElement, ParentElement, RenderOnce,
+    SharedString, Window,
 };
 
 use crate::components::button::button_like::{
@@ -121,13 +121,8 @@ impl ButtonCommon for IconButton {
         self
     }
 
-    fn tab_index(mut self, tab_index: isize) -> Self {
-        self.base = self.base.tab_index(tab_index);
-        self
-    }
-
-    fn track_focus(mut self, focus_handle: &FocusHandle) -> Self {
-        self.base = self.base.track_focus(focus_handle);
+    fn aria_label(mut self, label: impl Into<SharedString>) -> Self {
+        self.base = self.base.aria_label(label);
         self
     }
 }

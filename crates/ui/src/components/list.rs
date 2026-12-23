@@ -7,12 +7,13 @@ use crate::theme::{
 };
 use gpui::{
     AnyElement, AnyView, App, ClickEvent, CursorStyle, Div, ElementId, Hsla, IntoElement,
-    MouseButton, MouseDownEvent, ParentElement, Pixels, RenderOnce, SharedString, Stateful, Window,
-    div, prelude::*, relative,
+    MouseButton, MouseDownEvent, ParentElement, Pixels, RenderOnce, Role, SharedString, Stateful,
+    Window, div, prelude::*, relative,
 };
 use smallvec::SmallVec;
 
 use crate::components::empty_state::EmptyState;
+use crate::components::focus;
 use crate::components::icon::{Icon, IconName, IconSize};
 use crate::components::label::{Label, LabelCommon};
 use crate::components::section_label::SectionLabel;
@@ -274,6 +275,9 @@ impl RenderOnce for ListItem {
             (Color::Default, Color::Muted)
         };
         let has_text = self.label.is_some() || self.sublabel.is_some();
+        let (name, detail) = (self.label.clone(), self.sublabel.clone());
+        let on_click = self.on_click.filter(|_| interactive);
+        let is_control = on_click.is_some() || self.on_secondary_mouse_down.is_some();
         let text = has_text.then(|| {
             v_flex()
                 .flex_1()
@@ -359,10 +363,9 @@ impl RenderOnce for ListItem {
                         .group_hover(end_slot_group, |s| s.visible()),
                 })
             })
-            .when_some(
-                (!self.disabled).then_some(self.on_click).flatten(),
-                |this, handler| this.on_click(move |event, window, cx| handler(event, window, cx)),
-            )
+            .when_some(on_click, |this, handler| {
+                this.on_click(move |event, window, cx| handler(event, window, cx))
+            })
             .when_some(self.tooltip, |this, builder| {
                 this.tooltip(move |window, cx| builder(window, cx))
             })
@@ -371,6 +374,13 @@ impl RenderOnce for ListItem {
                     handler(event, window, cx)
                 })
             });
+        let inner = if is_control {
+            focus::control(inner, Role::ListItem, name, window, cx)
+                .aria_selected(self.selected)
+                .when_some(detail, |this, detail| this.aria_description(detail))
+        } else {
+            inner
+        };
         let inner = RowLook {
             selected: self.selected,
             instant: self.instant,

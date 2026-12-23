@@ -154,6 +154,15 @@ hand-written editor or range table.
 `.bare()`, `.query()`, `.masked(char)`, `committed()`. Its keys are bound
 once by `ui::init`. Rule: no second input buffer.
 
+### Focus
+
+`focus::control` (`ui/src/components/focus.rs`) makes a control a tab stop with
+a ring, a role and a name. `ButtonLike`, `ToggleTile`, `ListItem`, `MenuRow`,
+`Slider` and the notification card call it, so a panel does nothing for its
+focus; a button with no text sets `aria_label`. `PanelHost` binds the keys and
+holds the focus when no control does. A click never moves the focus, so a text
+field keeps it. Rule: no focus handle and no ring by hand.
+
 ### Shell window
 
 `app/src/windows.rs`: a `SurfaceKind` const holds layer, namespace, displays,

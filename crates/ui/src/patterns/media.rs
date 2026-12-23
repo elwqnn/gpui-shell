@@ -126,14 +126,16 @@ impl RenderOnce for MediaPlayer {
             );
 
         let controls = self.controls.map(|controls| {
-            let transport = |part: &str, icon: IconName, handler: Handler| {
+            let transport = |part: &str, name: &'static str, icon: IconName, handler: Handler| {
                 IconButton::new(id(part), icon)
+                    .aria_label(name)
                     .size(ButtonSize::Default)
                     .round()
                     .when_some(on_click(Some(handler)), Clickable::on_click)
             };
-            let step = |part: &str, icon: IconName, handler: Handler| {
+            let step = |part: &str, name: &'static str, icon: IconName, handler: Handler| {
                 IconButton::new(id(part), icon)
+                    .aria_label(name)
                     .size(ButtonSize::Compact)
                     .when_some(on_click(Some(handler)), Clickable::on_click)
             };
@@ -145,12 +147,14 @@ impl RenderOnce for MediaPlayer {
                         .gap(Spacing::XSmall.pixels())
                         .child(transport(
                             "previous",
+                            "Previous",
                             IconName::SkipBack,
                             controls.on_previous,
                         ))
                         .child(
                             transport(
                                 "play-pause",
+                                "Play",
                                 if playing {
                                     IconName::Pause
                                 } else {
@@ -160,14 +164,29 @@ impl RenderOnce for MediaPlayer {
                             )
                             .toggle_state(playing),
                         )
-                        .child(transport("next", IconName::SkipForward, controls.on_next)),
+                        .child(transport(
+                            "next",
+                            "Next",
+                            IconName::SkipForward,
+                            controls.on_next,
+                        )),
                 )
                 .children(volume.map(|volume| {
                     h_flex()
                         .gap(Spacing::Medium.pixels())
-                        .child(step("volume-down", IconName::Dash, controls.on_volume_down))
+                        .child(step(
+                            "volume-down",
+                            "Volume down",
+                            IconName::Dash,
+                            controls.on_volume_down,
+                        ))
                         .child(Label::new(volume_label(volume)).size(TextRole::DataSm))
-                        .child(step("volume-up", IconName::Plus, controls.on_volume_up))
+                        .child(step(
+                            "volume-up",
+                            "Volume up",
+                            IconName::Plus,
+                            controls.on_volume_up,
+                        ))
                 }))
         });
 

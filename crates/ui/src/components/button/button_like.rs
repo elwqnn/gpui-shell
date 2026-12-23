@@ -2,15 +2,16 @@
 
 use std::rc::Rc;
 
+use crate::components::focus;
 use crate::components::icon::{Icon, IconName, IconSize};
 use crate::theme::{
     ActiveTheme, Color, Fade, Level, Opacity, Radius, Spacing, TextRole, border_width, dimension,
     motion,
 };
 use gpui::{
-    AnyElement, AnyView, App, ClickEvent, CursorStyle, DefiniteLength, Div, ElementId, FocusHandle,
-    Hsla, IntoElement, MouseButton, ParentElement, Pixels, RenderOnce, StyleRefinement, Window,
-    div, prelude::*, relative, transparent_black,
+    AnyElement, AnyView, App, ClickEvent, CursorStyle, DefiniteLength, Div, ElementId, Hsla,
+    IntoElement, MouseButton, ParentElement, Pixels, RenderOnce, Role, SharedString,
+    StyleRefinement, Toggled, Window, div, prelude::*, relative, transparent_black,
 };
 use smallvec::SmallVec;
 
@@ -24,7 +25,7 @@ pub trait SelectableButton: Toggleable {
 }
 
 /// The "every button speaks the same dialect" trait - id, style, size,
-/// tooltip, tab index, focus tracking.
+/// tooltip, name.
 pub trait ButtonCommon: Clickable + Disableable {
     /// The button's element id.
     fn id(&self) -> &ElementId;
@@ -38,11 +39,8 @@ pub trait ButtonCommon: Clickable + Disableable {
     /// Attach a tooltip builder.
     fn tooltip(self, tooltip: impl Fn(&mut Window, &mut App) -> AnyView + 'static) -> Self;
 
-    /// Insert this button into the keyboard tab order at `tab_index`.
-    fn tab_index(self, tab_index: isize) -> Self;
-
-    /// Track focus on the given handle.
-    fn track_focus(self, focus_handle: &FocusHandle) -> Self;
+    /// The name a screen reader says, for a button with no text.
+    fn aria_label(self, label: impl Into<SharedString>) -> Self;
 }
 
 /// The visual variant of a button.
@@ -325,8 +323,7 @@ pub struct ButtonLike {
     pub(super) disabled: bool,
     pub(super) selected: bool,
     pub(super) selected_style: Option<ButtonStyle>,
-    pub(super) focus_handle: Option<FocusHandle>,
-    pub(super) tab_index: Option<isize>,
+    pub(super) label: Option<SharedString>,
     pub(super) cursor_style: CursorStyle,
     pub(super) tooltip: Option<TooltipBuilder>,
     pub(super) on_click: Option<ClickHandler>,
@@ -350,8 +347,7 @@ impl ButtonLike {
             disabled: false,
             selected: false,
             selected_style: None,
-            focus_handle: None,
-            tab_index: None,
+            label: None,
             cursor_style: CursorStyle::PointingHand,
             tooltip: None,
             on_click: None,
@@ -476,13 +472,8 @@ impl ButtonCommon for ButtonLike {
         self
     }
 
-    fn tab_index(mut self, tab_index: isize) -> Self {
-        self.tab_index = Some(tab_index);
-        self
-    }
-
-    fn track_focus(mut self, focus_handle: &FocusHandle) -> Self {
-        self.focus_handle = Some(focus_handle.clone());
+    fn aria_label(mut self, label: impl Into<SharedString>) -> Self {
+        self.label = Some(label.into());
         self
     }
 }
@@ -510,11 +501,11 @@ impl RenderOnce for ButtonLike {
         let is_disabled = self.disabled;
         let cursor = self.cursor_style;
 
-        let on_click = self.on_click;
+        let on_click = self.on_click.filter(|_| !is_disabled);
+        let selected = self.selected;
+        let label = self.label;
         let on_aux_click = self.on_aux_click;
         let tooltip = self.tooltip;
-        let focus_handle = self.focus_handle;
-        let tab_index = self.tab_index;
         let children = self.children;
         let horizontal_padding = self.horizontal_padding;
         let vertical_padding = self.vertical_padding;
@@ -550,13 +541,8 @@ impl RenderOnce for ButtonLike {
                     }
                 })
             })
-            .when_some(tab_index, |this, ix| this.tab_index(ix))
-            .when_some(focus_handle, |this, fh| this.track_focus(&fh))
             .when_some(tooltip, |this, builder| {
                 this.tooltip(move |window, cx| builder(window, cx))
-            })
-            .when_some(on_click.filter(|_| !is_disabled), |this, handler| {
-                this.on_click(move |event, window, cx| handler(event, window, cx))
             })
             .when_some(on_aux_click.filter(|_| !is_disabled), |this, handler| {
                 this.on_mouse_down(MouseButton::Right, |_, window, _| window.prevent_default())
@@ -566,6 +552,14 @@ impl RenderOnce for ButtonLike {
                     })
             })
             .children(children);
+        let button = match on_click {
+            Some(handler) => {
+                focus::control_on(rest.background, button, Role::Button, label, window, cx)
+                    .when(selected, |this| this.aria_toggled(Toggled::True))
+                    .on_click(move |event, window, cx| handler(event, window, cx))
+            }
+            None => button,
+        };
         motion::hover(button, window, cx, move |this, t| {
             this.bg(motion::mix(rest.background, hovered.background, t))
                 .when(is_outlined, |this| {

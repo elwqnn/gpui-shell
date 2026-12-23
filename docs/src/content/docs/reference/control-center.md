@@ -47,6 +47,23 @@ opacity of every panel is `[tokens.surface] panel`, unset following
     Power off end the session, so they need a second press: the first press
     changes the row to "Confirm" for 3 seconds.
 
+## Keyboard
+
+Every panel and menu has the same keys. A ring shows the control that has the
+focus, and it goes away when you use the mouse.
+
+| Key | Effect |
+| --- | ------ |
+| `Tab`, `Down` | Next control |
+| `Shift+Tab`, `Up` | Previous control |
+| `Enter`, `Space` | Press the control |
+| `Left`, `Right` | Move a slider by 5 % |
+| `Delete` | Forget the saved network, remove the paired device or dismiss the [notification](/gpui-shell/reference/notifications/) that has the focus |
+| `Escape` | Close the panel, or the WiFi password prompt |
+
+A panel opened with `gpuishell --toggle` has the keyboard at once. After a click
+on the bar, the compositor decides when the panel gets it.
+
 ## Night light and Keep awake
 
 | Option                    | Type      | Default | Description                                     |

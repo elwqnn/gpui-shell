@@ -28,7 +28,7 @@ use gpui::{
     App, Bounds, ClipboardItem, Context, Element, ElementId, ElementInputHandler, Entity,
     EntityInputHandler, EventEmitter, FocusHandle, Focusable, GlobalElementId, InspectorElementId,
     InteractiveElement, IntoElement, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent,
-    MouseUpEvent, PaintQuad, Pixels, Point, Render, ShapedLine, SharedString, Style, Styled,
+    MouseUpEvent, PaintQuad, Pixels, Point, Render, Role, ShapedLine, SharedString, Style, Styled,
     TextRun, UTF16Selection, UnderlineStyle, Window, actions, div, fill, point, prelude::*, px,
     relative, size,
 };
@@ -157,7 +157,7 @@ pub struct TextField {
 impl TextField {
     pub fn new(cx: &mut Context<Self>) -> Self {
         Self {
-            focus_handle: cx.focus_handle(),
+            focus_handle: cx.focus_handle().tab_stop(true),
             content: SharedString::default(),
             placeholder: SharedString::default(),
             selected_range: 0..0,
@@ -1417,6 +1417,11 @@ impl Render for TextField {
 
         h_flex()
             .id("ui-text-field")
+            .map(|el| match self.mask {
+                Some(_) => el.role(Role::PasswordInput),
+                None => el.role(Role::TextInput).aria_value(self.content.clone()),
+            })
+            .aria_label(self.placeholder.clone())
             .key_context("TextField")
             .track_focus(&self.focus_handle)
             .on_action(cx.listener(Self::on_left))
