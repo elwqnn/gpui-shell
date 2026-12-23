@@ -157,7 +157,8 @@ Commands use `CompositorCommand` enum with backend-specific implementations.
 
 ## Tech Stack
 
-- **gpui** — UI framework (crates.io, repo zed-industries/gpui, wayland feature)
+- **gpui** — UI framework (repo zed-industries/gpui, pinned to a git revision in
+  `Cargo.toml` until the next crates.io release, wayland feature)
 - **zbus** — D-Bus communication
 - **futures-signals** — Reactive state primitives
 - **tokio** — Async runtime
