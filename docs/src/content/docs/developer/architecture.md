@@ -60,7 +60,7 @@ Every surface is its own layer-shell window:
 | Surface             | Layer   | Instances                                              |
 | ------------------- | ------- | ------------------------------------------------------ |
 | Bar, Dock           | Top     | One per display                                        |
-| Panels              | Overlay | One at a time (control center, tray, media, sysinfo)   |
+| Panels              | Overlay | One at a time (control center, calendar, tray, media, notifications) |
 | Launcher            | Overlay | Singleton                                              |
 | OSD, notifications  | Overlay | Transient; the shell is the notification daemon        |
 | Frame               | Top     | One per display: draws `bar.style = "frame"` and, while a panel is open, catches clicks outside it to close it |
@@ -159,6 +159,15 @@ hand-written editor or range table.
 `ui::TextField` (`ui/src/components/text_field.rs`) is the one editor:
 `.bare()`, `.query()`, `.masked(char)`, `committed()`. Its keys are bound
 once by `ui::init`. Rule: no second input buffer.
+
+### Focus
+
+`focus::control` (`ui/src/components/focus.rs`) makes a control a tab stop with
+a ring, a role and a name. `ButtonLike`, `ToggleTile`, `ListItem`, `MenuRow`,
+`Slider` and the notification card call it, so a panel does nothing for its
+focus; a button with no text sets `aria_label`. `PanelHost` binds the keys and
+holds the focus when no control does. A click never moves the focus, so a text
+field keeps it. Rule: no focus handle and no ring by hand.
 
 ### Shell window
 

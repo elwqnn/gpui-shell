@@ -2,8 +2,8 @@
 
 use crate::theme::{Color, Spacing};
 use gpui::{
-    AnyView, App, ClickEvent, CursorStyle, ElementId, FocusHandle, IntoElement, ParentElement,
-    RenderOnce, SharedString, Styled, Window, prelude::FluentBuilder, px,
+    AnyView, App, ClickEvent, CursorStyle, ElementId, IntoElement, ParentElement, RenderOnce,
+    SharedString, Styled, Window, prelude::FluentBuilder, px,
 };
 
 use crate::components::button::button_like::{
@@ -25,9 +25,10 @@ pub struct Button {
 
 impl Button {
     pub fn new(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Self {
+        let label = label.into();
         Self {
-            base: ButtonLike::new(id),
-            label: label.into(),
+            base: ButtonLike::new(id).aria_label(label.clone()),
+            label,
             icon: None,
             end_icon: None,
         }
@@ -97,13 +98,8 @@ impl ButtonCommon for Button {
         self
     }
 
-    fn tab_index(mut self, tab_index: isize) -> Self {
-        self.base = self.base.tab_index(tab_index);
-        self
-    }
-
-    fn track_focus(mut self, focus_handle: &FocusHandle) -> Self {
-        self.base = self.base.track_focus(focus_handle);
+    fn aria_label(mut self, label: impl Into<SharedString>) -> Self {
+        self.base = self.base.aria_label(label);
         self
     }
 }

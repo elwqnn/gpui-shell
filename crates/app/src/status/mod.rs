@@ -10,7 +10,7 @@ pub mod media;
 use std::time::SystemTime;
 
 use gpui::SharedString;
-use services::{BatteryLevel, ServiceStatus, Urgency};
+use services::{BatteryLevel, ServiceStatus, SessionSwitch, Urgency};
 use ui::{IconName, Level, format};
 
 use crate::launcher::content::{Fact, Meta};
@@ -59,6 +59,14 @@ pub fn urgency(urgency: Urgency) -> Level {
         Urgency::Low => Level::Muted,
         Urgency::Normal => Level::Neutral,
         Urgency::Critical => Level::Error,
+    }
+}
+
+/// The night light or keep awake: why it went off comes before "Off".
+pub fn session_switch(switch: &SessionSwitch) -> SharedString {
+    match &switch.error {
+        Some(error) => error.clone().into(),
+        None => if switch.on { "On" } else { "Off" }.into(),
     }
 }
 

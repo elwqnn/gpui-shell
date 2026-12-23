@@ -15,7 +15,7 @@ pub use config::{ControlCenterConfig, PowerActionsConfig};
 
 use std::rc::Rc;
 
-use gpui::{App, Context, Entity, FocusHandle, Focusable, ScrollHandle, Window, div, prelude::*};
+use gpui::{App, Context, Entity, ScrollHandle, Window, prelude::*};
 use services::{
     AudioData, BluetoothData, BrightnessData, ChargeLimit, NetworkData, SessionData, UPowerCommand,
     UPowerData,
@@ -45,15 +45,12 @@ pub struct ControlCenter {
     session: Watched<SessionData>,
     upower: Watched<UPowerData>,
     expanded: ExpandedSection,
-    focus_handle: FocusHandle,
     /// Present while the WiFi section is expanded.
     wifi: Option<Entity<WifiSection>>,
     /// Present while the Power section is expanded.
     power: Option<Entity<PowerSection>>,
     wifi_switch: PowerSwitch,
     bluetooth_switch: PowerSwitch,
-    /// Take focus back on the next render, e.g. from a closed WiFi prompt.
-    refocus: bool,
     scroll: ScrollHandle,
 }
 
@@ -88,12 +85,10 @@ impl ControlCenter {
             session: Watched::new(cx, AppState::session, |this| &mut this.session),
             upower: Watched::new(cx, AppState::upower, |this| &mut this.upower),
             expanded: ExpandedSection::None,
-            focus_handle: cx.focus_handle(),
             wifi: None,
             power: None,
             wifi_switch: PowerSwitch::default(),
             bluetooth_switch: PowerSwitch::default(),
-            refocus: false,
             scroll: ScrollHandle::new(),
         }
     }
@@ -105,31 +100,15 @@ impl ControlCenter {
             section
         };
 
-        // Dropping the section drops its prompt, and any focus it held.
-        self.refocus |= self.wifi.is_some();
-        self.wifi = (self.expanded == ExpandedSection::WiFi).then(|| {
-            let parent_focus = self.focus_handle.clone();
-            cx.new(|cx| WifiSection::new(parent_focus, cx))
-        });
-
+        self.wifi = (self.expanded == ExpandedSection::WiFi).then(|| cx.new(WifiSection::new));
         self.power =
             (self.expanded == ExpandedSection::Power).then(|| cx.new(|_| PowerSection::default()));
         cx.notify();
     }
 }
 
-impl Focusable for ControlCenter {
-    fn focus_handle(&self, _cx: &App) -> FocusHandle {
-        self.focus_handle.clone()
-    }
-}
-
 impl Render for ControlCenter {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if std::mem::take(&mut self.refocus) {
-            self.focus_handle.focus(window, cx);
-        }
-
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let entity = cx.entity().downgrade();
         let toggle: ToggleSection = Rc::new(move |section, cx| {
             entity
@@ -150,29 +129,22 @@ impl Render for ControlCenter {
             ExpandedSection::Power => self.power.clone().map(|power| power.into_any_element()),
         };
 
-        div()
-            .id("control-center")
-            .track_focus(&self.focus_handle)
-            .key_context("ControlCenter")
-            .size_full()
-            .child(
-                PanelFrame::new(&self.scroll)
-                    .child(header(
-                        &self.upower,
-                        expanded == ExpandedSection::Power,
-                        Rc::new(move |_, cx| power(ExpandedSection::Power, cx)),
-                        cx,
-                    ))
-                    .child(sliders::levels(
-                        expanded,
-                        toggle.clone(),
-                        &self.audio,
-                        &self.brightness,
-                        cx,
-                    ))
-                    .child(quick_toggles::tiles(self, toggle, cx))
-                    .children(section),
-            )
+        PanelFrame::new(&self.scroll)
+            .child(header(
+                &self.upower,
+                expanded == ExpandedSection::Power,
+                Rc::new(move |_, cx| power(ExpandedSection::Power, cx)),
+                cx,
+            ))
+            .child(sliders::levels(
+                expanded,
+                toggle.clone(),
+                &self.audio,
+                &self.brightness,
+                cx,
+            ))
+            .child(quick_toggles::tiles(self, toggle, cx))
+            .children(section)
     }
 }
 

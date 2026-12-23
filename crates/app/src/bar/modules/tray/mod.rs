@@ -218,6 +218,8 @@ impl Tray {
             item.name
         ))))
         .style(ButtonStyle::Ghost)
+        .no_focus()
+        .aria_label(name(&item))
         .width(px(item_size))
         .padding(px(0.0), padding_y)
         .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
@@ -402,6 +404,17 @@ impl Render for TrayMenuPanel {
 // ============================================================================
 // Icon Mapping
 // ============================================================================
+
+/// What the app calls its item.
+fn name(item: &TrayItem) -> SharedString {
+    [&item.title, &item.id]
+        .into_iter()
+        .flatten()
+        .find(|name| !name.trim().is_empty())
+        .unwrap_or(&item.name)
+        .clone()
+        .into()
+}
 
 /// Render a tray item that gave us no pixmap, using the closest icon from
 /// the embedded set.

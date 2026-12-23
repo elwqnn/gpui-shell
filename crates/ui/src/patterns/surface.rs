@@ -10,6 +10,7 @@ use gpui::{
 use smallvec::SmallVec;
 
 use super::bar::BarEdge;
+use crate::components::focus::FocusScroll;
 use crate::traits::Handler;
 
 use crate::{
@@ -283,6 +284,7 @@ impl ParentElement for PanelFrame {
 
 impl RenderOnce for PanelFrame {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        cx.set_global(FocusScroll(self.scroll.clone()));
         let since = panel_since(window, cx);
         let parts: Vec<_> = self
             .children

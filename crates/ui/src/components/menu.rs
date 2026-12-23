@@ -13,13 +13,14 @@ use std::rc::Rc;
 use crate::theme::{ActiveTheme, Color, Radius, Spacing, TextRole, dimension};
 use gpui::{
     AnyElement, App, ClickEvent, Context, DismissEvent, ElementId, Entity, EventEmitter,
-    FocusHandle, Focusable, IntoElement, ParentElement, Pixels, Render, RenderOnce, SharedString,
-    Window, actions, div, prelude::*,
+    FocusHandle, Focusable, IntoElement, ParentElement, Pixels, Render, RenderOnce, Role,
+    SharedString, Window, actions, div, prelude::*,
 };
 use smallvec::SmallVec;
 
 use crate::components::disclosure::Expands;
 use crate::components::divider::Divider;
+use crate::components::focus;
 use crate::components::icon::{Icon, IconName, IconSize};
 use crate::components::keybinding::KeyBinding;
 use crate::components::label::{Label, LabelCommon};
@@ -460,6 +461,14 @@ impl RenderOnce for MenuRow {
             MenuCheck::Radio(_) => Some((IconName::Circle, Color::Muted)),
         };
 
+        let name = self.label.clone();
+        let (role, toggled) = match self.check {
+            MenuCheck::None => (Role::MenuItem, None),
+            MenuCheck::Check(state) => (Role::MenuItemCheckBox, Some(state)),
+            MenuCheck::Radio(state) => (Role::MenuItemRadio, Some(state)),
+        };
+        let submenu = self.submenu;
+
         let row = h_flex()
             .id(self.id)
             .w_full()
@@ -501,10 +510,14 @@ impl RenderOnce for MenuRow {
                         .size(IconSize::Medium)
                         .color(tone(Color::Muted)),
                 )
-            })
-            .when_some(self.on_click.filter(|_| !disabled), |this, handler| {
-                this.on_click(move |event, window, cx| handler(event, window, cx))
             });
+        let row = match self.on_click.filter(|_| !disabled) {
+            Some(handler) => focus::control(row, role, Some(name), window, cx)
+                .when_some(toggled, |this, state| this.aria_toggled(state.into()))
+                .when_some(submenu, |this, open| this.aria_expanded(open))
+                .on_click(move |event, window, cx| handler(event, window, cx)),
+            None => row,
+        };
         look.apply(row, window, cx)
     }
 }

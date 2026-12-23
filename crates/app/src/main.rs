@@ -56,6 +56,11 @@ fn main() -> anyhow::Result<()> {
 
 #[tokio::main]
 async fn run() -> anyhow::Result<()> {
+    // gpui's loop is one endless poll, in which tokio's budget never refills.
+    tokio::task::unconstrained(start()).await
+}
+
+async fn start() -> anyhow::Result<()> {
     #[cfg(not(target_os = "linux"))]
     compile_error!("This application requires a Linux system with Wayland.");
 

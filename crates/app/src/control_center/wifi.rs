@@ -6,9 +6,7 @@
 
 use std::rc::Rc;
 
-use gpui::{
-    AnyElement, Context, Entity, FocusHandle, Focusable, Subscription, Window, div, prelude::*,
-};
+use gpui::{AnyElement, Context, Entity, Focusable, Subscription, Window, div, prelude::*};
 use services::{AccessPoint, NetworkCommand, NetworkData, WifiAttempt, WifiAttemptStatus};
 use ui::Handler;
 use ui::patterns::control_center::{
@@ -22,11 +20,9 @@ use crate::status::{connection, icons};
 
 pub struct WifiSection {
     network: Watched<NetworkData>,
-    /// Gets focus back when the prompt closes.
-    parent_focus: FocusHandle,
     prompt: Option<Prompt>,
-    /// Applied on the next render, which has the window.
-    pending_focus: Option<PendingFocus>,
+    /// Focus the prompt on the next render, which has the window.
+    focus_prompt: bool,
     /// The attempt last reacted to, so only a new outcome opens the prompt.
     seen_attempt: Option<WifiAttempt>,
 }
@@ -37,13 +33,8 @@ struct Prompt {
     _observe: Subscription,
 }
 
-enum PendingFocus {
-    Prompt,
-    Parent,
-}
-
 impl WifiSection {
-    pub fn new(parent_focus: FocusHandle, cx: &mut Context<Self>) -> Self {
+    pub fn new(cx: &mut Context<Self>) -> Self {
         let network = Watched::new_with(
             cx,
             AppState::network,
@@ -64,9 +55,8 @@ impl WifiSection {
 
         Self {
             network,
-            parent_focus,
             prompt: None,
-            pending_focus: None,
+            focus_prompt: false,
             seen_attempt: attempt,
         }
     }
@@ -75,7 +65,7 @@ impl WifiSection {
         if let Some(prompt) = &self.prompt
             && data.wifi_ssid() == Some(prompt.ssid.as_str())
         {
-            self.close_prompt();
+            self.prompt = None;
         }
 
         if data.wifi_attempt == self.seen_attempt {
@@ -112,17 +102,11 @@ impl WifiSection {
             field,
             _observe,
         });
-        self.pending_focus = Some(PendingFocus::Prompt);
-    }
-
-    fn close_prompt(&mut self) {
-        if self.prompt.take().is_some() {
-            self.pending_focus = Some(PendingFocus::Parent);
-        }
+        self.focus_prompt = true;
     }
 
     fn cancel_prompt(&mut self, cx: &mut Context<Self>) {
-        self.close_prompt();
+        self.prompt = None;
         AppState::network(cx).dispatch(NetworkCommand::DismissWifiAttempt);
         cx.notify();
     }
@@ -131,7 +115,7 @@ impl WifiSection {
         if !ap.public && !ap.known {
             self.open_prompt(ap.ssid.clone(), cx);
         } else {
-            self.close_prompt();
+            self.prompt = None;
             // Known networks connect with NM's saved credentials.
             AppState::network(cx).dispatch(NetworkCommand::Connect {
                 ssid: ap.ssid.clone(),
@@ -160,21 +144,17 @@ impl WifiSection {
 
 impl Render for WifiSection {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        match self.pending_focus.take() {
-            Some(PendingFocus::Prompt) => {
-                if let Some(prompt) = &self.prompt {
-                    prompt.field.focus_handle(cx).focus(window, cx);
-                }
-            }
-            Some(PendingFocus::Parent) => self.parent_focus.focus(window, cx),
-            None => {}
+        if std::mem::take(&mut self.focus_prompt)
+            && let Some(prompt) = &self.prompt
+        {
+            prompt.field.focus_handle(cx).focus(window, cx);
         }
 
         let network = &*self.network;
         // The prompt takes the whole section, so the list cannot reorder
         // under it.
         if self.prompt.is_some() {
-            return self.render_prompt(network, cx);
+            return self.render_prompt(network, window, cx);
         }
 
         let connected = network.wifi_ssid();
@@ -232,7 +212,12 @@ impl Render for WifiSection {
 
 impl WifiSection {
     /// Password view, shown in place of the network list.
-    fn render_prompt(&self, network: &NetworkData, cx: &mut Context<Self>) -> AnyElement {
+    fn render_prompt(
+        &self,
+        network: &NetworkData,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let Some(prompt) = &self.prompt else {
             return div().into_any_element();
         };
@@ -277,6 +262,7 @@ impl WifiSection {
                     .when(!empty, |el| el.text_role(TextRole::DataMd))
                     .child(prompt.field.clone())
                     .into_any_element(),
+                focused: prompt.field.focus_handle(cx).is_focused(window),
                 error: error.map(Into::into),
                 connecting,
                 can_submit: !connecting && !empty,

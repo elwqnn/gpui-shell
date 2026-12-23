@@ -9,6 +9,7 @@ use gpui::{
 use strum::IntoEnumIterator;
 
 use super::surface::{card, on_click};
+use crate::components::focus::on_delete;
 use crate::traits::Handler;
 use crate::{
     ActiveTheme, Banner, Button, ButtonCommon, ButtonSize, ButtonStyle, Chip, Clickable, Color,
@@ -41,6 +42,7 @@ pub fn icon_button(
         active: false,
         round: false,
         icon_color: None,
+        spinning: false,
         handler,
     }
 }
@@ -54,6 +56,7 @@ pub struct IconButtonSpec {
     active: bool,
     round: bool,
     icon_color: Option<Color>,
+    spinning: bool,
     handler: Option<Handler>,
 }
 
@@ -72,15 +75,24 @@ impl IconButtonSpec {
         self.icon_color = Some(color);
         self
     }
+
+    /// Busy: the icon turns, and the button takes no click but keeps the focus.
+    fn spinning(mut self, spinning: bool) -> Self {
+        self.spinning = spinning;
+        self
+    }
 }
 
 impl RenderOnce for IconButtonSpec {
     fn render(self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
+        let spinner = Spinner::new().icon(self.icon).size(IconSize::Medium);
         let button = IconButton::new(self.id.clone(), self.icon)
+            .aria_label(self.tooltip.clone())
             .size(self.size)
             .toggle_state(self.active)
             .when(self.round, IconButton::round)
             .when_some(self.icon_color, IconButton::icon_color)
+            .when(self.spinning, |button| button.busy(spinner))
             .when_some(on_click(self.handler), Clickable::on_click);
         tooltip_above(
             ElementId::Name(format!("{}-tip", self.id).into()),
@@ -172,6 +184,8 @@ impl RenderOnce for Header {
 #[derive(IntoElement)]
 pub struct LevelSlider {
     pub id: SharedString,
+    /// What a screen reader calls the slider.
+    pub name: SharedString,
     pub icon: IconName,
     pub value: u8,
     pub muted: bool,
@@ -219,6 +233,7 @@ impl RenderOnce for LevelSlider {
                     .child(
                         div().flex_1().min_w_0().child(
                             Slider::new(id("slider"), f32::from(self.value))
+                                .aria_label(self.name)
                                 .step(1.)
                                 .show_value(true)
                                 .unit("%")
@@ -355,23 +370,10 @@ fn scan_button(
     spinning: bool,
     active: bool,
     handler: Option<Handler>,
-) -> AnyElement {
-    if spinning {
-        return h_flex()
-            .flex_none()
-            .size(dimension(|s| s.control_medium))
-            .justify_center()
-            .child(
-                Spinner::new()
-                    .icon(IconName::Refresh)
-                    .size(IconSize::Medium)
-                    .color(Color::Muted),
-            )
-            .into_any_element();
-    }
+) -> IconButtonSpec {
     icon_button(id, IconName::Refresh, "Scan", ButtonSize::Default, handler)
         .active(active)
-        .into_any_element()
+        .spinning(spinning)
 }
 
 /// One status line of a list: icon, label, the busy (or failed) word under
@@ -386,6 +388,8 @@ struct StatusRow {
     /// Pins the hover, for a story.
     hovered: bool,
     on_click: Option<Handler>,
+    /// Runs on the Delete key: the keyboard does not reach a hover-only button.
+    on_delete: Option<Handler>,
     trailing: Vec<AnyElement>,
     /// The trailing items while hovered, when the row has hover-only actions.
     hover: Option<Vec<AnyElement>>,
@@ -412,6 +416,7 @@ impl RenderOnce for StatusRow {
                     .color(Color::Level(self.level)),
             )
             .label(self.label)
+            .keep_focus()
             .when_some(self.busy, ListItem::sublabel)
             .toggle_state(selected)
             .when_some(self.on_click, |item, handler| {
@@ -419,11 +424,12 @@ impl RenderOnce for StatusRow {
             })
             .when_some(end, ListItem::end_slot);
 
-        div()
+        let row = div()
             .w_full()
             .rounded(Radius::Large.pixels())
             .when(pinned, |row| row.bg(hover_fill))
-            .child(item)
+            .child(item);
+        on_delete(row, self.on_delete)
     }
 }
 
@@ -530,6 +536,7 @@ impl RenderOnce for NetworkRow {
             level: on(self.state == NetworkState::Connected),
             hovered: self.hovered,
             on_click: self.on_click.clone(),
+            on_delete: self.on_forget.clone(),
             trailing: trailing(false),
             hover: self.on_forget.is_some().then(|| trailing(true)),
         }
@@ -620,6 +627,7 @@ impl RenderOnce for DeviceRow {
             level: on(self.connected),
             hovered: self.hovered,
             on_click: self.on_click.clone(),
+            on_delete: self.on_remove.clone().filter(|_| removable),
             trailing: trailing(false),
             hover: removable.then(|| trailing(true)),
         }
@@ -659,6 +667,7 @@ impl RenderOnce for VpnRow {
             level: on(self.active),
             hovered: false,
             on_click: self.on_click,
+            on_delete: None,
             trailing: trailing.into_iter().collect(),
             hover: None,
         }
@@ -685,6 +694,7 @@ impl RenderOnce for AudioRow {
             level: on(self.active),
             hovered: false,
             on_click: self.on_click,
+            on_delete: None,
             trailing: Vec::new(),
             hover: None,
         }
@@ -713,6 +723,7 @@ pub struct PasswordPrompt {
     pub detail: SharedString,
     /// The masked input line.
     pub field: AnyElement,
+    pub focused: bool,
     pub error: Option<SharedString>,
     pub connecting: bool,
     pub can_submit: bool,
@@ -763,7 +774,7 @@ impl RenderOnce for PasswordPrompt {
             .child(
                 InputField::new(self.field)
                     .icon(IconName::Lock)
-                    .focused(self.error.is_none())
+                    .focused(self.focused && self.error.is_none())
                     .error(self.error.is_some()),
             )
             .when_some(self.error, |prompt, error| {

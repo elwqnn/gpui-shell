@@ -94,6 +94,16 @@ impl CompositorSubscriber {
         self.backend
     }
 
+    /// The id of the focused window, asked now, blocking: the state is late by
+    /// an event.
+    pub fn focused_now(&self) -> Option<String> {
+        if self.backend == CompositorBackend::Hyprland {
+            return hyprland::focused_id();
+        }
+        let state = fetch_full_state(self.backend).ok()?;
+        state.active_window().map(|window| window.id.clone())
+    }
+
     /// Refetch the full state, blocking. Hyprland and Niri send no event with
     /// the new size of a monitor.
     pub fn refresh(&self) -> Result<()> {

@@ -8,7 +8,7 @@ use std::rc::Rc;
 use futures_signals::signal::{Mutable, Signal};
 use gpui::{
     AnyElement, AnyWindowHandle, App, AvailableSpace, Bounds, Context, DisplayId, Entity,
-    FocusHandle, Global, Pixels, PlatformDisplay, Point, Render, Size, Task, Window,
+    FocusHandle, Global, Pixels, PlatformDisplay, Point, Render, Role, Size, Task, Window,
     WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowKind, WindowOptions, div,
     layer_shell::*, point, prelude::*, px, size,
 };
@@ -17,7 +17,7 @@ use ui::ActiveTheme;
 use ui::patterns::BarEdge;
 
 use crate::dock::config::DockAlign;
-use crate::keybinds::Cancel;
+use crate::keybinds::{Cancel, FocusNext, FocusPrev};
 
 /// Behaviour shared by every panel.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -199,6 +199,7 @@ pub fn window_options(
 /// The panels; only one is open at a time.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PanelId {
+    Calendar,
     ControlCenter,
     Mpris,
     NotificationCenter,
@@ -211,6 +212,7 @@ pub enum PanelId {
 impl PanelId {
     fn kind(&self) -> SurfaceKind {
         let namespace = match self {
+            Self::Calendar => "calendar",
             Self::ControlCenter => "control-center",
             Self::Mpris => "mpris-panel",
             Self::NotificationCenter => "notification-center",
@@ -223,9 +225,22 @@ impl PanelId {
         }
     }
 
+    /// What a screen reader calls the panel.
+    fn name(&self) -> &'static str {
+        match self {
+            Self::Calendar => "Calendar",
+            Self::ControlCenter => "Control center",
+            Self::Mpris => "Media players",
+            Self::NotificationCenter => "Notifications",
+            Self::Tray(_) => "Tray menu",
+            Self::DockMenu(_) => "Dock menu",
+        }
+    }
+
     /// The app id panels had before [`SurfaceKind`], which compositor rules match.
     fn app_id(&self) -> String {
         let id = match self {
+            Self::Calendar => "calendar".into(),
             Self::ControlCenter => "control-center".into(),
             Self::Mpris => "mpris".into(),
             Self::NotificationCenter => "notification-center".into(),
@@ -242,6 +257,13 @@ pub enum PanelAnchor {
     Click(Point<Pixels>),
     /// Near a screen edge, the panel lines up with the island.
     Island(Bounds<Pixels>),
+}
+
+impl PanelAnchor {
+    /// Centred on the widget, wherever the click was.
+    pub fn centre(widget: Bounds<Pixels>) -> Self {
+        Self::Click(widget.center())
+    }
 }
 
 /// How a panel window is sized: its width and a height cap the content
@@ -487,8 +509,10 @@ impl WindowFit {
 }
 
 /// Root view of a panel window; fits the window to the content if asked, and
-/// closes on Escape unless the content takes the key first.
+/// closes on Escape unless the content takes the key first. Tab and the arrows
+/// move the focus from control to control.
 pub struct PanelHost<V: Render> {
+    name: &'static str,
     content: Entity<V>,
     focus_handle: FocusHandle,
     size: PanelSize,
@@ -509,8 +533,12 @@ impl<V: Render> Render for PanelHost<V> {
         );
         div()
             .id("panel-host")
+            .role(Role::Dialog)
+            .aria_label(self.name)
             .track_focus(&self.focus_handle)
             .key_context("Panel")
+            .on_action(|_: &FocusNext, window, cx| window.focus_next(cx))
+            .on_action(|_: &FocusPrev, window, cx| window.focus_prev(cx))
             .on_action(|_: &Cancel, _, cx| ShellWindows::close_panel(cx))
             .size_full()
             .when(paint, |el| el.child(self.content.clone()))
@@ -954,6 +982,7 @@ impl ShellWindows {
         Self::open_with(cx, kind, display_id, options, move |window, cx| {
             window.set_rem_size(cx.theme().font_size());
             let handle = window.window_handle();
+            let name = id.name();
             Self::set_panel(cx, Some((id, handle)));
             let focus_handle = cx.focus_handle();
             focus_handle.focus(window, cx);
@@ -967,6 +996,7 @@ impl ShellWindows {
                 })
                 .detach();
                 PanelHost {
+                    name,
                     content: cx.new(build),
                     focus_handle,
                     size,
@@ -1022,10 +1052,11 @@ pub(crate) mod tests {
     };
     use crate::keybinds::Cancel;
     use gpui::{
-        AnyWindowHandle, App, Bounds, Context, DisplayId, Edges, FocusHandle, Render,
+        AnyWindowHandle, App, Bounds, Context, DisplayId, Edges, FocusHandle, Focusable, Render,
         TestAppContext, Window, div, layer_shell::KeyboardInteractivity, point, prelude::*, px,
         size,
     };
+    use ui::Clickable;
     use ui::patterns::BarEdge;
     use ui::patterns::frame::frame_hole;
 
@@ -1040,6 +1071,7 @@ pub(crate) mod tests {
             SurfaceKind::OSD,
             SurfaceKind::POPUP,
             SurfaceKind::LAUNCHER,
+            PanelId::Calendar.kind(),
             PanelId::ControlCenter.kind(),
             PanelId::Mpris.kind(),
             PanelId::NotificationCenter.kind(),
@@ -1068,15 +1100,19 @@ pub(crate) mod tests {
 
     impl Render for Content {
         fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-            div().h(px(40.)).children(self.prompt.as_ref().map(|focus| {
-                div()
-                    .track_focus(focus)
-                    .key_context("WifiPassword")
-                    .on_action(cx.listener(|this, _: &Cancel, _, cx| {
-                        this.prompt = None;
-                        cx.notify();
-                    }))
-            }))
+            let button = |id| ui::Button::new(id, id).on_click(|_, _, _| {});
+            div()
+                .h(px(40.))
+                .children(self.prompt.as_ref().map(|focus| {
+                    div()
+                        .track_focus(focus)
+                        .key_context("WifiPassword")
+                        .on_action(cx.listener(|this, _: &Cancel, _, cx| {
+                            this.prompt = None;
+                            cx.notify();
+                        }))
+                }))
+                .children(["first", "second"].map(button))
         }
     }
 
@@ -1116,6 +1152,7 @@ pub(crate) mod tests {
     fn escape_closes_each_panel(cx: &mut TestAppContext) {
         init(cx);
         for id in [
+            PanelId::Calendar,
             PanelId::ControlCenter,
             PanelId::Mpris,
             PanelId::NotificationCenter,
@@ -1151,6 +1188,99 @@ pub(crate) mod tests {
         assert_eq!(open_panel(cx), Some(panel));
         cx.simulate_keystrokes(panel, "escape");
         assert_eq!(open_panel(cx), None);
+    }
+
+    #[gpui::test]
+    fn tab_and_the_arrows_move_the_focus(cx: &mut TestAppContext) {
+        init(cx);
+        cx.update(|cx| toggle(PanelId::ControlCenter, true, cx));
+        cx.run_until_parked();
+        let panel = open_panel(cx).expect("the panel is open");
+        cx.simulate_window_resize(panel, size(px(200.), px(40.)));
+        let focused = |cx: &mut TestAppContext| {
+            cx.update_window(panel, |_, window, cx| window.focused(cx))
+                .unwrap()
+                .expect("the panel holds the focus")
+        };
+        let host = focused(cx);
+        let mut after = |key: &str| {
+            cx.simulate_keystrokes(panel, key);
+            focused(cx)
+        };
+        let first = after("tab");
+        let second = after("down");
+        assert!(first != host && second != host && first != second);
+        assert_eq!(after("up"), first);
+        assert_eq!(after("tab"), second);
+        assert_eq!(after("shift-tab"), first);
+
+        // The host takes the focus back from a prompt that closes.
+        cx.update_window(panel, |root, window, cx| {
+            let host = root.downcast::<super::PanelHost<Content>>().unwrap();
+            let prompt = host.read(cx).content.read(cx).prompt.clone().unwrap();
+            prompt.focus(window, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.simulate_keystrokes(panel, "escape");
+        assert_eq!(focused(cx), host);
+    }
+
+    /// A panel with a field between two buttons, as the WiFi prompt has.
+    struct Prompt(gpui::Entity<ui::TextField>);
+
+    impl Render for Prompt {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let button = |id| ui::Button::new(id, id).on_click(|_, _, _| {});
+            div()
+                .h(px(40.))
+                .child(button("cancel"))
+                .child(self.0.clone())
+                .child(button("connect"))
+        }
+    }
+
+    #[gpui::test]
+    fn the_arrows_leave_a_field_of_one_line(cx: &mut TestAppContext) {
+        init(cx);
+        cx.update(|cx| {
+            ui::init(cx);
+            let cap = || size(px(200.), px(400.));
+            let placement = Placement {
+                size: cap(),
+                ..Default::default()
+            };
+            ShellWindows::toggle_panel_on_display(
+                cx,
+                None,
+                PanelId::ControlCenter,
+                PanelSize::fit_height(cap),
+                placement,
+                KeyboardInteractivity::Exclusive,
+                |cx| Prompt(cx.new(ui::TextField::new)),
+            );
+        });
+        cx.run_until_parked();
+        let panel = open_panel(cx).expect("the panel is open");
+        cx.simulate_window_resize(panel, size(px(200.), px(40.)));
+        let in_field = |cx: &mut TestAppContext| {
+            cx.update_window(panel, |root, window, cx| {
+                let host = root.downcast::<super::PanelHost<Prompt>>().unwrap();
+                let field = host.read(cx).content.read(cx).0.clone();
+                field.focus_handle(cx).is_focused(window)
+            })
+            .unwrap()
+        };
+        for (keys, expected) in [
+            ("tab tab", true),
+            ("down", false),
+            ("up", true),
+            ("up", false),
+            ("down", true),
+        ] {
+            cx.simulate_keystrokes(panel, keys);
+            assert_eq!(in_field(cx), expected, "after {keys}");
+        }
     }
 
     #[gpui::test]
