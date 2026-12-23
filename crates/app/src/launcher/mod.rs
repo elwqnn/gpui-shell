@@ -1435,9 +1435,8 @@ enum Start {
     Module(ModuleId),
 }
 
-/// Open the launcher scoped to a module, closing any open panel first.
+/// Open the launcher scoped to a module.
 pub fn open(id: ModuleId, cx: &mut App) {
-    crate::windows::ShellWindows::close_panel(cx);
     show(Some(Start::Module(id)), cx);
 }
 
@@ -1450,6 +1449,7 @@ pub fn toggle(input: Option<String>, cx: &mut App) {
     show(input.map(Start::Input), cx);
 }
 
+/// Only one surface is open at a time, so the open panel closes.
 fn show(start: Option<Start>, cx: &mut App) {
     let kind = SurfaceKind::LAUNCHER;
     if let Some(handle) = ShellWindows::single::<Launcher>(cx, kind, None) {
@@ -1466,6 +1466,7 @@ fn show(start: Option<Start>, cx: &mut App) {
 
     let focused = AppState::compositor(cx).get().active_window().cloned();
     cx.set_global(OpenedOver(focused));
+    ShellWindows::close_panel(cx);
 
     let cfg = &Config::global(cx).launcher;
     let placement = Placement {
