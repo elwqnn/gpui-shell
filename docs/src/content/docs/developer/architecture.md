@@ -138,6 +138,12 @@ widgets: `REGISTRY` in `bar/modules/mod.rs`. Services: the `services!` table
 in `state.rs`, named by `ManagedService::name()`. Rule: one list, one name;
 `app/src/docs.rs` checks the reference tables against them.
 
+[Extensions](/gpui-shell/reference/extensions/) join the launcher modules at
+each open: `services::extensions` (`services/src/extensions.rs`) reads the
+folders and checks what their programs print, `launcher/modules/extension`
+shows it. Rule: a manifest and an output are untrusted; one bad value refuses
+the whole list, and nothing from it goes to the log.
+
 ### Setting
 
 `Field`/`Editor` (`launcher/modules/config/schema.rs`) describe the `;cfg`

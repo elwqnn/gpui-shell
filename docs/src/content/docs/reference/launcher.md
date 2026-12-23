@@ -20,7 +20,7 @@ A prefix that a longer prefix or alias can still become waits for the next chara
 With no scope and an empty input, the launcher shows the home:
 
 - **RECENT**: the last 5 apps that you launched from the launcher or the dock, with the time since the launch.
-- **MODULES**: the 14 modules, each with its glyph and its prefix. The inspector shows a live preview of the module: the recent apps for Applications, the player for Media, CPU and memory for System Info, the last 3 clips for Clipboard, the running services for Services.
+- **MODULES**: the 14 modules, then your [extensions](/gpui-shell/reference/extensions/), each with its glyph and its prefix. The inspector shows a live preview of the module: the recent apps for Applications, the player for Media, CPU and memory for System Info, the last 3 clips for Clipboard, the running services for Services.
 
 `Enter` on a recent app opens it. `Enter` on a module enters its scope.
 
@@ -129,6 +129,8 @@ The `[launcher.modules.help]` section is no longer used. A config that still has
 | Capture | `;cap` | | The QR codes of the last scan, then "Screenshot Region" and "Scan QR Code" | The full text of the code and what you can do with it |
 | Commands | `;cmd` | | The system controls with their state, the panels, then the power actions | The actions |
 | Config | `;cfg` | | Sections, then keys, then options | A preview, the key facts, the values as rows |
+
+To add a module of your own, see [Extensions](/gpui-shell/reference/extensions/).
 
 Sizes (clips, memory, disk) read in base 1024 with one decimal, from B to GB: `3.0 KB`, `102.4 MB`, `1.5 GB`.
 

@@ -28,7 +28,7 @@ use ui::{
 use self::action::{Action, ActionPanel, CONFIRM_FOR, Outcome, Press, Presses};
 use self::content::{Content, EmptyView, Inspector, Item, Lead, List, Meta, Section};
 use self::matcher::Ranker;
-use self::modules::{REGISTRY, apps};
+use self::modules::{REGISTRY, apps, extension};
 use self::page::{Module, ModuleId, ModuleMeta, Page};
 use crate::config::{Config, ConfigSignals};
 use crate::keybinds::{
@@ -135,7 +135,8 @@ impl Launcher {
         // Only the selected row looks selected until the pointer moves.
         motion::hold_hover(window, cx);
         let config = &Config::global(cx).launcher.modules;
-        let metas: Vec<ModuleMeta> = REGISTRY.iter().map(|d| d.meta(config)).collect();
+        let built_in = REGISTRY.iter().map(|d| d.meta(config));
+        let metas: Vec<ModuleMeta> = built_in.chain(extension::metas(cx)).collect();
         let route = Route {
             module: None,
             query: String::new(),
@@ -1549,6 +1550,7 @@ fn show(start: Option<Start>, cx: &mut App) {
     let under = window_under(&AppState::compositor(cx).get()).cloned();
     cx.set_global(OpenedOver(under));
     ShellWindows::close_panel(cx);
+    extension::refresh(cx);
 
     let cfg = &Config::global(cx).launcher;
     let placement = Placement {

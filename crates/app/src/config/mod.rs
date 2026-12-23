@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use services::{FileWatcher, LocalSlot, ServiceMode};
 use ui::{ActiveTheme, StoredTheme, Theme};
 
+pub use persistence::extensions_dir;
 pub use signals::ConfigSignals;
 pub use state::State;
 
@@ -36,6 +37,7 @@ pub use crate::control_center::ControlCenterConfig;
 pub use crate::dock::DockConfig;
 pub use crate::frame::FrameConfig;
 pub use crate::launcher::config::LauncherConfig;
+use crate::launcher::modules::extension;
 pub use crate::notification::{NotificationConfig, NotificationPopupPosition};
 pub use crate::osd::{OsdConfig, OsdPosition};
 pub use crate::windows::PanelsConfig;
@@ -312,7 +314,22 @@ pub fn validate() -> bool {
         state::state_path(),
         |text| toml::from_str::<State>(text),
         |_| Vec::new(),
-    )
+    ) & validate_extensions()
+}
+
+fn validate_extensions() -> bool {
+    let modules = persistence::load().map(|config| config.launcher.modules);
+    let mut valid = true;
+    for extension in extension::find(&modules.unwrap_or_default()) {
+        match extension.manifest {
+            Ok(_) => println!("extension {}: ok", extension.id),
+            Err(err) => {
+                eprintln!("extension {}: {err}", extension.id);
+                valid = false;
+            }
+        }
+    }
+    valid
 }
 
 /// Notify about anything [`Config::init`] could not parse. Called once the
