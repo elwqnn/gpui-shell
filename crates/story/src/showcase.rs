@@ -22,23 +22,18 @@
 //!
 //! What that costs is *not* rebuilding the cards, which is a small fraction
 //! of a frame. Almost all of it is what gpui does after `render` returns:
-//! `Window::draw` clears the taffy layout engine every frame, so the entire
-//! tree is re-laid-out, re-prepainted and re-painted from scratch. The cost
-//! scales with element count, not pixels, so shrinking the window does not
-//! help.
+//! taffy keeps its layout cache from one frame to the next, but the entire
+//! tree is prepainted and painted again. The cost scales with element count,
+//! not pixels, so shrinking the window does not help. A debug build pays far
+//! more than a release build, whose `opt-level = 3` is there for this.
 //!
-//! Two things would actually move the needle, neither of them done here:
-//!
-//! - `opt-level = "z"` in the workspace release profile. Building at
-//!   `opt-level = 3` measurably cuts frame time for a larger binary; Zed's
-//!   own release profile leaves `opt-level` at its default of 3.
-//! - `Entity::cached(style)`. A cached child view whose entity is not in
-//!   `dirty_views` skips render/layout/prepaint entirely via
-//!   `Window::reuse_prepaint`, so an animation in one corner stops
-//!   re-laying-out everything else. This is how Zed keeps its spinners cheap:
-//!   panes and docks are cached view boundaries (`pane_group.rs`,
-//!   `dock.rs`). It needs a definite size per cached view, which is why the
-//!   cards here are plain elements instead.
+//! `Entity::cached(style)` would move the needle and is not done here. A
+//! cached child view whose entity is not in `dirty_views` skips
+//! render/layout/prepaint entirely via `Window::reuse_prepaint`, so an
+//! animation in one corner stops re-drawing everything else. This is how Zed
+//! keeps its spinners cheap: panes and docks are cached view boundaries
+//! (`pane_group.rs`, `dock.rs`). It needs a definite size per cached view,
+//! which is why the cards here are plain elements instead.
 //!
 //! So the animated cards are gated behind a toggle. Off - the default - the
 //! page requests no frames at all and sits idle, which is what you want from
