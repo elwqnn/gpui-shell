@@ -65,7 +65,7 @@ The launcher skips a name that it does not know, and logs a warning. `show = []`
 
 The weather comes from [Open-Meteo](https://open-meteo.com/), with the licence [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The shell sends the name in `weather_city`, and then the coordinates that Open-Meteo gives for it. Open-Meteo also sees your IP address, as each server does. The shell sends no key and no other data.
 
-The shell asks when the home opens, and one time in 15 minutes at most. With an empty `weather_city`, or without `weather` in `show`, it sends nothing.
+The shell asks when the home opens, and keeps an answer for 15 minutes. After an error, it asks again the next time that the home opens. With an empty `weather_city`, or without `weather` in `show`, it sends nothing.
 
 ### Focus
 
@@ -75,7 +75,7 @@ A focus goes on when the launcher closes. Its end is a time of the clock, so a s
 
 The card needs `git` 2.45 or later. It never fetches from a remote. It finds the repositories in `commits_folder`, 3 levels deep and 200 at most. It skips the hidden folders, and it does not look for a repository inside a repository. It counts the commits on all branches whose author has the `user.email` of the repository. A commit in two clones counts one time.
 
-The shell reads the repositories when the home opens, and one time in 5 minutes at most.
+The shell reads the repositories when the home opens, and keeps the result for 5 minutes.
 
 ## Universal search
 

@@ -108,7 +108,7 @@ One Node process runs all the widgets. It starts when the home of the launcher s
 | `<img src="...">` | An image, from an absolute path or an `http(s)` link. An SVG file does not show |
 | `<svg src="icon:NAME">` | An [icon of the shell](https://github.com/andre-brandao/gpui-shell/tree/main/crates/assets/icons), by its name without `.svg` |
 
-Each other tag is a box. `onclick` is the only event. It works on each box and each text. `Ctrl+1` to `Ctrl+9` click the first 9 elements with an `onclick`, and the numbers show while you hold `Ctrl`. A click does not close the launcher.
+Each other tag is a box. `onclick` is the only event. It works on each box and each text. `Ctrl+1` to `Ctrl+9` press the first 9 buttons of the whole row, from left to right. The buttons of a [builtin card](/gpui-shell/reference/launcher/#cards) on the left of yours come first. The numbers show while you hold `Ctrl`. A click does not close the launcher.
 
 Give each button without a text an `aria-label`.
 

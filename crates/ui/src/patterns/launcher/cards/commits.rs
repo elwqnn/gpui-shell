@@ -1,6 +1,6 @@
 use gpui::{App, IntoElement, Pixels, RenderOnce, SharedString, Window, prelude::*, px};
 
-use super::{CardButton, CardFace, card_body, dot, edge_radius, glyph, line, ring};
+use super::{CardButton, CardFace, card_body, dot, glyph, line, pressable, ring};
 use crate::{ActiveTheme, IconName, Spacing, TextRole, h_flex, v_flex};
 
 const PITCH: Pixels = px(14.);
@@ -94,14 +94,6 @@ impl RenderOnce for CommitsCard {
                     .flex_none()
                     .children(weeks),
             );
-        match self.set_up {
-            Some(button) => button
-                .at_edge()
-                .size_full()
-                .rounded(edge_radius())
-                .child(card)
-                .into_any_element(),
-            None => card.into_any_element(),
-        }
+        pressable(card, self.set_up)
     }
 }

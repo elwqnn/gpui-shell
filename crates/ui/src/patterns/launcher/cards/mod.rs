@@ -29,8 +29,8 @@ pub use workspaces::{WORKSPACE_CELLS, WorkspaceCell, WorkspaceState, WorkspacesC
 use std::rc::Rc;
 
 use gpui::{
-    App, Div, ElementId, Hsla, IntoElement, ParentElement, Pixels, RenderOnce, Role, SharedString,
-    Size, StyleRefinement, Styled, Window, div, prelude::*, px, size,
+    AnyElement, App, Div, ElementId, Hsla, IntoElement, ParentElement, Pixels, RenderOnce, Role,
+    SharedString, Size, StyleRefinement, Styled, Window, div, prelude::*, px, size,
 };
 
 use super::{WIDGET_CARDS, WidgetKey};
@@ -57,6 +57,19 @@ const NARROWEST: Pixels = px(255.);
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct CardFace {
     pub compact: bool,
+}
+
+/// The whole card as one press, with `button`.
+fn pressable(card: Div, button: Option<CardButton>) -> AnyElement {
+    match button {
+        Some(button) => button
+            .at_edge()
+            .size_full()
+            .rounded(edge_radius())
+            .child(card)
+            .into_any_element(),
+        None => card.into_any_element(),
+    }
 }
 
 /// The width of each of `count` cards in a launcher window of `window_width`.

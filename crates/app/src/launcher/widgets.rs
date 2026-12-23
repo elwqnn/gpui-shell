@@ -169,6 +169,11 @@ impl Widgets {
         }
         self.started = true;
         self.places.truncate(cards_that_fit(window));
+        let extensions = |place: &Place| matches!(place, Place::Extension(..));
+        self.host = self
+            .host
+            .take()
+            .filter(|_| self.places.iter().any(extensions));
         for place in &mut self.places {
             if let Place::Builtin(kind, card) = place {
                 *card = Some((kind.build)(cx));
@@ -788,6 +793,19 @@ mod tests {
         home.input("?");
         assert!(!home.has_row());
         assert_eq!(home.shows.borrow().len(), 1);
+    }
+
+    #[gpui::test]
+    fn a_narrow_launcher_needs_no_host_for_a_card_that_it_cuts(cx: &mut TestAppContext) {
+        for (width, hosts) in [(1100., 1), (500., 0)] {
+            let mut row = places(&["clock".into()], Vec::new());
+            row.extend(extensions(&cards()[..1]));
+            let mut home = with_places("x", row, cards(), cx);
+            home.cx.simulate_resize(size(px(width), px(600.)));
+            home.input("");
+            assert!(home.has_row());
+            assert_eq!(home.shows.borrow().len(), hosts, "{width} px");
+        }
     }
 
     #[gpui::test]

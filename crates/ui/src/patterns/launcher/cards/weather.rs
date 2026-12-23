@@ -1,6 +1,6 @@
 use gpui::{App, Div, Hsla, IntoElement, RenderOnce, SharedString, Window, div, prelude::*, px};
 
-use super::{CardButton, CardFace, card_body, edge_radius, glyph, line, plate};
+use super::{CardButton, CardFace, card_body, glyph, line, plate, pressable};
 use crate::IconName::{
     self, GlyphCapsule as Capsule, GlyphCircle as Circle, GlyphDash as Dash,
     GlyphEllipse as Ellipse, GlyphSoftCross as Cross,
@@ -242,14 +242,6 @@ impl RenderOnce for WeatherCard {
                     .child(draw((STAGE, STAGE), scale, shapes, cx)),
             )
             .child(card_body(self.face).flex_1().min_w_0().child(facts));
-        match self.set_up {
-            Some(button) => button
-                .at_edge()
-                .size_full()
-                .rounded(edge_radius())
-                .child(card)
-                .into_any_element(),
-            None => card.into_any_element(),
-        }
+        pressable(card, self.set_up)
     }
 }
