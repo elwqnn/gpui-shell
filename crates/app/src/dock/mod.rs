@@ -511,6 +511,7 @@ impl Dock {
             icon_size: icon_size(),
             hover: dock.hover_effect,
             hovered: false,
+            pressed: false,
             content,
             windows,
             bounce: false,

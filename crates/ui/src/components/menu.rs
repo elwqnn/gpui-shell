@@ -443,6 +443,7 @@ impl RenderOnce for MenuRow {
             instant: true,
             fill: cx.theme().colors().element_hover,
             interactive: !self.disabled,
+            pressable: !self.disabled,
             on_hover: None,
         };
         let disabled = self.disabled;

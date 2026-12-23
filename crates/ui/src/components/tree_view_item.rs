@@ -113,6 +113,7 @@ impl RenderOnce for TreeViewItem {
             instant: false,
             fill: colors.element_active.fade(Opacity::Muted),
             interactive: true,
+            pressable: true,
             on_hover: None,
         };
         let selected_border = colors.border.fade(Opacity::Muted);

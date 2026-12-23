@@ -477,10 +477,12 @@ fn hovered_fill(
     cx: &mut App,
 ) -> AnyElement {
     match hover {
-        Some(hover) => motion::hover(el.cursor_pointer(), window, cx, move |el, t| {
-            el.bg(mix(fill, hover, t))
-        })
-        .into_any_element(),
+        Some(hover) => {
+            let held = motion::pressed(hover, cx.theme().colors());
+            let el = el.cursor_pointer().active(move |s| s.bg(held));
+            motion::hover(el, window, cx, move |el, t| el.bg(mix(fill, hover, t)))
+                .into_any_element()
+        }
         None => el.bg(fill).into_any_element(),
     }
 }
@@ -591,6 +593,7 @@ pub struct BarChip {
     style: BarChipStyle,
     grouped: bool,
     interactive: bool,
+    pressed: bool,
 }
 
 impl BarChip {
@@ -602,6 +605,7 @@ impl BarChip {
             style: ctx.chip,
             grouped: false,
             interactive: false,
+            pressed: false,
         }
     }
 
@@ -612,9 +616,15 @@ impl BarChip {
         self
     }
 
-    /// Paints the bar's hover and a pointer cursor.
+    /// Paints the bar's hover and press, and a pointer cursor.
     pub fn interactive(mut self, interactive: bool) -> Self {
         self.interactive = interactive;
+        self
+    }
+
+    /// Draws the press without a pointer.
+    pub fn pressed(mut self, pressed: bool) -> Self {
+        self.pressed = pressed;
         self
     }
 
@@ -666,7 +676,12 @@ impl RenderOnce for BarChip {
             })
             .child(self.content);
         let hover = self.interactive.then_some(style.hover);
-        let chip = hovered_fill(chip, style.background, hover, window, cx);
+        let fill = if self.pressed {
+            motion::pressed(style.hover, cx.theme().colors())
+        } else {
+            style.background
+        };
+        let chip = hovered_fill(chip, fill, hover, window, cx);
 
         if vertical {
             div()
@@ -680,6 +695,19 @@ impl RenderOnce for BarChip {
             div().mx(geometry.margin).my(geometry.margin).child(chip)
         }
     }
+}
+
+/// An interactive chip of an attached bar, at rest or held down, for the stories.
+pub fn sample_chip(pressed: bool, cx: &App) -> BarChip {
+    let spec = BarSpec {
+        style: BarStyle::Attached,
+        ..Default::default()
+    };
+    let ctx = spec.ctx(cx.theme());
+    BarChip::new(&ctx, parts::value(&ctx, "14:31", ctx.ink.text))
+        .id(("sample-chip", usize::from(pressed)))
+        .interactive(true)
+        .pressed(pressed)
 }
 
 #[cfg(test)]

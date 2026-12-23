@@ -1,6 +1,7 @@
 //! Shell parts, one story each, drawn on a panel. Hover is live: point at a part.
 
 use gpui::{AnyElement, Entity, FocusHandle, Focusable, div};
+use ui::patterns::bar::sample_chip;
 use ui::patterns::{PanelSurface, surface_gap, surface_padding};
 
 use crate::prelude::*;
@@ -70,6 +71,16 @@ pub fn list_row(_: &mut Window, cx: &mut App) -> AnyView {
                         row("b")
                             .toggle_state(true)
                             .end_slot(value("80%", Color::Default)),
+                    ),
+                ),
+                example(
+                    "pressed",
+                    stage(
+                        340.,
+                        cx,
+                        row("held")
+                            .pressed(true)
+                            .end_slot(value("80%", Color::Muted)),
                     ),
                 ),
                 example(
@@ -253,21 +264,37 @@ pub fn icon_button(_: &mut Window, cx: &mut App) -> AnyView {
 pub fn button(_: &mut Window, cx: &mut App) -> AnyView {
     story(cx, |_, cx| {
         let outlined = |id: &'static str| Button::new(id, "Clear").style(ButtonStyle::Outlined);
-        page(vec![group(
-            "shell/button",
-            vec![
-                example("default", stage(340., cx, h_flex().child(outlined("a"))))
-                    .description("Hover for the base02 fill."),
-                example(
-                    "disabled",
-                    stage(340., cx, h_flex().child(outlined("b").disabled(true))),
+        let chips = group(
+            "bar/chip",
+            vec![example(
+                "default · pressed",
+                stage(
+                    340.,
+                    cx,
+                    h_flex()
+                        .child(sample_chip(false, cx))
+                        .child(sample_chip(true, cx)),
                 ),
-                example(
-                    "with icon",
-                    stage(340., cx, h_flex().child(outlined("c").icon(IconName::Plus))),
-                ),
-            ],
-        )])
+            )],
+        );
+        page(vec![
+            group(
+                "shell/button",
+                vec![
+                    example("default", stage(340., cx, h_flex().child(outlined("a"))))
+                        .description("Hover for the base02 fill."),
+                    example(
+                        "disabled",
+                        stage(340., cx, h_flex().child(outlined("b").disabled(true))),
+                    ),
+                    example(
+                        "with icon",
+                        stage(340., cx, h_flex().child(outlined("c").icon(IconName::Plus))),
+                    ),
+                ],
+            ),
+            chips,
+        ])
     })
 }
 
@@ -322,6 +349,17 @@ pub fn toggle_tile(_: &mut Window, cx: &mut App) -> AnyView {
                             .gap(Spacing::Medium.pixels())
                             .child(tile("c", true, false))
                             .child(tile("d", true, true)),
+                    ),
+                ),
+                example(
+                    "pressed: off · on",
+                    stage(
+                        340.,
+                        cx,
+                        h_flex()
+                            .gap(Spacing::Medium.pixels())
+                            .child(tile("e", false, false).pressed(true))
+                            .child(tile("f", true, false).pressed(true)),
                     ),
                 ),
                 example(
