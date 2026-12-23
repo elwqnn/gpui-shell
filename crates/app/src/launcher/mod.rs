@@ -887,7 +887,7 @@ impl Launcher {
                     .icon(Lead::glyph(meta.icon))
                     .meta(Meta::text(meta.prefix.clone()))
                     .action(
-                        Action::new("Enter Scope", move |_, _| Outcome::Open(id, String::new()))
+                        Action::new("Open", move |_, _| Outcome::Open(id, String::new()))
                             .icon(IconName::ArrowRight),
                     )
                     .inspect(move |cx| match preview {

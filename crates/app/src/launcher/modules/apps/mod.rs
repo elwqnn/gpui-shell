@@ -81,7 +81,7 @@ fn item(app: &Application, launched: Option<SystemTime>) -> Item {
     let shown = app.clone();
     let item = Item::recent(id(app), app.name.clone(), app_lead(app, GLYPH), launched)
         .actions(actions(app))
-        .inspect(move |cx| inspector(&shown, cx, false));
+        .inspect(move |cx| inspector(&shown, cx));
     match &app.description {
         Some(description) => item.subtitle(description.clone()),
         None => item,
@@ -133,7 +133,6 @@ fn preview(meta: &ModuleMeta, cx: &App) -> Inspector {
             "Installed",
             format!("{} apps", AppState::applications(cx).all().len()),
         )
-        .fact("In search", "first group")
         .fact("Recent", format!("{} apps", recent.len()));
     if recent.is_empty() {
         return inspector;
@@ -232,16 +231,28 @@ pub(crate) fn window_actions(window: &CompositorWindow) -> ActionPanel {
     )
 }
 
-fn similar_row(app: &Application, cx: &App) -> RelatedRow {
-    RelatedRow::new(app.name.clone())
-        .lead(app_lead(app, GLYPH))
-        .meta(Meta::since(launched(app, cx)))
-        .action(open(app))
-}
-
-fn inspector(app: &Application, cx: &App, all: bool) -> Inspector {
+/// What helps to pick the app: its icon, its description and its windows.
+fn inspector(app: &Application, cx: &App) -> Inspector {
     let windows = AppState::compositor(cx).get().windows;
     let open = windows_of(app, &windows);
+    let inspector = sheet(app);
+    if open.is_empty() {
+        return inspector;
+    }
+    inspector
+        .related(Related::new("Windows").rows(open.iter().map(|window| window_row(app, window))))
+}
+
+fn sheet(app: &Application) -> Inspector {
+    let inspector = Inspector::new(app.name.clone()).hero(Hero::App(app_lead(app, GLYPH)));
+    match &app.description {
+        Some(description) => inspector.subtitle(description.clone()),
+        None => inspector,
+    }
+}
+
+/// The sheet of "Show Details", with every fact.
+fn details(app: &Application, open: usize, cx: &App) -> Inspector {
     let location = app
         .desktop_file
         .parent()
@@ -252,43 +263,16 @@ fn inspector(app: &Application, cx: &App, all: bool) -> Inspector {
     } else {
         app.categories.join(", ")
     };
-    let mut inspector = Inspector::new(app.name.clone())
-        .hero(Hero::App(app_lead(app, GLYPH)))
+    sheet(app)
         .fact("Command", command(app))
-        .fact("Desktop file", app.desktop_id());
-    if all {
-        inspector = inspector
-            .fact("Categories", categories)
-            .fact("Location", location);
-    }
-    inspector = inspector
+        .fact("Desktop file", app.desktop_id())
+        .fact("Categories", categories)
+        .fact("Location", location)
         .fact(
             "Launched",
             launched(app, cx).map_or_else(|| "never".to_string(), format::relative_ago),
         )
-        .fact("Windows", format!("{} open", open.len()));
-    if let Some(description) = &app.description {
-        inspector = inspector.subtitle(description.clone());
-    }
-    if !all && !open.is_empty() {
-        inspector = inspector.related(
-            Related::new("Windows").rows(open.iter().map(|window| window_row(app, window))),
-        );
-    }
-    if let Some(category) = app.categories.first() {
-        let similar: Vec<RelatedRow> = AppState::applications(cx)
-            .all()
-            .iter()
-            .filter(|other| other.desktop_file != app.desktop_file)
-            .filter(|other| other.categories.first() == Some(category))
-            .take(3)
-            .map(|other| similar_row(other, cx))
-            .collect();
-        if !similar.is_empty() {
-            inspector = inspector.related(Related::new("Similar").rows(similar));
-        }
-    }
-    inspector
+        .fact("Windows", format!("{open} open"))
 }
 
 fn actions(app: &Application) -> ActionPanel {
@@ -334,7 +318,8 @@ impl LauncherPage for AppPage {
     fn content(&mut self, _query: &str, cx: &mut Context<Self>) -> Content {
         let app = &self.app;
         let windows = AppState::compositor(cx).get().windows;
-        let inspector = inspector(app, cx, true);
+        let open = windows_of(app, &windows);
+        let inspector = details(app, open.len(), cx);
         let actions: Vec<Action> = base_actions(app)
             .iter()
             .cloned()
@@ -354,7 +339,7 @@ impl LauncherPage for AppPage {
                 .actions(panel)
                 .inspector(inspector.clone())
         });
-        let window_items = windows_of(app, &windows).into_iter().map(|window| {
+        let window_items = open.into_iter().map(|window| {
             Item::new(format!("window:{}", window.id), window.title.clone())
                 .icon(app_lead(app, GLYPH))
                 .meta(Meta::text(format!("ws {}", window.workspace_id)))
