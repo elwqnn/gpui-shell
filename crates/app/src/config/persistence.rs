@@ -28,6 +28,11 @@ pub fn config_path() -> anyhow::Result<PathBuf> {
     Ok(config_dir()?.join("config.toml"))
 }
 
+/// Each folder in it is an extension of the launcher.
+pub fn extensions_dir() -> anyhow::Result<PathBuf> {
+    Ok(config_dir()?.join("extensions"))
+}
+
 /// The first `config.toml`. It sets no key, so the defaults of a later version
 /// still arrive. `;cfg` adds tables after the last live one and before the
 /// comments under it: `[bar]` holds the header up, each example has its table.

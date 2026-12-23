@@ -6,6 +6,7 @@ pub mod capture;
 pub mod clipboard;
 pub mod commands;
 pub mod config;
+pub mod extension;
 pub mod mpris;
 pub mod services;
 pub mod shell;
