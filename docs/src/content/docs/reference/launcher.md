@@ -189,7 +189,9 @@ Find an emoji by its name or by its shortcode: `thumbs up` and `+1` both find ðŸ
 
 **Invoke with:** `;emoji`
 
-`Enter` copies the emoji. `Tab` lists the other skin tones, when the emoji has them.
+`Enter` types the emoji into the window that had the focus before the launcher opened, and the clipboard does not change. `Shift+Enter` copies it. `Tab` lists the other skin tones, when the emoji has them.
+
+The module types with `wtype`. If `wtype` is missing, if no window had the focus or if the focus moves to another window, nothing is typed: the shell copies the emoji and a notification says why.
 
 The **Recent** section shows the 16 emoji that you used last, each with the skin tone that you chose. The shell keeps them in `state.toml`.
 

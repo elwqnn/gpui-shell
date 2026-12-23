@@ -1,7 +1,8 @@
 use emojis::{Emoji, Group, SkinTone};
 use gpui::{
-    AppContext, ClipboardItem, Context, IntoElement, ParentElement, SharedString, Styled, div,
+    App, AppContext, ClipboardItem, Context, IntoElement, ParentElement, SharedString, Styled, div,
 };
+use services::{Latest, LocalSlot, clipboard};
 use ui::{IconName, StyledExt, TextRole};
 
 use crate::config::State;
@@ -9,8 +10,12 @@ use crate::launcher::action::{Action, ActionPanel, Outcome};
 use crate::launcher::content::{
     Content, EmptyView, Fact, Hero, Inspector, Item, Lead, List, Section, action_rows,
 };
+use crate::launcher::modules::clipboard::{Typed, type_into};
 use crate::launcher::modules::config::schema::Field;
+use crate::launcher::opened_over;
 use crate::launcher::page::{Descriptor, LauncherPage, Module, Page};
+use crate::state::AppState;
+use crate::task::spawn_latest;
 
 pub struct EmojiModule;
 
@@ -97,19 +102,52 @@ fn inspector(emoji: &'static Emoji, actions: &ActionPanel) -> Inspector {
 }
 
 fn actions(emoji: &'static Emoji) -> ActionPanel {
-    let panel = ActionPanel::new().action(copy(emoji));
+    let panel = ActionPanel::new()
+        .action(type_action(emoji))
+        .action(copy_action(emoji));
     match emoji.skin_tones() {
         Some(tones) => panel.section(
             "Skin Tone",
             tones
                 .filter(|tone| *tone != emoji)
-                .map(|tone| copy(tone).title(format!("{tone} {}", tone_name(tone)))),
+                .map(|tone| type_action(tone).title(format!("{tone} {}", tone_name(tone)))),
         ),
         None => panel,
     }
 }
 
-fn copy(emoji: &'static Emoji) -> Action {
+/// Type it into the window under the launcher, else copy it and say why.
+fn type_action(emoji: &'static Emoji) -> Action {
+    Action::new("Type", move |_, cx| {
+        State::record_emoji(emoji.as_str(), cx);
+        let Some(target) = opened_over(cx).cloned() else {
+            copy_instead(emoji, "No window was in focus".into(), cx);
+            return Outcome::Close;
+        };
+        let typing = type_into(target, &["-"], emoji.as_bytes().to_vec(), cx);
+        spawn_latest(cx, &Latest::new(), typing, move |typed, cx| match typed {
+            Typed::Done => {}
+            Typed::NotFocused => copy_instead(emoji, "The window lost the focus".into(), cx),
+            Typed::Failed(reason) => copy_instead(emoji, reason, cx),
+        });
+        Outcome::Close
+    })
+    .icon(IconName::Keyboard)
+}
+
+/// Not `write_to_clipboard`: Wayland wants a focused window of the shell for it.
+fn copy_instead(emoji: &'static Emoji, reason: String, cx: &mut App) {
+    let copy = tokio::spawn(clipboard::copy_text(emoji.as_str()));
+    spawn_latest(cx, &Latest::new(), copy, move |copied, cx| {
+        let (summary, body) = match copied.unwrap_or_else(|err| Err(err.into())) {
+            Ok(()) => ("Copied, but not typed", reason),
+            Err(err) => ("Not typed and not copied", format!("{reason}; {err:#}")),
+        };
+        AppState::notification(cx).post_local(LocalSlot::ActionFailed, summary.into(), body);
+    });
+}
+
+fn copy_action(emoji: &'static Emoji) -> Action {
     Action::new("Copy to Clipboard", move |_, cx| {
         cx.write_to_clipboard(ClipboardItem::new_string(emoji.to_string()));
         State::record_emoji(emoji.as_str(), cx);
@@ -183,6 +221,7 @@ mod tests {
         assert_eq!(
             titles("👍🏽"),
             [
+                "Type",
                 "Copy to Clipboard",
                 "👍 default",
                 "👍🏻 light",
@@ -191,7 +230,7 @@ mod tests {
                 "👍🏿 dark"
             ]
         );
-        assert_eq!(titles("🔥"), ["Copy to Clipboard"]);
+        assert_eq!(titles("🔥"), ["Type", "Copy to Clipboard"]);
         assert_eq!(
             shortcodes(emojis::get("👍🏽").expect("an emoji")),
             "+1 thumbsup"
