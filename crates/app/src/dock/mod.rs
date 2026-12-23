@@ -535,7 +535,8 @@ impl Dock {
                     id,
                     size,
                     placement,
-                    move |cx| context_menu::DockContextMenu::new(item, cx),
+                    gpui::layer_shell::KeyboardInteractivity::OnDemand,
+                    move |_| context_menu::DockContextMenu { item },
                 );
             })
         })

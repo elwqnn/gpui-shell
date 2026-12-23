@@ -7,16 +7,17 @@ use std::rc::Rc;
 
 use futures_signals::signal::{Mutable, Signal};
 use gpui::{
-    AnyElement, AnyWindowHandle, App, AvailableSpace, Bounds, Context, DisplayId, Entity, Global,
-    Pixels, PlatformDisplay, Point, Render, Size, Task, Window, WindowBackgroundAppearance,
-    WindowBounds, WindowHandle, WindowKind, WindowOptions, div, layer_shell::*, point, prelude::*,
-    px, size,
+    AnyElement, AnyWindowHandle, App, AvailableSpace, Bounds, Context, DisplayId, Entity,
+    FocusHandle, Global, Pixels, PlatformDisplay, Point, Render, Size, Task, Window,
+    WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowKind, WindowOptions, div,
+    layer_shell::*, point, prelude::*, px, size,
 };
 use serde::{Deserialize, Serialize};
 use ui::ActiveTheme;
 use ui::patterns::BarEdge;
 
 use crate::dock::config::DockAlign;
+use crate::keybinds::Cancel;
 
 /// Behaviour shared by every panel.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -485,9 +486,11 @@ impl WindowFit {
     }
 }
 
-/// Root view of a panel window; fits the window to the content if asked.
+/// Root view of a panel window; fits the window to the content if asked, and
+/// closes on Escape unless the content takes the key first.
 pub struct PanelHost<V: Render> {
     content: Entity<V>,
+    focus_handle: FocusHandle,
     size: PanelSize,
     vertical_margin: Pixels,
     fit: WindowFit,
@@ -506,6 +509,9 @@ impl<V: Render> Render for PanelHost<V> {
         );
         div()
             .id("panel-host")
+            .track_focus(&self.focus_handle)
+            .key_context("Panel")
+            .on_action(|_: &Cancel, _, cx| ShellWindows::close_panel(cx))
             .size_full()
             .when(paint, |el| el.child(self.content.clone()))
     }
@@ -806,6 +812,19 @@ impl ShellWindows {
         cap: fn() -> Size<Pixels>,
         build: impl FnOnce(&mut Context<V>) -> V + 'static,
     ) {
+        let (display_id, placement) = Self::place_under(cx, window, at, cap());
+        let keyboard = KeyboardInteractivity::OnDemand;
+        let size = PanelSize::fit_height(cap);
+        Self::toggle_panel_on_display(cx, display_id, id, size, placement, keyboard, build)
+    }
+
+    /// Where a `size` sized bar panel goes on `window`'s output, under `at`.
+    fn place_under(
+        cx: &App,
+        window: &Window,
+        at: PanelAnchor,
+        size: Size<Pixels>,
+    ) -> (Option<DisplayId>, Placement) {
         let edge = crate::config::Config::global(cx).bar.position;
         // gpui's Wayland displays have no visible bounds of their own.
         let display = Self::display_bounds(cx, window).unwrap_or_else(|| window.bounds());
@@ -814,10 +833,8 @@ impl ShellWindows {
             PanelAnchor::Click(click) => (click, None),
             PanelAnchor::Island(island) => (island.center(), Some(island)),
         };
-        let size = PanelSize::fit_height(cap);
-        let placement = place_panel(edge, click, island, size.initial(), display, usable);
-        let display_id = Self::display_for_window(cx, window);
-        Self::toggle_panel_on_display(cx, display_id, id, size, placement, build)
+        let placement = place_panel(edge, click, island, size, display, usable);
+        (Self::display_for_window(cx, window), placement)
     }
 
     /// Let [`Self::toggle_panel_from_bar`] open `id` under this widget's
@@ -852,7 +869,8 @@ impl ShellWindows {
 
     /// [`Self::toggle_panel`] without a click (`gpuishell --toggle`): under
     /// its widget's island on the focused output, as a click places it, or
-    /// [`Self::toggle_panel_at_end`] when that bar does not show the widget.
+    /// [`Self::place_at_end`] when that bar does not show the widget. It takes
+    /// the keyboard: no click on the panel gives it that.
     pub fn toggle_panel_from_bar<V: Render + 'static>(
         cx: &mut App,
         id: PanelId,
@@ -874,40 +892,36 @@ impl ShellWindows {
                     Some((island.window, (island.anchor)(bounds)))
                 })
         });
-        match island {
-            Some((handle, at)) => {
-                let _ = handle.update(cx, |_, window, cx| {
-                    Self::toggle_panel(cx, window, id, at, cap, build)
-                });
-            }
-            None => Self::toggle_panel_at_end(cx, id, cap, build),
-        }
+        let (display_id, placement) = island
+            .and_then(|(handle, at)| {
+                handle
+                    .update(cx, |_, window, cx| Self::place_under(cx, window, at, cap()))
+                    .ok()
+            })
+            .unwrap_or_else(|| (None, Self::place_at_end(cx, cap())));
+        let keyboard = KeyboardInteractivity::Exclusive;
+        let size = PanelSize::fit_height(cap);
+        Self::toggle_panel_on_display(cx, display_id, id, size, placement, keyboard, build)
     }
 
-    /// [`Self::toggle_panel`] without a click or an island: on the
+    /// Where a `size` sized bar panel goes without a click or an island: on the
     /// compositor's output, in the corner at the end of the bar's edge.
-    pub fn toggle_panel_at_end<V: Render + 'static>(
-        cx: &mut App,
-        id: PanelId,
-        cap: fn() -> Size<Pixels>,
-        build: impl FnOnce(&mut Context<V>) -> V + 'static,
-    ) {
+    fn place_at_end(cx: &App, size: Size<Pixels>) -> Placement {
         let edge = crate::config::Config::global(cx).bar.position;
         let display = Bounds::new(Point::default(), crate::state::display_extent(None, cx));
         let usable = ui::patterns::frame::frame_hole(display, panel_gaps(cx));
-        let size = PanelSize::fit_height(cap);
-        let end = display.bottom_right();
-        let placement = place_panel(edge, end, None, size.initial(), display, usable);
-        Self::toggle_panel_on_display(cx, None, id, size, placement, build)
+        place_panel(edge, display.bottom_right(), None, size, display, usable)
     }
 
     /// [`Self::toggle_panel`] on an explicitly selected output, at `placement`.
+    /// The launcher closes for it.
     pub fn toggle_panel_on_display<V: Render + 'static>(
         cx: &mut App,
         display_id: Option<DisplayId>,
         id: PanelId,
         size: PanelSize,
         placement: Placement,
+        keyboard: KeyboardInteractivity,
         build: impl FnOnce(&mut Context<V>) -> V + 'static,
     ) {
         if let Some((open, handle)) = Self::set_panel(cx, None) {
@@ -919,6 +933,7 @@ impl ShellWindows {
                 return;
             }
         }
+        Self::close_singles(cx, SurfaceKind::LAUNCHER, &[]);
 
         let edge = crate::config::Config::global(cx).bar.position;
         cx.set_global(ui::patterns::PanelEdge(edge));
@@ -926,19 +941,30 @@ impl ShellWindows {
         let vertical_margin = placement
             .margin
             .map_or(px(0.), |(top, _, bottom, _)| top + bottom);
-        let kind = id.kind();
+        let kind = SurfaceKind {
+            keyboard,
+            ..id.kind()
+        };
         let mut options = window_options(&kind, display_id, placement);
         options.app_id = Some(id.app_id());
         Self::open_with(cx, kind, display_id, options, move |window, cx| {
             window.set_rem_size(cx.theme().font_size());
             let handle = window.window_handle();
             Self::set_panel(cx, Some((id, handle)));
+            let focus_handle = cx.focus_handle();
+            focus_handle.focus(window, cx);
             cx.new(|cx| {
                 // Panels also close themselves (Escape, picking an entry).
                 cx.on_release(move |_, cx| Self::forget_panel(cx, handle))
                     .detach();
+                // The focused part of the content can go away.
+                cx.on_focus_lost(window, |host: &mut PanelHost<V>, window, cx| {
+                    host.focus_handle.focus(window, cx);
+                })
+                .detach();
                 PanelHost {
                     content: cx.new(build),
+                    focus_handle,
                     size,
                     vertical_margin,
                     fit: WindowFit::default(),
@@ -987,10 +1013,129 @@ impl ShellWindows {
 
 #[cfg(test)]
 mod tests {
-    use super::{PanelId, SurfaceKind, align_to_island, place_panel};
-    use gpui::{Bounds, DisplayId, Edges, point, px, size};
+    use super::{
+        PanelId, PanelSize, Placement, ShellWindows, SurfaceKind, align_to_island, place_panel,
+    };
+    use crate::keybinds::Cancel;
+    use gpui::{
+        AnyWindowHandle, App, Bounds, Context, DisplayId, Edges, FocusHandle, Render,
+        TestAppContext, Window, div, layer_shell::KeyboardInteractivity, point, prelude::*, px,
+        size,
+    };
     use ui::patterns::BarEdge;
     use ui::patterns::frame::frame_hole;
+
+    /// A panel, with a prompt that takes the first Escape when it has one.
+    struct Content {
+        prompt: Option<FocusHandle>,
+    }
+
+    impl Render for Content {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            div().h(px(40.)).children(self.prompt.as_ref().map(|focus| {
+                div()
+                    .track_focus(focus)
+                    .key_context("WifiPassword")
+                    .on_action(cx.listener(|this, _: &Cancel, _, cx| {
+                        this.prompt = None;
+                        cx.notify();
+                    }))
+            }))
+        }
+    }
+
+    fn init(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            cx.set_global(crate::config::Config::default());
+            ui::Theme::set(ui::Theme::default(), cx);
+            ShellWindows::init(cx);
+            crate::keybinds::register(cx);
+        });
+    }
+
+    fn toggle(id: PanelId, prompt: bool, cx: &mut App) {
+        let cap = || size(px(200.), px(400.));
+        let placement = Placement {
+            size: cap(),
+            ..Default::default()
+        };
+        ShellWindows::toggle_panel_on_display(
+            cx,
+            None,
+            id,
+            PanelSize::fit_height(cap),
+            placement,
+            KeyboardInteractivity::Exclusive,
+            move |cx| Content {
+                prompt: prompt.then(|| cx.focus_handle()),
+            },
+        );
+    }
+
+    fn open_panel(cx: &TestAppContext) -> Option<AnyWindowHandle> {
+        cx.read(|cx| cx.global::<ShellWindows>().panel.as_ref().map(|p| p.1))
+    }
+
+    #[gpui::test]
+    fn escape_closes_each_panel(cx: &mut TestAppContext) {
+        init(cx);
+        for id in [
+            PanelId::ControlCenter,
+            PanelId::Mpris,
+            PanelId::NotificationCenter,
+            PanelId::Tray("nm".into()),
+            PanelId::DockMenu("firefox".into()),
+        ] {
+            cx.update(|cx| toggle(id.clone(), false, cx));
+            cx.run_until_parked();
+            let panel = open_panel(cx).expect("the panel is open");
+            cx.simulate_keystrokes(panel, "escape");
+            assert_eq!(open_panel(cx), None, "{id:?} is still tracked");
+            assert!(cx.windows().is_empty(), "{id:?} is still open");
+        }
+    }
+
+    #[gpui::test]
+    fn a_prompt_takes_escape_before_its_panel(cx: &mut TestAppContext) {
+        init(cx);
+        cx.update(|cx| toggle(PanelId::ControlCenter, true, cx));
+        cx.run_until_parked();
+        let panel = open_panel(cx).expect("the panel is open");
+        // The fit asked for the content's height; nothing paints before it lands.
+        cx.simulate_window_resize(panel, size(px(200.), px(40.)));
+        cx.update_window(panel, |root, window, cx| {
+            let host = root.downcast::<super::PanelHost<Content>>().unwrap();
+            let prompt = host.read(cx).content.read(cx).prompt.clone().unwrap();
+            prompt.focus(window, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+
+        cx.simulate_keystrokes(panel, "escape");
+        assert_eq!(open_panel(cx), Some(panel));
+        cx.simulate_keystrokes(panel, "escape");
+        assert_eq!(open_panel(cx), None);
+    }
+
+    #[gpui::test]
+    fn a_panel_that_opens_closes_the_launcher(cx: &mut TestAppContext) {
+        init(cx);
+        cx.update(|cx| {
+            let kind = SurfaceKind::LAUNCHER;
+            ShellWindows::open(cx, kind, None, Placement::default(), |_, cx| {
+                cx.new(|_| Content { prompt: None })
+            })
+            .detach();
+        });
+        cx.run_until_parked();
+        let launcher = cx.windows();
+        assert_eq!(launcher.len(), 1);
+
+        cx.update(|cx| toggle(PanelId::ControlCenter, false, cx));
+        cx.run_until_parked();
+        assert_eq!(cx.windows(), Vec::from_iter(open_panel(cx)));
+        assert_ne!(cx.windows(), launcher);
+    }
 
     #[test]
     fn singletons_are_one_per_output_or_one_in_all() {

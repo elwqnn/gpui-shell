@@ -69,7 +69,7 @@ pub(crate) fn logical_display_size(
     display_id: Option<DisplayId>,
     cx: &App,
 ) -> Option<gpui::Size<gpui::Pixels>> {
-    let state = AppState::compositor(cx).get();
+    let state = cx.try_global::<AppState>()?.services.compositor.get();
     let monitor = monitor_for_display(display_id, &state, cx)?;
     if monitor.scale <= 0.0 || monitor.width == 0 || monitor.height == 0 {
         return None;
