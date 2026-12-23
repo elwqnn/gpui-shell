@@ -14,7 +14,7 @@ use std::time::SystemTime;
 
 use anyhow::{Context, bail};
 use serde::{Deserialize, Serialize};
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::Command;
 use tracing::debug;
 
@@ -428,13 +428,14 @@ async fn wl_copy(mime: &str, bytes: &[u8]) -> anyhow::Result<()> {
     let mut stdin = child.stdin.take().context("wl-copy has no stdin")?;
     stdin.write_all(bytes).await?;
     drop(stdin);
-    let output = child.wait_with_output().await?;
-    if !output.status.success() {
-        bail!(
-            "wl-copy exited with {}: {}",
-            output.status,
-            String::from_utf8_lossy(&output.stderr).trim()
-        );
+    // Not `wait_with_output`: the fork keeps stderr open until the next copy.
+    let status = child.wait().await?;
+    if !status.success() {
+        let mut message = String::new();
+        if let Some(mut stderr) = child.stderr.take() {
+            stderr.read_to_string(&mut message).await?;
+        }
+        bail!("wl-copy exited with {status}: {}", message.trim());
     }
     Ok(())
 }
