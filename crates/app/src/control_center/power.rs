@@ -3,7 +3,6 @@
 //! with it.
 
 use std::rc::Rc;
-use std::time::Duration;
 
 use gpui::{Context, Render, Window, prelude::*};
 use services::Latest;
@@ -12,9 +11,7 @@ use ui::patterns::control_center::{PowerAction, power_card};
 
 use super::PowerActionsConfig;
 use crate::config::ActiveConfig;
-
-/// How long an action waits for its second press.
-const CONFIRM_FOR: Duration = Duration::from_secs(3);
+use crate::launcher::action::CONFIRM_FOR;
 
 #[derive(Default)]
 pub struct PowerSection {

@@ -182,6 +182,8 @@ pub struct Section {
     pub(super) limit: Option<usize>,
     /// Shown as given, never ranked or filtered.
     pub(super) exact: bool,
+    /// Its rows are not results: a search that matches starts below them.
+    pub(super) notice: bool,
     /// Its titles are copied text, where any word can be, so it ranks as low
     /// as a description.
     pub(super) text: bool,
@@ -204,6 +206,7 @@ impl Section {
             items: Rc::default(),
             limit: None,
             exact: false,
+            notice: false,
             text: false,
             alone_from: None,
         }
@@ -212,6 +215,12 @@ impl Section {
     pub fn exact(mut self) -> Self {
         self.exact = true;
         self
+    }
+
+    /// An exact section for an error above the results.
+    pub fn notice(mut self) -> Self {
+        self.notice = true;
+        self.exact()
     }
 
     pub fn text(mut self) -> Self {

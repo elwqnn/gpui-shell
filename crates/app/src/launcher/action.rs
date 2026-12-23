@@ -201,8 +201,8 @@ impl Action {
     }
 }
 
-/// How long an action waits for its second press.
-pub(super) const CONFIRM_FOR: Duration = Duration::from_secs(3);
+/// How long an action waits for its second press, also in the control center.
+pub(crate) const CONFIRM_FOR: Duration = Duration::from_secs(3);
 
 /// What a press of an action does.
 #[derive(Debug, PartialEq, Eq)]
