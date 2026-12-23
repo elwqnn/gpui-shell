@@ -812,7 +812,7 @@ impl PowerAction {
         matches!(self, Self::LogOut | Self::Reboot | Self::PowerOff)
     }
 
-    fn row(self) -> (&'static str, IconName, &'static str) {
+    pub fn row(self) -> (&'static str, IconName, &'static str) {
         match self {
             Self::Lock => ("power-lock", IconName::Lock, "Lock"),
             Self::Sleep => ("power-sleep", IconName::Moon, "Sleep"),
