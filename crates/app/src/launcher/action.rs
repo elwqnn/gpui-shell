@@ -3,6 +3,7 @@
 //! all.
 
 use std::rc::Rc;
+use std::time::Duration;
 
 use gpui::{App, AppContext, ClipboardItem, Context, Keystroke, SharedString, Window};
 use ui::IconName;
@@ -50,6 +51,7 @@ pub struct Action {
     pub(super) icon: Option<IconName>,
     pub(super) shortcut: Option<Keystroke>,
     pub(super) destructive: bool,
+    pub(super) confirm: bool,
     pub(super) handler: Handler,
 }
 
@@ -63,6 +65,7 @@ impl Action {
             icon: None,
             shortcut: None,
             destructive: false,
+            confirm: false,
             handler: Rc::new(handler),
         }
     }
@@ -134,6 +137,15 @@ impl Action {
         self
     }
 
+    /// Ask for a second press: the first one changes the title to "Confirm"
+    /// for [`CONFIRM_FOR`]. The title tells the action from the others of its
+    /// item, so no two may share one.
+    #[allow(dead_code, reason = "the session commands and Clear History use it")]
+    pub fn confirm(mut self) -> Self {
+        self.confirm = true;
+        self
+    }
+
     pub(super) fn run(&self, window: &mut Window, cx: &mut App) -> Outcome {
         (self.handler)(window, cx)
     }
@@ -178,6 +190,69 @@ impl Action {
         match ix {
             0 => Some("enter".into()),
             _ => self.shortcut_label(),
+        }
+    }
+}
+
+/// How long an action waits for its second press.
+pub(super) const CONFIRM_FOR: Duration = Duration::from_secs(3);
+
+/// The one action that waits for its second press, known by its item and
+/// title, since a page can rebuild its actions between the two presses.
+#[derive(Default)]
+pub(super) struct Confirmation(Option<Waiting>);
+
+struct Waiting {
+    item: Option<SharedString>,
+    title: SharedString,
+    /// The key of the first press while it is still down: its repeats are not
+    /// a second press.
+    held: Option<String>,
+}
+
+impl Confirmation {
+    fn waits(&self, item: Option<&SharedString>, action: &Action) -> Option<&Waiting> {
+        self.0
+            .as_ref()
+            .filter(|w| action.confirm && w.item.as_ref() == item && w.title == action.title)
+    }
+
+    /// Whether this press runs `action`; if not, it waits for another one.
+    /// `key` is what pressed it, `None` for a click.
+    pub fn press(
+        &mut self,
+        item: Option<&SharedString>,
+        action: &Action,
+        key: Option<&str>,
+    ) -> bool {
+        let runs = !action.confirm
+            || self
+                .waits(item, action)
+                .is_some_and(|waiting| waiting.held.is_none());
+        self.0 = (!runs).then(|| Waiting {
+            item: item.cloned(),
+            title: action.title.clone(),
+            held: key.map(str::to_string),
+        });
+        runs
+    }
+
+    pub fn release(&mut self, key: &str) {
+        if let Some(waiting) = &mut self.0
+            && waiting.held.as_deref() == Some(key)
+        {
+            waiting.held = None;
+        }
+    }
+
+    pub fn reset(&mut self) {
+        self.0 = None;
+    }
+
+    pub fn title(&self, item: Option<&SharedString>, action: &Action) -> SharedString {
+        match self.waits(item, action) {
+            Some(_) => "Confirm".into(),
+            None => action.title.clone(),
         }
     }
 }
@@ -233,5 +308,49 @@ impl ActionPanel {
 
     pub(super) fn get(&self, ix: usize) -> Option<&Action> {
         self.iter().nth(ix)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn reboot() -> Action {
+        Action::new("Reboot", |_, _| Outcome::Close).confirm()
+    }
+
+    #[test]
+    fn only_the_second_press_runs() {
+        let (mut confirmation, item) = (Confirmation::default(), Some("power".into()));
+        let item = item.as_ref();
+        assert_eq!(confirmation.title(item, &reboot()), "Reboot");
+        assert!(!confirmation.press(item, &reboot(), None));
+        assert_eq!(confirmation.title(item, &reboot()), "Confirm");
+        assert!(confirmation.press(item, &reboot(), None));
+        assert_eq!(confirmation.title(item, &reboot()), "Reboot");
+    }
+
+    #[test]
+    fn a_held_key_is_one_press() {
+        let mut confirmation = Confirmation::default();
+        for _ in 0..3 {
+            assert!(!confirmation.press(None, &reboot(), Some("enter")));
+        }
+        confirmation.release("t");
+        assert!(!confirmation.press(None, &reboot(), Some("enter")));
+        confirmation.release("enter");
+        assert!(confirmation.press(None, &reboot(), Some("enter")));
+    }
+
+    #[test]
+    fn another_action_or_item_does_not_confirm() {
+        let mut confirmation = Confirmation::default();
+        let other = Some("other".into());
+        assert!(!confirmation.press(None, &reboot(), None));
+        assert!(!confirmation.press(other.as_ref(), &reboot(), None));
+        assert!(!confirmation.press(None, &reboot().title("Power Off"), None));
+        assert!(!confirmation.press(None, &reboot(), None));
+        assert!(confirmation.press(None, &Action::new("Copy", |_, _| Outcome::Close), None));
+        assert!(!confirmation.press(None, &reboot(), None));
     }
 }
