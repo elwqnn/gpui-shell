@@ -80,7 +80,11 @@ fn every_icon_inherits_its_color() {
 /// renderer actually produces.
 #[test]
 fn every_icon_renders_a_readable_silhouette() {
-    let renderer = gpui::SvgRenderer::new(std::sync::Arc::new(assets::Assets));
+    let text = gpui::TextSystem::new(std::sync::Arc::new(gpui::NoopTextSystem::new()));
+    let renderer = gpui::SvgRenderer::new(
+        std::sync::Arc::new(assets::Assets),
+        std::sync::Arc::new(text),
+    );
 
     let mut coverage: Vec<(String, f32)> = Vec::new();
     for name in IconName::iter() {

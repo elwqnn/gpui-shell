@@ -23,3 +23,4 @@ image = { workspace = true, features = ["png", "jpeg", "webp", "gif", "bmp"] }
 # Icon resolution is tested through the AssetSource the app registers,
 # not against the filesystem.
 assets.workspace = true
+gpui = { workspace = true, features = ["test-support"] }

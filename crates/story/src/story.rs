@@ -390,3 +390,68 @@ fn main() {
             cx.activate(true);
         });
 }
+
+#[cfg(test)]
+mod snapshots {
+    use std::path::PathBuf;
+    use std::sync::Arc;
+
+    use super::*;
+
+    struct Page(AnyView);
+
+    impl Render for Page {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            gpui::div()
+                .size_full()
+                .ui_font()
+                .bg(cx.theme().colors().background)
+                .child(self.0.clone())
+        }
+    }
+
+    /// Writes one PNG per story to `$STORY_OUT`; `STORY_SHARD=1/4` takes every
+    /// fourth story, from the second one.
+    #[test]
+    #[ignore = "needs a Vulkan driver, scripts/story-diff.sh brings one"]
+    fn render_stories() {
+        let out = PathBuf::from(std::env::var("STORY_OUT").expect("STORY_OUT is a directory"));
+        let shard = std::env::var("STORY_SHARD").unwrap_or_else(|_| "0/1".into());
+        let (first, step) = shard.split_once('/').expect("STORY_SHARD is first/step");
+        let (first, step) = (first.parse().unwrap(), step.parse().unwrap());
+
+        let mut cx = gpui::HeadlessAppContext::with_platform(
+            gpui_platform::current_platform(true).text_system(),
+            Arc::new(ComposedAssets),
+            gpui_platform::current_headless_renderer,
+        );
+        cx.update(|cx| {
+            ::assets::Assets.load_fonts(cx).unwrap();
+            Theme::init(cx);
+            ui::init(cx);
+            let mut theme = cx.theme().clone();
+            theme.animations = false;
+            Theme::set(theme, cx);
+        });
+        for story in STORIES.iter().skip(first).step_by(step) {
+            let window = cx
+                .open_window(size(px(900.), px(2400.)), |window, cx| {
+                    window.set_rem_size(cx.theme().font_size());
+                    let view = (story.build)(window, cx);
+                    cx.new(|_| Page(view))
+                })
+                .unwrap();
+            cx.run_until_parked();
+            let name = format!("{:?}-{}.png", story.category, story.name);
+            let shot = cx.capture_screenshot(window.into()).unwrap();
+            let (width, height) = (shot.size().width.0 as u32, shot.size().height.0 as u32);
+            let rgba = shot.pixels().iter().flat_map(|&[b, g, r, a]| [r, g, b, a]);
+            image::RgbaImage::from_raw(width, height, rgba.collect())
+                .unwrap()
+                .save(out.join(name.replace(['/', ' '], "_")))
+                .unwrap();
+            cx.update_window(window.into(), |_, window, _| window.remove_window())
+                .unwrap();
+        }
+    }
+}
