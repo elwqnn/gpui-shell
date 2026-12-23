@@ -111,6 +111,7 @@ pub struct Theme {
     pub overrides: ThemeColorsRefinement,
     /// Whether transitions run; see [`motion`].
     pub animations: bool,
+    high_contrast: bool,
     /// The defaults refined by `fallback`, then by `token_file`.
     tokens: Arc<Tokens>,
     /// The `[tokens]` keys the theme sets.
@@ -138,6 +139,7 @@ impl Theme {
             palette,
             overrides: ThemeColorsRefinement::default(),
             animations: true,
+            high_contrast: false,
             tokens: Arc::default(),
             token_file: TokensPartial::default(),
             fallback: TokensPartial::default(),
@@ -273,6 +275,16 @@ impl Theme {
         self.resolve();
     }
 
+    /// Whether the status colours leave the palette's own to read better.
+    pub fn high_contrast(&self) -> bool {
+        self.high_contrast
+    }
+
+    pub fn set_high_contrast(&mut self, on: bool) {
+        self.high_contrast = on;
+        self.resolve();
+    }
+
     /// Replace the user overrides, keeping the current palette.
     pub fn set_overrides(&mut self, overrides: ThemeColorsRefinement) {
         self.overrides = overrides;
@@ -282,7 +294,9 @@ impl Theme {
     /// Recompute [`colors`](Self::colors) from the palette, the state
     /// tokens and the overrides.
     fn resolve(&mut self) {
-        self.colors = self.palette.into_colors_with(&self.tokens.state);
+        self.colors = self
+            .palette
+            .into_colors_with(&self.tokens.state, self.high_contrast);
         self.overrides.refine(&mut self.colors);
     }
 
@@ -352,6 +366,8 @@ pub struct StoredTheme {
     pub opacity: Option<f32>,
     /// `false` snaps every transition to its end.
     pub animations: bool,
+    /// `true` lightens or darkens the status colours until they read.
+    pub high_contrast: bool,
     pub base16: Base16Palette,
     #[serde(skip_serializing_if = "ThemeColorsRefinement::is_empty")]
     pub colors: ThemeColorsRefinement,
@@ -374,6 +390,7 @@ impl StoredTheme {
             radius_scale: None,
             opacity: None,
             animations: theme.animations,
+            high_contrast: theme.high_contrast,
             base16: theme.palette,
             colors: theme.overrides,
             tokens: theme.token_file.clone(),
@@ -442,6 +459,7 @@ impl StoredTheme {
             None => Theme::from_palette(self.name, self.base16),
         };
         theme.animations = self.animations;
+        theme.high_contrast = self.high_contrast;
         theme.overrides = self.colors;
         for clamped in theme.set_token_file(file) {
             tracing::warn!("theme.toml: {clamped}");
@@ -556,6 +574,28 @@ mod tests {
         assert!(!restored.animations);
     }
 
+    /// An accessibility choice outlives the palette and the profile.
+    #[test]
+    fn high_contrast_survives_a_palette_a_profile_and_a_round_trip() {
+        let mut theme = Theme::default();
+        assert_eq!(theme.colors.status.error, theme.palette.base08);
+        theme.set_high_contrast(true);
+        let lifted = theme.colors.status.error;
+        assert_ne!(lifted, theme.palette.base08);
+
+        theme.set_token_file((profiles()[1].tokens)().to_partial());
+        theme.set_palette("Other", Base16Palette::default());
+        assert_eq!(theme.colors.status.error, lifted);
+
+        let encoded = toml::to_string_pretty(&StoredTheme::from_theme(&theme)).unwrap();
+        let mut restored = toml::from_str::<StoredTheme>(&encoded)
+            .unwrap()
+            .into_theme();
+        assert_eq!(restored.colors.status.error, lifted);
+        restored.set_high_contrast(false);
+        assert_eq!(restored.colors.status.error, restored.palette.base08);
+    }
+
     #[test]
     fn a_retired_token_still_loads_and_is_dropped() {
         let stored: StoredTheme =
@@ -612,6 +652,7 @@ mod tests {
         assert_eq!(theme.radius_scale(), Theme::DEFAULT_RADIUS_SCALE);
         assert_eq!(theme.opacity(), Theme::DEFAULT_OPACITY);
         assert!(theme.animations);
+        assert!(!theme.high_contrast());
     }
 
     #[test]

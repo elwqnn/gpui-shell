@@ -1,4 +1,4 @@
-//! Color string parsing for theme files, plus the OKLCH → sRGB math.
+//! Color string parsing for theme files, plus the OKLCH ↔ sRGB math.
 //!
 //! Theme files accept four CSS color forms, parsed here into [`Hsla`]:
 //!
@@ -15,6 +15,8 @@
 
 use gpui::{Hsla, Rgba};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+use super::contrast::linear;
 
 /// Parse a CSS color string into an [`Hsla`].
 pub(crate) fn parse(input: &str) -> Result<Hsla, String> {
@@ -206,10 +208,34 @@ fn parse_oklch_lightness(s: &str) -> Result<f32, String> {
     }
 }
 
-/// OKLCH → sRGB [`Hsla`] via Björn Ottosson's OKLab → linear-sRGB matrix,
-/// then the standard sRGB gamma encode.
-#[allow(clippy::excessive_precision)]
+/// OKLCH → sRGB [`Hsla`], each channel clipped to the gamut.
 fn oklch_to_hsla(l: f32, c: f32, h_deg: f32, a: f32) -> Hsla {
+    let [r, g, b] = oklch_to_linear(l, c, h_deg).map(linear_to_srgb);
+    Hsla::from(Rgba { r, g, b, a })
+}
+
+/// [`oklch_to_hsla`] with the chroma cut to what the gamut holds: a clipped
+/// channel would shift the hue.
+pub(super) fn oklch_to_hsla_in_gamut(l: f32, c: f32, h_deg: f32, a: f32) -> Hsla {
+    let fits = |c: f32| {
+        oklch_to_linear(l, c, h_deg)
+            .iter()
+            .all(|x| (-0.0001..=1.0001).contains(x))
+    };
+    if fits(c) {
+        return oklch_to_hsla(l, c, h_deg, a);
+    }
+    let (mut lo, mut hi) = (0., c);
+    for _ in 0..16 {
+        let mid = (lo + hi) / 2.;
+        if fits(mid) { lo = mid } else { hi = mid }
+    }
+    oklch_to_hsla(l, lo, h_deg, a)
+}
+
+/// OKLCH → linear sRGB via Björn Ottosson's OKLab matrix, not clipped.
+#[allow(clippy::excessive_precision)]
+fn oklch_to_linear(l: f32, c: f32, h_deg: f32) -> [f32; 3] {
     let h = h_deg.to_radians();
     let ok_a = c * h.cos();
     let ok_b = c * h.sin();
@@ -221,16 +247,30 @@ fn oklch_to_hsla(l: f32, c: f32, h_deg: f32, a: f32) -> Hsla {
     let m3 = m_ * m_ * m_;
     let s3 = s_ * s_ * s_;
 
-    let r_lin = 4.0767416621 * l3 - 3.3077115913 * m3 + 0.2309699292 * s3;
-    let g_lin = -1.2684380046 * l3 + 2.6097574011 * m3 - 0.3413193965 * s3;
-    let b_lin = -0.0041960863 * l3 - 0.7034186147 * m3 + 1.7076147010 * s3;
+    [
+        4.0767416621 * l3 - 3.3077115913 * m3 + 0.2309699292 * s3,
+        -1.2684380046 * l3 + 2.6097574011 * m3 - 0.3413193965 * s3,
+        -0.0041960863 * l3 - 0.7034186147 * m3 + 1.7076147010 * s3,
+    ]
+}
 
-    Hsla::from(Rgba {
-        r: linear_to_srgb(r_lin),
-        g: linear_to_srgb(g_lin),
-        b: linear_to_srgb(b_lin),
-        a,
-    })
+/// The lightness, chroma and hue in degrees that [`oklch_to_hsla`] takes.
+#[allow(clippy::excessive_precision)]
+pub(super) fn hsla_to_oklch(color: Hsla) -> (f32, f32, f32) {
+    let rgb = Rgba::from(color);
+    let (r, g, b) = (linear(rgb.r), linear(rgb.g), linear(rgb.b));
+
+    let l_ = (0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b).cbrt();
+    let m_ = (0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b).cbrt();
+    let s_ = (0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b).cbrt();
+
+    let ok_a = 1.9779984951 * l_ - 2.4285922050 * m_ + 0.4505937099 * s_;
+    let ok_b = 0.0259040371 * l_ + 0.7827717662 * m_ - 0.8086757660 * s_;
+    (
+        0.2104542553 * l_ + 0.7936177850 * m_ - 0.0040720468 * s_,
+        ok_a.hypot(ok_b),
+        ok_b.atan2(ok_a).to_degrees(),
+    )
 }
 
 fn linear_to_srgb(x: f32) -> f32 {

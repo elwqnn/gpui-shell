@@ -54,7 +54,7 @@ impl Editable for Config {
             Item::new("themes", "Themes")
                 .subtitle("Browse and apply themes, saved to theme.toml")
                 .icon(IconName::Palette)
-                .keywords("theme colors palette")
+                .keywords("theme colors palette high contrast")
                 .action(
                     Action::new("Open themes", |_, _| Outcome::open::<ThemeModule>(""))
                         .icon(IconName::ChevronRight),

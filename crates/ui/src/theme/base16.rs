@@ -3,7 +3,7 @@
 use gpui::Hsla;
 use serde::{Deserialize, Serialize};
 
-use super::color_string;
+use super::color_string::{self, hsla_to_oklch, oklch_to_hsla_in_gamut};
 use super::colors::{StatusColors, ThemeColors};
 use super::contrast::{CONTRAST_PAIRS, composite, contrast_ratio, state_backgrounds};
 use super::motion::mix;
@@ -122,11 +122,13 @@ impl Base16Palette {
     /// Expand this palette into the full semantic colour set, on the
     /// default state rules.
     pub fn into_colors(self) -> ThemeColors {
-        self.into_colors_with(&StateTokens::default())
+        self.into_colors_with(&StateTokens::default(), false)
     }
 
     /// Expand this palette into the full semantic colour set, on `state`.
-    pub fn into_colors_with(self, state: &StateTokens) -> ThemeColors {
+    /// The status colours are the palette's own, or with `high_contrast` as
+    /// light or dark as they must be to read.
+    pub fn into_colors_with(self, state: &StateTokens, high_contrast: bool) -> ThemeColors {
         let at = |slot| self.slot(slot);
         let fg = at(state.text);
         let accent = at(state.accent);
@@ -173,29 +175,55 @@ impl Base16Palette {
             ghost_element_selected: accent.alpha(state.ghost_selected_alpha),
             ghost_element_disabled: TRANSPARENT,
 
-            status: self.status_colors(state),
+            status: self.status_colors(state, |color| color),
 
             accent,
         };
+        let backgrounds: Vec<Hsla> = state_backgrounds(&colors)
+            .into_iter()
+            .map(|(_, bg)| bg)
+            .collect();
+        let over = |backgrounds: &[Hsla], c: Hsla, min: f32| {
+            backgrounds.iter().all(|bg| contrast_ratio(c, *bg) >= min)
+        };
         if state.lift_muted {
-            let backgrounds: Vec<Hsla> = state_backgrounds(&colors)
-                .into_iter()
-                .map(|(_, bg)| bg)
-                .collect();
             for pair in &CONTRAST_PAIRS {
                 if let Some(full) = pair.full {
-                    let full = full(&colors);
-                    let muted = (pair.fg)(&mut colors);
-                    *muted = lift(*muted, full, &backgrounds, (pair.min)(state));
+                    let (full, min) = (full(&colors), (pair.min)(state));
+                    let muted = pair.color(&colors);
+                    *(pair.fg)(&mut colors) = lift(
+                        muted,
+                        |t| mix(muted, full, t),
+                        |c| over(&backgrounds, c, min),
+                    )
+                    .unwrap_or(full);
                 }
             }
+        }
+        if high_contrast {
+            // `state_backgrounds` leads with the background and the surface.
+            let reads = |c: Hsla| over(&backgrounds[..2], c, state.min_text_contrast);
+            let shows = |c: Hsla| over(&backgrounds, c, state.min_icon_contrast);
+            let end = match self.appearance() {
+                Appearance::Dark => 1.,
+                Appearance::Light => 0.,
+            };
+            colors.status = self.status_colors(state, |color| {
+                // Only the lightness moves, so an error stays red and apart from a warning.
+                let (l, c, h) = hsla_to_oklch(color);
+                let toward = |t| oklch_to_hsla_in_gamut(l + (end - l) * t, c, h, color.a);
+                lift(color, toward, |c| reads(c) && shows(c))
+                    .or_else(|| lift(color, toward, shows))
+                    .unwrap_or_else(|| toward(1.))
+            });
         }
         colors
     }
 
-    fn status_colors(self, state: &StateTokens) -> StatusColors {
-        // Each status flavor gets its foreground straight from the palette,
-        // then a surface fill and a border derived by alpha.
+    /// Each status flavor gets its foreground from the palette, through
+    /// `legible` for the ones that say something, then a surface fill and a
+    /// border derived by alpha.
+    fn status_colors(self, state: &StateTokens, legible: impl Fn(Hsla) -> Hsla) -> StatusColors {
         let [
             (info, info_background, info_border),
             (success, success_background, success_border),
@@ -205,15 +233,15 @@ impl Base16Palette {
             (hidden, hidden_background, hidden_border),
             (ignored, ignored_background, ignored_border),
         ] = [
-            state.info,
-            state.success,
-            state.warning,
-            state.error,
-            state.hint,
-            state.hidden,
-            state.ignored,
+            legible(self.slot(state.info)),
+            legible(self.slot(state.success)),
+            legible(self.slot(state.warning)),
+            legible(self.slot(state.error)),
+            legible(self.slot(state.hint)),
+            self.slot(state.hidden),
+            self.slot(state.ignored),
         ]
-        .map(|slot| status_triplet(self.slot(slot), state));
+        .map(|fg| status_triplet(fg, state));
 
         StatusColors {
             info,
@@ -288,26 +316,25 @@ fn status_triplet(fg: Hsla, state: &StateTokens) -> (Hsla, Hsla, Hsla) {
     )
 }
 
-/// `muted` mixed toward `full` just enough to reach `min` on every one of
-/// `backgrounds`; `full` itself when even that falls short.
-fn lift(muted: Hsla, full: Hsla, backgrounds: &[Hsla], min: f32) -> Hsla {
-    let passes = |c: Hsla| backgrounds.iter().all(|bg| contrast_ratio(c, *bg) >= min);
-    if passes(muted) {
-        return muted;
+/// `from` when it `passes`, else the first colour of `toward` (0 to 1) that
+/// does; `None` when even its end falls short.
+fn lift(from: Hsla, toward: impl Fn(f32) -> Hsla, passes: impl Fn(Hsla) -> bool) -> Option<Hsla> {
+    if passes(from) {
+        return Some(from);
     }
-    if !passes(full) {
-        return full;
+    if !passes(toward(1.)) {
+        return None;
     }
     let (mut lo, mut hi) = (0., 1.);
     for _ in 0..20 {
         let t = (lo + hi) / 2.;
-        if passes(mix(muted, full, t)) {
+        if passes(toward(t)) {
             hi = t;
         } else {
             lo = t;
         }
     }
-    mix(muted, full, hi)
+    Some(toward(hi))
 }
 
 impl Default for Base16Palette {
@@ -377,6 +404,52 @@ mod tests {
             assert_eq!(bg.h, fg.h);
             assert!(bg.a < border.a && border.a < fg.a);
         }
+    }
+
+    /// Light schemes darken, dark ones lighten, and the hue holds.
+    #[test]
+    fn a_lifted_status_keeps_its_hue() {
+        let dark = Base16Palette::default();
+        let mut light = dark;
+        std::mem::swap(&mut light.base00, &mut light.base07);
+        std::mem::swap(&mut light.base01, &mut light.base06);
+        std::mem::swap(&mut light.base02, &mut light.base05);
+        light.base0b = dark.base0c;
+        // Leaves the gamut on the way down: a clipped channel turns it red.
+        light.base09 = gpui::rgb(0xff8800).into();
+        let state = StateTokens::default();
+        let status = |palette: Base16Palette| palette.into_colors_with(&state, true).status;
+        for (palette, slot, status, lighter) in [
+            (light, light.base09, status(light).warning, false),
+            (dark, dark.base08, status(dark).error, true),
+            (light, light.base0b, status(light).success, false),
+        ] {
+            let (from, to) = (hsla_to_oklch(slot), hsla_to_oklch(status));
+            assert_eq!(to.0 > from.0, lighter, "{:?}", palette.appearance());
+            assert!((to.0 - from.0).abs() > 0.01);
+            assert!((to.2 - from.2).abs() < 1., "{from:?} {to:?}");
+        }
+    }
+
+    /// On a grey where no lightness reaches the text minimum, a status still
+    /// reaches the icon one.
+    #[test]
+    fn a_status_shows_on_a_mid_grey_scheme() {
+        let state = StateTokens::default();
+        let grey = Base16Palette {
+            base00: gpui::rgb(0x707070).into(),
+            base01: gpui::rgb(0x7c7c7c).into(),
+            base02: gpui::rgb(0x808080).into(),
+            base08: gpui::rgb(0xab4642).into(),
+            ..Default::default()
+        };
+        let colors = grey.into_colors_with(&state, true);
+        for (on, bg) in state_backgrounds(&colors) {
+            let ratio = contrast_ratio(colors.status.error, bg);
+            assert!(ratio >= state.min_icon_contrast, "{on}: {ratio:.2}");
+        }
+        // Not all the way to white, which says nothing.
+        assert!(hsla_to_oklch(colors.status.error).0 < 0.99);
     }
 
     #[test]

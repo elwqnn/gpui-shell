@@ -238,7 +238,7 @@ mod tests {
     fn the_fill_floor_keeps_every_scheme_legible() {
         let state = StateTokens::default();
         for scheme in builtin_schemes() {
-            let colors = scheme.palette.into_colors_with(&state);
+            let colors = scheme.palette.into_colors_with(&state, false);
             let least = least_legible_alpha(&colors, &state);
             assert!(
                 least.is_some_and(|least| least <= Theme::OSD_MIN_OPACITY),

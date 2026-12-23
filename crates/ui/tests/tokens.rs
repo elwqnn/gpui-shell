@@ -3,8 +3,8 @@
 
 use ui::motion::Transition;
 use ui::{
-    StoredTheme, Theme, Token, Tokens, TokensPartial, builtin_schemes, contrast_violations,
-    profiles,
+    StateTokens, StoredTheme, Theme, Token, Tokens, TokensPartial, builtin_schemes, contrast_ratio,
+    contrast_violations, profiles, state_backgrounds,
 };
 
 fn parse(toml: &str) -> StoredTheme {
@@ -180,7 +180,7 @@ fn every_scheme_meets_the_contrast_minimums() {
         .flat_map(|profile| {
             let state = (profile.tokens)().state;
             builtin_schemes().into_iter().flat_map(move |scheme| {
-                let colors = scheme.palette.into_colors_with(&state);
+                let colors = scheme.palette.into_colors_with(&state, false);
                 contrast_violations(&colors, &state)
                     .into_iter()
                     .map(move |v| format!("{} / {}: {v}", profile.name, scheme.name))
@@ -189,6 +189,37 @@ fn every_scheme_meets_the_contrast_minimums() {
         .collect();
     assert_eq!(builtin_schemes().len(), 7);
     assert!(failures.is_empty(), "\n  {}", failures.join("\n  "));
+}
+
+/// A status colour is an icon or a word on any row: under `high_contrast` it
+/// reaches the text minimum at rest and the icon minimum on every state
+/// background.
+#[test]
+fn high_contrast_makes_every_status_colour_legible() {
+    let state = StateTokens::default();
+    for scheme in builtin_schemes() {
+        let official = scheme.palette.into_colors().status;
+        assert_eq!(official.error, scheme.palette.base08);
+        assert_eq!(official.success, scheme.palette.base0b);
+        let colors = scheme.palette.into_colors_with(&state, true);
+        let status = &colors.status;
+        for (name, fg) in [
+            ("info", status.info),
+            ("success", status.success),
+            ("warning", status.warning),
+            ("error", status.error),
+            ("hint", status.hint),
+        ] {
+            for (on, bg) in state_backgrounds(&colors) {
+                let ratio = contrast_ratio(fg, bg);
+                let min = match on {
+                    "background" | "surface" => state.min_text_contrast,
+                    _ => state.min_icon_contrast,
+                };
+                assert!(ratio >= min, "{} / {name} on {on}: {ratio:.2}", scheme.name);
+            }
+        }
+    }
 }
 
 #[test]

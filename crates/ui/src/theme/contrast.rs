@@ -5,7 +5,7 @@ use gpui::{Hsla, Rgba};
 use super::colors::ThemeColors;
 use super::tokens::StateTokens;
 
-fn linear(c: f32) -> f32 {
+pub(super) fn linear(c: f32) -> f32 {
     if c <= 0.04045 {
         c / 12.92
     } else {

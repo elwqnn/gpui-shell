@@ -23,12 +23,13 @@ notification names the file. Hot reload picks up edits when
 | `radius_scale` | `1.0` | Legacy form of `[tokens.radius] scale`. |
 | `opacity` | `1.0` | Legacy form of `[tokens.surface] opacity`. |
 | `animations` | `true` | Hover, state and value transitions. `false` snaps each one to its end state, and spinners and skeletons hold still. |
+| `high_contrast` | `false` | `false` keeps the status colours (`info`, `success`, `warning`, `error`, `hint`) as the palette gives them. `true` changes their lightness, never their hue, until they reach `min_text_contrast` on the background and the surface, and `min_icon_contrast` on every hover and selected fill. Fills set under `[colors]` are not taken into account. |
 
 The three legacy keys are still read but never written: the shell saves
 them under `[tokens]`, and when a file has both, the `[tokens]` value wins.
 
 Switching scheme (from the launcher, matugen or a wallpaper palette) keeps
-`[tokens]`, `animations` and your `[colors]` overrides.
+`[tokens]`, `animations`, `high_contrast` and your `[colors]` overrides.
 
 ## Built-in schemes
 

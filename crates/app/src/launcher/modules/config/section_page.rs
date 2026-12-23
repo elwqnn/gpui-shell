@@ -2,7 +2,7 @@ use gpui::{App, AppContext, Context, SharedString};
 use ui::{IconName, Level, format};
 
 use super::choice_page::ChoicePage;
-use super::schema::{ConfigPath, Editable, Editor, Field, Group};
+use super::schema::{ConfigPath, Editable, Editor, Field, Group, write_switch};
 use super::value_page::ValuePage;
 use crate::config::{ConfigSignals, store};
 use crate::launcher::action::{Action, ActionPanel, Outcome};
@@ -271,6 +271,14 @@ pub fn primary_action<S: Editable>(
             })
             .icon(IconName::Check)
         }
+        Editor::ThemeSwitch { on, set } => {
+            let (on, set) = (*on, *set);
+            Action::new(title("Toggle"), move |_, cx| {
+                write_switch(set, !on, cx);
+                Outcome::Stay
+            })
+            .icon(IconName::Check)
+        }
         Editor::Choice { .. } => Action::new(title("Choose"), move |_, cx| {
             let page = cx.new(|cx| ChoicePage::new(path.clone(), field.clone(), cx));
             Outcome::push(page)
@@ -428,6 +436,17 @@ fn value_rows<S: Editable>(path: &ConfigPath<S>, field: &Field<S>, cx: &App) -> 
                 )
             }))
         }
+        Editor::ThemeSwitch { on, set } => related.rows([true, false].map(|value| {
+            let (label, set) = (if value { "On" } else { "Off" }, *set);
+            option_row(
+                label,
+                *on == value,
+                Action::new(label, move |_, cx| {
+                    write_switch(set, value, cx);
+                    Outcome::Stay
+                }),
+            )
+        })),
         Editor::Nested { rows, .. } => related.rows(rows(path, cx)),
         Editor::Bundle(fields) => Related::new("Settings").rows(
             fields
@@ -499,7 +518,10 @@ fn field_inspector<S: Editable>(
     if !value.is_empty()
         && matches!(
             field.editor,
-            Editor::Choice { .. } | Editor::Toggle(_) | Editor::Number { .. }
+            Editor::Choice { .. }
+                | Editor::Toggle(_)
+                | Editor::ThemeSwitch { .. }
+                | Editor::Number { .. }
         )
     {
         inspector = inspector.tag(format::truncate(&value, META_CHARS), Level::Muted);

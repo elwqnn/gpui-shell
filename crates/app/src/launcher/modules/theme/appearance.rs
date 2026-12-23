@@ -1,14 +1,14 @@
-//! The theme's non-colour settings - the profile, font size, corner radius
-//! and surface opacity - on their own page behind one row of the `;theme`
-//! list, so the list stays about schemes. They are `;cfg` schema fields:
-//! Enter steps a number up, Shift+Enter down, Tab offers its presets; every
-//! change applies at once and is saved to `theme.toml`.
+//! The theme's settings that no scheme holds - the profile, font size, corner
+//! radius, surface opacity and high contrast - on their own page behind one
+//! row of the `;theme` list, so the list stays about schemes. They are `;cfg`
+//! schema fields: Enter steps a number up, Shift+Enter down, Tab offers its
+//! presets; every change applies at once and is saved to `theme.toml`.
 
 use gpui::{AnyElement, App, Context, FontWeight, div, prelude::*};
 use ui::patterns::{PanelSurface, SurfaceChrome};
 use ui::{
-    ActiveTheme, Color, Icon, IconName, IconSize, Label, LabelCommon, Radius, Spacing, TextSize,
-    Theme,
+    ActiveTheme, Chip, Color, Icon, IconName, IconSize, Label, LabelCommon, Level, Radius, Spacing,
+    TextSize, Theme,
 };
 
 use crate::config::Config;
@@ -68,6 +68,22 @@ fn opacity() -> Field<Config> {
         ])
 }
 
+fn high_contrast(cx: &App) -> Field<Config> {
+    let on = cx.theme().high_contrast();
+    Field::theme_switch(
+        "high_contrast",
+        "High contrast",
+        on,
+        Theme::set_high_contrast,
+    )
+    .icon(IconName::Eye)
+    .describe(
+        "Status colours light or dark enough to read; off keeps the ones \
+             of the palette",
+    )
+    .preview(|_, cx| preview(cx))
+}
+
 fn radius_text(value: f64) -> String {
     RADII
         .iter()
@@ -97,14 +113,19 @@ impl AppearancePage {
 impl LauncherPage for AppearancePage {
     fn content(&mut self, _query: &str, cx: &mut Context<Self>) -> Content {
         let root = ConfigPath::root();
+        let high_contrast = high_contrast(cx);
         List::new()
             .title("Appearance")
             .placeholder("Enter steps up, Shift+Enter down, Tab for presets")
             .unit("setting")
             .actions(file_actions(ActionPanel::new()))
             .section(
-                Section::new("Appearance")
-                    .items(self.fields.iter().map(|field| field_item(&root, field, cx))),
+                Section::new("Appearance").items(
+                    self.fields
+                        .iter()
+                        .chain([&high_contrast])
+                        .map(|field| field_item(&root, field, cx)),
+                ),
             )
     }
 }
@@ -117,7 +138,7 @@ pub(super) fn summary(cx: &App) -> String {
 }
 
 /// A miniature of the shell drawn with the live tokens: a bar with two
-/// chips over a panel with a card, so all three knobs show at once.
+/// chips over a panel with a card, so every knob shows at once.
 fn preview(cx: &App) -> AnyElement {
     let theme = cx.theme();
     let colors = theme.colors();
@@ -175,9 +196,25 @@ fn preview(cx: &App) -> AnyElement {
                         .flex_col()
                         .gap(Spacing::XSmall.pixels())
                         .child(
-                            Label::new("Panel")
-                                .size(TextSize::Default)
-                                .weight(FontWeight::SEMIBOLD),
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(Spacing::XSmall.pixels())
+                                .child(
+                                    div().flex_1().child(
+                                        Label::new("Panel")
+                                            .size(TextSize::Default)
+                                            .weight(FontWeight::SEMIBOLD),
+                                    ),
+                                )
+                                .children(
+                                    [
+                                        ("Error", Level::Error),
+                                        ("Warning", Level::Warning),
+                                        ("Success", Level::Success),
+                                    ]
+                                    .map(|(name, level)| Chip::new(name).level(level)),
+                                ),
                         )
                         .child(
                             Label::new("Text at the base font size, in a panel card.")

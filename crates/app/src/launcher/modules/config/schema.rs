@@ -12,7 +12,7 @@ use std::rc::Rc;
 use gpui::{AnyElement, App, AppContext};
 use serde::Serialize;
 use toml_edit::ser::ValueSerializer;
-use ui::{ActiveTheme, IconName, Token as _, Tokens, TokensPartial};
+use ui::{ActiveTheme, IconName, Theme, Token as _, Tokens, TokensPartial};
 
 use super::section_page::{SectionPage, child_row, hoisted_item, primary_action, search_items};
 use crate::config::Config;
@@ -270,6 +270,12 @@ pub type HeroFn<S> = Rc<dyn Fn(&ConfigPath<S>, Option<usize>, &App) -> Hero>;
 
 pub enum Editor<S> {
     Toggle(Lens<S, bool>),
+    /// A top-level switch of theme.toml, off by default. `on` is its value
+    /// when the field was built, so its page builds it on every render.
+    ThemeSwitch {
+        on: bool,
+        set: fn(&mut Theme, bool),
+    },
     Number {
         lens: Lens<S, f64>,
         min: f64,
@@ -318,6 +324,7 @@ impl<S> Clone for Editor<S> {
     fn clone(&self) -> Self {
         match self {
             Editor::Toggle(lens) => Editor::Toggle(*lens),
+            Editor::ThemeSwitch { on, set } => Editor::ThemeSwitch { on: *on, set: *set },
             Editor::Number {
                 lens,
                 min,
@@ -389,7 +396,7 @@ impl<S> Editor<S> {
 
     pub fn icon(&self) -> IconName {
         match self {
-            Editor::Toggle(_) => IconName::Check,
+            Editor::Toggle(_) | Editor::ThemeSwitch { .. } => IconName::Check,
             Editor::Number { .. } => IconName::Hash,
             Editor::Text { .. } => IconName::Pencil,
             Editor::Choice { .. } => IconName::ListTree,
@@ -489,6 +496,15 @@ impl<S: Editable> Field<S> {
 
     pub fn toggle(key: &'static str, label: &'static str, lens: Lens<S, bool>) -> Self {
         Self::new(key, label, Editor::Toggle(lens))
+    }
+
+    pub fn theme_switch(
+        key: &'static str,
+        label: &'static str,
+        on: bool,
+        set: fn(&mut Theme, bool),
+    ) -> Self {
+        Self::new(key, label, Editor::ThemeSwitch { on, set })
     }
 
     /// A float; `.range()`, `.step()` and `.unit()` refine it.
@@ -780,14 +796,18 @@ impl<S: Editable> Field<S> {
             Editor::Choice {
                 current, options, ..
             } => options.get(current(section)).map(|o| o.value.clone()),
-            Editor::Nested { .. } | Editor::Custom { .. } | Editor::Bundle(_) => None,
+            Editor::ThemeSwitch { .. }
+            | Editor::Nested { .. }
+            | Editor::Custom { .. }
+            | Editor::Bundle(_) => None,
         }
     }
 
     /// The value as the row shows it.
     pub fn display(&self, section: &S) -> String {
         match &self.editor {
-            Editor::Toggle(lens) => if (lens.get)(section) { "on" } else { "off" }.into(),
+            Editor::Toggle(lens) => on_off((lens.get)(section)).into(),
+            Editor::ThemeSwitch { on, .. } => on_off(*on).into(),
             Editor::Number { .. } => self.number_text(self.number_value(section)),
             Editor::Text { lens, .. } => (lens.get)(section),
             Editor::Choice {
@@ -805,6 +825,7 @@ impl<S: Editable> Field<S> {
     pub fn display_default(&self) -> String {
         match (&self.editor, self.token) {
             (Editor::Number { .. }, Some(token)) => self.number_text(token.default_value()),
+            (Editor::ThemeSwitch { .. }, _) => on_off(false).into(),
             // A preset's stock is its first: the default struct may match none.
             (
                 Editor::Choice {
@@ -879,6 +900,7 @@ impl<S: Editable> Field<S> {
         const BOTH: [&str; 2] = ["theme.toml", "config.toml"];
         match &self.editor {
             _ if self.token.is_some() => vec!["theme.toml"],
+            Editor::ThemeSwitch { .. } => vec!["theme.toml"],
             // A preset (a profile) writes its tokens, then its config keys.
             Editor::Choice {
                 commit: Some(_), ..
@@ -898,6 +920,7 @@ impl<S: Editable> Field<S> {
             return token.is_modified();
         }
         match &self.editor {
+            Editor::ThemeSwitch { on, .. } => return *on,
             Editor::Nested { modified, .. } => return modified(section),
             Editor::Bundle(fields) => return fields.iter().any(|f| f.is_modified(section)),
             _ => {}
@@ -925,7 +948,7 @@ impl<S: Editable> Field<S> {
                 }
             }
             Editor::Nested { reset, .. } => reset(section),
-            Editor::Custom { .. } => {}
+            Editor::ThemeSwitch { .. } | Editor::Custom { .. } => {}
             Editor::Bundle(fields) => fields.iter().for_each(|f| f.reset(section)),
         }
     }
@@ -1063,6 +1086,9 @@ impl<S: 'static> ConfigPath<S> {
     where
         S: Editable,
     {
+        if let Editor::ThemeSwitch { set, .. } = field.editor {
+            return write_switch(set, false, cx);
+        }
         let mut section = self.read(cx).clone();
         field.reset(&mut section);
         let fields = match &field.editor {
@@ -1107,6 +1133,17 @@ impl<S: 'static> ConfigPath<S> {
             *get_mut(config) = section;
         });
     }
+}
+
+/// Set a [`Editor::ThemeSwitch`] and save theme.toml.
+pub fn write_switch(set: fn(&mut Theme, bool), on: bool, cx: &mut App) {
+    let mut theme = cx.theme().clone();
+    set(&mut theme, on);
+    apply_theme(theme, cx);
+}
+
+fn on_off(on: bool) -> &'static str {
+    if on { "on" } else { "off" }
 }
 
 fn number_text(value: f64, integer: bool, unit: Option<&str>) -> String {
