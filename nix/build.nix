@@ -6,6 +6,7 @@
   rustToolchain,
 
   bash,
+  glib,
   grim,
   makeWrapper,
   matugen,
@@ -28,7 +29,6 @@
 
   systemd,
   pipewire,
-  # glib,
   # pango,
   # gdk-pixbuf,
   # atk,
@@ -157,14 +157,15 @@ craneLib.buildPackage (
     inherit cargoArtifacts;
 
     # Wallpaper theming shells out to matugen, clipboard history to
-    # wl-clipboard and wtype, screen capture to grim, slurp and wf-recorder and
-    # the night light to setpriv of util-linux; the installed shell runs outside
-    # the dev shell, so put them on PATH. The bash and the pass of the user win over
-    # ours. Not in commonArgs: the deps-only build has no binary to wrap.
+    # wl-clipboard and wtype, screen capture to grim, slurp and wf-recorder, the
+    # night light to setpriv of util-linux and the trash to gio of glib; the
+    # installed shell runs outside the dev shell, so put them on PATH. The bash,
+    # the gio and the pass of the user win over ours. Not in commonArgs: the
+    # deps-only build has no binary to wrap.
     postInstall = ''
       wrapProgram $out/bin/${pname} \
         --prefix PATH : ${lib.makeBinPath [ grim matugen slurp util-linux wf-recorder wl-clipboard wtype ]} \
-        --suffix PATH : ${lib.makeBinPath [ bash pass ]}
+        --suffix PATH : ${lib.makeBinPath [ bash glib pass ]}
     '';
 
     meta = {

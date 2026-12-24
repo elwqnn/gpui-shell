@@ -33,6 +33,7 @@ use crate::launcher::config::{
 use crate::launcher::content::{Hero, Item};
 use crate::launcher::modules::{
     self,
+    files::{FilesConfig, FilesModule},
     shell::{ShellConfig, ShellModule},
     theme::ThemeModule,
     wallpaper::{WallpaperConfig, WallpaperModule},
@@ -613,6 +614,20 @@ impl Editable for ShellConfig {
     }
 }
 
+impl Editable for FilesConfig {
+    fn title() -> &'static str {
+        FilesModule::DESCRIPTOR.name
+    }
+
+    fn fields() -> Vec<Field<Self>> {
+        vec![
+            prefix_field(lens!(prefix)),
+            Field::toggle("show_hidden", "Hidden files", lens!(show_hidden))
+                .describe("Show hidden files when the shell starts; ctrl+h changes it"),
+        ]
+    }
+}
+
 impl Editable for WallpaperConfig {
     fn title() -> &'static str {
         WallpaperModule::DESCRIPTOR.name
@@ -934,6 +949,7 @@ mod tests {
         keys_resolve::<LauncherModulesConfig>();
         keys_resolve::<CardsConfig>();
         keys_resolve::<ShellConfig>();
+        keys_resolve::<FilesConfig>();
         keys_resolve::<WallpaperConfig>();
         keys_resolve::<ModuleKeys<crate::launcher::modules::apps::AppsModule>>();
         keys_resolve::<WebConfig>();

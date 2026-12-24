@@ -6,9 +6,11 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use gpui::{App, AppContext, ClipboardItem, Context, Keystroke, SharedString, Window};
+use services::LocalSlot;
 use ui::IconName;
 
 use super::page::{LauncherPage, Module, Page};
+use crate::state::AppState;
 
 /// Where the launcher goes after an action.
 pub enum Outcome {
@@ -41,6 +43,11 @@ impl Outcome {
     ) -> Self {
         Outcome::PushWithInput(Page::new(page), input.into())
     }
+}
+
+/// Tell that an action failed, once the launcher cannot show it.
+pub(crate) fn notice(title: &str, why: String, cx: &App) {
+    AppState::notification(cx).post_local(LocalSlot::ActionFailed, title.into(), why);
 }
 
 type Handler = Rc<dyn Fn(&mut Window, &mut App) -> Outcome>;
@@ -107,7 +114,7 @@ impl Action {
     pub fn open(target: impl Into<SharedString>) -> Self {
         let target = target.into();
         Self::new("Open", move |_, _| {
-            services::process::open(&target);
+            services::process::open(target.as_str());
             Outcome::Close
         })
         .icon(IconName::ExternalLink)
@@ -115,6 +122,11 @@ impl Action {
 
     pub fn title(mut self, title: impl Into<SharedString>) -> Self {
         self.title = title.into();
+        self
+    }
+
+    pub fn handler(mut self, handler: impl Fn(&mut Window, &mut App) -> Outcome + 'static) -> Self {
+        self.handler = Rc::new(handler);
         self
     }
 
@@ -275,7 +287,7 @@ impl Presses {
         }
     }
 
-    fn waits(&self, item: Option<&SharedString>, action: &Action) -> bool {
+    pub fn waits(&self, item: Option<&SharedString>, action: &Action) -> bool {
         action.confirm
             && self
                 .waiting

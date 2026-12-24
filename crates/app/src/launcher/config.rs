@@ -6,9 +6,9 @@ use super::cards::EXTENSIONS;
 use super::modules::{
     apps::AppsModule, calculator::CalculatorModule, capture::CaptureModule,
     clipboard::ClipboardModule, commands::CommandsModule, config::ConfigModule, emoji::EmojiModule,
-    mpris::MprisModule, pass::PassModule, services::ServicesModule, shell::ShellConfig,
-    sysinfo::SysInfoModule, theme::ThemeModule, wallpaper::WallpaperConfig, web::WebConfig,
-    workspaces::WorkspacesModule,
+    files::FilesConfig, mpris::MprisModule, pass::PassModule, services::ServicesModule,
+    shell::ShellConfig, sysinfo::SysInfoModule, theme::ThemeModule, wallpaper::WallpaperConfig,
+    web::WebConfig, workspaces::WorkspacesModule,
 };
 use super::page::Module;
 
@@ -68,6 +68,7 @@ pub struct ModulesConfig {
     pub apps: ModuleKeys<AppsModule>,
     pub shell: ShellConfig,
     pub web: WebConfig,
+    pub files: FilesConfig,
     pub workspaces: ModuleKeys<WorkspacesModule>,
     pub wallpaper: WallpaperConfig,
     pub themes: ModuleKeys<ThemeModule>,

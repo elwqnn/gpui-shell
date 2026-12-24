@@ -3,6 +3,8 @@
 mod config;
 pub use config::ShellConfig;
 
+use std::ffi::{OsStr, OsString};
+use std::path::Path;
 use std::time::SystemTime;
 
 use gpui::{App, AppContext, Context, Global};
@@ -210,15 +212,57 @@ impl LauncherPage for ShellModule {
 /// Keeps the terminal open after the command exits so its output stays.
 fn run_in_terminal(command: String, preferred: String) {
     let script = format!("{command}; echo ''; echo 'Press Enter to close...'; read");
-    let preferred =
-        (!preferred.is_empty()).then(|| (preferred.as_str(), ["-e", "sh", "-c"].as_slice()));
+    if !start_terminal(script.as_ref(), &preferred) {
+        tracing::warn!("No terminal found to run `{command}`");
+    }
+}
 
+/// Open a terminal with a shell in `dir`.
+pub(crate) fn open_terminal_in(dir: &Path, cx: &App) {
+    let preferred = &cx.config().launcher.modules.shell.terminal;
+    if !start_terminal(&shell_in(dir), preferred) {
+        tracing::warn!("No terminal found to open a folder");
+    }
+}
+
+fn shell_in(dir: &Path) -> OsString {
+    let mut script = OsString::from("cd -- ");
+    script.push(services::process::sh_quoted(dir));
+    script.push(r#" && exec "${SHELL:-sh}""#);
+    script
+}
+
+/// Run `script` in the first terminal that starts.
+fn start_terminal(script: &OsStr, preferred: &str) -> bool {
+    let preferred = (!preferred.is_empty()).then_some((preferred, ["-e", "sh", "-c"].as_slice()));
     for (terminal, args) in preferred.into_iter().chain(TERMINALS.iter().copied()) {
-        if services::process::spawn(terminal, &[args, &[script.as_str()]].concat()).is_ok() {
-            return;
+        let args: Vec<&OsStr> = args.iter().map(OsStr::new).chain([script]).collect();
+        if services::process::spawn(terminal, &args).is_ok() {
+            return true;
         }
         tracing::debug!("Terminal '{terminal}' not available, trying the next");
     }
-    tracing::warn!("No terminal found to run `{command}`");
     services::jobs::report("Terminal");
+    false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_shell_starts_in_a_folder_with_any_name() {
+        let root = std::env::temp_dir().join(format!("gpuishell-shell-{}", std::process::id()));
+        let dir = root.join("-a 'b' \"$(id)\"\n;c");
+        std::fs::create_dir_all(&dir).unwrap();
+        let output = std::process::Command::new("sh")
+            .env("SHELL", "pwd")
+            .arg("-c")
+            .arg(shell_in(&dir))
+            .output()
+            .unwrap();
+        std::fs::remove_dir_all(&root).unwrap();
+        let shown = String::from_utf8(output.stdout).unwrap();
+        assert_eq!(shown.strip_suffix('\n'), dir.to_str());
+    }
 }

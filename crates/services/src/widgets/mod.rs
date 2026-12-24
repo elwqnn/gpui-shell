@@ -393,14 +393,7 @@ fn request(show: &Show) -> Vec<u8> {
 }
 
 fn runtime_dir() -> Option<PathBuf> {
-    let absolute = |var| {
-        std::env::var_os(var)
-            .map(PathBuf::from)
-            .filter(|path| path.is_absolute())
-    };
-    let data = absolute("XDG_DATA_HOME")
-        .or_else(|| absolute("HOME").map(|home| home.join(".local/share")))?;
-    Some(data.join("gpuishell/widgets"))
+    Some(crate::files::data_home()?.join("gpuishell/widgets"))
 }
 
 #[cfg(test)]

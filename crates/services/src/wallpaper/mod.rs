@@ -115,7 +115,7 @@ fn start_daemon(token: &RunToken) -> anyhow::Result<()> {
         Ok(output) if output.status.success() => debug!("awww daemon already running"),
         _ => {
             debug!("Starting awww daemon");
-            crate::process::spawn("awww-daemon", &[]).context("starting awww-daemon")?;
+            crate::process::spawn("awww-daemon", &[] as &[&str]).context("starting awww-daemon")?;
         }
     }
     token.active();

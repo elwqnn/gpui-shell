@@ -77,6 +77,7 @@ in `theme.toml`, and a Base16 palette.
 - **Applications** `@` — application search and launcher (freedesktop desktop files)
 - **Shell** `$` — run shell commands in a terminal
 - **Web Search** `!` — search the web with several providers
+- **Files** `;file` — browse folders, find files by name, open, rename and trash them
 - **Workspaces** `;win` — switch between windows and workspaces
 - **Wallpaper** `;wall` — browse and set wallpapers
 - **Themes** `;theme` — browse and apply themes

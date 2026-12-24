@@ -3,7 +3,7 @@
 
 use std::io::{self, Read, Write};
 use std::os::unix::process::ExitStatusExt;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::Output;
 use std::time::Duration;
 
@@ -11,7 +11,7 @@ use anyhow::{Context, Result, anyhow, bail};
 use image::{GrayImage, ImageFormat, imageops};
 use rustix::process::Signal;
 
-use crate::{clipboard, process};
+use crate::{clipboard, files, process};
 
 /// The user can take their time to drag a region.
 const CHOOSE: Duration = Duration::from_secs(300);
@@ -92,27 +92,13 @@ pub fn video_dir() -> Result<PathBuf> {
 }
 
 fn user_dir(key: &str, default: &str, kind: &str) -> Result<PathBuf> {
-    let home = PathBuf::from(std::env::var_os("HOME").context("HOME is not set")?);
-    let config = std::env::var_os("XDG_CONFIG_HOME")
-        .map_or_else(|| home.join(".config"), PathBuf::from)
-        .join("user-dirs.dirs");
-    let dirs = std::fs::read_to_string(config).unwrap_or_default();
-    let dir = named_user_dir(&dirs, key, &home).unwrap_or_else(|| home.join(default));
+    let home = files::home().context("HOME is not set")?;
+    let dirs = files::user_dirs(&home);
+    let dir = files::user_dir(&dirs, key, &home).unwrap_or_else(|| home.join(default));
     if !dir.is_dir() {
         bail!("The {kind} folder {} does not exist", dir.display());
     }
     Ok(dir)
-}
-
-fn named_user_dir(user_dirs: &str, key: &str, home: &Path) -> Option<PathBuf> {
-    let value = user_dirs
-        .lines()
-        .find_map(|line| line.trim().strip_prefix(key)?.strip_prefix('='))?
-        .trim_matches('"');
-    Some(match value.strip_prefix("$HOME") {
-        Some(rest) => home.join(rest.trim_start_matches('/')),
-        None => PathBuf::from(value),
-    })
 }
 
 /// Write `png` as a new file in `dir`, then copy the picture.
@@ -394,24 +380,6 @@ mod tests {
             }
         }
         assert_eq!(up_to("1 2 3"), None);
-    }
-
-    #[test]
-    fn a_user_folder_comes_from_the_user_dirs() {
-        let home = Path::new("/home/tester");
-        let named = |text| named_user_dir(text, "XDG_PICTURES_DIR", home);
-        assert_eq!(
-            named("# x\nXDG_MUSIC_DIR=\"$HOME/Music\"\nXDG_PICTURES_DIR=\"$HOME/Images\"\n"),
-            Some(home.join("Images"))
-        );
-        assert_eq!(
-            named("XDG_PICTURES_DIR=\"/data/pics\""),
-            Some("/data/pics".into())
-        );
-        assert_eq!(named(""), None);
-        let both = "XDG_PICTURES_DIR=\"$HOME/Images\"\nXDG_VIDEOS_DIR=\"$HOME/Films\"\n";
-        let videos = named_user_dir(both, "XDG_VIDEOS_DIR", home);
-        assert_eq!(videos, Some(home.join("Films")));
     }
 
     #[test]

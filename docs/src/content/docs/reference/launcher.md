@@ -20,7 +20,7 @@ A prefix that a longer prefix or alias can still become waits for the next chara
 With no scope and an empty input, the launcher shows the home:
 
 - **RECENT**: the last 5 apps that you launched from the launcher or the dock, with the time since the launch.
-- **MODULES**: the 16 modules, then your [extensions](/gpui-shell/reference/extensions/), each with its glyph and its prefix. The inspector shows a live preview of the module: the recent apps for Applications, the player for Media, CPU and memory for System Info, the last 3 clips for Clipboard, the running services for Services.
+- **MODULES**: the 17 modules, then your [extensions](/gpui-shell/reference/extensions/), each with its glyph and its prefix. The inspector shows a live preview of the module: the recent apps for Applications, the player for Media, CPU and memory for System Info, the last 3 clips for Clipboard, the running services for Services.
 
 `Enter` on a recent app opens it. `Enter` on a module enters its scope.
 
@@ -109,6 +109,7 @@ The **FALLBACKS** section is always last:
 
 - **Search the web for “…”** with the default web provider. `Shift+Enter` runs the text in Shell.
 - **Run “…” in Shell**.
+- **Search files for “…”** opens Files with the text.
 - **Show all modules** (only when no other section has a match): opens the `?` home.
 
 When no section matches, the count shows `0 results`, the fallbacks are the only rows and the first one is selected.
@@ -169,6 +170,7 @@ The `[launcher.modules.help]` section is no longer used. A config that still has
 | Applications | `@` | | Apps with their icon and the time since the last launch | Icon, description and open windows; `Tab` then `Enter` on a window focuses it. `Shift+Enter` (Show Details) opens the app page: command, desktop file, categories, last launch, windows |
 | Shell | `$` | | The typed command, then the commands run this session | The command, terminal and last run |
 | Web Search | `!` | | The providers with their shebang | The query and the URL; other providers under "Try with" |
+| Files | `;file` | `;f` | The places and the recent files, or a folder; a search lists the matches in the folder and below it | The image, the first lines of a text or the content of a folder, then the kind, size, date and folder |
 | Workspaces | `;win` | `;ws` | The open windows, last focused first, then one section of workspaces per monitor | A preview of the workspace and its windows. On a window, `Enter` focuses it and `Shift+Enter` closes it |
 | Wallpaper | `;wall` | `;wp` | A grid of thumbnails | The wallpaper, its size, "Theme from Wallpaper" |
 | Themes | `;theme` | `~` | Facets All, Built-in, Tinted, Wallpaper; a grid of previews | The 16 colours; Appearance and the registries. A dot shows each registry's state; updating, cloning and not downloaded are grey |
@@ -214,6 +216,53 @@ Thumbnails are decoded once and cached in `thumbs/` under the [cache directory](
 prefix = ";wall"
 aliases = [";wp"]
 directory = "~/Pictures/Wallpapers"
+```
+
+### Files Module
+
+Browse folders, find files by name and do the usual file work.
+
+**Invoke with:** `;file` (alias `;f`)
+
+With no query, the module shows your **Places** (the home folder, your user folders and the mounted drives) and your 20 **Recent** files. `Enter` on a folder opens its page. `Backspace` on an empty query goes back.
+
+- **Search**: a query filters the folder, then finds files below it. On the start page it finds files in your home folder. A search skips `node_modules`, `target`, `__pycache__`, `venv`, cache folders and other file systems. It skips hidden files too, unless they show. It stops at 200,000 files, and the count then says **partial search**. The list shows the 200 best results.
+- **Path**: a query that starts with `/` or `~` lists that folder, for example `~/Doc` or `/etc/`.
+- **New folder**: on a folder page, type a name that does not exist and select **Create folder**.
+
+| Key | Action |
+| --- | --- |
+| `Enter` | **Browse** a folder, or **Open** a file in its default application |
+| `Shift+Enter` | **Open Folder** in the default application. On a file: **Open With…** in the page of its folder, else **Show in Folder** |
+| `Ctrl+O` | **Open With…**: choose an application for the file. The list has no terminal program |
+| `Ctrl+Shift+C` | **Copy Path** |
+| `F2` | **Rename…** |
+| `Ctrl+Shift+D` | **Move to Trash**. It asks for a second press |
+| `Alt+Up` | **Open Parent Folder** |
+| `Ctrl+T` | **Sort by Date** or **Sort by Name** |
+| `Ctrl+H` | **Show Hidden Files** or **Hide Hidden Files** |
+
+The `Tab` menu also has **Copy File**, to paste the file in another program, and **Open in Terminal**. The terminal is the one of the Shell module.
+
+The module does not offer a rename or the trash for the home folder, a place or a mounted drive. A rename never replaces a file. The order and the hidden files stay as you set them until the shell stops.
+
+A file that only you can read, or a `.env` file, shows no text in the inspector. File names show only in this module, not in the universal search.
+
+The trash and the recommended applications need `gio`.
+
+| Option        | Type       | Default   | Description                                |
+| ------------- | ---------- | --------- | ------------------------------------------ |
+| `prefix`      | `string`   | `";file"` | Command prefix to invoke the files module. |
+| `aliases`     | `[string]` | `[";f"]`  | More prefixes that invoke the files module. |
+| `show_hidden` | `bool`     | `false`   | Show hidden files when the shell starts.   |
+
+#### Example
+
+```toml
+[launcher.modules.files]
+prefix = ";file"
+aliases = [";f"]
+show_hidden = true
 ```
 
 ### Services Module

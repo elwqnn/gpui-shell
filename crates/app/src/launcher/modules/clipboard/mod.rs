@@ -562,30 +562,10 @@ fn inspector(entry: &ClipEntry, owner: gpui::EntityId, actions: &ActionPanel) ->
 
 /// `file:///a%20b` as `/a b`; other URIs as they are.
 fn file_path(uri: &str) -> String {
-    let Some(path) = uri.strip_prefix("file://") else {
-        return uri.to_string();
-    };
-    let mut bytes = Vec::with_capacity(path.len());
-    let mut rest = path.as_bytes();
-    while let [byte, tail @ ..] = rest {
-        let escaped = match tail {
-            [hi, lo, ..] if *byte == b'%' => std::str::from_utf8(&[*hi, *lo])
-                .ok()
-                .and_then(|hex| u8::from_str_radix(hex, 16).ok()),
-            _ => None,
-        };
-        match escaped {
-            Some(decoded) => {
-                bytes.push(decoded);
-                rest = &tail[2..];
-            }
-            None => {
-                bytes.push(*byte);
-                rest = tail;
-            }
-        }
-    }
-    String::from_utf8_lossy(&bytes).into_owned()
+    services::files::from_uri(uri).map_or_else(
+        || uri.to_string(),
+        |path| path.to_string_lossy().into_owned(),
+    )
 }
 
 fn format_name(mime: &str) -> String {
@@ -732,6 +712,8 @@ mod tests {
             startup_wm_class: None,
             categories: categories.iter().map(|c| c.to_string()).collect(),
             keywords: Vec::new(),
+            mime_types: Vec::new(),
+            terminal: false,
         };
         let apps = [
             app("foot", &["System", "TerminalEmulator"]),

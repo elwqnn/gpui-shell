@@ -872,32 +872,7 @@ fn is_image_source(value: &str) -> bool {
 }
 
 fn normalize_path(value: &str) -> PathBuf {
-    let path = value.strip_prefix("file://").unwrap_or(value);
-    let bytes = path.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'%'
-            && i + 2 < bytes.len()
-            && let (Some(h), Some(l)) = (hex_nibble(bytes[i + 1]), hex_nibble(bytes[i + 2]))
-        {
-            out.push((h << 4) | l);
-            i += 3;
-            continue;
-        }
-        out.push(bytes[i]);
-        i += 1;
-    }
-    PathBuf::from(String::from_utf8_lossy(&out).into_owned())
-}
-
-fn hex_nibble(b: u8) -> Option<u8> {
-    match b {
-        b'0'..=b'9' => Some(b - b'0'),
-        b'a'..=b'f' => Some(b - b'a' + 10),
-        b'A'..=b'F' => Some(b - b'A' + 10),
-        _ => None,
-    }
+    crate::files::from_uri(value).unwrap_or_else(|| crate::files::percent_decoded(value))
 }
 
 #[proxy(
@@ -1008,7 +983,6 @@ impl ImageFolders {
 
     fn cache_file(&self, source: &Path, id: u32) -> Option<PathBuf> {
         use std::io::Read;
-        use std::os::unix::fs::OpenOptionsExt;
 
         let ext = source
             .extension()
@@ -1019,14 +993,8 @@ impl ImageFolders {
             true => installed_icon(&self.icons, source)?,
             false => source.to_path_buf(),
         };
-        // O_NONBLOCK: a FIFO swapped in after the name check cannot block the open.
-        let file = std::fs::OpenOptions::new()
-            .read(true)
-            .custom_flags(0o4000)
-            .open(source)
-            .ok()?;
-        let meta = file.metadata().ok()?;
-        if !meta.is_file() || meta.len() > MAX_IMAGE_BYTES {
+        let (file, meta) = crate::files::open_regular(&source).ok()?;
+        if meta.len() > MAX_IMAGE_BYTES {
             return None;
         }
         let mut bytes = Vec::new();

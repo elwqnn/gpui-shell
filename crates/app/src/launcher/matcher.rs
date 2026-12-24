@@ -1,6 +1,8 @@
 //! Ranking shared by every module that leaves matching to the launcher.
 
+use std::borrow::Cow;
 use std::collections::HashSet;
+use std::path::Path;
 
 use nucleo_matcher::pattern::{AtomKind, CaseMatching, Normalization, Pattern};
 use nucleo_matcher::{Config, Matcher, Utf32Str, chars};
@@ -28,6 +30,36 @@ impl Ranked {
             score: 0,
             highlights: Vec::new(),
             detail_highlights: Vec::new(),
+        }
+    }
+}
+
+/// What the matcher reads of a row.
+struct Text<'a> {
+    title: Cow<'a, str>,
+    subtitle: Cow<'a, str>,
+    keywords: Option<&'a str>,
+    bonus: u32,
+}
+
+impl<'a> From<&'a Item> for Text<'a> {
+    fn from(item: &'a Item) -> Self {
+        Self {
+            title: Cow::Borrowed(&item.title),
+            subtitle: Cow::Borrowed(item.subtitle.as_deref().unwrap_or_default()),
+            keywords: item.keywords.as_deref(),
+            bonus: item.bonus,
+        }
+    }
+}
+
+impl<'a> From<&'a Path> for Text<'a> {
+    fn from(path: &'a Path) -> Self {
+        Self {
+            title: path.file_name().unwrap_or_default().to_string_lossy(),
+            subtitle: path.to_string_lossy(),
+            keywords: None,
+            bonus: 0,
         }
     }
 }
@@ -85,21 +117,40 @@ impl Ranker {
     /// is the query leads. The title also matches by the starts of its words, the subtitle and keywords only
     /// as written.
     pub fn rank(&mut self, query: &str, items: &[Item]) -> Vec<Ranked> {
+        self.rank_texts(query, items.iter().map(Text::from))
+    }
+
+    /// [`Self::rank`] for files, with the name as the title and the path as the
+    /// subtitle. A match of the name beats each match of the path.
+    pub fn rank_paths<'a>(
+        &mut self,
+        query: &str,
+        paths: impl Iterator<Item = &'a Path>,
+    ) -> Vec<Ranked> {
+        let mut ranked = self.rank_texts(query, paths.map(Text::from));
+        ranked.sort_by_key(|found| !found.detail_highlights.is_empty());
+        ranked
+    }
+
+    fn rank_texts<'a>(
+        &mut self,
+        query: &str,
+        texts: impl Iterator<Item = Text<'a>>,
+    ) -> Vec<Ranked> {
         let query = query.trim();
         if query.is_empty() {
-            return (0..items.len()).map(Ranked::plain).collect();
+            return texts.enumerate().map(|(ix, _)| Ranked::plain(ix)).collect();
         }
 
         let (case, normalize) = (CaseMatching::Ignore, Normalization::Smart);
         let fuzzy = Pattern::new(query, case, normalize, AtomKind::Fuzzy);
         let written = Pattern::new(query, case, normalize, AtomKind::Substring);
-        let mut ranked: Vec<Ranked> = items
-            .iter()
+        let mut ranked: Vec<Ranked> = texts
             .enumerate()
-            .filter_map(|(index, item)| {
-                let mut found = self.find(query, &fuzzy, &written, item)?;
+            .filter_map(|(index, text)| {
+                let mut found = self.find(query, &fuzzy, &written, &text)?;
                 found.index = index;
-                found.score += item.bonus + self.equal(query, item);
+                found.score += text.bonus + self.equal(query, &text);
                 Some(found)
             })
             .collect();
@@ -107,14 +158,14 @@ impl Ranker {
         ranked
     }
 
-    fn equal(&self, query: &str, item: &Item) -> u32 {
+    fn equal(&self, query: &str, text: &Text) -> u32 {
         let ascii = query.is_ascii();
         let is_query = |name: &str| {
             let query = query.chars().map(|letter| fold(letter, ascii));
             name.chars().map(|letter| fold(letter, ascii)).eq(query)
         };
-        let keywords = item.keywords.as_deref().filter(|_| self.by_name);
-        if is_query(&item.title) {
+        let keywords = text.keywords.filter(|_| self.by_name);
+        if is_query(&text.title) {
             EQUAL
         } else if keywords.is_some_and(|names| names.split_whitespace().any(is_query)) {
             EQUAL / 2
@@ -130,20 +181,20 @@ impl Ranker {
         query: &str,
         fuzzy: &Pattern,
         written: &Pattern,
-        item: &Item,
+        text: &Text,
     ) -> Option<Ranked> {
         let in_title = |score, highlights| Ranked {
             score,
             highlights,
             ..Ranked::plain(0)
         };
-        if let Some((score, at)) = self.indices(written, &item.title) {
+        if let Some((score, at)) = self.indices(written, &text.title) {
             return Some(in_title(score * 2, at));
         }
         let title = self
-            .indices(fuzzy, &item.title)
-            .and_then(|(score, _)| Some(in_title(score, Runs::find(&item.title, query)?)));
-        let subtitle = item.subtitle.as_deref().unwrap_or_default();
+            .indices(fuzzy, &text.title)
+            .and_then(|(score, _)| Some(in_title(score, Runs::find(&text.title, query)?)));
+        let subtitle = &*text.subtitle;
         let detail = self
             .indices(written, subtitle)
             .map(|(score, detail_highlights)| Ranked {
@@ -151,7 +202,7 @@ impl Ranker {
                 detail_highlights,
                 ..Ranked::plain(0)
             });
-        let hidden = item.keywords.as_deref().and_then(|keywords| {
+        let hidden = text.keywords.and_then(|keywords| {
             let (score, _) = self.indices(written, &[subtitle, keywords].join(" "))?;
             Some(Ranked {
                 score,
@@ -560,6 +611,17 @@ mod tests {
             titles(&mut Ranker::default(), "  ", &items()),
             ["GIMP", "Firefox Browser", "Kitty"]
         );
+    }
+
+    #[test]
+    fn the_name_of_a_file_beats_its_path() {
+        let paths = ["notes/old/plan", "a/n-o-t-e-s", "x/notes.txt", "other"].map(Path::new);
+        let order = |query| -> Vec<usize> {
+            let ranked = Ranker::default().rank_paths(query, paths.into_iter());
+            ranked.iter().map(|found| found.index).collect()
+        };
+        assert_eq!(order("notes"), [2, 1, 0]);
+        assert_eq!(order(""), [0, 1, 2, 3]);
     }
 
     #[test]

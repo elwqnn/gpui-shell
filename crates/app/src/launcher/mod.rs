@@ -154,7 +154,7 @@ impl Launcher {
             this.update(cx, |this, _| this.presses.key_down(&event.keystroke.key))
                 .ok();
             let m = event.keystroke.modifiers;
-            if !(m.control || m.alt || m.platform)
+            if !(m.control || m.alt || m.platform || is_function_key(&event.keystroke.key))
                 || crate::keybinds::shell_binds(
                     &cx.key_bindings().borrow(),
                     &event.keystroke,
@@ -442,10 +442,11 @@ impl Launcher {
         };
 
         let query = self.query().to_string();
-        let body = match self.current_page().cloned() {
+        let mut body = match self.current_page().cloned() {
             Some(page) => page.content(&query, cx),
             None => self.home_content(&query, cx),
         };
+        let wanted = body.select.take();
         if let (Some(pushed), Some(title)) = (self.stack.last_mut(), &body.chrome.title) {
             pushed.crumb = title.clone();
         }
@@ -455,20 +456,25 @@ impl Launcher {
             .update(cx, |input, cx| input.set_placeholder(placeholder, cx));
         self.rank();
 
-        if let Some(id) = keep
-            && let Some(pos) = self
-                .entries
-                .iter()
-                .position(|entry| self.item(entry).is_some_and(|item| item.id == id))
-        {
+        if let Some(pos) = keep.and_then(|id| self.position(&id)) {
             self.selected = pos;
         }
-        if reset {
+        let wanted = wanted.and_then(|id| self.position(&id));
+        if let Some(pos) = wanted {
+            self.select(pos);
+            self.scroll_to_selected();
+        } else if reset {
             self.select_first();
         } else {
             self.selected = self.selected.min(self.entries.len().saturating_sub(1));
             self.scroll_to_selected();
         }
+    }
+
+    fn position(&self, id: &SharedString) -> Option<usize> {
+        self.entries
+            .iter()
+            .position(|entry| self.item(entry).is_some_and(|item| item.id == *id))
     }
 
     /// Rank every section's items against the query and lay them out in
@@ -1324,6 +1330,17 @@ impl Launcher {
             return bar;
         };
         let mut bar = bar;
+        // The first two show their own confirm step.
+        let item = self.selected_item().map(|item| &item.id);
+        let mut others = actions.iter().enumerate().skip(2);
+        if let Some((ix, action)) = others.find(|(_, action)| self.presses.waits(item, action)) {
+            let run = cx.listener(move |this, _: &(), window, cx| this.activate(ix, window, cx));
+            let title = format!("Confirm {}", action.title);
+            let keys = action.keys(ix).unwrap_or_default();
+            bar = bar.secondary(
+                ActionHint::new(title, keys).on_click(move |window, cx| run(&(), window, cx)),
+            );
+        }
         if let Some(second) = actions.get(1) {
             let activate = cx.listener(|this, _: &(), window, cx| this.activate(1, window, cx));
             bar = bar
@@ -1375,6 +1392,11 @@ enum NavKey {
     Left,
     Right,
     Enter,
+}
+
+fn is_function_key(key: &str) -> bool {
+    key.strip_prefix('f')
+        .is_some_and(|number| number.parse::<u8>().is_ok())
 }
 
 fn close(window: &mut Window, _cx: &mut App) {

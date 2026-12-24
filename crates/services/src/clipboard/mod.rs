@@ -8,7 +8,7 @@
 mod store;
 
 use std::io::PipeReader;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -411,6 +411,13 @@ fn fnv1a(bytes: &[u8]) -> u64 {
 /// Copy with no window of the shell in focus, where gpui cannot.
 pub async fn copy_text(text: &str) -> anyhow::Result<()> {
     wl_copy(&["--type", "text/plain;charset=utf-8"], text.as_bytes()).await
+}
+
+/// [`copy_text`] for a file, to paste it in a file manager or in a chat.
+pub async fn copy_file(path: &Path) -> anyhow::Result<()> {
+    path.symlink_metadata()?;
+    let uri = format!("{}\r\n", crate::files::to_uri(path));
+    wl_copy(&["--type", URI_LIST], uri.as_bytes()).await
 }
 
 async fn wl_paste(args: &[&str]) -> anyhow::Result<Vec<u8>> {

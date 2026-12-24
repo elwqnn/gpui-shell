@@ -6,11 +6,16 @@
 pub mod icons;
 
 use std::collections::{HashMap, HashSet};
+use std::ffi::{OsStr, OsString};
+use std::fmt;
 use std::fs;
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use tracing::debug;
+
+use crate::files::{data_home, to_uri};
+use crate::process::sh_quoted;
 
 /// Represents a desktop application entry.
 #[derive(Debug, Clone)]
@@ -34,6 +39,10 @@ pub struct Application {
     /// Searched but not shown: `Keywords`, and the `Comment` or `GenericName`
     /// that `description` leaves out.
     pub keywords: Vec<String>,
+    /// The types of file that it declares.
+    pub mime_types: Vec<String>,
+    /// It has no window of its own.
+    pub terminal: bool,
 }
 
 /// The desktop file id (`firefox.desktop`) of a desktop file path or an id.
@@ -47,13 +56,55 @@ impl Application {
         desktop_id(&self.desktop_file.to_string_lossy()).to_string()
     }
 
-    /// The `Exec` line without its field codes (`%f`, `%U`, ...).
-    fn command(&self) -> String {
-        [
-            "%f", "%F", "%u", "%U", "%d", "%D", "%n", "%N", "%i", "%c", "%k",
-        ]
-        .iter()
-        .fold(self.exec.clone(), |exec, code| exec.replace(code, ""))
+    /// True when [`Target::File`] can start it: that opens no terminal.
+    pub fn takes_file(&self) -> bool {
+        !self.terminal && self.command(Some(Path::new("/"))).is_some()
+    }
+
+    /// The `Exec` line for `sh`, with `file` in the place of its field code and
+    /// without the other codes. `None` when it has no safe place for `file`.
+    fn command(&self, file: Option<&Path>) -> Option<OsString> {
+        let mut out = OsString::with_capacity(self.exec.len());
+        let mut placed = file.is_none();
+        let mut quote = None;
+        let mut chars = self.exec.chars();
+        while let Some(c) = chars.next() {
+            let mut buffer = [0; 4];
+            let mut push = |c: char| out.push(&*c.encode_utf8(&mut buffer));
+            match c {
+                '\\' if quote != Some('\'') => {
+                    push(c);
+                    chars.next().into_iter().for_each(push);
+                }
+                '%' => match (chars.next(), file) {
+                    (Some('%'), _) => push('%'),
+                    // Inside quotes, the quotes of the name would end them.
+                    (Some('f' | 'F' | 'u' | 'U'), Some(_)) if quote.is_some() => return None,
+                    (Some('f' | 'F'), Some(file)) => {
+                        out.push(sh_quoted(file));
+                        placed = true;
+                    }
+                    (Some('u' | 'U'), Some(file)) => {
+                        out.push(sh_quoted(to_uri(file)));
+                        placed = true;
+                    }
+                    (Some('f' | 'F' | 'u' | 'U' | 'd' | 'D' | 'n' | 'N' | 'i' | 'c' | 'k'), _) => {}
+                    (other, _) => {
+                        push('%');
+                        other.into_iter().for_each(push);
+                    }
+                },
+                _ => {
+                    match quote {
+                        Some(open) if open == c => quote = None,
+                        None if matches!(c, '"' | '\'' | '`') => quote = Some(c),
+                        _ => {}
+                    }
+                    push(c);
+                }
+            }
+        }
+        placed.then_some(out)
     }
 
     /// Get the icon name for lookup (without path or extension).
@@ -73,14 +124,31 @@ impl Application {
 }
 
 /// What [`ApplicationsService::launch`] starts.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub enum Target {
     /// A catalog entry by desktop file id (`firefox.desktop`).
     App(String),
     /// The catalog entry read from this desktop file.
     Desktop(PathBuf),
+    /// The catalog entry read from this desktop file, with a file to open.
+    File {
+        desktop_file: PathBuf,
+        file: PathBuf,
+    },
     /// A shell command, run with `sh -c`.
     Command(String),
+}
+
+/// A log has the target, but not the file.
+impl fmt::Debug for Target {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::App(id) => f.debug_tuple("App").field(id).finish(),
+            Self::Desktop(path) => f.debug_tuple("Desktop").field(path).finish(),
+            Self::File { desktop_file, .. } => f.debug_tuple("File").field(desktop_file).finish(),
+            Self::Command(command) => f.debug_tuple("Command").field(command).finish(),
+        }
+    }
 }
 
 /// Service for managing installed applications.
@@ -149,7 +217,10 @@ impl ApplicationsService {
     pub fn launch(&self, target: &Target) -> io::Result<Option<String>> {
         let app = match target {
             Target::App(id) => self.apps.iter().find(|app| app.desktop_id() == *id),
-            Target::Desktop(path) => self.apps.iter().find(|app| app.desktop_file == *path),
+            Target::Desktop(path)
+            | Target::File {
+                desktop_file: path, ..
+            } => self.apps.iter().find(|app| app.desktop_file == *path),
             Target::Command(command) => {
                 spawn_shell(command)?;
                 return Ok(None);
@@ -159,9 +230,16 @@ impl ApplicationsService {
             crate::jobs::report(LAUNCH);
             io::Error::new(io::ErrorKind::NotFound, "no such desktop entry")
         })?;
-        let command = app.command();
-        debug!("Launching application: {} ({})", app.name, command.trim());
-        spawn_shell(&command)?;
+        let file = match target {
+            Target::File { file, .. } => Some(file.as_path()),
+            _ => None,
+        };
+        let command = app.command(file).ok_or_else(|| {
+            crate::jobs::report(LAUNCH);
+            io::Error::new(io::ErrorKind::InvalidInput, "the entry takes no file")
+        })?;
+        debug!("Launching application: {} ({})", app.name, app.exec);
+        spawn_shell(command)?;
         Ok(Some(app.desktop_id()))
     }
 
@@ -183,9 +261,9 @@ const LAUNCH: &str = "Launch";
 
 /// Many programs end with another code in normal use, so only the two codes of
 /// `sh` for a command that it cannot run count as a failure.
-fn spawn_shell(command: &str) -> io::Result<()> {
+fn spawn_shell(command: impl AsRef<OsStr>) -> io::Result<()> {
     let cannot_run = |code| matches!(code, 126 | 127);
-    crate::process::spawn_reported("sh", &["-c", command], LAUNCH, cannot_run)
+    crate::process::spawn_reported("sh", &["-c".as_ref(), command.as_ref()], LAUNCH, cannot_run)
 }
 
 /// Scan for desktop applications in standard XDG directories.
@@ -226,10 +304,8 @@ fn get_application_dirs() -> Vec<PathBuf> {
     let mut dirs = Vec::new();
 
     // User-specific directory (higher priority)
-    if let Some(data_home) = std::env::var_os("XDG_DATA_HOME") {
-        dirs.push(PathBuf::from(data_home).join("applications"));
-    } else if let Some(home) = std::env::var_os("HOME") {
-        dirs.push(PathBuf::from(home).join(".local/share/applications"));
+    if let Some(data_home) = data_home() {
+        dirs.push(data_home.join("applications"));
     }
 
     // System directories
@@ -264,6 +340,8 @@ fn parse_desktop_file(path: &PathBuf) -> Option<Application> {
     let mut startup_wm_class = None;
     let mut categories = Vec::new();
     let mut keywords = Vec::new();
+    let mut mime_types = Vec::new();
+    let mut terminal = false;
     let mut no_display = false;
     let mut hidden = false;
     let mut in_desktop_entry = false;
@@ -294,6 +372,8 @@ fn parse_desktop_file(path: &PathBuf) -> Option<Application> {
                 "Keywords" => keywords.extend(list(value)),
                 "StartupWMClass" => startup_wm_class = Some(value.to_string()),
                 "Categories" => categories = list(value).collect(),
+                "MimeType" => mime_types = list(value).collect(),
+                "Terminal" => terminal = value == "true",
                 "NoDisplay" => no_display = value == "true",
                 "Hidden" => hidden = value == "true",
                 _ => {}
@@ -321,6 +401,8 @@ fn parse_desktop_file(path: &PathBuf) -> Option<Application> {
         startup_wm_class,
         categories,
         keywords,
+        mime_types,
+        terminal,
     })
 }
 
@@ -377,6 +459,8 @@ mod tests {
             startup_wm_class: startup_wm_class.map(str::to_string),
             categories: Vec::new(),
             keywords: Vec::new(),
+            mime_types: Vec::new(),
+            terminal: false,
         }
     }
 
@@ -399,6 +483,77 @@ mod tests {
     }
 
     #[test]
+    fn a_file_takes_the_place_of_the_field_code() {
+        let command = |exec: &str, file: Option<&str>| {
+            let command = app("x", exec, None).command(file.map(Path::new));
+            command.map(|command| command.into_string().unwrap())
+        };
+        let file = Some("/d/it's %u %% %f");
+        let (path, uri) = (
+            r"'/d/it'\''s %u %% %f'",
+            "'file:///d/it%27s%20%25u%20%25%25%20%25f'",
+        );
+        for (exec, wanted) in [
+            ("x %f", format!("x {path}")),
+            ("x --open=%F -y", format!("x --open={path} -y")),
+            ("x %u", format!("x {uri}")),
+            (
+                "x %i %c \"a b\" %U 5%% %z",
+                format!("x   \"a b\" {uri} 5% %z"),
+            ),
+        ] {
+            assert_eq!(command(exec, file), Some(wanted), "{exec}");
+            assert!(app("x", exec, None).takes_file());
+        }
+        for exec in [
+            "x",
+            "x %%f",
+            "x %i",
+            "x %",
+            "sh -c \"x %f\"",
+            "sh -c 'x %u'",
+            "x `y %f`",
+            "x \"\\\" %f\"",
+            "x \\%f",
+        ] {
+            assert_eq!(command(exec, file), None, "{exec}");
+            assert!(!app("x", exec, None).takes_file());
+        }
+        assert_eq!(command("x %U --a", None).as_deref(), Some("x  --a"));
+        assert_eq!(
+            command("sh -c \"x %f\"", None).as_deref(),
+            Some("sh -c \"x \"")
+        );
+        assert_eq!(command("x 5%% é%", None).as_deref(), Some("x 5% é%"));
+    }
+
+    #[test]
+    fn a_launch_gives_the_exact_file_to_the_application() {
+        use std::os::unix::ffi::OsStringExt;
+
+        let root = std::env::temp_dir().join(format!("gpuishell-open-{}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        let service = ApplicationsService {
+            apps: vec![app("touch", "touch %f", None)],
+        };
+        let bytes = OsString::from_vec(b"-a 'b' \"$(x)\" `y`\n%u %% \\ \xff\xc3".to_vec());
+        let file = root.join(bytes);
+        let target = Target::File {
+            desktop_file: "/usr/share/applications/touch.desktop".into(),
+            file: file.clone(),
+        };
+        assert_eq!(service.launch(&target).unwrap().unwrap(), "touch.desktop");
+        assert!(!format!("{target:?}").contains("gpuishell-open"));
+        let start = std::time::Instant::now();
+        while !file.exists() && start.elapsed().as_secs() < 20 {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(file.exists());
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 1);
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
     fn a_launch_that_cannot_run_is_reported() {
         let mut failures = crate::jobs::failures();
         let service = ApplicationsService { apps: Vec::new() };
@@ -406,13 +561,21 @@ mod tests {
 
         let missing = service.launch(&Target::App("gone.desktop".into()));
         assert_eq!(missing.unwrap_err().kind(), io::ErrorKind::NotFound);
+        let plain = ApplicationsService {
+            apps: vec![app("plain", "true", None)],
+        };
+        let refused = plain.launch(&Target::File {
+            desktop_file: "/usr/share/applications/plain.desktop".into(),
+            file: "/x".into(),
+        });
+        assert_eq!(refused.unwrap_err().kind(), io::ErrorKind::InvalidInput);
         command("exit 1");
         command("exit 126");
         command("exit 127");
 
         std::thread::sleep(std::time::Duration::from_millis(500));
         let reports = std::iter::from_fn(|| failures.try_recv().ok());
-        assert_eq!(reports.filter(|what| *what == LAUNCH).count(), 3);
+        assert_eq!(reports.filter(|what| *what == LAUNCH).count(), 4);
     }
 
     #[test]
@@ -487,13 +650,15 @@ mod tests {
         let path = dir.join("test-app.desktop");
         std::fs::write(
             &path,
-            "[Desktop Entry]\nName=Test App\nExec=test-app\nStartupWMClass=test-app-wm\nCategories=System;TerminalEmulator;\nGenericName=Text Editor\nComment=A code editor\nKeywords=files;file management;\n",
+            "[Desktop Entry]\nName=Test App\nExec=test-app\nStartupWMClass=test-app-wm\nCategories=System;TerminalEmulator;\nGenericName=Text Editor\nComment=A code editor\nKeywords=files;file management;\nMimeType=text/plain;image/png;\nTerminal=true\n",
         )
         .unwrap();
 
         let parsed = parse_desktop_file(&path).unwrap();
         assert_eq!(parsed.startup_wm_class.as_deref(), Some("test-app-wm"));
         assert_eq!(parsed.categories, ["System", "TerminalEmulator"]);
+        assert_eq!(parsed.mime_types, ["text/plain", "image/png"]);
+        assert!(parsed.terminal && !parsed.takes_file());
         assert_eq!(parsed.description.as_deref(), Some("Text Editor"));
         assert_eq!(
             parsed.keywords,

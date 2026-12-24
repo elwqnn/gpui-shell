@@ -774,6 +774,8 @@ mod tests {
             startup_wm_class: None,
             categories: Vec::new(),
             keywords: Vec::new(),
+            mime_types: Vec::new(),
+            terminal: false,
         }
     }
 

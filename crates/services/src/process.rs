@@ -1,7 +1,9 @@
 //! Every child the shell starts, apart from clipboard's tokio `wl-paste`/`wl-copy` pipes.
 
+use std::ffi::{OsStr, OsString};
 use std::fs::File;
 use std::io;
+use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::pin::pin;
@@ -25,7 +27,7 @@ const FIRST_LINE: &str = r#"unset line; line=$(head -n1 | tr -d '\r\n')
 builtin printf %s "$line" | "$0" "$@""#;
 
 /// Start `program` and reap it on a thread so it never lingers as a zombie.
-pub fn spawn(program: &str, args: &[&str]) -> io::Result<()> {
+pub fn spawn(program: &str, args: &[impl AsRef<OsStr>]) -> io::Result<()> {
     reap(program, Command::new(program).args(args), None)
 }
 
@@ -33,7 +35,7 @@ pub fn spawn(program: &str, args: &[&str]) -> io::Result<()> {
 /// ends with a code that has `failed`. An end by a signal is no failure.
 pub fn spawn_reported(
     program: &str,
-    args: &[&str],
+    args: &[impl AsRef<OsStr>],
     what: &'static str,
     failed: fn(i32) -> bool,
 ) -> io::Result<()> {
@@ -41,8 +43,21 @@ pub fn spawn_reported(
     reap(program, Command::new(program).args(args), watch)
 }
 
+/// `text` as one word of an `sh` command.
+pub fn sh_quoted(text: impl AsRef<OsStr>) -> OsString {
+    let mut quoted = vec![b'\''];
+    for byte in text.as_ref().as_bytes() {
+        match byte {
+            b'\'' => quoted.extend(br"'\''"),
+            byte => quoted.push(*byte),
+        }
+    }
+    quoted.push(b'\'');
+    OsString::from_vec(quoted)
+}
+
 /// Open a link or a path. A failure is reported, without the target.
-pub fn open(target: &str) {
+pub fn open(target: impl AsRef<OsStr>) {
     let watch: Watch = ("Open", |code| code != 0);
     if let Err(err) = reap("xdg-open", &mut silent("xdg-open", &[target]), Some(watch)) {
         tracing::warn!("xdg-open did not start: {err}");
@@ -55,7 +70,7 @@ pub fn spawn_silent(program: &str, args: &[&str]) -> io::Result<()> {
     reap("A silent program", &mut silent(program, args), None)
 }
 
-fn silent(program: &str, args: &[&str]) -> Command {
+fn silent(program: &str, args: &[impl AsRef<OsStr>]) -> Command {
     let mut command = Command::new(program);
     command
         .args(args)
@@ -132,7 +147,17 @@ pub async fn run_in(
 ) -> io::Result<Output> {
     let mut command = tokio::process::Command::new(program);
     command.current_dir(dir);
-    limited("the program", command, async { Ok(b"") }, time, max_bytes).await
+    run_command("the program", command, time, max_bytes).await
+}
+
+/// [`run`] for a `command` that needs more than text arguments.
+pub(crate) async fn run_command(
+    program: &str,
+    command: tokio::process::Command,
+    time: Duration,
+    max_bytes: usize,
+) -> io::Result<Output> {
+    limited(program, command, async { Ok(b"") }, time, max_bytes).await
 }
 
 async fn limited(
@@ -384,6 +409,7 @@ pub(crate) mod tests {
 
     use super::*;
 
+    const NO_ARGS: &[&str] = &[];
     const LONG: Duration = Duration::from_secs(20);
 
     async fn sh(script: &str, time: Duration, max_bytes: usize) -> io::Result<Output> {
@@ -708,7 +734,7 @@ pub(crate) mod tests {
             spawn_reported("sh", &["-c", script], what, |code| code == 127).expect("sh starts");
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
-        let missing = spawn_reported("gpuishell-no-such-program", &[], "missing", |_| false);
+        let missing = spawn_reported("gpuishell-no-such-program", NO_ARGS, "missing", |_| false);
         assert!(missing.is_err());
 
         let mut reported = Vec::new();
@@ -723,8 +749,30 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_quoted_text_is_one_word_for_sh() {
+        let texts: [&[u8]; 9] = [
+            b"",
+            b"a  b",
+            b"it's '",
+            b"\"$HOME\" $(id) `id`",
+            b"-n",
+            b"a\nb\n",
+            b"\\ \\' %u %%",
+            b"*;&|<>#~!",
+            b"\xff'\xc3",
+        ];
+        for text in texts {
+            let mut script = OsString::from("printf '[%s]' ");
+            script.push(sh_quoted(OsStr::from_bytes(text)));
+            script.push(" end");
+            let output = Command::new("sh").arg("-c").arg(script).output().unwrap();
+            assert_eq!(output.stdout, [b"[", text, b"][end]"].concat());
+        }
+    }
+
+    #[test]
     fn a_missing_program_is_an_error() {
-        assert!(spawn("false", &[]).is_ok());
-        assert!(spawn("gpuishell-no-such-program", &[]).is_err());
+        assert!(spawn("false", NO_ARGS).is_ok());
+        assert!(spawn("gpuishell-no-such-program", NO_ARGS).is_err());
     }
 }

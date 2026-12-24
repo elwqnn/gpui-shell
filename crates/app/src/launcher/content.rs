@@ -55,6 +55,8 @@ pub struct List {
     /// Boxed: it is rare and would otherwise dominate the body's size.
     pub(super) facets: Option<Box<Facets>>,
     pub(super) grid: bool,
+    /// Selected once, when the launcher takes this content.
+    pub(super) select: Option<SharedString>,
 }
 
 pub type Content = List;
@@ -99,7 +101,14 @@ impl List {
             empty: None,
             facets: None,
             grid: false,
+            select: None,
         }
+    }
+
+    /// Move the selection to the item with this id, if there is one.
+    pub fn select(mut self, id: Option<SharedString>) -> Self {
+        self.select = id;
+        self
     }
 
     pub fn grid(mut self, grid: bool) -> Self {

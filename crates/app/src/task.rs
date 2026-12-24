@@ -6,6 +6,7 @@ use std::time::Duration;
 use chrono::Local;
 use gpui::{App, Context};
 use services::Latest;
+use tokio::task::JoinSet;
 
 /// Await `work`, then hand its output to `then`, unless a newer
 /// `spawn_latest` (or [`Latest::begin`]) on `latest` started meanwhile.
@@ -24,6 +25,18 @@ pub fn spawn_latest<T: 'static>(
         }
     })
     .detach();
+}
+
+/// Run `work` on tokio. It ends when this future drops.
+pub async fn on_tokio<T: Send + 'static>(
+    work: impl Future<Output = Result<T, String>> + Send + 'static,
+) -> Result<T, String> {
+    let mut tasks = JoinSet::new();
+    tasks.spawn(work);
+    match tasks.join_next().await {
+        Some(Ok(done)) => done,
+        _ => Err("the task ended".into()),
+    }
 }
 
 /// Run `f` on the entity after `delay`, if it still exists.

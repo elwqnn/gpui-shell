@@ -358,6 +358,7 @@ fn modules() -> Vec<Line> {
         (IconName::GlyphQuatrefoil, "Applications", "@"),
         (IconName::GlyphCorner, "Shell", "$"),
         (IconName::GlyphEye, "Web Search", "!"),
+        (IconName::Folder, "Files", ";file"),
         (IconName::GlyphPills, "Workspaces", ";win"),
         (IconName::GlyphEllipse, "Wallpaper", ";wall"),
         (IconName::GlyphRings, "Themes", ";theme"),
@@ -451,7 +452,7 @@ fn home_state(_: &App) -> State {
         scope: HOME,
         query: "",
         placeholder: PLACEHOLDER,
-        trailing: Trailing::Count("21 items"),
+        trailing: Trailing::Count("22 items"),
         index: std::iter::once(Line::Header("Recent", "5"))
             .chain(
                 recent_apps()
@@ -463,7 +464,7 @@ fn home_state(_: &App) -> State {
                         if ix == 0 { selected(line) } else { line }
                     }),
             )
-            .chain([Line::Header("Modules", "16")])
+            .chain([Line::Header("Modules", "17")])
             .chain(modules())
             .collect(),
         inspector: ghostty_card(),
@@ -543,7 +544,7 @@ pub fn help(_: &mut Window, cx: &mut App) -> AnyView {
     build(cx, |_| {
         let mut rows = modules();
         let first = selected(rows.remove(0));
-        let index = [Line::Header("Modules", "16"), first]
+        let index = [Line::Header("Modules", "17"), first]
             .into_iter()
             .chain(rows)
             .collect();
@@ -551,7 +552,7 @@ pub fn help(_: &mut Window, cx: &mut App) -> AnyView {
             scope: HOME,
             query: "",
             placeholder: PLACEHOLDER,
-            trailing: Trailing::Count("16 modules"),
+            trailing: Trailing::Count("17 modules"),
             index,
             inspector: Inspector::new("Applications")
                 .hero(Hero::Strip(

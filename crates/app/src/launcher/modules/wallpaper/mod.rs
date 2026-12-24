@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use gpui::{App, AppContext, Context, Global, SharedString};
-use services::{Latest, ManagedService, ServiceStatus, WallpaperCommand, WallpaperData};
+use services::{Latest, ManagedService, ServiceStatus, WallpaperCommand, WallpaperData, files};
 use ui::{ActiveTheme, Base16Palette, IconName, Level, WallpaperPalettes};
 
 use crate::config::ActiveConfig;
@@ -20,7 +20,7 @@ use crate::launcher::page::{Descriptor, LauncherPage, Module, Page};
 use crate::state::{AppState, Watched, watch};
 use crate::status::Status;
 
-const IMAGE_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "gif", "bmp", "webp"];
+pub(crate) const IMAGE_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "gif", "bmp", "webp"];
 
 /// Levels of folders searched below the wallpaper folder.
 const SCAN_DEPTH: usize = 4;
@@ -369,11 +369,13 @@ pub(crate) fn file_name(path: &Path) -> String {
         .unwrap_or_default()
 }
 
-fn tilde(path: &Path) -> String {
-    let shown = path.to_string_lossy().to_string();
-    match std::env::var("HOME") {
-        Ok(home) if shown.starts_with(&home) => format!("~{}", &shown[home.len()..]),
-        _ => shown,
+/// `path` for display, with `~` for the home folder.
+pub(crate) fn tilde(path: &Path) -> String {
+    let home = files::home();
+    match home.and_then(|home| path.strip_prefix(home).ok()) {
+        Some(rest) if rest.as_os_str().is_empty() => "~".into(),
+        Some(rest) => files::shown(Path::new("~").join(rest)),
+        None => files::shown(path),
     }
 }
 

@@ -9,18 +9,17 @@ use std::sync::LazyLock;
 use std::time::Duration;
 
 use gpui::{App, AppContext, Context};
-use services::{Latest, LocalSlot, Ticket, clipboard, process};
+use services::{Latest, Ticket, clipboard, process};
 use tokio::sync::Mutex;
-use tokio::task::JoinSet;
 use ui::{IconName, format};
 
 use super::clipboard::{NOT_PASTED, paste_into};
-use crate::launcher::action::{Action, ActionPanel, Outcome};
+use crate::launcher::action::{Action, ActionPanel, Outcome, notice};
 use crate::launcher::content::{Content, EmptyView, Item, Lead, List, Section};
 use crate::launcher::matcher::Ranker;
 use crate::launcher::modules::config::schema::Field;
 use crate::launcher::page::{Descriptor, LauncherPage, Module, Page};
-use crate::state::AppState;
+use crate::task::on_tokio;
 
 const MAX_DEPTH: usize = 8;
 /// The user can have to type a passphrase.
@@ -235,22 +234,6 @@ fn deliver(name: String, generate: bool, paste: bool, cx: &mut App) -> Outcome {
         .detach();
     });
     Outcome::Close
-}
-
-/// Run `work` on tokio. It ends when this future drops.
-async fn on_tokio<T: Send + 'static>(
-    work: impl Future<Output = Result<T, String>> + Send + 'static,
-) -> Result<T, String> {
-    let mut tasks = JoinSet::new();
-    tasks.spawn(work);
-    match tasks.join_next().await {
-        Some(Ok(done)) => done,
-        _ => Err("the task ended".into()),
-    }
-}
-
-fn notice(title: &str, why: String, cx: &App) {
-    AppState::notification(cx).post_local(LocalSlot::ActionFailed, title.into(), why);
 }
 
 fn reason(err: io::Error) -> String {

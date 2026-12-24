@@ -468,7 +468,7 @@ async fn load_thumbnail(
                     .and_then(|bytes| decode(&bytes, key.size, MAX_FILE_PIXEL_BYTES)),
             };
             let rgba = fresh
-                .inspect_err(|err| tracing::debug!("thumbnail {}: {err:#}", key.path.display()))
+                .inspect_err(|err| tracing::debug!("No thumbnail: {err:#}"))
                 .ok()?;
             if let Some(file) = cached.as_deref() {
                 write_disk_entry(file, &rgba);

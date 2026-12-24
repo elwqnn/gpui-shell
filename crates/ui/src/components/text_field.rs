@@ -1198,6 +1198,12 @@ impl Element for TextElement {
             text_color
         };
 
+        // One line shapes no line break, and a value can have one.
+        let display_source = match multi_line {
+            false if display_source.contains('\n') => display_source.replace('\n', " ").into(),
+            _ => display_source,
+        };
+
         // Split into logical lines preserving byte offsets for caret/selection
         // math. A placeholder counts as one opaque line whatever the mode.
         let line_specs: Vec<(usize, SharedString)> = if show_placeholder || !multi_line {
