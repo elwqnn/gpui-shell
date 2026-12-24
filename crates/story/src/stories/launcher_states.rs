@@ -1297,15 +1297,17 @@ pub fn qr_link(_: &mut Window, cx: &mut App) -> AnyView {
         scope: (IconName::GlyphTarget, "Capture"),
         query: "",
         placeholder: "Capture the screen…",
-        trailing: Trailing::Count("5 items"),
+        trailing: Trailing::Count("7 items"),
         index: vec![
             Line::Header("QR codes", "1"),
             selected(row(IconName::Link, "example.org", "")),
-            Line::Header("Capture", "4"),
+            Line::Header("Capture", "6"),
             row(IconName::Camera, "Screenshot Region", ""),
             row(IconName::Maximize, "Scan QR Code", ""),
             row(IconName::FileText, "Text from Screen", ""),
             row(IconName::Palette, "Pick Colour", ""),
+            row(IconName::Square, "Record Region", ""),
+            row(IconName::ScreenShare, "Record Screen", ""),
         ],
         inspector: Inspector::new("Link")
             .hero(Hero::Text(long_link()))

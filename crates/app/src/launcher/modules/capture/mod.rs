@@ -1,16 +1,22 @@
 //! Capture a screen region: save it as a picture, or read its QR codes, its
 //! text or a colour. The launcher closes first, and opens again on this module
-//! to show what was read or an error.
+//! to show what was read or an error. A recording goes on in [`record`].
 
 mod qr;
+pub mod record;
 
+use std::mem::discriminant;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{Context as _, ensure};
 use gpui::{App, AppContext, Context, Global, Rgba, SharedString};
 use services::{LocalSlot, ManagedService, NetworkCommand, NetworkData};
 use services::{NotificationSubscriber, ServiceMode, WifiAttemptStatus};
-use services::{capture, clipboard};
+use services::{
+    capture::{self, Area},
+    clipboard,
+};
 use tokio::task::AbortHandle;
 use tokio::time::{Instant, sleep_until};
 use ui::{IconName, format};
@@ -19,6 +25,7 @@ use self::qr::{Code, Kind, Wifi};
 use crate::launcher::action::{Action, ActionPanel, Outcome};
 use crate::launcher::content::{Content, Hero, Inspector, Item, Lead, List, Section, action_rows};
 use crate::launcher::modules::config::schema::Field;
+use crate::launcher::modules::wallpaper::file_name;
 use crate::launcher::page::{Descriptor, LauncherPage, Module, Page};
 use crate::state::{AppState, watch};
 
@@ -33,7 +40,7 @@ impl Module for CaptureModule {
         id: "capture",
         name: "Capture",
         icon: GLYPH,
-        description: "Take a screenshot, scan a QR code, read text or pick a colour",
+        description: "Take a screenshot, record the screen, scan a QR code, read text or pick a colour",
         prefix: ";cap",
         aliases: &[],
         fallback: false,
@@ -45,16 +52,22 @@ impl Module for CaptureModule {
     };
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy)]
 pub enum Job {
     Screenshot,
     ScanQr,
     Text,
     Colour,
+    RecordRegion { sound: bool },
+    RecordScreen { sound: bool },
 }
 
 impl Job {
     const ALL: [Self; 4] = [Self::Screenshot, Self::ScanQr, Self::Text, Self::Colour];
+    const RECORD: [Self; 2] = [
+        Self::RecordRegion { sound: true },
+        Self::RecordScreen { sound: true },
+    ];
 
     fn title(self) -> &'static str {
         match self {
@@ -62,6 +75,8 @@ impl Job {
             Self::ScanQr => "Scan QR Code",
             Self::Text => "Text from Screen",
             Self::Colour => "Pick Colour",
+            Self::RecordRegion { .. } => "Record Region",
+            Self::RecordScreen { .. } => "Record Screen",
         }
     }
 
@@ -71,6 +86,8 @@ impl Job {
             Self::ScanQr => IconName::Maximize,
             Self::Text => IconName::FileText,
             Self::Colour => IconName::Palette,
+            Self::RecordRegion { .. } => IconName::Square,
+            Self::RecordScreen { .. } => IconName::ScreenShare,
         }
     }
 
@@ -95,8 +112,25 @@ impl Job {
                 "--toggle read-text",
             ),
             Self::Colour => ("Copy the colour of a pixel", "--toggle pick-color"),
+            Self::RecordRegion { .. } => (
+                "Record a region and the sound of the computer in the video folder",
+                "--toggle record-region",
+            ),
+            Self::RecordScreen { .. } => (
+                "Record the screen and the sound of the computer in the video folder",
+                "--toggle record-screen",
+            ),
         };
-        let actions = ActionPanel::new().action(self.action());
+        let silent = match self {
+            Self::RecordRegion { .. } => Some(Self::RecordRegion { sound: false }),
+            Self::RecordScreen { .. } => Some(Self::RecordScreen { sound: false }),
+            _ => None,
+        };
+        let mut actions = ActionPanel::new().action(self.action());
+        if let Some(silent) = silent {
+            let silent = silent.action().title("Record without Sound");
+            actions = actions.action(silent.icon(IconName::VolumeOff));
+        }
         Item::new(self.title(), self.title())
             .icon(self.icon())
             .inspector(
@@ -116,7 +150,18 @@ enum Report {
     Text(Code),
     /// As `#RRGGBB`.
     Colour(String),
+    Video(PathBuf),
     Failed(SharedString),
+}
+
+/// What comes after a capture.
+enum Next {
+    Show(Report),
+    Record {
+        area: Area,
+        sound: bool,
+        dir: PathBuf,
+    },
 }
 
 #[derive(Default)]
@@ -131,7 +176,9 @@ impl Captures {
     /// End `job`. False when it does not run.
     fn cancel(&mut self, job: Job) -> bool {
         let running = &mut self.running;
-        let same = running.take_if(|(running, work)| *running == job && !work.is_finished());
+        let same = running.take_if(|(running, work)| {
+            discriminant(running) == discriminant(&job) && !work.is_finished()
+        });
         same.map(|(_, work)| work.abort()).is_some()
     }
 
@@ -143,7 +190,8 @@ impl Captures {
     }
 }
 
-/// Run `job` from a key bind, or end it when it runs.
+/// Run `job` from a key bind, or end it when it runs. Each record job ends the
+/// recording that runs.
 pub fn toggle(job: Job, cx: &mut App) {
     if !cx.default_global::<Captures>().cancel(job) {
         start(job, Duration::ZERO, cx);
@@ -151,31 +199,37 @@ pub fn toggle(job: Job, cx: &mut App) {
 }
 
 fn start(job: Job, wait: Duration, cx: &mut App) {
+    let records = matches!(job, Job::RecordRegion { .. } | Job::RecordScreen { .. });
+    if records && record::stop(cx) {
+        return;
+    }
+    let screen = AppState::compositor(cx).get().focused_monitor;
     let ready = Instant::now() + wait;
     let notifications = AppState::notification(cx).clone();
-    let work = tokio::spawn(run(job, ready, notifications));
+    let work = tokio::spawn(run(job, screen, ready, notifications));
     let captures = cx.default_global::<Captures>();
     captures.replace(job, work.abort_handle());
     cx.spawn(async move |cx| {
         // An error here is an abort.
         let Ok(done) = work.await else { return };
-        let report = match done {
-            Ok(None) => return,
-            Ok(Some(report)) => report,
-            Err(err) => Report::Failed(format!("{err:#}").into()),
-        };
-        cx.update(|cx| show(report, cx));
+        cx.update(|cx| match done {
+            Ok(None) => {}
+            Ok(Some(Next::Show(report))) => show(report, cx),
+            Ok(Some(Next::Record { area, sound, dir })) => record::begin(area, sound, dir, cx),
+            Err(err) => show(Report::Failed(format!("{err:#}").into()), cx),
+        });
     })
     .detach();
 }
 
-/// What the launcher shows. `None` after a screenshot, or when the user
+/// What to do next. `None` after a screenshot, or when the user
 /// cancels. What can be missing is asked for before the user drags.
 async fn run(
     job: Job,
+    screen: Option<String>,
     ready: Instant,
     notifications: NotificationSubscriber,
-) -> anyhow::Result<Option<Report>> {
+) -> anyhow::Result<Option<Next>> {
     let grab = async |region: Option<String>| {
         let Some(region) = region else {
             return Ok(None);
@@ -183,14 +237,20 @@ async fn run(
         sleep_until(ready).await;
         capture::grab(&region).await.map(Some)
     };
+    let record = async |area: Option<Area>, sound, dir| {
+        let Some(area) = area else {
+            return Ok(None);
+        };
+        sleep_until(ready).await;
+        Ok(Some(Next::Record { area, sound, dir }))
+    };
     match job {
         Job::Screenshot => {
             let dir = capture::picture_dir()?;
             if let Some(png) = grab(capture::choose_region().await?).await? {
                 let path = capture::save_screenshot(png, dir).await?;
-                let name = path.file_name().unwrap_or_default().to_string_lossy();
                 let summary = "Screenshot saved".into();
-                notifications.post_local(LocalSlot::Screenshot, summary, name.into());
+                notifications.post_local(LocalSlot::Captured, summary, file_name(&path));
             }
             Ok(None)
         }
@@ -201,7 +261,7 @@ async fn run(
             let codes = capture::read_qr(&png).await?;
             ensure!(!codes.is_empty(), "No QR code found");
             let codes = codes.into_iter().map(Code::new).collect();
-            Ok(Some(Report::Codes(codes)))
+            Ok(Some(Next::Show(Report::Codes(codes))))
         }
         Job::Text => {
             let languages = capture::text_languages().await?;
@@ -212,7 +272,7 @@ async fn run(
             let text = notifications.while_slow("Reading the text…", read).await?;
             let code = Code::plain(text.context("No text found")?);
             clipboard::copy_text(&code.text).await?;
-            Ok(Some(Report::Text(code)))
+            Ok(Some(Next::Show(Report::Text(code))))
         }
         Job::Colour => {
             let Some(png) = grab(capture::choose_point().await?).await? else {
@@ -220,7 +280,19 @@ async fn run(
             };
             let colour = capture::read_colour(&png)?;
             clipboard::copy_text(&colour).await?;
-            Ok(Some(Report::Colour(colour)))
+            Ok(Some(Next::Show(Report::Colour(colour))))
+        }
+        Job::RecordRegion { sound } => {
+            let dir = capture::video_dir()?;
+            capture::recorder_ready().await?;
+            let region = capture::choose_video_region().await?;
+            record(region.map(Area::Region), sound, dir).await
+        }
+        Job::RecordScreen { sound } => {
+            let screen = screen.context("No screen has the focus")?;
+            let dir = capture::video_dir()?;
+            capture::recorder_ready().await?;
+            record(Some(Area::Screen(screen)), sound, dir).await
         }
     }
 }
@@ -261,6 +333,14 @@ impl CaptureModule {
             }
         })
         .detach();
+        let mut recording = record::time(cx).is_some();
+        cx.observe_global::<record::Recorder>(move |_, cx| {
+            if recording != record::time(cx).is_some() {
+                recording = !recording;
+                cx.notify();
+            }
+        })
+        .detach();
         let mut module = Self { report: None };
         module.take_report(cx);
         module
@@ -287,7 +367,11 @@ impl CaptureModule {
 
 impl LauncherPage for CaptureModule {
     fn content(&mut self, _query: &str, cx: &mut Context<Self>) -> Content {
-        let list = List::new().placeholder("Capture the screen…").unit("item");
+        let mut list = List::new().placeholder("Capture the screen…").unit("item");
+        let recording = record::time(cx).is_some();
+        if recording {
+            list = list.item(stop_item());
+        }
         let list = match &self.report {
             None => list,
             Some(Report::Failed(message)) => list.item(failed_item(message)),
@@ -303,8 +387,13 @@ impl LauncherPage for CaptureModule {
             Some(Report::Colour(colour)) => {
                 list.section(Section::new("Copied colour").items([colour_item(colour)]))
             }
+            Some(Report::Video(path)) => {
+                list.section(Section::new("Last recording").items([video_item(path)]))
+            }
         };
-        list.section(Section::new("Capture").items(Job::ALL.map(Job::item)))
+        let records = Job::RECORD.into_iter().filter(|_| !recording);
+        let jobs = Job::ALL.into_iter().chain(records);
+        list.section(Section::new("Capture").items(jobs.map(Job::item)))
     }
 }
 
@@ -312,6 +401,38 @@ fn failed_item(message: &SharedString) -> Item {
     Item::new("failed", message.clone())
         .icon(IconName::CircleAlert)
         .inspector(Inspector::new("Capture").hero(Hero::Text(message.clone())))
+}
+
+fn stop_item() -> Item {
+    let stop = Action::new("Stop Recording", |_, cx| {
+        record::stop(cx);
+        Outcome::Close
+    });
+    let actions = ActionPanel::new().action(stop.icon(IconName::Stop));
+    Item::new("stop", "Stop Recording")
+        .icon(IconName::Stop)
+        .inspector(
+            Inspector::new("Stop Recording")
+                .hero(Hero::App(Lead::Icon(IconName::Stop.into())))
+                .subtitle("Save the video in the video folder")
+                .related(action_rows(&actions)),
+        )
+        .actions(actions)
+}
+
+fn video_item(path: &Path) -> Item {
+    let (name, path) = (file_name(path), path.to_string_lossy().into_owned());
+    let actions = ActionPanel::new()
+        .action(Action::open(path.clone()).title("Open Video"))
+        .action(Action::copy(path.clone()).title("Copy Path"));
+    Item::new("video", name.clone())
+        .icon(IconName::Play)
+        .inspector(
+            Inspector::new(name)
+                .hero(Hero::Text(path.into()))
+                .related(action_rows(&actions)),
+        )
+        .actions(actions)
 }
 
 fn colour_item(colour: &str) -> Item {
@@ -450,6 +571,11 @@ mod tests {
         tokio::task::yield_now().await;
         assert!(picking.is_finished());
         assert!(!captures.cancel(Job::Colour));
+
+        let choosing = tokio::spawn(std::future::pending::<()>());
+        captures.replace(Job::RecordRegion { sound: false }, choosing.abort_handle());
+        assert!(!captures.cancel(Job::RecordScreen { sound: true }));
+        assert!(captures.cancel(Job::RecordRegion { sound: true }));
     }
 
     #[test]

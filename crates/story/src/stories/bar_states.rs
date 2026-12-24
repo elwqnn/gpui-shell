@@ -29,6 +29,7 @@ struct Fixture {
     window: (IconName, &'static str, &'static str),
     media: Option<(&'static str, &'static str)>,
     tray: &'static [IconName],
+    recording: Option<&'static str>,
     privacy: &'static [IconName],
     battery: (Option<IconName>, IconName, u32, Level),
     unread: usize,
@@ -40,6 +41,7 @@ const DEFAULT: Fixture = Fixture {
     window: (IconName::SquareTerminal, "Ghostty", "~/src/gpui-shell"),
     media: None,
     tray: &[IconName::Inbox, IconName::Folder, IconName::Moon],
+    recording: None,
     privacy: &[],
     battery: (None, IconName::BatteryFull, 99, Level::Neutral),
     unread: 0,
@@ -62,6 +64,7 @@ const BUSY: Fixture = Fixture {
         IconName::Gamepad,
         IconName::Palette,
     ],
+    recording: Some("1:05"),
     privacy: &[IconName::Mic],
     battery: (
         Some(IconName::Leaf),
@@ -139,8 +142,10 @@ fn bar(fixture: &Fixture, spec: BarSpec, cx: &App) -> BarSurface {
         &[IconName::Wifi, IconName::Volume, IconName::Bluetooth],
         Some(battery),
     );
-    let status_chrome =
-        Chrome::STATUS.with_chips(!fixture.privacy.is_empty(), tone != Level::Neutral);
+    let recording = fixture.recording.map(|time| parts::recording(ctx, time));
+    let start_chip = recording.is_some() || !fixture.privacy.is_empty();
+    let status = parts::icon_row(ctx).children(recording).child(status);
+    let status_chrome = Chrome::STATUS.with_chips(start_chip, tone != Level::Neutral);
     let clock: Vec<String> = if vertical {
         vec!["14".into(), "32".into()]
     } else {

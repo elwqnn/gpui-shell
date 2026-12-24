@@ -4,6 +4,7 @@ use std::fs::File;
 use std::io;
 use std::os::unix::process::CommandExt;
 use std::path::Path;
+use std::pin::pin;
 use std::process::{Command, Output, Stdio};
 use std::thread;
 use std::time::Duration;
@@ -11,7 +12,7 @@ use std::time::Duration;
 use crate::jobs::report;
 use rustix::process::{Pid, Signal, kill_process_group};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
-use tokio::process::{ChildStdin, ChildStdout};
+use tokio::process::{Child, ChildStdin, ChildStdout};
 
 /// Bytes of stderr that [`run`] keeps, from its end.
 const STDERR_TAIL: usize = 4096;
@@ -149,7 +150,7 @@ async fn limited(
         .spawn()?;
     // Declared after `child`, so it drops first: the pid is not reaped yet and
     // the stdin that waits for `input` is still open.
-    let mut group = Group(child.id().and_then(|id| Pid::from_raw(id as i32)));
+    let mut group = Group::of(&child, Signal::KILL);
     let (Some(stdout), Some(stderr)) = (child.stdout.take(), child.stderr.take()) else {
         return Err(io::Error::other(format!("{program} has no pipes")));
     };
@@ -182,6 +183,57 @@ async fn limited(
     })
 }
 
+/// Run `program` until it ends or `stop` resolves, and capture the end of its
+/// stderr. On `stop` its process group gets a SIGINT, then `grace` to end by
+/// itself. A dropped future and the death of the shell send a SIGINT too.
+pub async fn run_until(
+    program: &str,
+    args: &[&str],
+    stop: impl Future<Output = ()>,
+    grace: Duration,
+) -> io::Result<Output> {
+    let mut child = tokio::process::Command::new("setpriv")
+        .args(["--pdeathsig", "INT", "--"])
+        // Its last lines find no reader when the shell is gone.
+        .args(["env", "--ignore-signal=PIPE", program])
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .process_group(0)
+        .spawn()?;
+    let mut group = Group::of(&child, Signal::INT);
+    let Some(stderr) = child.stderr.take() else {
+        return Err(io::Error::other(format!("{program} has no pipes")));
+    };
+    let mut work = pin!(async {
+        let stderr = read_tail(stderr, STDERR_TAIL).await?;
+        let status = child.wait().await?;
+        Ok(Output {
+            status,
+            stdout: Vec::new(),
+            stderr,
+        })
+    });
+    let ended = tokio::select! {
+        ended = &mut work => ended,
+        () = stop => {
+            group.signal();
+            tokio::time::timeout(grace, work).await.unwrap_or_else(|_| {
+                group.1 = Signal::KILL;
+                Err(io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    format!("{program} did not end in {grace:?}"),
+                ))
+            })
+        }
+    };
+    if ended.is_ok() {
+        group.0 = None;
+    }
+    ended
+}
+
 /// Run `command` to its end, for `time` at most, and drop all that it prints.
 /// An exit code other than 0 is an error.
 pub async fn succeed(mut command: Command, time: Duration) -> io::Result<()> {
@@ -204,7 +256,7 @@ async fn finish(mut command: Command, time: Duration) -> io::Result<()> {
         .stderr(Stdio::null())
         .process_group(0);
     let mut child = tokio::process::Command::from(command).spawn()?;
-    let mut group = Group(child.id().and_then(|id| Pid::from_raw(id as i32)));
+    let mut group = Group::of(&child, Signal::KILL);
     let status = tokio::time::timeout(time, child.wait())
         .await
         .map_err(|_| io::ErrorKind::TimedOut)??;
@@ -234,7 +286,7 @@ pub fn first_line_to(from: io::PipeReader, program: &str, args: &[&str]) -> Comm
 pub(crate) struct Host {
     // Before `_child`: its pid is not reaped yet when the group ends.
     _group: Group,
-    _child: tokio::process::Child,
+    _child: Child,
     pub stdin: ChildStdin,
     pub stdout: ChildStdout,
 }
@@ -247,7 +299,7 @@ pub(crate) fn host(mut command: tokio::process::Command, log: File) -> io::Resul
         .stderr(log)
         .process_group(0)
         .spawn()?;
-    let group = Group(child.id().and_then(|id| Pid::from_raw(id as i32)));
+    let group = Group::of(&child, Signal::KILL);
     let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
         return Err(io::Error::other("the program has no pipes"));
     };
@@ -259,14 +311,32 @@ pub(crate) fn host(mut command: tokio::process::Command, log: File) -> io::Resul
     })
 }
 
-struct Group(Option<Pid>);
+/// Gets its signal when this drops.
+struct Group(Option<Pid>, Signal);
+
+impl Group {
+    fn of(child: &Child, signal: Signal) -> Self {
+        Self(child.id().and_then(|id| Pid::from_raw(id as i32)), signal)
+    }
+
+    fn signal(&self) {
+        if let Some(pid) = self.0 {
+            let _ = kill_process_group(pid, self.1);
+        }
+    }
+}
 
 impl Drop for Group {
     fn drop(&mut self) {
-        if let Some(pid) = self.0 {
-            let _ = kill_process_group(pid, Signal::KILL);
-        }
+        self.signal();
     }
+}
+
+/// The last line of `text` that is not empty.
+pub(crate) fn last_line(text: &[u8]) -> Option<String> {
+    let text = String::from_utf8_lossy(text);
+    let mut lines = text.lines().rev().map(str::trim);
+    lines.find(|line| !line.is_empty()).map(String::from)
 }
 
 /// A program may end before it reads all of its input.
@@ -561,6 +631,69 @@ pub(crate) mod tests {
         task.abort();
         assert!(ends(pid).await);
         let _ = std::fs::remove_file(file);
+    }
+
+    /// Writes its pid, then runs until a SIGINT, which writes "done".
+    fn until_int(pid: &Path, done: &Path) -> String {
+        format!(
+            "trap 'echo last >&2; echo done > \"{}\"; exit 0' INT; echo $$ > '{}'; \
+             while :; do sleep 0.01; done",
+            done.display(),
+            pid.display(),
+        )
+    }
+
+    #[tokio::test]
+    async fn a_run_until_ends_by_itself_or_on_a_stop() {
+        let script = "echo first >&2; echo last >&2; exit 3";
+        let output = run_until("sh", &["-c", script], pending(), LONG).await;
+        let output = output.expect("runs");
+        assert_eq!(output.status.code(), Some(3));
+        assert_eq!(output.stderr, b"first\nlast\n");
+
+        let (pid, done) = (pid_file("until"), pid_file("until-done"));
+        let script = until_int(&pid, &done);
+        let stop = async {
+            let _ = pid_in(&pid).await;
+        };
+        let output = run_until("sh", &["-c", &script], stop, LONG).await;
+        let output = output.expect("runs");
+        assert!(output.status.success() && done.exists());
+        assert_eq!(output.stderr, b"last\n");
+        for file in [pid, done] {
+            let _ = std::fs::remove_file(file);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_run_until_past_its_grace_is_killed() {
+        let file = pid_file("grace");
+        let script = format!(
+            "trap '' INT; echo $$ > '{}'; while :; do sleep 0.01; done",
+            file.display()
+        );
+        let stop = async {
+            let _ = pid_in(&file).await;
+        };
+        let grace = Duration::from_millis(300);
+        let error = run_until("sh", &["-c", &script], stop, grace).await;
+        assert_eq!(error.unwrap_err().kind(), io::ErrorKind::TimedOut);
+        assert!(ends(pid_in(&file).await).await);
+        let _ = std::fs::remove_file(file);
+    }
+
+    #[tokio::test]
+    async fn a_dropped_run_until_can_finish_its_work() {
+        let (file, done) = (pid_file("until-drop"), pid_file("until-drop-done"));
+        let script = until_int(&file, &done);
+        let task =
+            tokio::spawn(async move { run_until("sh", &["-c", &script], pending(), LONG).await });
+        let pid = pid_in(&file).await;
+        task.abort();
+        assert!(ends(pid).await && done.exists());
+        for file in [file, done] {
+            let _ = std::fs::remove_file(file);
+        }
     }
 
     #[tokio::test]

@@ -1,6 +1,6 @@
-//! The status island: privacy chips, network, volume, Bluetooth and the
-//! battery. Clicking opens the Control Center panel, the wheel changes the
-//! volume.
+//! The status island: the recording chip, privacy chips, network, volume,
+//! Bluetooth and the battery. Clicking opens the Control Center panel, the
+//! wheel changes the volume.
 
 use gpui::{
     AnyElement, Context, Pixels, Point, ScrollEvent, SharedString, Window, div, prelude::*,
@@ -18,6 +18,7 @@ pub use config::SettingsConfig;
 use super::{BarCtx, BarWidget, BarWidgetDescriptor, BarWidgetMeta, boxed, style};
 use crate::config::ActiveConfig;
 use crate::control_center::ControlCenter;
+use crate::launcher::modules::capture::record::{self, Recorder};
 use crate::state::{AppState, Watched};
 use crate::status::connection::{self, Bluetooth};
 use crate::status::{Status, battery_line, icons};
@@ -46,6 +47,8 @@ pub struct Settings {
     network: Watched<NetworkData>,
     privacy: Watched<PrivacyData>,
     upower: Watched<UPowerData>,
+    /// The time of the recording that runs.
+    recording: Option<SharedString>,
     /// The island content, so the panel opens centred on it.
     bounds: ui::BoundsSlot,
     scroll: style::ScrollNotches,
@@ -54,12 +57,21 @@ pub struct Settings {
 impl Settings {
     /// Create a new settings widget.
     pub fn new(cx: &mut Context<Self>) -> Self {
+        cx.observe_global::<Recorder>(|this, cx| {
+            let recording = record::time(cx);
+            if this.recording != recording {
+                this.recording = recording;
+                cx.notify();
+            }
+        })
+        .detach();
         Settings {
             audio: Watched::new(cx, AppState::audio, |this| &mut this.audio),
             bluetooth: Watched::new(cx, AppState::bluetooth, |this| &mut this.bluetooth),
             network: Watched::new(cx, AppState::network, |this| &mut this.network),
             privacy: Watched::new(cx, AppState::privacy, |this| &mut this.privacy),
             upower: Watched::new(cx, AppState::upower, |this| &mut this.upower),
+            recording: record::time(cx),
             bounds: Default::default(),
             scroll: Default::default(),
         }
@@ -165,6 +177,14 @@ impl BarWidget for Settings {
         .child(parts::status(ctx, &self.privacy_icons(), &icons, battery))
         .child(ui::bounds_of(&self.bounds));
 
+        let recording = self.recording.clone().map(|time| {
+            style::button("stop-recording", |_, _, cx| {
+                record::stop(cx);
+            })
+            .aria_label("Stop recording")
+            .child(parts::recording(ctx, time))
+        });
+
         let tooltip = tooltip_zone(
             "settings-widget",
             cx.config().bar.position,
@@ -176,7 +196,7 @@ impl BarWidget for Settings {
             .id("settings-scroll")
             .relative()
             .on_scroll(cx.listener(|this, event, _, cx| this.scroll_volume(event, cx)))
-            .child(island)
+            .child(parts::icon_row(ctx).children(recording).child(island))
             .child(tooltip)
             .into_any_element()
     }
@@ -187,6 +207,7 @@ impl BarWidget for Settings {
             .battery
             .as_ref()
             .is_some_and(|battery| battery.level() != BatteryLevel::Normal);
-        Chrome::STATUS.with_chips(!self.privacy_icons().is_empty(), battery_chip)
+        let start_chip = self.recording.is_some() || !self.privacy_icons().is_empty();
+        Chrome::STATUS.with_chips(start_chip, battery_chip)
     }
 }

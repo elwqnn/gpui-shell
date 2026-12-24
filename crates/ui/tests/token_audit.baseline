@@ -9,8 +9,6 @@
 2 crates/app/src/bar/modules/style.rs
 # the 1 px minimum layer-shell length, the startup retry and the display settle timers
 3 crates/app/src/bar/view.rs
-# how long a power action waits for its second press, behaviour not motion
-1 crates/app/src/control_center/power.rs
 # how long a radio switches before its tile says so, behaviour not motion
 1 crates/app/src/control_center/quick_toggles.rs
 # reveal and first-hide delays, behaviour not motion; the 1 px minimum layer-shell length
@@ -29,6 +27,8 @@
 1 crates/app/src/launcher/mod.rs
 # the wait until the compositor has faded the launcher out, not motion
 1 crates/app/src/launcher/modules/capture/mod.rs
+# the clear pixel that redraws each second while a recording runs, and that second
+3 crates/app/src/launcher/modules/capture/record.rs
 # one day, for the "yesterday" label
 1 crates/app/src/launcher/modules/clipboard/mod.rs
 # a sample slider level

@@ -112,6 +112,14 @@ impl SurfaceKind {
         click_through: true,
         ..Self::BAR
     };
+    /// See [`Pulse`](crate::launcher::modules::capture::record::Pulse).
+    pub const PULSE: Self = Self {
+        name: "recording pulse",
+        namespace: "recording-pulse",
+        layer: Layer::Overlay,
+        click_through: true,
+        ..Self::BAR
+    };
     pub const POPUP: Self = Self {
         name: "notification popup",
         namespace: "notification-popup",
@@ -1334,6 +1342,7 @@ pub(crate) mod tests {
             SurfaceKind::FRAME,
             SurfaceKind::FRAME_STRIP,
             SurfaceKind::OSD,
+            SurfaceKind::PULSE,
             SurfaceKind::POPUP,
             SurfaceKind::LAUNCHER,
             PanelId::Calendar.kind(),

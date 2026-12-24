@@ -70,6 +70,7 @@ Every surface is its own layer-shell window, but a tooltip is a popup on one:
 | OSD, notifications  | Overlay | Transient; the shell is the notification daemon        |
 | Frame               | Top     | One per display: draws `bar.style = "frame"` and, while a panel is open, catches clicks outside it to close it |
 | Frame exclusion     | Overlay | Three invisible strips per display that keep windows inside the frame |
+| Recording pulse     | Overlay | One per display while a recording runs: a clear pixel that redraws each second, because `wf-recorder` takes a frame and sees a stop only when the screen changes |
 | Tooltip             | Popup of the bar or dock | One at a time; takes no input                |
 
 Windows are matched to compositor monitors by output name

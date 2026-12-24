@@ -25,6 +25,8 @@ pub enum Toggle {
     ScanQr,
     ReadText,
     PickColor,
+    RecordRegion,
+    RecordScreen,
 }
 
 impl Toggle {
@@ -50,6 +52,8 @@ impl Toggle {
             Self::ScanQr => capture::toggle(Job::ScanQr, cx),
             Self::ReadText => capture::toggle(Job::Text, cx),
             Self::PickColor => capture::toggle(Job::Colour, cx),
+            Self::RecordRegion => capture::toggle(Job::RecordRegion { sound: true }, cx),
+            Self::RecordScreen => capture::toggle(Job::RecordScreen { sound: true }, cx),
         }
     }
 }

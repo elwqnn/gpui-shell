@@ -325,6 +325,14 @@ pub fn privacy_chip(ctx: &BarCtx, name: impl Into<IconSource>) -> Div {
     chip(ctx, ctx.ink.accent, true).child(small_icon(ctx, name, ctx.ink.on_chip))
 }
 
+/// Only the icon fits a vertical bar.
+pub fn recording(ctx: &BarCtx, time: impl Into<SharedString>) -> Div {
+    chip(ctx, ctx.ink.level(Level::Error), ctx.vertical)
+        .gap(ctx.metrics.bell_gap)
+        .child(small_icon(ctx, IconName::Stop, ctx.ink.text))
+        .when(!ctx.vertical, |el| el.child(layout_code(ctx, time)))
+}
+
 pub fn status(ctx: &BarCtx, privacy: &[IconName], icons: &[IconName], battery: Option<Div>) -> Div {
     icon_row(ctx)
         .children(privacy.iter().map(|name| privacy_chip(ctx, *name)))
@@ -506,7 +514,7 @@ impl Chrome {
     pub const TRAY: Self = Self::new(Shell::Group, IslandEnds::ICONS);
     pub const LAYOUT: Self = Self::new(Shell::Standard, IslandEnds::ICONS).interactive();
     /// The quick-settings status icons; [`with_chips`](Self::with_chips)
-    /// for a privacy or battery chip at an end.
+    /// for a recording, privacy or battery chip at an end.
     pub const STATUS: Self = Self::new(Shell::Standard, IslandEnds::STATUS).interactive();
     pub const BATTERY: Self = Self::new(Shell::Standard, IslandEnds::STATUS);
     pub const CLOCK: Self = Self::new(Shell::Standard, IslandEnds::CLOCK).interactive();

@@ -176,7 +176,7 @@ A mode set from `;svc` is saved to `state.toml` and overrides the one here.
 | ------- | ------ |
 | `gpuishell` | Open or close the launcher |
 | `gpuishell --input "text"` | Open the launcher with `text` typed in |
-| `gpuishell --toggle <name>` | Open or close a panel, show an OSD with the current level, or start or cancel a [capture](/gpui-shell/reference/launcher/#capture-module). `<name>` is `calendar`, `control-center`, `notification-center`, `osd-volume`, `osd-brightness`, `screenshot`, `scan-qr`, `read-text` or `pick-color` |
+| `gpuishell --toggle <name>` | Open or close a panel, show an OSD with the current level, or start, stop or cancel a [capture](/gpui-shell/reference/launcher/#capture-module). `<name>` is `calendar`, `control-center`, `notification-center`, `osd-volume`, `osd-brightness`, `screenshot`, `scan-qr`, `read-text`, `pick-color`, `record-region` or `record-screen` |
 | `gpuishell --validate` | Check the config files and exit |
 
 `Escape` closes the open panel, and a panel closes the launcher when it opens. A panel opened with `--toggle` takes the keyboard. It opens on the focused output, under its bar widget (`Clock`, `Settings` or `Notifications`) as a click would. When that bar does not show the widget, it sits in the corner at the end of the bar's edge. Bind it like the launcher:

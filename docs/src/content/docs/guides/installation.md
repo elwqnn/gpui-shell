@@ -111,7 +111,7 @@ Build the shell from source instead. On Arch Linux:
 # To build
 sudo pacman -S --needed base-devel git rustup clang fontconfig freetype2 openssl libpipewire libpulse libxkbcommon
 # To run
-sudo pacman -S --needed vulkan-icd-loader wayland grim slurp wl-clipboard wtype matugen
+sudo pacman -S --needed vulkan-icd-loader wayland grim slurp wf-recorder wl-clipboard wtype matugen
 
 git clone https://github.com/andre-brandao/gpui-shell
 cd gpui-shell
@@ -161,7 +161,7 @@ twice. In Lua:
 ```lua
 hl.layer_rule({
     name = "gpuishell-no-anim",
-    match = { namespace = "^(bar|dock|frame|frame-exclusion|osd|notification-popup|launcher|calendar|control-center|notification-center|mpris-panel|systray-menu|dock-context-menu)$" },
+    match = { namespace = "^(bar|dock|frame|frame-exclusion|osd|recording-pulse|notification-popup|launcher|calendar|control-center|notification-center|mpris-panel|systray-menu|dock-context-menu)$" },
     no_anim = true,
 })
 ```
@@ -169,7 +169,7 @@ hl.layer_rule({
 In hyprlang (Hyprland 0.53 and 0.54):
 
 ```ini
-layerrule = no_anim on, match:namespace ^(bar|dock|frame|frame-exclusion|osd|notification-popup|launcher|calendar|control-center|notification-center|mpris-panel|systray-menu|dock-context-menu)$
+layerrule = no_anim on, match:namespace ^(bar|dock|frame|frame-exclusion|osd|recording-pulse|notification-popup|launcher|calendar|control-center|notification-center|mpris-panel|systray-menu|dock-context-menu)$
 ```
 
 Other programs also use names such as `launcher`, `bar` and `dock`. The rule
@@ -191,6 +191,7 @@ hl.bind("SUPER + A", hl.dsp.exec_cmd("gpuishell --toggle control-center"))
 hl.bind("SUPER + N", hl.dsp.exec_cmd("gpuishell --toggle notification-center"))
 hl.bind("Print", hl.dsp.exec_cmd("gpuishell --toggle screenshot"))
 hl.bind("SUPER + Print", hl.dsp.exec_cmd("gpuishell --toggle scan-qr"))
+hl.bind("SUPER + SHIFT + R", hl.dsp.exec_cmd("gpuishell --toggle record-region"))
 ```
 
 The on-screen display follows each change of the volume and the brightness, so

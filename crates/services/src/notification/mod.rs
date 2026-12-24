@@ -184,8 +184,8 @@ pub enum LocalSlot {
     Battery,
     /// Something the user started did not work, such as a paste.
     ActionFailed,
-    /// A screenshot was saved.
-    Screenshot,
+    /// A screenshot or a recording was saved.
+    Captured,
     /// Something runs, see [`NotificationSubscriber::while_slow`].
     Busy,
     /// The time of a focus is over.
@@ -206,7 +206,7 @@ impl LocalSlot {
     /// is worth more than a tidy popup stack.
     fn urgency_and_timeout(self) -> (Urgency, i32) {
         match self {
-            Self::Screenshot => (Urgency::Normal, DEFAULT_TIMEOUT_MS),
+            Self::Captured => (Urgency::Normal, DEFAULT_TIMEOUT_MS),
             Self::Busy | Self::Focus => (Urgency::Normal, 0),
             _ => (Urgency::Critical, 0),
         }
@@ -1162,7 +1162,7 @@ mod tests {
     async fn a_screenshot_popup_goes_on_its_own() {
         let notifications = NotificationSubscriber::new();
         let post = |name: &str| {
-            notifications.post_local(LocalSlot::Screenshot, "Saved".into(), name.into());
+            notifications.post_local(LocalSlot::Captured, "Saved".into(), name.into());
         };
         post("first");
         post("second");

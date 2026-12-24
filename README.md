@@ -87,7 +87,7 @@ in `theme.toml`, and a Base16 palette.
 - **Clipboard** `;clip` — search the clipboard history, text and images
 - **Passwords** `;pass` — copy, paste or generate a password with `pass`
 - **Emoji** `;emoji` — find an emoji by its name or its shortcode
-- **Capture** `;cap` — take a screenshot of a region, scan a QR code, copy the text on the screen or pick a colour
+- **Capture** `;cap` — take a screenshot of a region, record a region or the screen, scan a QR code, copy the text on the screen or pick a colour
 - **Commands** `;cmd` — switch the system controls and the session
 - **Config** `;cfg` — edit `config.toml`
 - **Extensions** — add your own module with [a manifest and a program](docs/src/content/docs/reference/extensions.md)

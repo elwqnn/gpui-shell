@@ -209,6 +209,10 @@ island to open the control center. The wheel on the island changes the volume
 by 5 % for each notch; a touchpad does the same for each 30 units that the
 compositor reports. The Settings module has no configuration options.
 
+While a [recording](/gpui-shell/reference/launcher/#capture-module) runs, the
+island starts with a red chip: a stop icon and the time, or the icon only on a
+vertical bar. Click the chip to stop the recording.
+
 Keep the pointer on the island for half a second for its tooltip: the name of
 the network, then the battery and the volume. A tooltip opens outside the bar.
 It takes no click and no focus, and it closes when the pointer leaves or when

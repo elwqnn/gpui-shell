@@ -179,7 +179,7 @@ The `[launcher.modules.help]` section is no longer used. A config that still has
 | Clipboard | `;clip` | `;c` | Facets All, Text, Images; Images shows a grid | The clip, wrapped, with its characters and lines |
 | Passwords | `;pass` | | The names of the entries, then "Generate" for a new name | The name and the actions |
 | Emoji | `;emoji` | | The emoji that you used last, then all emoji by group | The emoji, its group and its shortcodes |
-| Capture | `;cap` | | The QR codes, the text or the colour of the last capture, then "Screenshot Region", "Scan QR Code", "Text from Screen" and "Pick Colour" | The full text and what you can do with it |
+| Capture | `;cap` | | "Stop Recording" while one runs, the QR codes, the text or the colour of the last capture or the last recording, then "Screenshot Region", "Scan QR Code", "Text from Screen", "Pick Colour", "Record Region" and "Record Screen" | The full text and what you can do with it |
 | Commands | `;cmd` | | The system controls with their state, the panels, then the power actions | The actions |
 | Config | `;cfg` | | Sections, then keys, then options | A preview, the key facts, the values as rows |
 
@@ -323,7 +323,7 @@ prefix = ";emoji"
 
 ### Capture Module
 
-Take a screenshot of a region, read the QR codes or the text in a region, or pick the colour of a pixel. The launcher closes, then you drag the region with the mouse, or click the pixel. `Escape` cancels.
+Take a screenshot of a region, record a region or the screen, read the QR codes or the text in a region, or pick the colour of a pixel. The launcher closes, then you drag the region with the mouse, or click the pixel. `Escape` cancels.
 
 **Invoke with:** `;cap`
 
@@ -340,8 +340,14 @@ A key bind can start each capture with no launcher. The same command cancels a c
 | `gpuishell --toggle scan-qr` | Reads the QR codes in the region and shows them in the launcher |
 | `gpuishell --toggle read-text` | Copies the text in the region and shows it in the launcher |
 | `gpuishell --toggle pick-color` | Copies the colour of the pixel, such as `#1E1E2E`, and shows it in the launcher |
+| `gpuishell --toggle record-region` | Records the region and the sound of the computer, or stops the recording that runs |
+| `gpuishell --toggle record-screen` | Records the screen that has the focus and the sound of the computer, or stops the recording that runs |
 
 The picture folder is `XDG_PICTURES_DIR` of `user-dirs.dirs`, or `~/Pictures`. The module needs `slurp`, `grim` and `wl-copy`. If a tool or the folder is missing, the launcher opens and says which one.
+
+A recording needs `wf-recorder`, and `slurp` for a region. The shell saves it as `Recording_<date>_<time>.mp4` in the video folder: `XDG_VIDEOS_DIR` of `user-dirs.dirs`, or `~/Videos`. A region stays on one screen. The sound is what the computer plays, not the microphone. The second action of "Record Region" and "Record Screen" records without sound.
+
+One recording runs at a time, and the other captures work during it. A red chip with the time shows in the [Settings island](/gpui-shell/reference/bar/#settings-module). To stop the recording, click the chip, choose "Stop Recording" in the launcher, or use one of the two commands again. A notification gives the file name. Then "Last recording" in the launcher opens the video or copies its path.
 
 "Pick Colour" gives the colour of one pixel. If the scale does not divide the size of the screen into whole numbers, such as 2560x1440 at 1.5, Niri and Mango round that size, and the colour at an edge can be a mix of two pixels.
 

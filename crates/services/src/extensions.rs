@@ -403,9 +403,7 @@ pub async fn list(manifest: &Manifest) -> Result<Vec<Row>, String> {
             parse_output(&output.stdout).map_err(|err| format!("{exec}: {err}"))
         }
         Ok(output) => {
-            let stderr = String::from_utf8_lossy(&output.stderr);
-            let mut lines = stderr.lines().rev().map(str::trim);
-            let last = lines.find(|line| !line.is_empty()).map(String::from);
+            let last = process::last_line(&output.stderr);
             Err(last.unwrap_or_else(|| format!("{exec} ended with {}", output.status)))
         }
     };

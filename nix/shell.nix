@@ -20,6 +20,7 @@
   wl-clipboard,
   grim,
   slurp,
+  wf-recorder,
   wtype,
   pass,
   gnupg,
@@ -53,6 +54,7 @@ mkShell rec {
     wl-clipboard
     grim
     slurp
+    wf-recorder
     wtype
     pass
     gnupg

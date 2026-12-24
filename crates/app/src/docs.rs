@@ -2,6 +2,7 @@
 //! these keep them in step.
 
 use crate::bar::modules::widgets;
+use crate::ipc::Toggle;
 use crate::launcher::cards::{CardKind, REGISTRY as CARDS};
 use crate::launcher::modules::REGISTRY;
 use crate::state::{SERVICES, service_names};
@@ -43,6 +44,14 @@ fn the_launcher_table_lists_every_module() {
         })
         .collect();
     assert_eq!(documented, registered);
+}
+
+#[test]
+fn the_command_line_lists_every_toggle() {
+    let doc = include_str!("../../../docs/src/content/docs/reference/configuration.md");
+    for name in Toggle::names().split(", ") {
+        assert!(doc.contains(&format!("`{name}`")), "{name}");
+    }
 }
 
 #[test]

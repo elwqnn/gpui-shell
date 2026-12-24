@@ -1,13 +1,15 @@
 //! A screen region as a picture, with `slurp` and `grim`, and the QR codes, the
-//! text or the colour in it.
+//! text or the colour in it. The screen as a video, with `wf-recorder`.
 
 use std::io::{self, Read, Write};
+use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
 use std::process::Output;
 use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow, bail};
 use image::{GrayImage, ImageFormat, imageops};
+use rustix::process::Signal;
 
 use crate::{clipboard, process};
 
@@ -16,6 +18,14 @@ const CHOOSE: Duration = Duration::from_secs(300);
 const WORK: Duration = Duration::from_secs(20);
 /// A full screen of small text takes `tesseract` most of this.
 const READ: Duration = Duration::from_secs(60);
+/// `wf-recorder` writes the end of the file after a stop.
+const FINISH: Duration = Duration::from_secs(10);
+/// A smaller video holds no picture.
+const MIN_VIDEO: u64 = 1024;
+const RECORDER: &str = "wf-recorder";
+/// No border: the compositor fades slurp out, and grim would catch it. The
+/// grey shows on black and on white.
+const REGION_LOOK: [&str; 4] = ["-w", "0", "-b", "80808066"];
 const MAX_PNG: usize = 128 << 20;
 /// A QR code holds 7089 characters at most, a full screen of text about 50 000.
 const MAX_TEXTS: usize = 256 << 10;
@@ -25,9 +35,12 @@ pub const QR_WORKER_ARG: &str = "--qr-worker";
 
 /// Let the user drag a region, as `grim -g` takes it. `None` when they cancel.
 pub async fn choose_region() -> Result<Option<String>> {
-    // No border: the compositor fades slurp out, and grim would catch it. The
-    // grey shows on black and on white.
-    choose(&["-w", "0", "-b", "80808066"]).await
+    choose(&REGION_LOOK).await
+}
+
+/// [`choose_region`], cropped to one output: `wf-recorder` takes no other.
+pub async fn choose_video_region() -> Result<Option<String>> {
+    choose(&[&REGION_LOOK[..], &["-f", "%x,%y %Wx%H"]].concat()).await
 }
 
 /// Let the user click one point. It is the last pixel of the region.
@@ -70,22 +83,31 @@ pub async fn grab(region: &str) -> Result<Vec<u8>> {
 
 /// The user's picture folder, when it exists.
 pub fn picture_dir() -> Result<PathBuf> {
+    user_dir("XDG_PICTURES_DIR", "Pictures", "picture")
+}
+
+/// The user's video folder, when it exists.
+pub fn video_dir() -> Result<PathBuf> {
+    user_dir("XDG_VIDEOS_DIR", "Videos", "video")
+}
+
+fn user_dir(key: &str, default: &str, kind: &str) -> Result<PathBuf> {
     let home = PathBuf::from(std::env::var_os("HOME").context("HOME is not set")?);
     let config = std::env::var_os("XDG_CONFIG_HOME")
         .map_or_else(|| home.join(".config"), PathBuf::from)
         .join("user-dirs.dirs");
     let dirs = std::fs::read_to_string(config).unwrap_or_default();
-    let dir = named_picture_dir(&dirs, &home).unwrap_or_else(|| home.join("Pictures"));
+    let dir = named_user_dir(&dirs, key, &home).unwrap_or_else(|| home.join(default));
     if !dir.is_dir() {
-        bail!("The picture folder {} does not exist", dir.display());
+        bail!("The {kind} folder {} does not exist", dir.display());
     }
     Ok(dir)
 }
 
-fn named_picture_dir(user_dirs: &str, home: &Path) -> Option<PathBuf> {
+fn named_user_dir(user_dirs: &str, key: &str, home: &Path) -> Option<PathBuf> {
     let value = user_dirs
         .lines()
-        .find_map(|line| line.trim().strip_prefix("XDG_PICTURES_DIR="))?
+        .find_map(|line| line.trim().strip_prefix(key)?.strip_prefix('='))?
         .trim_matches('"');
     Some(match value.strip_prefix("$HOME") {
         Some(rest) => home.join(rest.trim_start_matches('/')),
@@ -108,6 +130,72 @@ pub async fn save_screenshot(png: Vec<u8>, dir: PathBuf) -> Result<PathBuf> {
         .await
         .with_context(|| format!("saved {}, but did not copy it", path.display()))?;
     Ok(path)
+}
+
+/// What [`record`] takes.
+pub enum Area {
+    /// See [`choose_video_region`].
+    Region(String),
+    /// The name of an output.
+    Screen(String),
+}
+
+/// An error when `wf-recorder` is missing.
+pub async fn recorder_ready() -> Result<()> {
+    tool(RECORDER, &["--version"], b"", WORK, MAX_TEXTS).await?;
+    Ok(())
+}
+
+/// Record `area` as a new file in `dir` until `stop` resolves, with what the
+/// computer plays when `sound` is on.
+pub async fn record(
+    area: Area,
+    sound: bool,
+    dir: PathBuf,
+    stop: impl Future<Output = ()>,
+) -> Result<PathBuf> {
+    let name = chrono::Local::now().format("Recording_%Y-%m-%d_%H-%M-%S-%3f.mp4");
+    let path = dir.join(name.to_string());
+    let file = path
+        .to_str()
+        .context("The video folder has no valid name")?;
+    let run = process::run_until(RECORDER, &recorder_args(&area, sound, file), stop, FINISH).await;
+    recorded(run, path)
+}
+
+fn recorder_args<'a>(area: &'a Area, sound: bool, file: &'a str) -> Vec<&'a str> {
+    let mut args = match area {
+        Area::Region(region) => vec!["-g", region],
+        Area::Screen(output) => vec!["-o", output],
+    };
+    args.extend(["--pixel-format", "yuv420p"]);
+    if sound {
+        args.push("--audio=@DEFAULT_MONITOR@");
+    }
+    args.extend(["-f", file]);
+    args
+}
+
+/// The video at `path` after `run`. One that holds no picture is removed.
+fn recorded(run: io::Result<Output>, path: PathBuf) -> Result<PathBuf> {
+    let size = std::fs::metadata(&path).ok().map(|file| file.len());
+    let ended = run.as_ref().is_ok_and(|output| output.status.success());
+    if ended && size.is_some() {
+        return Ok(path);
+    }
+    let empty = size.is_none_or(|size| size < MIN_VIDEO);
+    if empty {
+        let _ = std::fs::remove_file(&path);
+    }
+    let output = run.map_err(|err| not_run("setpriv", err))?;
+    // A stop can come before wf-recorder listens for the signal.
+    if ended || empty && output.status.signal() == Some(Signal::INT.as_raw()) {
+        bail!("Nothing was recorded");
+    }
+    match process::last_line(&output.stderr) {
+        Some(line) => bail!("{RECORDER} failed: {line}"),
+        None => bail!("{RECORDER} failed: {}", output.status),
+    }
 }
 
 /// The languages that `tesseract` can read, for its `-l`.
@@ -212,10 +300,14 @@ async fn tool(
     max_bytes: usize,
 ) -> Result<Output> {
     let run = process::run(program, args, input, time, max_bytes).await;
-    run.map_err(|err| match err.kind() {
+    run.map_err(|err| not_run(program, err))
+}
+
+fn not_run(program: &str, err: io::Error) -> anyhow::Error {
+    match err.kind() {
         io::ErrorKind::NotFound => anyhow!("{program} is not installed"),
         _ => err.into(),
-    })
+    }
 }
 
 fn succeeded(program: &str, output: Output) -> Result<Vec<u8>> {
@@ -305,9 +397,9 @@ mod tests {
     }
 
     #[test]
-    fn the_picture_folder_comes_from_the_user_dirs() {
+    fn a_user_folder_comes_from_the_user_dirs() {
         let home = Path::new("/home/tester");
-        let named = |text| named_picture_dir(text, home);
+        let named = |text| named_user_dir(text, "XDG_PICTURES_DIR", home);
         assert_eq!(
             named("# x\nXDG_MUSIC_DIR=\"$HOME/Music\"\nXDG_PICTURES_DIR=\"$HOME/Images\"\n"),
             Some(home.join("Images"))
@@ -317,5 +409,47 @@ mod tests {
             Some("/data/pics".into())
         );
         assert_eq!(named(""), None);
+        let both = "XDG_PICTURES_DIR=\"$HOME/Images\"\nXDG_VIDEOS_DIR=\"$HOME/Films\"\n";
+        let videos = named_user_dir(both, "XDG_VIDEOS_DIR", home);
+        assert_eq!(videos, Some(home.join("Films")));
+    }
+
+    #[test]
+    fn the_recorder_gets_its_area_and_the_sound() {
+        let region = Area::Region("10,20 300x200".into());
+        assert_eq!(
+            recorder_args(&region, true, "/v/a b.mp4").join("|"),
+            "-g|10,20 300x200|--pixel-format|yuv420p|--audio=@DEFAULT_MONITOR@|-f|/v/a b.mp4"
+        );
+        assert_eq!(
+            recorder_args(&Area::Screen("DP-1".into()), false, "/v/a.mp4").join("|"),
+            "-o|DP-1|--pixel-format|yuv420p|-f|/v/a.mp4"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_recording_is_its_file_or_an_error() {
+        let path = process::tests::pid_file("video");
+        let record = async |script: &str| {
+            let args = ["-c", script, path.to_str().unwrap()];
+            let run = process::run_until("sh", &args, std::future::pending(), FINISH).await;
+            recorded(run, path.clone()).map_err(|err| err.to_string())
+        };
+        let nothing = Err("Nothing was recorded".to_string());
+        assert_eq!(record("exit 0").await, nothing);
+        assert_eq!(record("kill -INT $$").await, nothing);
+        assert_eq!(record("echo x > \"$0\"").await, Ok(path.clone()));
+
+        let failed = |line: &str| Err(format!("wf-recorder failed: {line}"));
+        let small = "echo x > \"$0\"; echo one >&2; echo two >&2; echo >&2; exit 1";
+        assert_eq!(record(small).await, failed("two"));
+        assert!(!path.exists());
+        let large = "head -c 2000 /dev/zero > \"$0\"; exit 1";
+        assert_eq!(record(large).await, failed("exit status: 1"));
+        assert!(path.exists());
+        let killed = "head -c 2000 /dev/zero > \"$0\"; echo end >&2; kill -INT $$";
+        assert_eq!(record(killed).await, failed("end"));
+        assert!(path.exists());
+        std::fs::remove_file(path).unwrap();
     }
 }
