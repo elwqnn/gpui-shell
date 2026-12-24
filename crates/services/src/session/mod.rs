@@ -6,6 +6,7 @@ use std::io::ErrorKind;
 use std::time::Duration;
 
 use anyhow::{Context, Result};
+use futures_signals::signal::Mutable;
 use tracing::warn;
 use zbus::proxy;
 use zbus::zvariant::OwnedFd;
@@ -68,6 +69,8 @@ pub struct SessionSubscriber {
     core: crate::ServiceCore<SessionData, SessionCommand>,
     night_light: Latest,
     keep_awake: Latest,
+    /// Keep awake as the user left it. It outlives a run, and each start takes it up.
+    stay_awake: Mutable<bool>,
 }
 
 impl std::ops::Deref for SessionSubscriber {
@@ -81,6 +84,11 @@ impl std::ops::Deref for SessionSubscriber {
 impl SessionSubscriber {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// The part of keep awake that the app saves: set it before the start.
+    pub fn stay_awake(&self) -> &Mutable<bool> {
+        &self.stay_awake
     }
 
     async fn execute(self, command: SessionCommand, token: RunToken) -> Result<()> {
@@ -109,10 +117,12 @@ impl SessionSubscriber {
                     std::future::pending().await
                 });
                 token.write(&self.data, |data| data.keep_awake = SessionSwitch::ON);
+                self.stay_awake.set_neq(true);
             }
             SessionCommand::SetKeepAwake(false) => {
                 self.keep_awake.begin();
                 token.write(&self.data, |data| data.keep_awake = Default::default());
+                self.stay_awake.set_neq(false);
             }
         }
         Ok(())
@@ -169,12 +179,15 @@ impl ManagedService for SessionSubscriber {
         crate::memory::memory_bytes(&self.data)
     }
 
-    /// Nothing to listen to: a run only takes commands.
+    /// Nothing to listen to: a run only takes commands, the first one its own.
     fn start(&self) {
         let token = self.begin(self.clone(), Self::execute);
         self.data
             .update_if_changed(|data| *data = Default::default());
         token.active();
+        if self.stay_awake.get() {
+            self.dispatch(SessionCommand::SetKeepAwake(true));
+        }
     }
 
     fn stop(&self) {
@@ -324,6 +337,34 @@ mod tests {
                 .await
                 .expect(error);
         }
+    }
+
+    /// No `await` between a start and a stop, so no command reaches logind.
+    #[tokio::test]
+    async fn keep_awake_comes_back_at_each_start_until_it_is_off() {
+        let service = SessionSubscriber::new();
+        service.start();
+        assert_eq!(service.pending(), []);
+
+        service.stay_awake().set(true);
+        for starts in 1..=2 {
+            service.start();
+            assert_eq!(service.pending().len(), starts);
+            assert_eq!(
+                service.pending().last(),
+                Some(&SessionCommand::SetKeepAwake(true))
+            );
+            service.stop();
+            assert!(
+                service.stay_awake().get(),
+                "a stop is no choice of the user"
+            );
+        }
+
+        let token = service.lifecycle.begin();
+        let off = SessionCommand::SetKeepAwake(false);
+        service.clone().execute(off, token).await.unwrap();
+        assert!(!service.stay_awake().get());
     }
 
     #[test]

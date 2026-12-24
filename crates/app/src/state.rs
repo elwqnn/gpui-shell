@@ -303,8 +303,21 @@ impl Global for AppState {}
 impl AppState {
     /// Initialize the global app state and bring services up.
     pub(crate) fn init(services: Services, cx: &mut App) {
+        let stay_awake = services.session.stay_awake().clone();
+        stay_awake.set(State::keep_awake(cx));
         cx.set_global(Self { services });
         Self::start_services(cx);
+        if stay_awake.get() {
+            // The access starts a lazy service.
+            Self::session(cx);
+        }
+        cx.spawn(async move |cx| {
+            let mut changes = stay_awake.signal().to_stream();
+            while let Some(on) = changes.next().await {
+                cx.update(|cx| State::set_keep_awake(on, cx));
+            }
+        })
+        .detach();
     }
 
     /// Apply the configured startup mode to every service, starting the

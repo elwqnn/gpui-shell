@@ -30,6 +30,7 @@ pub struct State {
     /// Overrides `dock.pinned`. Stays `None` until something is pinned from
     /// the UI, so a hand-written list keeps working until then.
     pinned: Option<Vec<String>>,
+    keep_awake: bool,
     /// Overrides `[services]`, per service.
     services: BTreeMap<String, ServiceMode>,
     launches: Launches,
@@ -116,6 +117,17 @@ impl State {
             .insert(name.to_lowercase(), mode);
         Self::save(cx);
         ConfigSignals::publish(cx);
+    }
+
+    pub fn keep_awake(cx: &App) -> bool {
+        cx.global::<Self>().keep_awake
+    }
+
+    pub fn set_keep_awake(on: bool, cx: &mut App) {
+        if Self::keep_awake(cx) != on {
+            cx.global_mut::<Self>().keep_awake = on;
+            Self::save(cx);
+        }
     }
 
     pub fn launches(cx: &App) -> &[Launch] {
@@ -245,6 +257,7 @@ mod tests {
     fn state_round_trips_through_toml() {
         let state = State {
             pinned: Some(vec!["firefox.desktop".to_string()]),
+            keep_awake: true,
             services: modes(&[("tray", ServiceMode::Off)]),
             launches: vec![Launch {
                 app: "/usr/share/applications/firefox.desktop".to_string(),
@@ -262,6 +275,7 @@ mod tests {
             decoded.pinned.as_deref(),
             Some(&["firefox.desktop".to_string()][..])
         );
+        assert!(decoded.keep_awake);
         assert_eq!(decoded.services.get("tray"), Some(&ServiceMode::Off));
         assert_eq!(decoded.launches, state.launches);
         assert_eq!(*decoded.emojis, ["👍🏽"]);

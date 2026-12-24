@@ -83,7 +83,12 @@ the screen or suspend while the tile is on. Check it with
 logind, such as swayidle in some setups, ignores the tile. The inhibitor does
 not stop a suspend that you ask for.
 
-Both are off after a restart of the shell, and both end with it.
+The shell saves Keep awake in `state.toml`: when you leave it on, it comes back
+at the next start of the shell or of the session, until you turn it off. While
+it is on, the [Settings island](/gpui-shell/reference/bar/#settings-module)
+shows an eye, because the screen does not lock by itself.
+
+Both end with the shell. Night light is off after a restart.
 
 ## Power actions
 

@@ -1,12 +1,13 @@
 //! The status island: the recording chip, privacy chips, network, volume,
-//! Bluetooth and the battery. Clicking opens the Control Center panel, the
+//! Bluetooth, keep awake and the battery. Clicking opens the Control Center panel, the
 //! wheel changes the volume.
 
 use gpui::{
     AnyElement, Context, Pixels, Point, ScrollEvent, SharedString, Window, div, prelude::*,
 };
 use services::{
-    AudioCommand, AudioData, BatteryLevel, BluetoothData, NetworkData, PrivacyData, UPowerData,
+    AudioCommand, AudioData, BatteryLevel, BluetoothData, NetworkData, PrivacyData, SessionData,
+    UPowerData,
 };
 use ui::patterns::Chrome;
 use ui::patterns::bar::parts;
@@ -46,6 +47,7 @@ pub struct Settings {
     bluetooth: Watched<BluetoothData>,
     network: Watched<NetworkData>,
     privacy: Watched<PrivacyData>,
+    session: Watched<SessionData>,
     upower: Watched<UPowerData>,
     /// The time of the recording that runs.
     recording: Option<SharedString>,
@@ -70,6 +72,7 @@ impl Settings {
             bluetooth: Watched::new(cx, AppState::bluetooth, |this| &mut this.bluetooth),
             network: Watched::new(cx, AppState::network, |this| &mut this.network),
             privacy: Watched::new(cx, AppState::privacy, |this| &mut this.privacy),
+            session: Watched::new(cx, AppState::session, |this| &mut this.session),
             upower: Watched::new(cx, AppState::upower, |this| &mut this.upower),
             recording: record::time(cx),
             bounds: Default::default(),
@@ -118,13 +121,14 @@ impl Settings {
         } else {
             format!("Volume {}", format::percent(self.audio.sink_volume.round()))
         };
-        let detail = match battery_line(&self.upower) {
-            Some(battery) => format!("{battery} · {volume}"),
-            None => volume,
-        };
+        let awake = self.session.keep_awake.on.then(|| "Keep awake".into());
+        let detail: Vec<String> = [battery_line(&self.upower), Some(volume), awake]
+            .into_iter()
+            .flatten()
+            .collect();
         (
             connection::network_label(&self.network),
-            Some(detail.into()),
+            Some(detail.join(" · ").into()),
         )
     }
 
@@ -162,6 +166,7 @@ impl BarWidget for Settings {
             Some(connection::network_icon(&self.network)),
             Some(volume_icon),
             self.bluetooth_icon(),
+            self.session.keep_awake.on.then_some(IconName::Eye),
         ]
         .into_iter()
         .flatten()

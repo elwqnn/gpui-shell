@@ -80,8 +80,8 @@ Windows are matched to compositor monitors by output name
 
 - The shell writes `config.toml` only from the `;cfg` editor, through
   `config::store`: only the edited keys change (`toml_edit`), so comments and
-  formatting survive. What it persists on its own (dock pins, service modes)
-  goes to `state.toml`, which overrides config. Theme saves merge into
+  formatting survive. What it persists on its own (dock pins, service modes,
+  keep awake) goes to `state.toml`, which overrides config. Theme saves merge into
   `theme.toml` the same way (`config/theme/persistence.rs`).
 - Both files hot-reload. A broken file keeps the last good value and raises a
   notification, and `gpuishell --validate` shows the error.

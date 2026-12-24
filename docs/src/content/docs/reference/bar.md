@@ -201,7 +201,9 @@ config.
 ### Settings Module
 
 The Settings island shows privacy chips (microphone, camera or screen in
-use), then network, volume, Bluetooth and the battery. A low battery is a
+use), then network, volume, Bluetooth, an eye while
+[Keep awake](/gpui-shell/reference/control-center/#night-light-and-keep-awake)
+is on, and the battery. A low battery is a
 chip, never coloured while charging: warning at UPower's low level and error
 at its critical level (20 % and 5 % when UPower gives no level). A leaf marks
 Power Saver and a zap marks Performance; Balanced shows no mark. Click the
