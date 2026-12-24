@@ -5,6 +5,8 @@ use std::os::unix::fs::symlink;
 
 use gpui::{Entity, KeyUpEvent, Keystroke, TestAppContext, VisualTestContext};
 
+use tokio::sync::oneshot::error::TryRecvError;
+
 use super::find::ROWS;
 use super::*;
 use crate::keybinds::shell_binds;
@@ -47,6 +49,14 @@ impl Temp {
         Find {
             walk: Some((self.0.clone(), Arc::new(walk))),
             ..self.find(query)
+        }
+    }
+
+    fn held(&self, name: &str, moves: bool) -> Held {
+        let entry = files::entries([self.0.join(name)]).next().unwrap();
+        Held {
+            entry: Arc::new(entry),
+            moves,
         }
     }
 }
@@ -141,7 +151,7 @@ fn a_list_stops_at_its_limit_but_shows_the_selected_entry() {
 }
 
 #[test]
-fn a_protected_entry_has_no_rename_and_no_trash() {
+fn a_protected_entry_has_no_move_no_rename_and_no_trash() {
     let temp = Temp::new("protected", &["file"]);
     let entry = run(temp.find("")).here[0].clone();
     let titles = |protected| -> Vec<String> {
@@ -158,9 +168,11 @@ fn a_protected_entry_has_no_rename_and_no_trash() {
         "Copy Path",
         "Copy File",
         "Open in Terminal",
+        "Copy To…",
     ];
     assert_eq!(titles(true), own);
-    assert_eq!(titles(false)[own.len()..], ["Rename…", "Move to Trash"]);
+    let more = ["Move To…", "Rename…", "Move to Trash"];
+    assert_eq!(titles(false)[own.len()..], more);
 }
 
 #[test]
@@ -247,6 +259,241 @@ fn pair(page: &str, selected: &str) -> (String, String) {
     (page.into(), selected.into())
 }
 
+/// Hold an entry of `temp`, but leave out the start page: it lists the files of
+/// the user.
+fn hold_entry(temp: &Temp, name: &str, moves: bool, cx: &mut VisualTestContext) {
+    let held = temp.held(name, moves);
+    cx.update(|window, cx| {
+        let outcome = hold(&held.entry, moves).run(window, cx);
+        assert!(matches!(outcome, Outcome::Push(_)));
+    });
+    cx.run_until_parked();
+}
+
+/// The title of the first row, and what its actions are.
+fn first_row(launcher: &Entity<Launcher>, cx: &VisualTestContext) -> (String, Vec<String>) {
+    launcher.read_with(cx, |this, _| {
+        let item = this.item(&this.entries[0]).unwrap();
+        let actions = item.actions.iter().map(|a| a.title.to_string()).collect();
+        (item.title.to_string(), actions)
+    })
+}
+
+fn go_to(query: &str, cx: &mut VisualTestContext) {
+    press("ctrl-a", cx);
+    cx.simulate_input(query);
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn a_held_entry_goes_to_the_folder_that_the_list_shows(cx: &mut TestAppContext) {
+    let temp = Temp::new("held", &["a", "file", "sub/b"]);
+    fs::create_dir(temp.0.join("sub/empty")).unwrap();
+    let root = folder_name(&temp.0);
+    let (launcher, cx) = explore(&temp, cx);
+    press("down", cx);
+    hold_entry(&temp, "file", false, cx);
+    assert_eq!(shown(&launcher, cx), pair(&root, "a"));
+    let (title, actions) = first_row(&launcher, cx);
+    assert_eq!(title, format!("Copy “file” to {}", tilde(&temp.0)));
+    assert_eq!(actions[..2], ["Copy Here", "Cancel"]);
+    assert_eq!(actions.iter().filter(|a| *a == "Copy Here").count(), 1);
+
+    cx.simulate_input("a");
+    cx.run_until_parked();
+    assert_eq!(shown(&launcher, cx), pair(&root, "a"));
+
+    let sub = temp.0.join("sub");
+    go_to(&format!("{}/", sub.display()), cx);
+    let (title, _) = first_row(&launcher, cx);
+    assert!(title.starts_with(&format!("Copy “file” to {}", tilde(&sub))));
+    assert_eq!(shown(&launcher, cx), pair(&root, "empty"));
+
+    go_to(&format!("{}/gone/", temp.0.display()), cx);
+    let (title, actions) = first_row(&launcher, cx);
+    assert_eq!(title, "Choose a folder for “file”");
+    assert_eq!(actions[0], "Cancel");
+    assert!(!actions.contains(&"Copy Here".into()));
+
+    go_to(&format!("{}/empty/", sub.display()), cx);
+    let (title, _) = first_row(&launcher, cx);
+    assert_eq!(shown(&launcher, cx), pair(&root, &title));
+    press("shift-enter", cx);
+    assert_eq!(shown(&launcher, cx), pair(&root, ""));
+}
+
+#[gpui::test]
+fn a_held_entry_with_a_long_name_still_names_its_folders(cx: &mut TestAppContext) {
+    let name = "a long name of a holiday picture.png";
+    let temp = Temp::new("long", &[name, "sub/b"]);
+    let (launcher, cx) = explore(&temp, cx);
+    hold_entry(&temp, name, false, cx);
+    press("enter", cx);
+    let sub = temp.0.join("sub");
+    let (title, _) = first_row(&launcher, cx);
+    assert_eq!(title, format!("Copy “a long name …” to {}", tilde(&sub)));
+    launcher.read_with(cx, |this, cx| {
+        let item = this.item(&this.entries[0]).unwrap();
+        let inspector = item.inspector_or_default(cx);
+        let facts = inspector.facts.iter().map(|f| (&*f.label, &*f.value));
+        let (from, to) = (tilde(&temp.0), tilde(&sub));
+        assert_eq!(facts.collect::<Vec<_>>(), [("From", &*from), ("To", &*to)]);
+        assert_eq!(inspector.title, name);
+    });
+}
+
+#[gpui::test]
+fn a_notice_tells_why_the_folder_does_not_open(cx: &mut TestAppContext) {
+    let temp = Temp::new("closed", &["file"]);
+    let (launcher, cx) = explore(&temp, cx);
+    let subtitles = |cx: &VisualTestContext| -> Vec<Option<SharedString>> {
+        launcher.read_with(cx, |this, cx| {
+            let items = this.entries.iter().map(|entry| this.item(entry).unwrap());
+            items
+                .map(|item| item.inspector_or_default(cx).subtitle)
+                .collect()
+        })
+    };
+    hold_entry(&temp, "file", false, cx);
+    cx.update(|_, cx| {
+        cx.update_global::<Files, _>(|files, _| files.begin(Path::new("/to")).map(drop))
+    });
+    go_to(&format!("{}/gone/", temp.0.display()), cx);
+    let why = Some("This folder does not open. It does not exist".into());
+    assert_eq!(subtitles(cx), std::slice::from_ref(&why));
+    cx.update(|_, cx| {
+        let held = temp.held("file", false);
+        cx.update_global::<Files, _>(|files, _| files.held = Some(held));
+    });
+    cx.run_until_parked();
+    assert_eq!(subtitles(cx), [None, why]);
+}
+
+#[gpui::test]
+fn a_move_stays_out_of_its_own_folder(cx: &mut TestAppContext) {
+    let temp = Temp::new("move", &["file", "sub/b"]);
+    let (launcher, cx) = explore(&temp, cx);
+    hold_entry(&temp, "file", true, cx);
+    let (title, _) = first_row(&launcher, cx);
+    assert_eq!(title, "Choose a folder for “file”");
+    press("enter", cx);
+    let (title, actions) = first_row(&launcher, cx);
+    let sub = tilde(&temp.0.join("sub"));
+    assert_eq!(title, format!("Move “file” to {sub}"));
+    assert_eq!(actions[0], "Move Here");
+}
+
+#[gpui::test]
+fn the_start_page_takes_a_held_entry_only_for_a_typed_path(cx: &mut TestAppContext) {
+    let temp = Temp::new("start", &["file"]);
+    let (_, cx) = explore(&temp, cx);
+    let held = temp.held("file", false);
+    let page = cx.new(|cx| FilesModule::new(None, None, cx));
+    page.update(cx, |page, _| {
+        for (query, target) in [("", None), ("a", None), ("/", Some(PathBuf::from("/")))] {
+            page.rows = Some(Rows {
+                query: query.into(),
+                ..Default::default()
+            });
+            assert_eq!(page.target(&held), target, "{query}");
+        }
+    });
+}
+
+#[gpui::test]
+fn a_held_entry_does_not_go_to_the_folder_before(cx: &mut TestAppContext) {
+    let temp = Temp::new("before", &["file", "sub/b"]);
+    let (launcher, cx) = explore(&temp, cx);
+    hold_entry(&temp, "file", false, cx);
+    launcher.update_in(cx, |this, window, cx| {
+        let query = format!("{}/sub/", temp.0.display());
+        this.input
+            .update(cx, |input, cx| input.set_value(query, cx));
+        this.sync(cx);
+        this.refresh(cx);
+        for title in ["Copy Here", "Cancel"] {
+            let item = this.item(&this.entries[0]).unwrap();
+            let action = item.actions.iter().find(|a| a.title == title).unwrap();
+            action.clone().run(window, cx);
+        }
+        let files = cx.global::<Files>();
+        assert!(files.held.is_some() && files.work.is_none());
+    });
+}
+
+#[test]
+fn one_copy_runs_at_a_time() {
+    let temp = Temp::new("one", &["file"]);
+    let held = temp.held("file", false);
+    let mut files = Files {
+        held: Some(held.clone()),
+        ..Default::default()
+    };
+    let (_, title, mut stopped) = files.begin(Path::new("/to")).unwrap();
+    assert_eq!(title, "Copying “file” to /to");
+    assert!(files.held.is_none());
+
+    files.held = Some(held);
+    assert!(files.begin(Path::new("/to")).is_none());
+    assert!(files.held.is_some());
+
+    assert!(
+        stopped
+            .try_recv()
+            .is_err_and(|err| err == TryRecvError::Empty)
+    );
+    files.end();
+    assert!(files.begin(Path::new("/to")).is_some());
+}
+
+#[gpui::test]
+fn the_running_work_shows_and_stops(cx: &mut TestAppContext) {
+    let temp = Temp::new("work", &["file"]);
+    let root = folder_name(&temp.0);
+    let (launcher, cx) = explore(&temp, cx);
+    hold_entry(&temp, "file", false, cx);
+    let (_, title, mut stopped) = cx.update(|_, cx| {
+        cx.update_global::<Files, _>(|files, _| files.begin(Path::new("/to")).unwrap())
+    });
+    cx.run_until_parked();
+    assert_eq!(first_row(&launcher, cx).0, title);
+    assert_eq!(shown(&launcher, cx), pair(&root, "file"));
+    press("up", cx);
+    press("enter", cx);
+    assert_eq!(stopped.try_recv(), Err(TryRecvError::Empty));
+    press("enter", cx);
+    assert_eq!(stopped.try_recv(), Err(TryRecvError::Closed));
+}
+
+#[gpui::test]
+fn the_end_of_a_work_keeps_the_selected_row(cx: &mut TestAppContext) {
+    let temp = Temp::new("end", &["a", "b"]);
+    let root = folder_name(&temp.0);
+    let (launcher, cx) = explore(&temp, cx);
+    cx.update(|_, cx| changed(Some(temp.0.join("a")), cx));
+    cx.run_until_parked();
+    press("down", cx);
+    assert_eq!(shown(&launcher, cx), pair(&root, "b"));
+    cx.update(|_, cx| cx.update_global::<Files, _>(|files, _| files.end()));
+    cx.run_until_parked();
+    assert_eq!(shown(&launcher, cx), pair(&root, "b"));
+}
+
+#[gpui::test]
+fn the_grid_holds_for_each_page_and_keeps_the_selected_row(cx: &mut TestAppContext) {
+    let temp = Temp::new("grid", &["a", "sub/b", "sub/c"]);
+    let (launcher, cx) = explore(&temp, cx);
+    press("enter", cx);
+    press("down", cx);
+    press("ctrl-g", cx);
+    assert_eq!(shown(&launcher, cx), pair("sub", "c"));
+    launcher.read_with(cx, |this, _| assert!(this.columns() > 1));
+    press("backspace", cx);
+    launcher.read_with(cx, |this, _| assert!(this.columns() > 1));
+    press("ctrl-g", cx);
+    launcher.read_with(cx, |this, _| assert_eq!(this.columns(), 1));
+}
+
 #[gpui::test]
 fn the_keys_move_between_folders(cx: &mut TestAppContext) {
     let temp = Temp::new("keys", &["one/inner", "two/deep/last", "file"]);
@@ -316,12 +563,13 @@ fn a_new_name_and_a_new_folder_show_in_the_page_below(cx: &mut TestAppContext) {
 fn no_shell_key_takes_a_shortcut(cx: &mut TestAppContext) {
     let temp = Temp::new("shortcuts", &["file"]);
     let (launcher, cx) = explore(&temp, cx);
+    hold_entry(&temp, "file", false, cx);
     let keys: Vec<Keystroke> = launcher.read_with(cx, |this, _| {
         let actions = this.current_actions().unwrap();
         let actions = (0..).map_while(|ix| actions.get(ix));
         actions.filter_map(|a| a.shortcut.clone()).collect()
     });
-    assert_eq!(keys.len(), 7);
+    assert_eq!(keys.len(), 11);
     cx.update(|window, cx| {
         for key in keys {
             let keymap = cx.key_bindings();

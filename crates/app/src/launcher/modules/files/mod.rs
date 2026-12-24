@@ -11,13 +11,15 @@ use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
-use std::time::SystemTime;
+use std::time::{Instant, SystemTime};
 
 use gpui::{
     App, AppContext, BorrowAppContext, Context, EntityId, Global, SharedString, Task, WeakEntity,
 };
 use services::files::{self, Entry, Kind, PlaceKind, Preview, Walk};
+use services::notification::SLOW;
 use services::{Latest, clipboard, process};
+use tokio::sync::oneshot;
 use ui::thumbnail::has_extension;
 use ui::{IconName, format};
 
@@ -28,10 +30,12 @@ use super::wallpaper::{IMAGE_EXTENSIONS, tilde};
 use crate::config::ActiveConfig;
 use crate::launcher::action::{Action, ActionPanel, Outcome, notice};
 use crate::launcher::content::{
-    Content, EmptyView, Hero, Inspector, Item, Lead, List, Meta, Related, RelatedRow, Section,
+    Content, EmptyView, Fact, Hero, Inspector, Item, Lead, List, Meta, Related, RelatedRow,
+    Section, action_rows,
 };
 use crate::launcher::modules::config::schema::Field;
 use crate::launcher::page::{Descriptor, LauncherPage, Module, Page, Search};
+use crate::state::AppState;
 use crate::task::{on_tokio, spawn_latest};
 
 impl Module for FilesModule {
@@ -62,14 +66,74 @@ impl Module for FilesModule {
 }
 
 /// What all pages share until the shell stops.
+#[derive(Default)]
 struct Files {
     by_date: bool,
     hidden: bool,
+    grid: bool,
     /// The new path of the last change on the disk, to select it.
     changed: Option<PathBuf>,
+    /// The entry that waits for a folder.
+    held: Option<Held>,
+    work: Option<Work>,
 }
 
 impl Global for Files {}
+
+#[derive(Clone)]
+struct Held {
+    entry: Arc<Entry>,
+    /// A move, else a copy.
+    moves: bool,
+}
+
+/// The copy or the move that runs.
+struct Work {
+    title: SharedString,
+    /// The work stops when it drops.
+    stop: Option<oneshot::Sender<()>>,
+}
+
+impl Files {
+    /// Hand out the held entry, the title of its work and what stops it. The
+    /// entry stays held while another work runs.
+    fn begin(&mut self, dir: &Path) -> Option<(Held, String, oneshot::Receiver<()>)> {
+        if self.work.is_some() {
+            return None;
+        }
+        let held = self.held.take()?;
+        let (stop, stopped) = oneshot::channel();
+        let title = held.title(if held.moves { "Moving" } else { "Copying" }, dir);
+        self.changed = None;
+        self.work = Some(Work {
+            title: title.clone().into(),
+            stop: Some(stop),
+        });
+        Some((held, title, stopped))
+    }
+
+    fn end(&mut self) {
+        self.changed = None;
+        self.work = None;
+    }
+}
+
+/// A longer name leaves no room for the folder in the row of the held entry.
+const NAME_CHARS: usize = 12;
+
+impl Held {
+    fn title(&self, does: &str, dir: &Path) -> String {
+        let name = format::truncate(&self.entry.name, NAME_CHARS);
+        format!("{does} “{name}” to {}", tilde(dir))
+    }
+
+    fn icon(&self) -> IconName {
+        match self.moves {
+            true => IconName::ArrowRight,
+            false => IconName::Copy,
+        }
+    }
+}
 
 /// Every page reloads, as each one can show the change.
 fn changed(path: Option<PathBuf>, cx: &mut App) {
@@ -98,6 +162,8 @@ pub struct FilesModule {
     creating: bool,
     select: Option<PathBuf>,
     jump: Option<SharedString>,
+    /// The next content selects its first row that is not a notice.
+    fresh: bool,
     finding: Latest,
     walking: Latest,
     /// The work for `rows` ends when it drops.
@@ -108,12 +174,13 @@ pub struct FilesModule {
 impl FilesModule {
     fn new(dir: Option<PathBuf>, select: Option<PathBuf>, cx: &mut Context<Self>) -> Self {
         if !cx.has_global::<Files>() {
-            let hidden = cx.config().launcher.modules.files.show_hidden;
-            cx.set_global(Files {
-                by_date: false,
-                hidden,
-                changed: None,
-            });
+            let config = &cx.config().launcher.modules.files;
+            let files = Files {
+                hidden: config.show_hidden,
+                grid: config.grid,
+                ..Default::default()
+            };
+            cx.set_global(files);
         }
         cx.observe_global::<Files>(Self::reload).detach();
         Self {
@@ -127,6 +194,7 @@ impl FilesModule {
             creating: false,
             select,
             jump: None,
+            fresh: false,
             finding: Latest::new(),
             walking: Latest::new(),
             job: Arc::default(),
@@ -217,12 +285,8 @@ impl FilesModule {
         let mut entries = rows.here.iter().chain(&rows.away);
         self.jump = entries
             .find(|entry| Some(&entry.path) == select.as_ref())
-            .or_else(|| {
-                let places = rows.places.iter().map(|(_, entry)| entry);
-                let mut entries = places.chain(&rows.here).chain(&rows.away);
-                entries.next().filter(|_| new_query)
-            })
             .map(|entry| id(&entry.path));
+        self.fresh |= new_query;
         self.rows = Some(rows);
     }
 
@@ -230,6 +294,101 @@ impl FilesModule {
     /// nothing: Enter must not open what the user no longer asks for.
     fn is_current(&self, rows: &Rows) -> bool {
         self.query.as_deref() == Some(rows.query.as_str())
+    }
+
+    /// The folder that the rows of `query` come from. The start page has none.
+    fn folder(&self, query: &str) -> Option<PathBuf> {
+        let typed = typed_path(query).map(|(dir, _)| dir);
+        typed.or_else(|| self.dir.clone())
+    }
+
+    /// Where the held entry can go: the folder that the list shows.
+    fn target(&self, held: &Held) -> Option<PathBuf> {
+        let rows = self.rows.as_ref().filter(|rows| rows.reason.is_none())?;
+        let dir = self.folder(&rows.query)?;
+        let stays = held.moves && held.entry.path.parent() == Some(&dir);
+        (!stays).then_some(dir)
+    }
+
+    /// An action on the held entry. As in [`Self::is_current`], it does nothing
+    /// while the list still shows another folder than the query asks for.
+    fn on_held(&self, action: Action) -> Action {
+        let shown = self.rows.as_ref().map(|rows| self.folder(&rows.query));
+        match shown == self.query.as_deref().map(|query| self.folder(query)) {
+            true => action,
+            false => action.handler(|_, _| Outcome::Stay),
+        }
+    }
+
+    /// "Copy Here" or "Move Here".
+    fn put(&self, cx: &App) -> Option<Action> {
+        let held = cx.global::<Files>().held.as_ref()?;
+        let dir = self.target(held)?;
+        let title = if held.moves { "Move Here" } else { "Copy Here" };
+        let put = Action::new(title, move |_, cx| {
+            put_held(dir.clone(), cx);
+            Outcome::Stay
+        });
+        Some(self.on_held(put.icon(held.icon()).shortcut("ctrl-shift-v")))
+    }
+
+    /// The work that runs and the held entry, above the results.
+    fn notices(&self, cx: &Context<Self>) -> Section {
+        let files = cx.global::<Files>();
+        let mut section = Section::untitled().notice().full_rows();
+        let rows = self.rows.as_ref();
+        let closed = rows
+            .and_then(|rows| rows.reason.as_ref())
+            .map(|reason| format!("{CLOSED}. {reason}"));
+        if let Some(work) = &files.work {
+            // A start with Enter leaves this row under the next Enter.
+            let stop = switch("Stop", |files| {
+                drop(files.work.as_mut().and_then(|work| work.stop.take()));
+            })
+            .confirm();
+            let mut item = Item::new("work", work.title.clone())
+                .icon(Lead::glyph(IconName::LoaderCircle))
+                .actions(self.panel(vec![stop.icon(IconName::Stop)], cx));
+            if let Some(closed) = closed.as_ref().filter(|_| files.held.is_none()) {
+                item = item.subtitle(closed.clone());
+            }
+            section = section.item(item);
+        }
+        if let Some(held) = &files.held {
+            let does = if held.moves { "Move" } else { "Copy" };
+            let target = self.target(held);
+            let title = match &target {
+                Some(dir) => held.title(does, dir),
+                None => format!("Choose a folder for “{}”", held.entry.name),
+            };
+            let cancel = switch("Cancel", |files| files.held = None).icon(IconName::Close);
+            let own = self.put(cx).into_iter().chain([self.on_held(cancel)]);
+            let actions = self.panel(own.collect(), cx);
+            let from = held.entry.path.parent().map(|dir| ("From", dir));
+            let to = target.as_deref().map(|dir| ("To", dir));
+            let facts = from.into_iter().chain(to);
+            let mut inspector = Inspector::new(held.entry.name.clone())
+                .facts(facts.map(|(label, dir)| Fact::new(label, tilde(dir))))
+                .related(action_rows(&actions));
+            let mut item = Item::new("held", title)
+                .icon(Lead::glyph(held.icon()))
+                .actions(actions);
+            if let Some(closed) = closed {
+                inspector = inspector.subtitle(closed.clone());
+                item = item.subtitle(closed);
+            }
+            section = section.item(item.inspector(inspector));
+        }
+        section
+    }
+
+    /// `own`, then the actions of the view that `own` does not have.
+    fn panel(&self, own: Vec<Action>, cx: &App) -> ActionPanel {
+        let mut view = self.view_actions(cx);
+        view.retain(|action| own.iter().all(|own| own.title != action.title));
+        own.into_iter()
+            .fold(ActionPanel::new(), ActionPanel::action)
+            .section("View", view)
     }
 
     fn row(
@@ -249,12 +408,9 @@ impl FilesModule {
                 .map(|action| action.handler(|_, _| Outcome::Stay))
                 .collect();
         }
-        let actions = own
-            .into_iter()
-            .fold(ActionPanel::new(), ActionPanel::action);
         let item = Item::new(id(&entry.path), entry.name.clone())
             .icon(lead)
-            .actions(actions.section("View", self.view_actions(cx)))
+            .actions(self.panel(own, cx))
             .inspect(move |cx| inspector(&inspected, place, &shown, &page, cx));
         let item = match entry.modified {
             Some(at) => item.meta(Meta::since(at)),
@@ -287,6 +443,10 @@ impl FilesModule {
             true => ("Hide Hidden Files", IconName::EyeOff),
             false => ("Show Hidden Files", IconName::Eye),
         };
+        let (grid, layout) = match files.grid {
+            true => ("Show as List", IconName::List),
+            false => ("Show as Grid", IconName::Layout),
+        };
         let switches = [
             switch(hidden, |files| files.hidden ^= true)
                 .icon(eye)
@@ -294,8 +454,12 @@ impl FilesModule {
             switch(sort, |files| files.by_date ^= true)
                 .icon(IconName::ArrowDownUp)
                 .shortcut("ctrl-t"),
+            switch(grid, |files| files.grid ^= true)
+                .icon(layout)
+                .shortcut("ctrl-g"),
         ];
-        parent.into_iter().chain(switches).collect()
+        let put = self.put(cx).into_iter();
+        put.chain(parent).chain(switches).collect()
     }
 
     fn sections(&self, rows: &Rows, cx: &Context<Self>) -> Vec<Section> {
@@ -311,6 +475,7 @@ impl FilesModule {
         };
         let places = rows.places.iter();
         let mut sections = vec![
+            self.notices(cx),
             Section::new("Places")
                 .items(places.map(|(kind, entry)| self.row(entry, Some(*kind), false, cx))),
             here.items(
@@ -326,11 +491,14 @@ impl FilesModule {
         ];
         if rows.total == 0 && rows.concealed > 0 {
             let hidden = format::plural(rows.concealed, "hidden item");
+            let show = switch("Show Hidden Files", |files| files.hidden = true)
+                .icon(IconName::Eye)
+                .shortcut("ctrl-h");
             sections.push(
-                Section::untitled().item(
+                Section::untitled().full_rows().item(
                     Item::new("hidden", format!("Show {hidden}"))
                         .icon(Lead::glyph(IconName::Eye))
-                        .action(switch("Show Hidden Files", |files| files.hidden = true)),
+                        .actions(self.panel(vec![show], cx)),
                 ),
             );
         }
@@ -340,17 +508,13 @@ impl FilesModule {
                 create = create.handler(|_, _| Outcome::Stay);
             }
             sections.push(
-                Section::new("New").item(
+                Section::new("New").full_rows().item(
                     Item::new(
                         "create",
                         format!("Create folder “{}”", files::shown(&rows.query)),
                     )
                     .icon(Lead::glyph(IconName::FolderPlus))
-                    .actions(
-                        ActionPanel::new()
-                            .action(create)
-                            .section("View", self.view_actions(cx)),
-                    ),
+                    .actions(self.panel(vec![create], cx)),
                 ),
             );
         }
@@ -363,10 +527,14 @@ impl LauncherPage for FilesModule {
         let query = query.trim();
         if self.query.as_deref() != Some(query) {
             self.query = Some(query.to_string());
+            self.fresh = true;
             self.start(cx);
         }
-        let mut list = List::new()
+        let title = self.dir.as_deref().map_or("Places".into(), folder_name);
+        let list = List::new()
+            .title(title)
             .filtering(false)
+            .wide_grid(cx.global::<Files>().grid, cx)
             .loading(self.pending || self.creating || self.searching())
             .placeholder("Search files, or type a path…")
             .actions(
@@ -374,9 +542,6 @@ impl LauncherPage for FilesModule {
                     .into_iter()
                     .fold(ActionPanel::new(), ActionPanel::action),
             );
-        if let Some(dir) = &self.dir {
-            list = list.title(folder_name(dir));
-        }
         let Some(rows) = &self.rows else {
             return list;
         };
@@ -385,15 +550,18 @@ impl LauncherPage for FilesModule {
             false => format::plural(rows.total, "result"),
         };
         let empty = match &rows.reason {
-            Some(reason) => EmptyView::new("This folder does not open").description(reason.clone()),
+            Some(reason) => EmptyView::new(CLOSED).description(reason.clone()),
             None if rows.query.is_empty() => EmptyView::new("This folder is empty"),
             None => EmptyView::new("No matching files"),
         };
-        let jump = self.jump.take();
-        let rows = self.rows.as_ref().expect("checked above");
-        self.sections(rows, cx)
+        let mut sections = self.sections(rows, cx);
+        sections.retain(|section| !section.items.is_empty());
+        let mut results = sections.iter().filter(|section| !section.notice);
+        let first = results.next().map(|section| section.items[0].id.clone());
+        let first = first.filter(|_| std::mem::take(&mut self.fresh));
+        let jump = self.jump.take().or(first);
+        sections
             .into_iter()
-            .filter(|section| !section.items.is_empty())
             .fold(list.count(count).empty(empty).select(jump), List::section)
     }
 
@@ -436,6 +604,8 @@ fn folder_name(dir: &Path) -> String {
 fn is_image(entry: &Entry) -> bool {
     entry.kind == Kind::File && has_extension(&entry.path, IMAGE_EXTENSIONS)
 }
+
+const CLOSED: &str = "This folder does not open";
 
 const ICONS: &[(IconName, &[&str])] = &[
     (
@@ -538,6 +708,68 @@ fn check(path: PathBuf, failed: String, cx: &mut App, then: impl FnOnce(&mut App
     });
 }
 
+/// Copy or move the held entry into `dir`. The work goes on when the launcher
+/// closes.
+fn put_held(dir: PathBuf, cx: &mut App) {
+    let Some(held) = cx.global::<Files>().held.clone() else {
+        return;
+    };
+    let does = if held.moves { "move" } else { "copy" };
+    let failed = format!("Could not {does} “{}”", held.entry.name);
+    let begun = cx.update_global::<Files, _>(|files, _| files.begin(&dir));
+    let Some((held, title, stopped)) = begun else {
+        notice(&failed, "Another copy still runs".into(), cx);
+        return;
+    };
+    let notifications = AppState::notification(cx).clone();
+    let work = on_tokio(async move {
+        let begun = Instant::now();
+        let from = &held.entry.path;
+        let stop = async { drop(stopped.await) };
+        let work = async {
+            match held.moves {
+                true => files::move_into(from, &dir, stop).await,
+                false => files::copy_into(from, &dir, stop).await,
+            }
+        };
+        let path = notifications.while_slow(&title, work).await;
+        // After a longer work the selection stays where the user is now.
+        path.map(|path| path.filter(|_| begun.elapsed() < SLOW))
+            .map_err(|err| err.to_string())
+    });
+    let work = {
+        let cx = cx.to_async();
+        async move {
+            let path = work.await;
+            cx.update_global::<Files, _>(|files, _| files.end());
+            path
+        }
+    };
+    change(failed, work, cx);
+}
+
+/// Hold the entry, and go to the start page to choose a folder for it.
+fn hold(entry: &Arc<Entry>, moves: bool) -> Action {
+    let held = Held {
+        entry: entry.clone(),
+        moves,
+    };
+    let icon = held.icon();
+    let (title, key) = match moves {
+        true => ("Move To…", "f6"),
+        false => ("Copy To…", "f5"),
+    };
+    Action::new(title, move |_, cx| {
+        cx.update_global::<Files, _>(|files, _| {
+            files.changed = None;
+            files.held = Some(held.clone());
+        });
+        Outcome::push(cx.new(|cx| FilesModule::new(None, None, cx)))
+    })
+    .icon(icon)
+    .shortcut(key)
+}
+
 fn create_folder(dir: PathBuf, name: String) -> Action {
     Action::new("Create Folder", move |_, cx| {
         let (dir, name) = (dir.clone(), name.clone());
@@ -638,7 +870,9 @@ fn own_actions(entry: &Arc<Entry>, away: bool) -> Vec<Action> {
             .icon(IconName::Terminal),
         );
     }
+    actions.push(hold(entry, false));
     if !entry.protected {
+        actions.push(hold(entry, true));
         let renamed = path.clone();
         actions.push(
             Action::new("Rename…", move |_, cx| {

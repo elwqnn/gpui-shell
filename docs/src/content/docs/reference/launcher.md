@@ -237,24 +237,37 @@ With no query, the module shows your **Places** (the home folder, your user fold
 | `Ctrl+O` | **Open With…**: choose an application for the file. The list has no terminal program |
 | `Ctrl+Shift+C` | **Copy Path** |
 | `F2` | **Rename…** |
+| `F5` | **Copy To…** |
+| `F6` | **Move To…** |
+| `Ctrl+Shift+V` | **Copy Here** or **Move Here**, in the folder that the list shows |
 | `Ctrl+Shift+D` | **Move to Trash**. It asks for a second press |
 | `Alt+Up` | **Open Parent Folder** |
 | `Ctrl+T` | **Sort by Date** or **Sort by Name** |
 | `Ctrl+H` | **Show Hidden Files** or **Hide Hidden Files** |
+| `Ctrl+G` | **Show as Grid** or **Show as List** |
 
 The `Tab` menu also has **Copy File**, to paste the file in another program, and **Open in Terminal**. The terminal is the one of the Shell module.
 
-The module does not offer a rename or the trash for the home folder, a place or a mounted drive. A rename never replaces a file. The order and the hidden files stay as you set them until the shell stops.
+To copy or move a file or a folder, select **Copy To…** or **Move To…**. The module then holds the entry and shows the places. Go to a folder, or type its path. The first row names the entry and the folder: select it, or press `Ctrl+Shift+V` on any row. **Cancel** on that row drops the entry.
+
+- A copy or a move never replaces a file. When the name is taken, the new entry gets a free one, such as `name (2).txt`.
+- One copy or move runs at a time. It goes on when the launcher closes. Its row shows on each page, with **Stop**, which asks for a second press.
+- After a stop or a failure, the original stays. A move to another drive removes the original only after the copy is complete.
+
+The grid shows images as thumbnails and other entries as icons.
+
+The module does not offer a move, a rename or the trash for the home folder, a place or a mounted drive. A rename never replaces a file. The order, the hidden files and the grid stay as you set them until the shell stops.
 
 A file that only you can read, or a `.env` file, shows no text in the inspector. File names show only in this module, not in the universal search.
 
-The trash and the recommended applications need `gio`.
+The trash and the recommended applications need `gio`. The copy of a folder needs `cp` of coreutils 9.5 or later.
 
 | Option        | Type       | Default   | Description                                |
 | ------------- | ---------- | --------- | ------------------------------------------ |
 | `prefix`      | `string`   | `";file"` | Command prefix to invoke the files module. |
 | `aliases`     | `[string]` | `[";f"]`  | More prefixes that invoke the files module. |
 | `show_hidden` | `bool`     | `false`   | Show hidden files when the shell starts.   |
+| `grid`        | `bool`     | `false`   | Show files as a grid when the shell starts. |
 
 #### Example
 
@@ -263,6 +276,7 @@ The trash and the recommended applications need `gio`.
 prefix = ";file"
 aliases = [";f"]
 show_hidden = true
+grid = true
 ```
 
 ### Services Module

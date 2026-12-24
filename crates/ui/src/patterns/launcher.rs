@@ -72,6 +72,22 @@ fn cell_width() -> Pixels {
     dimension(|s| s.launcher_cell_width).min(room).max(px(0.))
 }
 
+/// The largest part of the window for the wide grid.
+const WIDE_SHARE: f32 = 0.6;
+
+/// The cells in a row of the wide grid. `width` is that of the window, see [`window_size`].
+pub fn wide_columns(width: Pixels) -> usize {
+    let room = width * WIDE_SHARE - index_width();
+    let step = (cell_width() + cell_gap()).as_f32().max(1.);
+    GRID_COLUMNS + (room.as_f32() / step).max(0.) as usize
+}
+
+/// The index pane with room for a row of `columns` cells.
+fn pane_width(columns: usize) -> Pixels {
+    let more = columns.saturating_sub(GRID_COLUMNS) as f32;
+    index_width() + (cell_width() + cell_gap()) * more
+}
+
 pub fn cell_height() -> Pixels {
     dimension(|s| s.launcher_cell_height)
 }
@@ -856,6 +872,7 @@ pub struct LauncherFrame {
     trailing: Option<AnyElement>,
     widgets: Option<AnyElement>,
     index: Option<AnyElement>,
+    columns: usize,
     inspector: Option<AnyElement>,
     act: Option<ActionBar>,
 }
@@ -868,6 +885,7 @@ impl LauncherFrame {
             trailing: None,
             widgets: None,
             index: None,
+            columns: GRID_COLUMNS,
             inspector: None,
             act: None,
         }
@@ -887,6 +905,13 @@ impl LauncherFrame {
 
     pub fn index(mut self, index: impl IntoElement) -> Self {
         self.index = Some(index.into_any_element());
+        self
+    }
+
+    /// The cells in a row of the index. More than [`GRID_COLUMNS`] take room from
+    /// the inspector: set [`Inspector::beside`] too.
+    pub fn columns(mut self, columns: usize) -> Self {
+        self.columns = columns;
         self
     }
 
@@ -952,7 +977,7 @@ impl RenderOnce for LauncherFrame {
                     .flex()
                     .child(
                         div()
-                            .w(index_width() - border_width())
+                            .w(pane_width(self.columns) - border_width())
                             .h_full()
                             .flex_none()
                             .p(index_padding())

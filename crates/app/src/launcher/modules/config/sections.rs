@@ -624,6 +624,8 @@ impl Editable for FilesConfig {
             prefix_field(lens!(prefix)),
             Field::toggle("show_hidden", "Hidden files", lens!(show_hidden))
                 .describe("Show hidden files when the shell starts; ctrl+h changes it"),
+            Field::toggle("grid", "Grid", lens!(grid))
+                .describe("Show files as a grid when the shell starts; ctrl+g changes it"),
         ]
     }
 }

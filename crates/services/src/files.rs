@@ -18,6 +18,10 @@ use rustix::io::Errno;
 use crate::extensions::{self, visible};
 use crate::process;
 
+mod transfer;
+
+pub use transfer::{copy_into, move_into};
+
 /// Folders of generated files, which hold no name that a person looks for.
 const SKIPPED: &[&str] = &["node_modules", "target", "__pycache__", "venv"];
 /// Marks a folder that a program can make again.
@@ -613,8 +617,16 @@ fn move_new(from: &Path, to: &Path) -> rustix::io::Result<()> {
 /// True for the two names of one file on a drive that ignores case.
 fn is_same_but_case(from: &Path, to: &Path) -> bool {
     let lower = |path: &Path| path.to_string_lossy().to_lowercase();
-    let id = |path: &Path| path.symlink_metadata().map(|meta| (meta.dev(), meta.ino()));
-    lower(from) == lower(to) && matches!((id(from), id(to)), (Ok(a), Ok(b)) if a == b)
+    lower(from) == lower(to) && is_same(from, to)
+}
+
+/// True for two paths of one entry. It follows no link at the end of a path.
+fn is_same(a: &Path, b: &Path) -> bool {
+    matches!((a.symlink_metadata(), b.symlink_metadata()), (Ok(a), Ok(b)) if id(&a) == id(&b))
+}
+
+fn id(meta: &Metadata) -> (u64, u64) {
+    (meta.dev(), meta.ino())
 }
 
 /// Through a name between the two, as the new name counts as taken.
@@ -667,17 +679,18 @@ async fn trash_with(mut gio: tokio::process::Command, path: &Path) -> io::Result
     })?;
     match output.status.success() {
         true => Ok(()),
-        false => Err(io::Error::other(trash_reason(&output.stderr, path))),
+        false => Err(io::Error::other(
+            reason(&output.stderr, path).unwrap_or_else(|| "The trash does not accept it".into()),
+        )),
     }
 }
 
-/// The end of the last message of `gio`, when it does not name the file.
-fn trash_reason(stderr: &[u8], path: &Path) -> String {
+/// The end of the last message of a program, when it does not name the file.
+fn reason(stderr: &[u8], path: &Path) -> Option<String> {
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     process::last_line(stderr)
         .and_then(|line| Some(shown(line.rsplit_once(": ")?.1)))
         .filter(|reason| !name.lines().any(|part| reason.contains(part)))
-        .unwrap_or_else(|| "The trash does not accept it".into())
 }
 
 /// The MIME type of `path`, or `None` without `gio`.
@@ -706,30 +719,34 @@ mod tests {
     use super::*;
 
     /// A new folder that goes away with the test.
-    struct Temp(PathBuf);
+    pub(super) struct Temp(pub(super) PathBuf);
 
     impl Temp {
-        fn new(name: &str) -> Self {
+        pub(super) fn new(name: &str) -> Self {
+            Self::below(&std::env::temp_dir(), name)
+        }
+
+        pub(super) fn below(dir: &Path, name: &str) -> Self {
             let name = format!("gpuishell-files-{}-{name}", std::process::id());
-            let dir = std::env::temp_dir().join(name);
+            let dir = dir.join(name);
             fs::create_dir(&dir).unwrap();
             Self(dir.canonicalize().unwrap())
         }
 
-        fn file(&self, name: impl AsRef<Path>) -> PathBuf {
+        pub(super) fn file(&self, name: impl AsRef<Path>) -> PathBuf {
             let path = self.0.join(name);
             fs::create_dir_all(path.parent().unwrap()).unwrap();
             fs::write(&path, path.as_os_str().as_bytes()).unwrap();
             path
         }
 
-        fn dir(&self, name: &str) -> PathBuf {
+        pub(super) fn dir(&self, name: &str) -> PathBuf {
             let path = self.0.join(name);
             fs::create_dir_all(&path).unwrap();
             path
         }
 
-        fn fifo(&self, name: &str) -> PathBuf {
+        pub(super) fn fifo(&self, name: &str) -> PathBuf {
             let path = self.0.join(name);
             mknodat(CWD, &path, FileType::Fifo, Mode::from(0o644), 0).unwrap();
             path
@@ -1184,14 +1201,13 @@ mod tests {
 
     #[test]
     fn the_reason_of_the_trash_does_not_name_the_file() {
-        let reason = |text: &str| trash_reason(text.as_bytes(), Path::new("/d/my\nfile"));
-        assert_eq!(reason("gio: file:///d/my%0Afile: Not found\n"), "Not found");
-        let generic = "The trash does not accept it";
+        let reason = |text: &str| reason(text.as_bytes(), Path::new("/d/my\nfile"));
         assert_eq!(
-            reason("gio: x: Unable to trash file my\nfile here"),
-            generic
+            reason("gio: file:///d/my%0Afile: Not found\n").as_deref(),
+            Some("Not found")
         );
-        assert_eq!(reason(""), generic);
+        assert_eq!(reason("gio: x: Unable to trash file my\nfile here"), None);
+        assert_eq!(reason(""), None);
     }
 
     #[tokio::test]

@@ -1,8 +1,8 @@
 use crate::patterns::surface::well;
 use crate::theme::{border_width, dimension};
-use gpui::{AnyElement, App, IntoElement, Pixels, SharedString, Window, div, prelude::*};
+use gpui::{AnyElement, App, Div, IntoElement, Pixels, SharedString, Window, div, prelude::*};
 
-use super::{Hero, IndexRow, Lead, Meta, row_height};
+use super::{GRID_COLUMNS, Hero, IndexRow, Lead, Meta, pane_width, row_height};
 use crate::traits::UsizeHandler;
 use crate::{
     ActiveTheme, Chip, Color, Icon, IconName, IconSize, Label, LabelCommon, Level, LevelDot,
@@ -117,6 +117,9 @@ pub struct Inspector<A = ()> {
     pub facts: Vec<Fact>,
     pub related: Vec<Related<A>>,
     widgets: bool,
+    columns: usize,
+    /// The width of the launcher window.
+    width: Pixels,
 }
 
 impl<A> Inspector<A> {
@@ -129,6 +132,8 @@ impl<A> Inspector<A> {
             facts: Vec::new(),
             related: Vec::new(),
             widgets: false,
+            columns: GRID_COLUMNS,
+            width: dimension(|s| s.launcher_width),
         }
     }
 
@@ -168,6 +173,22 @@ impl<A> Inspector<A> {
         self
     }
 
+    /// The cells in a row of the index beside it, as in [`super::LauncherFrame::columns`],
+    /// and the width of the window that both share.
+    pub fn beside(mut self, columns: usize, width: Pixels) -> Self {
+        self.columns = columns;
+        self.width = width;
+        self
+    }
+
+    fn facts_per_row(&self) -> usize {
+        let room = self.width
+            - pane_width(self.columns)
+            - (border_width() + Spacing::XXXLarge.pixels()) * 2.;
+        let gap = Spacing::XLarge.pixels();
+        (((room + gap) / (dimension(|s| s.inspector_fact_width) + gap)) as usize).max(1)
+    }
+
     fn below_title(&self) -> f32 {
         let hero = if self.hero.is_some() {
             (dimension(|s| s.launcher_hero_height) + gap()).as_f32()
@@ -195,7 +216,7 @@ impl<A> Inspector<A> {
 
     /// Height left under the facts: 4 facts leave room for 3 related rows.
     fn below_facts(&self) -> f32 {
-        let rows = self.facts.len().div_ceil(2) as f32;
+        let rows = self.facts.len().div_ceil(self.facts_per_row()) as f32;
         let facts = if rows > 0. {
             let top = gap() + Spacing::Large.pixels() + border_width();
             let row = dimension(|s| s.control_small);
@@ -304,6 +325,7 @@ pub fn render_inspector<A>(
     }
 
     if !inspector.facts.is_empty() {
+        let alone = inspector.facts_per_row() == 1;
         column = column.child(
             div()
                 .w_full()
@@ -314,7 +336,12 @@ pub fn render_inspector<A>(
                 .pt(Spacing::Large.pixels())
                 .border_t(border_width())
                 .border_color(colors.border)
-                .children(inspector.facts.iter().map(render_fact)),
+                .children(
+                    inspector
+                        .facts
+                        .iter()
+                        .map(|fact| render_fact(fact).when(alone, |fact| fact.w_full())),
+                ),
         );
     }
 
@@ -362,7 +389,7 @@ pub fn render_inspector<A>(
     column.into_any_element()
 }
 
-fn render_fact(fact: &Fact) -> impl IntoElement {
+fn render_fact(fact: &Fact) -> Div {
     div()
         .w(dimension(|s| s.inspector_fact_width))
         .h(dimension(|s| s.control_small))
@@ -512,6 +539,18 @@ mod tests {
             .facts((0..5).map(|ix| Fact::new(format!("Fact {ix}"), "value")))
             .related(Related::new("Profiles").rows((0..6).map(|_| row())));
         assert_eq!(inspector.related_shown(), vec![6]);
+    }
+
+    #[test]
+    fn a_wide_index_leaves_one_fact_in_a_row() {
+        let inspector =
+            Inspector::<()>::new("field.png").facts((0..4).map(|_| Fact::new("a", "b")));
+        let two_rows = inspector.below_title() - inspector.below_facts();
+        let window = dimension(|s| s.launcher_width);
+        assert_eq!(inspector.clone().beside(2, window * 0.6).facts_per_row(), 1);
+        let wide = inspector.beside(4, window);
+        assert_eq!(wide.facts_per_row(), 1);
+        assert!(wide.below_title() - wide.below_facts() > two_rows);
     }
 
     #[test]

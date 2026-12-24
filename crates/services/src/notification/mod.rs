@@ -32,7 +32,7 @@ const NAME: WellKnownName =
 const OBJECT_PATH: &str = "/org/freedesktop/Notifications";
 const DEFAULT_TIMEOUT_MS: i32 = 5000;
 /// Work that takes longer than this needs a sign that it runs.
-const SLOW: Duration = Duration::from_secs(1);
+pub const SLOW: Duration = Duration::from_secs(1);
 const DEFAULT_ACTION_KEY: &str = "default";
 const MAX_NOTIFICATION_HISTORY: usize = 200;
 

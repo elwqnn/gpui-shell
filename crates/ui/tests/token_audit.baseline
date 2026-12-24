@@ -111,8 +111,8 @@
 1 crates/ui/src/patterns/bar/spec.rs
 # magnify, icon and glyph fill ratios, not dimensions
 1 crates/ui/src/patterns/dock.rs
-# the 1 px minimum layer-shell length
-1 crates/ui/src/patterns/launcher.rs
+# the 1 px minimum layer-shell length, and the wide grid's share of the window
+2 crates/ui/src/patterns/launcher.rs
 # the measures of the card design, not on the grid
 11 crates/ui/src/patterns/launcher/cards/battery.rs
 # the measures of the card design, not on the grid

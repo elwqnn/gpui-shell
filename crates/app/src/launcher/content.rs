@@ -3,9 +3,11 @@ use std::time::SystemTime;
 
 use gpui::{App, AppContext, Context, SharedString, Window};
 pub use ui::patterns::{Fact, Hero, Lead, Meta};
+use ui::patterns::{GRID_COLUMNS, wide_columns};
 use ui::{Color, IconName, step_selection};
 
 use super::action::{Action, ActionPanel};
+use crate::config::ActiveConfig;
 
 pub type Inspector = ui::patterns::Inspector<Action>;
 type Inspect = Rc<dyn Fn(&App) -> Inspector>;
@@ -54,7 +56,8 @@ pub struct List {
     pub(super) empty: Option<EmptyView>,
     /// Boxed: it is rare and would otherwise dominate the body's size.
     pub(super) facets: Option<Box<Facets>>,
-    pub(super) grid: bool,
+    /// The cells in a row of the grid, 1 in a list.
+    pub(super) columns: usize,
     /// Selected once, when the launcher takes this content.
     pub(super) select: Option<SharedString>,
 }
@@ -100,7 +103,7 @@ impl List {
             by_name: false,
             empty: None,
             facets: None,
-            grid: false,
+            columns: 1,
             select: None,
         }
     }
@@ -112,7 +115,14 @@ impl List {
     }
 
     pub fn grid(mut self, grid: bool) -> Self {
-        self.grid = grid;
+        self.columns = if grid { GRID_COLUMNS } else { 1 };
+        self
+    }
+
+    /// A grid with as many columns as the window has room for. It replaces [`Self::grid`].
+    pub fn wide_grid(mut self, grid: bool, cx: &App) -> Self {
+        let width = super::launcher_size(&cx.config().launcher, cx).width;
+        self.columns = if grid { wide_columns(width) } else { 1 };
         self
     }
 
@@ -202,6 +212,8 @@ pub struct Section {
     pub(super) exact: bool,
     /// Its rows are not results: a search that matches starts below them.
     pub(super) notice: bool,
+    /// Its items stay rows in a grid.
+    pub(super) full_rows: bool,
     /// Its titles are copied text, where any word can be, so it ranks as low
     /// as a description.
     pub(super) text: bool,
@@ -225,6 +237,7 @@ impl Section {
             limit: None,
             exact: false,
             notice: false,
+            full_rows: false,
             text: false,
             alone_from: None,
         }
@@ -239,6 +252,12 @@ impl Section {
     pub fn notice(mut self) -> Self {
         self.notice = true;
         self.exact()
+    }
+
+    /// Keep the items as rows in a grid. It changes nothing in a list.
+    pub fn full_rows(mut self) -> Self {
+        self.full_rows = true;
+        self
     }
 
     pub fn text(mut self) -> Self {

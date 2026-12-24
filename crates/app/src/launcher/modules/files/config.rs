@@ -12,6 +12,7 @@ pub struct FilesConfig {
     pub prefix: String,
     pub aliases: Vec<String>,
     pub show_hidden: bool,
+    pub grid: bool,
 }
 
 impl Default for FilesConfig {
@@ -20,6 +21,7 @@ impl Default for FilesConfig {
             prefix: FilesModule::DESCRIPTOR.prefix.into(),
             aliases: FilesModule::DESCRIPTOR.default_aliases(),
             show_hidden: false,
+            grid: false,
         }
     }
 }

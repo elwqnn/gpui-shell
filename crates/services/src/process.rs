@@ -3,6 +3,7 @@
 use std::ffi::{OsStr, OsString};
 use std::fs::File;
 use std::io;
+use std::mem::ManuallyDrop;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::os::unix::process::CommandExt;
 use std::path::Path;
@@ -228,18 +229,7 @@ pub async fn run_until(
         .process_group(0)
         .spawn()?;
     let mut group = Group::of(&child, Signal::INT);
-    let Some(stderr) = child.stderr.take() else {
-        return Err(io::Error::other(format!("{program} has no pipes")));
-    };
-    let mut work = pin!(async {
-        let stderr = read_tail(stderr, STDERR_TAIL).await?;
-        let status = child.wait().await?;
-        Ok(Output {
-            status,
-            stdout: Vec::new(),
-            stderr,
-        })
-    });
+    let mut work = pin!(end_of(&mut child));
     let ended = tokio::select! {
         ended = &mut work => ended,
         () = stop => {
@@ -257,6 +247,39 @@ pub async fn run_until(
         group.0 = None;
     }
     ended
+}
+
+/// Wait for the end of `child`, with no time limit, and capture the end of its
+/// stderr. On `stop` its process group is killed: `None`, once it is gone. When
+/// the future drops, `child` goes on. It needs a group and a pipe of its own.
+pub(crate) async fn wait_or_kill(
+    mut child: Child,
+    stop: impl Future<Output = ()>,
+) -> io::Result<Option<Output>> {
+    // No signal from a drop.
+    let group = ManuallyDrop::new(Group::of(&child, Signal::KILL));
+    let mut work = pin!(end_of(&mut child));
+    tokio::select! {
+        ended = &mut work => ended.map(Some),
+        () = stop => {
+            group.signal();
+            work.await.map(|_| None)
+        }
+    }
+}
+
+/// The status and the end of the stderr of `child`, once it ends.
+async fn end_of(child: &mut Child) -> io::Result<Output> {
+    let Some(stderr) = child.stderr.take() else {
+        return Err(io::Error::other("the program has no pipes"));
+    };
+    let stderr = read_tail(stderr, STDERR_TAIL).await?;
+    let status = child.wait().await?;
+    Ok(Output {
+        status,
+        stdout: Vec::new(),
+        stderr,
+    })
 }
 
 /// Run `command` to its end, for `time` at most, and drop all that it prints.
@@ -714,6 +737,37 @@ pub(crate) mod tests {
         let script = until_int(&file, &done);
         let task =
             tokio::spawn(async move { run_until("sh", &["-c", &script], pending(), LONG).await });
+        let pid = pid_in(&file).await;
+        task.abort();
+        assert!(ends(pid).await && done.exists());
+        for file in [file, done] {
+            let _ = std::fs::remove_file(file);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_child_ends_on_a_stop_and_outlives_a_drop() {
+        let start = |script: String| {
+            let mut command = tokio::process::Command::new("sh");
+            command.args(["-c", &script]).stderr(Stdio::piped());
+            command.process_group(0).spawn().expect("sh starts")
+        };
+        let (file, done) = (pid_file("kill"), pid_file("kill-done"));
+        let script = format!("sleep 60 & echo $! > '{}'; wait", file.display());
+        let stop = async {
+            let _ = pid_in(&file).await;
+        };
+        let stopped = wait_or_kill(start(script), stop).await;
+        assert!(stopped.expect("runs").is_none());
+        assert!(ends(pid_in(&file).await).await);
+        std::fs::remove_file(&file).expect("the script wrote it");
+
+        let script = format!(
+            "echo $$ > '{}'; sleep 0.3; echo > '{}'",
+            file.display(),
+            done.display()
+        );
+        let task = tokio::spawn(wait_or_kill(start(script), pending()));
         let pid = pid_in(&file).await;
         task.abort();
         assert!(ends(pid).await && done.exists());

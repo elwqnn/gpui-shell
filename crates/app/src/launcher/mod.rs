@@ -19,8 +19,8 @@ use gpui::{
 };
 use services::Latest;
 use ui::patterns::{
-    ActionBar, ActionHint, Facets as FacetsView, GRID_COLUMNS, IndexRow, LauncherFrame, MenuEntry,
-    MenuView, ScopeChip, ThumbCell, cell_gap, cell_height, render_inspector, scope_count,
+    ActionBar, ActionHint, Facets as FacetsView, IndexRow, LauncherFrame, MenuEntry, MenuView,
+    ScopeChip, ThumbCell, cell_gap, cell_height, render_inspector, scope_count,
 };
 use ui::{
     ActiveTheme, IconName, SectionLabel, TextField, ThumbnailCache, VariableList,
@@ -489,7 +489,6 @@ impl Launcher {
             self.list.reset(0);
             return;
         };
-        let columns = if body.grid { GRID_COLUMNS } else { 1 };
 
         self.ranker.by_name = body.by_name;
         let ranked =
@@ -523,6 +522,7 @@ impl Launcher {
                 detail_highlights: r.detail_highlights,
             }));
             let end = self.entries.len();
+            let columns = if section.full_rows { 1 } else { body.columns };
             for row_start in (start..end).step_by(columns) {
                 let row_end = (row_start + columns).min(end);
                 self.entry_rows
@@ -569,8 +569,8 @@ impl Launcher {
         self.item(self.entries.get(self.selected)?)
     }
 
-    fn is_grid(&self) -> bool {
-        self.body.as_ref().is_some_and(|body| body.grid)
+    fn columns(&self) -> usize {
+        self.body.as_ref().map_or(1, |body| body.columns)
     }
 
     /// The selected item's actions, or the view's when it has none.
@@ -688,7 +688,7 @@ impl Launcher {
             return self.navigate_menu(key, window, cx);
         }
 
-        let grid = self.is_grid();
+        let grid = self.columns() > 1;
         let count = self.entries.len();
         match key {
             NavKey::Enter => {
@@ -727,21 +727,21 @@ impl Launcher {
                 let next = step_selection(Some(self.selected), count, forward, |_| true);
                 self.select(next.unwrap_or(0));
             }
-            NavKey::Up => self.move_row(false),
-            NavKey::Down => self.move_row(true),
+            NavKey::Up => _ = self.move_row(false),
+            NavKey::Down => _ = self.move_row(true),
         }
         self.scroll_to_selected();
         cx.notify();
         true
     }
 
-    /// Move to the same column in the next or previous row of items.
-    fn move_row(&mut self, down: bool) {
+    /// Move to the same column in the next or previous row of items. False at the edge.
+    fn move_row(&mut self, down: bool) -> bool {
         let Some(&row) = self.entry_rows.get(self.selected) else {
-            return;
+            return false;
         };
         let Row::Items(current) = &self.rows[row] else {
-            return;
+            return false;
         };
         let column = self.selected - current.start;
         let mut rows: Box<dyn Iterator<Item = &Row>> = if down {
@@ -753,7 +753,9 @@ impl Launcher {
             let ix = (target.start + column).min(target.end - 1);
             drop(rows);
             self.select(ix);
+            return true;
         }
+        false
     }
 
     fn page(&mut self, down: bool, cx: &mut Context<Self>) {
@@ -762,13 +764,9 @@ impl Launcher {
         if count == 0 || self.menu.is_some() {
             return;
         }
-        let columns = if self.is_grid() { GRID_COLUMNS } else { 1 };
-        let step = ROWS_PER_PAGE * columns;
-        self.select(if down {
-            (self.selected + step).min(count - 1)
-        } else {
-            self.selected.saturating_sub(step)
-        });
+        if !(0..ROWS_PER_PAGE).all(|_| self.move_row(down)) {
+            self.select(if down { count - 1 } else { 0 });
+        }
         self.scroll_to_selected();
         cx.notify();
     }
@@ -1149,6 +1147,8 @@ impl Launcher {
             Row::Items(range) => range.clone(),
         };
         let first = range.start;
+        let grid = body.columns > 1;
+        let cell = grid && !body.sections[self.entries[first].section].full_rows;
 
         let cells = range.clone().map(|entry_ix| {
             let entry = &self.entries[entry_ix];
@@ -1158,7 +1158,7 @@ impl Launcher {
                 this.select(entry_ix);
                 this.activate(0, window, cx);
             });
-            let content = if body.grid {
+            let content = if cell {
                 ThumbCell::new(
                     ("launcher-cell", entry_ix),
                     item.icon.clone(),
@@ -1191,7 +1191,7 @@ impl Launcher {
                     }),
                 )
                 .child(content);
-            if body.grid {
+            if cell {
                 let cell_id = (
                     SharedString::from(format!("launcher-cell-{}", self.cascade)),
                     entry_ix,
@@ -1202,7 +1202,7 @@ impl Launcher {
                 entry.into_any_element()
             }
         });
-        if body.grid {
+        if cell {
             div()
                 .flex()
                 .gap(cell_gap())
@@ -1210,7 +1210,8 @@ impl Launcher {
                 .children(cells)
                 .into_any_element()
         } else {
-            motion::enter(div().children(cells), row_id, enter(ix)).into_any_element()
+            let row = div().when(grid, |row| row.pb(cell_gap())).children(cells);
+            motion::enter(row, row_id, enter(ix)).into_any_element()
         }
     }
 
@@ -1249,9 +1250,11 @@ impl Launcher {
     }
 
     fn render_inspector(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let width = launcher_size(&Config::global(cx).launcher, cx).width;
         let mut inspector = self
             .inspector(cx)
-            .under_widgets(self.shown_widgets().is_some());
+            .under_widgets(self.shown_widgets().is_some())
+            .beside(self.columns(), width);
         let this = cx.entity().downgrade();
         let menu = self.menu.as_ref().map(|menu| {
             let actions = self.menu_actions(cx);
@@ -1498,6 +1501,7 @@ impl Render for Launcher {
                 LauncherFrame::new(self.scope_chip(), self.input.clone())
                     .trailing(trailing)
                     .index(index)
+                    .columns(self.columns())
                     .inspector(inspector)
                     .act(act)
                     .when_some(widgets, LauncherFrame::widgets),
@@ -1847,6 +1851,75 @@ mod tests {
                 release("enter", cx);
             }
             assert_eq!(*log.borrow(), ["error", ran, "error", "error"]);
+        }
+    }
+
+    /// Two full rows, 41 cells and a full row.
+    struct Mixed;
+
+    impl LauncherPage for Mixed {
+        fn content(&mut self, _query: &str, cx: &mut Context<Self>) -> Content {
+            let item = |name: String| Item::new(name.clone(), name);
+            let row = |name: &str| item(name.into());
+            List::new()
+                .wide_grid(true, cx)
+                .section(
+                    Section::untitled()
+                        .notice()
+                        .full_rows()
+                        .items([row("move"), row("work")]),
+                )
+                .section(Section::new("Files").items((0..41).map(|ix| item(format!("{ix}.png")))))
+                .section(Section::untitled().full_rows().item(row("hidden")))
+        }
+    }
+
+    #[gpui::test]
+    fn the_keys_cross_full_rows_and_cells(cx: &mut TestAppContext) {
+        cx.update(ui::init);
+        let (launcher, _, cx) = open(cx);
+        launcher.update(cx, |this, cx| {
+            let page = Page::new(cx.new(|_| Mixed));
+            this.push(page, None, cx);
+        });
+        cx.run_until_parked();
+        for (step, (key, selected)) in [
+            ("down", 1),
+            ("right", 1),
+            ("down", 2),
+            ("right", 3),
+            ("right", 4),
+            ("down", 8),
+            ("up", 4),
+            ("up", 1),
+            ("down", 2),
+            ("right", 3),
+            ("pagedown", 31),
+            ("pagedown", 43),
+            ("up", 42),
+            ("down", 43),
+            ("pageup", 18),
+            ("pageup", 0),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            cx.simulate_keystrokes(key);
+            launcher.read_with(cx, |this, _| {
+                assert_eq!(this.selected, selected, "{step} {key}")
+            });
+        }
+
+        let bounds = |ix: &'static str, cx: &mut VisualTestContext| cx.debug_bounds(ix).unwrap();
+        let full = bounds("launcher-entry-1", cx);
+        let first = bounds("launcher-entry-2", cx);
+        let fourth = bounds("launcher-entry-5", cx);
+        assert_eq!(full.size.height, ui::patterns::row_height());
+        assert!(full.bottom() < first.top(), "{full:?} {first:?}");
+        assert!(fourth.right() <= full.right(), "{fourth:?} {full:?}");
+        for (row, ix) in [(fourth, 5), (full, 1)] {
+            cx.simulate_click(row.center(), Modifiers::none());
+            launcher.read_with(cx, |this, _| assert_eq!(this.selected, ix));
         }
     }
 

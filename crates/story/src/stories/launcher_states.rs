@@ -70,12 +70,17 @@ impl Render for LauncherState {
             )
             .into_any_element(),
         };
+        let columns = state.index.iter().map(|line| match line {
+            Line::Cells(cells) => cells.len(),
+            _ => 1,
+        });
+        let columns = columns.max().unwrap_or(1);
         let index = div().flex().flex_col().children(
             state
                 .index
                 .into_iter()
                 .enumerate()
-                .map(|(ix, line)| render_line(ix, line)),
+                .map(|(ix, line)| render_line(ix, columns, line)),
         );
         let menu = state.menu.map(|entries| MenuView {
             filter: self.filter.clone().into_any_element(),
@@ -83,11 +88,14 @@ impl Render for LauncherState {
             selected: 0,
             on_click: None,
         });
-        let inspector = state.inspector.under_widgets(self.widgets);
-        let inspector = render_inspector(&inspector, menu, None, window, cx);
         // The room the shell would give it: the pane it is drawn in, as a screen.
         let size =
             ui::patterns::launcher::window_size(gpui::size(gpui::Pixels::MAX, gpui::Pixels::MAX));
+        let inspector = state
+            .inspector
+            .under_widgets(self.widgets)
+            .beside(columns, size.width);
+        let inspector = render_inspector(&inspector, menu, None, window, cx);
         div()
             .w(size.width)
             .h(size.height)
@@ -97,6 +105,7 @@ impl Render for LauncherState {
                 LauncherFrame::new(scope_chip(state.scope), self.query.clone())
                     .trailing(trailing)
                     .index(index)
+                    .columns(columns)
                     .inspector(inspector)
                     .act(state.act)
                     .when(self.widgets, |frame| {
@@ -117,23 +126,27 @@ fn scope_chip((glyph, name): (IconName, &'static str)) -> ScopeChip {
     }
 }
 
-fn render_line(ix: usize, line: Line) -> AnyElement {
+fn render_line(ix: usize, columns: usize, line: Line) -> AnyElement {
     match line {
         Line::Header(name, count) => SectionLabel::new(name).count(count).into_any_element(),
-        Line::Row(row) => IndexRow::new(("row", ix), row.title)
-            .lead(row.lead)
-            .highlights(row.title_matched)
-            .detail(row.detail.map(SharedString::from))
-            .detail_highlights(row.matched)
-            .meta(row.meta)
-            .selected(row.selected)
+        Line::Row(row) => div()
+            .when(columns > 1, |line| line.pb(cell_gap()))
+            .child(
+                IndexRow::new(("row", ix), row.title)
+                    .lead(row.lead)
+                    .highlights(row.title_matched)
+                    .detail(row.detail.map(SharedString::from))
+                    .detail_highlights(row.matched)
+                    .meta(row.meta)
+                    .selected(row.selected),
+            )
             .into_any_element(),
         Line::Cells(cells) => div()
             .flex()
             .gap(cell_gap())
             .h(cell_height() + cell_gap())
             .children(cells.into_iter().enumerate().map(|(cell_ix, cell)| {
-                ThumbCell::new(("cell", ix * 2 + cell_ix), cell.picture, cell.name)
+                ThumbCell::new(("cell", ix * columns + cell_ix), cell.picture, cell.name)
                     .meta(cell.meta.map(SharedString::from), false)
                     .selected(cell.selected)
             }))
@@ -917,6 +930,53 @@ pub fn wallpaper_state(_: &mut Window, cx: &mut App) -> AnyView {
             )),
         menu: None,
         act: act(&["Wallpaper"], Some("Open in Viewer"), "Set Wallpaper"),
+    })
+}
+
+/// The wide grid of `;file`, with a full row above the cells and one below.
+pub fn file_grid(_: &mut Window, cx: &mut App) -> AnyView {
+    build(cx, |_| {
+        let folder = |name| cell(IconName::Folder.into(), name, Some("2 d"), false);
+        let image =
+            |scheme, name, selected| cell(wallpaper(scheme, false), name, Some("3 min"), selected);
+        State {
+            scope: (IconName::Folder, "Files"),
+            query: "",
+            placeholder: "Search files...",
+            trailing: Trailing::Count("10 items"),
+            index: vec![
+                row(
+                    IconName::Copy,
+                    "Copy “a long name …” to ~/Pictures/walls",
+                    "enter",
+                ),
+                Line::Cells(vec![
+                    folder("abstract"),
+                    folder("photos"),
+                    image("Earthy", "field.png", true),
+                    image("Warm", "dusk.png", false),
+                ]),
+                Line::Cells(vec![
+                    image("Gruvbox Dark", "ember.png", false),
+                    image("Rosé Pine", "tide.png", false),
+                    image("Catppuccin Mocha", "lattice.png", false),
+                    image("Nord", "night.png", false),
+                ]),
+                Line::Cells(vec![
+                    cell(IconName::File.into(), "notes.md", Some("1 h"), false),
+                    cell(IconName::File.into(), "sources.txt", Some("5 d"), false),
+                ]),
+                row(IconName::Eye, "Show 2 hidden items", ""),
+            ],
+            inspector: Inspector::new("field.png")
+                .hero(Hero::Image(wallpaper("Earthy", true)))
+                .fact("Kind", "PNG image")
+                .fact("Size", "2.4 MB")
+                .fact("Modified", "3 min ago")
+                .fact("Folder", "~/Pictures/walls"),
+            menu: None,
+            act: act(&["Files", "walls"], Some("Open With…"), "Open"),
+        }
     })
 }
 

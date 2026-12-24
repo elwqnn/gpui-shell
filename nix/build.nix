@@ -6,6 +6,7 @@
   rustToolchain,
 
   bash,
+  coreutils,
   glib,
   grim,
   makeWrapper,
@@ -158,13 +159,14 @@ craneLib.buildPackage (
 
     # Wallpaper theming shells out to matugen, clipboard history to
     # wl-clipboard and wtype, screen capture to grim, slurp and wf-recorder, the
-    # night light to setpriv of util-linux and the trash to gio of glib; the
-    # installed shell runs outside the dev shell, so put them on PATH. The bash,
-    # the gio and the pass of the user win over ours. Not in commonArgs: the
-    # deps-only build has no binary to wrap.
+    # night light to setpriv of util-linux, the copy of a folder to cp of
+    # coreutils 9.5 or later and the trash to gio of glib; the installed shell
+    # runs outside the dev shell, so put them on PATH. The bash, the gio and the
+    # pass of the user win over ours. Not in commonArgs: the deps-only build has
+    # no binary to wrap.
     postInstall = ''
       wrapProgram $out/bin/${pname} \
-        --prefix PATH : ${lib.makeBinPath [ grim matugen slurp util-linux wf-recorder wl-clipboard wtype ]} \
+        --prefix PATH : ${lib.makeBinPath [ coreutils grim matugen slurp util-linux wf-recorder wl-clipboard wtype ]} \
         --suffix PATH : ${lib.makeBinPath [ bash glib pass ]}
     '';
 

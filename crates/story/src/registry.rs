@@ -544,6 +544,11 @@ pub static STORIES: &[StoryEntry] = &[
         category: StoryCategory::Launcher,
         build: stories::launcher_states::widgets,
     },
+    StoryEntry {
+        name: "Launcher · 24 File grid",
+        category: StoryCategory::Launcher,
+        build: stories::launcher_states::file_grid,
+    },
     // Bar
     StoryEntry {
         name: "Bar · Top · default",
